@@ -1,0 +1,41 @@
+# Go build output
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+bin/
+build/
+server/server
+
+# Frontend / Node
+node_modules/
+dist/
+.pnpm-store/
+web/dist/
+*.local
+
+# Local configuration (may contain secrets); keep the example template
+config.yaml
+!config.example.yaml
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db

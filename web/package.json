@@ -1,0 +1,9 @@
+{
+  "name": "erp-web-monorepo",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter erp-web dev",
+    "build": "pnpm --filter erp-web build",
+    "typecheck": "pnpm --filter erp-web typecheck"
+  }
+}
