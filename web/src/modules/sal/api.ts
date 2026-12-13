@@ -1,0 +1,832 @@
+import { request } from '@/kernel/http'
+
+// ==================== 字典与通用工具 ====================
+
+export interface OptionMeta {
+  value: string
+  label: string
+  type?: 'info' | 'primary' | 'success' | 'warning' | 'danger'
+}
+
+export const DOC_STATUS_OPTIONS: OptionMeta[] = [
+  { value: 'draft', label: '草稿', type: 'info' },
+  { value: 'pending', label: '审批中', type: 'warning' },
+  { value: 'rejected', label: '已驳回', type: 'danger' },
+  { value: 'approved', label: '已审核', type: 'success' },
+  { value: 'voided', label: '已作废', type: 'info' },
+]
+
+export const EXEC_STATUS_OPTIONS: OptionMeta[] = [
+  { value: 'none', label: '未执行', type: 'info' },
+  { value: 'partial', label: '部分执行', type: 'warning' },
+  { value: 'done', label: '执行完毕', type: 'success' },
+]
+
+export const OPP_STAGE_OPTIONS: OptionMeta[] = [
+  { value: 'lead', label: '线索(10%)', type: 'info' },
+  { value: 'qualified', label: '需求确认(30%)', type: 'primary' },
+  { value: 'proposal', label: '方案报价(50%)', type: 'warning' },
+  { value: 'negotiation', label: '商务谈判(75%)', type: 'warning' },
+  { value: 'won', label: '赢单(100%)', type: 'success' },
+  { value: 'lost', label: '丢单(0%)', type: 'danger' },
+]
+
+export const PERIOD_TYPE_OPTIONS: OptionMeta[] = [
+  { value: 'week', label: '周计划', type: 'info' },
+  { value: 'month', label: '月计划', type: 'primary' },
+  { value: 'quarter', label: '季计划', type: 'success' },
+]
+
+export const SHIP_STATUS_OPTIONS: OptionMeta[] = [
+  { value: 'pending', label: '待发运', type: 'info' },
+  { value: 'shipped', label: '在途', type: 'primary' },
+  { value: 'delivered', label: '已签收', type: 'success' },
+  { value: 'cancelled', label: '已取消', type: 'danger' },
+]
+
+export const RETURN_TYPE_OPTIONS: OptionMeta[] = [
+  { value: 'good', label: '良品退货(普通仓)', type: 'success' },
+  { value: 'defect', label: '不良品退货(不良仓)', type: 'danger' },
+]
+
+export const COST_BASIS_OPTIONS: OptionMeta[] = [
+  { value: 'avg', label: '库存移动均价' },
+  { value: 'bom_rollup', label: 'BOM 卷算成本' },
+  { value: 'price_list', label: '采购价目表' },
+  { value: 'latest_pur', label: '最近采购价' },
+  { value: 'standard', label: '参考采购价' },
+]
+
+export function metaOf(options: OptionMeta[], val?: string): OptionMeta {
+  return options.find((o) => o.value === val) || { value: val || '', label: val || '-', type: 'info' }
+}
+
+export function todayStr(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+export function addDaysStr(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+export function formatDate(v?: string | null): string {
+  if (!v) return '-'
+  return String(v).slice(0, 10)
+}
+
+export function formatMoney(v?: string | number | null): string {
+  if (v === undefined || v === null || v === '') return '***'
+  const n = Number(v)
+  return Number.isFinite(n) ? n.toFixed(2) : String(v)
+}
+
+export function formatPrice(v?: string | number | null): string {
+  if (v === undefined || v === null || v === '') return '***'
+  const n = Number(v)
+  return Number.isFinite(n) ? n.toFixed(4) : String(v)
+}
+
+export function formatQty(v?: string | number | null): string {
+  if (v === undefined || v === null || v === '') return '0'
+  const n = Number(v)
+  return Number.isFinite(n) ? Number(n.toFixed(4)).toString() : String(v)
+}
+
+// ==================== 核心类型定义 ====================
+
+export interface PageResult<T> {
+  list: T[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export interface SalPriceListItem {
+  id?: string
+  lineNo?: number
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitId: string
+  unitName?: string
+  minQty: string
+  price?: string
+  taxRate: string
+  priceWithTax?: string
+  floorPrice?: string
+  floorPriceWithTax?: string
+  remark?: string
+}
+
+export interface SalPriceList {
+  id: string
+  billNo: string
+  name: string
+  customerId?: string | null
+  customerCode?: string
+  customerName?: string
+  priceLevel: string
+  currencyCode: string
+  taxIncluded: boolean
+  effectiveFrom: string
+  effectiveTo?: string | null
+  docStatus: string
+  remark: string
+  createdAt?: string
+  items?: SalPriceListItem[]
+}
+
+export interface SalOpportunityItem {
+  id?: string
+  lineNo?: number
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitId: string
+  unitName?: string
+  qty: string
+  plannedQty?: string
+  linkedQty?: string
+  executedQty?: string
+  estPrice?: string
+  taxRate: string
+  estPriceWithTax?: string
+  estAmount?: string
+  estAmountWithTax?: string
+  expectedDate?: string | null
+  remark?: string
+}
+
+export interface SalOpportunity {
+  id: string
+  billNo: string
+  billDate: string
+  title: string
+  customerId: string
+  customerName?: string
+  stage: string
+  winProb: string
+  canPrePlan?: boolean
+  expectedCloseDate?: string | null
+  currencyCode: string
+  exchangeRate: string
+  taxIncluded: boolean
+  planTrackNo?: string
+  lossReason?: string
+  totalQty: string
+  totalAmount?: string
+  totalAmountWithTax?: string
+  weightedAmount?: string
+  weightedAmountWithTax?: string
+  estCost?: string
+  estProfit?: string
+  estMarginRate?: string
+  execStatus: string
+  closed: boolean
+  remark: string
+  items?: SalOpportunityItem[]
+}
+
+export interface SalForecastItem {
+  id?: string
+  lineNo?: number
+  customerId?: string | null
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  unitId: string
+  unitName?: string
+  qty: string
+  consumedQty?: string
+  remainingQty?: string
+  targetPrice?: string
+  taxRate: string
+  targetPriceWithTax?: string
+  estAmount?: string
+  estAmountWithTax?: string
+  expectedDate?: string | null
+  remark?: string
+}
+
+export interface SalForecast {
+  id: string
+  billNo: string
+  billDate: string
+  title: string
+  periodType: string
+  periodStart: string
+  periodEnd: string
+  customerId?: string | null
+  customerName?: string
+  currencyCode: string
+  exchangeRate: string
+  taxIncluded: boolean
+  docStatus: string
+  execStatus: string
+  closed: boolean
+  totalQty: string
+  totalAmount?: string
+  totalAmountWithTax?: string
+  remark: string
+  items?: SalForecastItem[]
+}
+
+export interface SalQuotationItem {
+  id?: string
+  lineNo?: number
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  unitId: string
+  unitName?: string
+  qty: string
+  linkedQty?: string
+  executedQty?: string
+  price?: string
+  taxRate: string
+  priceWithTax?: string
+  discountRate: string
+  amount?: string
+  amountWithTax?: string
+  priceSource?: string
+  floorPrice?: string
+  belowFloor?: boolean
+  deliveryDate?: string | null
+  remark?: string
+}
+
+export interface SalQuotation {
+  id: string
+  billNo: string
+  billDate: string
+  customerId: string
+  customerName?: string
+  quoteVersion: number
+  validFrom: string
+  validTo: string
+  currencyCode: string
+  exchangeRate: string
+  taxIncluded: boolean
+  belowFloorPrice: boolean
+  lowMargin: boolean
+  docStatus: string
+  execStatus: string
+  closed: boolean
+  totalQty: string
+  totalAmount?: string
+  totalAmountWithTax?: string
+  estCost?: string
+  estProfit?: string
+  estMarginRate?: string
+  remark: string
+  items?: SalQuotationItem[]
+}
+
+export interface SalOrderItem {
+  id?: string
+  lineNo?: number
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitId: string
+  unitName?: string
+  qty: string
+  baseQty?: string
+  linkedQty?: string
+  executedQty?: string
+  returnedQty?: string
+  reservedQty?: string
+  price?: string
+  taxRate: string
+  priceWithTax?: string
+  discountRate: string
+  amount?: string
+  amountWithTax?: string
+  priceSource?: string
+  floorPrice?: string
+  belowFloor?: boolean
+  expectedDate?: string | null
+  warehouseId?: string | null
+  remark?: string
+}
+
+export interface SalOrder {
+  id: string
+  billNo: string
+  billDate: string
+  customerId: string
+  customerName?: string
+  warehouseId?: string | null
+  warehouseName?: string
+  currencyCode: string
+  exchangeRate: string
+  taxIncluded: boolean
+  expectedDate?: string | null
+  planTrackNo?: string
+  creditExceeded: boolean
+  creditWarning?: string
+  belowFloorPrice: boolean
+  lowMargin: boolean
+  reserved: boolean
+  docStatus: string
+  execStatus: string
+  closed: boolean
+  totalQty: string
+  totalAmount?: string
+  totalTaxAmount?: string
+  totalAmountWithTax?: string
+  baseAmount?: string
+  baseAmountWithTax?: string
+  estRevenue?: string
+  estCost?: string
+  estProfit?: string
+  estMarginRate?: string
+  actualOutRevenue?: string
+  actualOutCost?: string
+  actualReturnRevenue?: string
+  actualReturnCost?: string
+  actualNetRevenue?: string
+  actualNetCost?: string
+  actualNetProfit?: string
+  profitVariance?: string
+  remark: string
+  items?: SalOrderItem[]
+}
+
+export interface SalOutboundItem {
+  id?: string
+  lineNo?: number
+  soId?: string | null
+  soItemId?: string | null
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  unitId: string
+  unitName?: string
+  qty: string
+  linkedQty?: string
+  returnedQty?: string
+  warehouseId: string
+  batchNo?: string
+  serialNos?: string
+  price?: string
+  taxRate: string
+  priceWithTax?: string
+  amount?: string
+  amountWithTax?: string
+  costUnitPrice?: string
+  costAmount?: string
+  lineProfit?: string
+  remark?: string
+}
+
+export interface SalOutbound {
+  id: string
+  billNo: string
+  billDate: string
+  customerId: string
+  customerName?: string
+  warehouseId: string
+  warehouseName?: string
+  orderId?: string | null
+  currencyCode: string
+  exchangeRate: string
+  taxIncluded: boolean
+  docStatus: string
+  execStatus: string
+  totalQty: string
+  totalAmount?: string
+  totalAmountWithTax?: string
+  totalCostAmount?: string
+  actualProfit?: string
+  actualMarginRate?: string
+  remark: string
+  items?: SalOutboundItem[]
+}
+
+export interface SalShipment {
+  id: string
+  shipmentNo: string
+  customerId: string
+  customerName?: string
+  outboundIds: string[]
+  outboundNos: string
+  carrier: string
+  trackingNo: string
+  shipStatus: string
+  shippedAt?: string | null
+  deliveredAt?: string | null
+  receiverName: string
+  receiverPhone?: string
+  shippingAddress: string
+  freightAmount: string
+  receiptNote: string
+  remark: string
+}
+
+export interface SalReturnItem {
+  id?: string
+  lineNo?: number
+  outboundId?: string | null
+  outboundItemId?: string | null
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  unitId: string
+  unitName?: string
+  qty: string
+  warehouseId: string
+  batchNo?: string
+  price?: string
+  taxRate: string
+  priceWithTax?: string
+  amount?: string
+  amountWithTax?: string
+  costUnitPrice?: string
+  costAmount?: string
+  remark?: string
+}
+
+export interface SalReturn {
+  id: string
+  billNo: string
+  billDate: string
+  customerId: string
+  customerName?: string
+  warehouseId: string
+  warehouseName?: string
+  returnType: string
+  outboundId?: string | null
+  currencyCode: string
+  exchangeRate: string
+  taxIncluded: boolean
+  returnReason: string
+  isQualityIssue: boolean
+  docStatus: string
+  totalQty: string
+  totalAmount?: string
+  totalAmountWithTax?: string
+  totalCostAmount?: string
+  remark: string
+  items?: SalReturnItem[]
+}
+
+export interface SalPreviewAlert {
+  level: 'info' | 'warning' | 'error'
+  message: string
+}
+
+export interface SalCreditCheck {
+  customerId: string
+  customerName?: string
+  controlMode: string
+  creditLimit: string
+  openSoAmount?: string
+  arBalance?: string
+  usedCredit: string
+  addAmount: string
+  projectedUsed: string
+  availableCredit: string
+  exceeded: boolean
+  exceededAmount: string
+  message?: string
+}
+
+export interface SalPreviewLineResp {
+  lineNo: number
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  qty: string
+  price?: string
+  priceWithTax?: string
+  revenue?: string
+  revenueWithTax?: string
+  floorPrice?: string
+  belowFloor: boolean
+  unitCost?: string
+  estCost?: string
+  costSource: string
+  costMissing: boolean
+  estGrossProfit?: string
+  estGrossMargin?: string
+  availableQty: string
+  shortageQty: string
+  stockStatus: string
+}
+
+export interface SalPreviewResp {
+  costBasis: string
+  revenue?: string
+  taxAmount?: string
+  revenueWithTax?: string
+  estCost?: string
+  estGrossProfit?: string
+  estGrossMargin?: string
+  minMarginRate: string
+  belowFloorPrice: boolean
+  lowMargin: boolean
+  costMissingCount: number
+  shortageLineCount: number
+  credit?: SalCreditCheck
+  lines: SalPreviewLineResp[]
+  alerts: SalPreviewAlert[]
+}
+
+export interface SalPriceLookupResp {
+  priceSource: string
+  sourceBillNo?: string
+  price?: string
+  taxRate: string
+  priceWithTax?: string
+  floorPrice?: string
+  floorPriceWithTax?: string
+  currencyCode: string
+}
+
+export interface SalHistoryPriceItem {
+  billNo: string
+  billDate: string
+  qty: string
+  price?: string
+  taxRate: string
+  priceWithTax?: string
+  amountWithTax?: string
+  currencyCode: string
+}
+
+// ==================== API 请求函数 ====================
+
+const get = <T>(url: string, params?: Record<string, any>) => request<T>({ url, method: 'GET', params })
+const post = <T>(url: string, data?: Record<string, any>) => request<T>({ url, method: 'POST', data })
+const put = <T>(url: string, data?: Record<string, any>) => request<T>({ url, method: 'PUT', data })
+const del = <T = void>(url: string) => request<T>({ url, method: 'DELETE' })
+
+// 预览 / 取价 / 历史价 / 信用
+export const previewSalesTask = (data: Record<string, any>) => post<SalPreviewResp>('/sal/preview', data)
+export const lookupSalesPrice = (data: { customerId: string; itemId: string; qty?: string; billDate?: string }) =>
+  post<SalPriceLookupResp>('/sal/price-lookup', data)
+export const getHistoryPrices = (params: { customerId: string; itemId: string; limit?: number }) =>
+  get<SalHistoryPriceItem[]>('/sal/history-prices', params)
+export const checkCustomerCredit = (params: { customerId: string; addAmount?: string; excludeSoId?: string }) =>
+  get<SalCreditCheck>('/sal/credit-check', params)
+
+// 商机
+export const listOpportunities = (params?: Record<string, any>) => get<PageResult<SalOpportunity>>('/sal/opportunities', params)
+export const getOpportunity = (id: string) => get<SalOpportunity>(`/sal/opportunities/${id}`)
+export const createOpportunity = (data: Record<string, any>) => post<SalOpportunity>('/sal/opportunities', data)
+export const updateOpportunity = (id: string, data: Record<string, any>) => put<SalOpportunity>(`/sal/opportunities/${id}`, data)
+export const deleteOpportunity = (id: string) => del(`/sal/opportunities/${id}`)
+export const advanceOpportunityStage = (id: string, data: { stage: string; winProb?: string; lossReason?: string }) =>
+  post<SalOpportunity>(`/sal/opportunities/${id}/stage`, data)
+export const pushOpportunityToQuotation = (id: string) => post<SalQuotation>(`/sal/opportunities/${id}/push-quotation`)
+export const pushOpportunityToOrder = (id: string) => post<SalOrder>(`/sal/opportunities/${id}/push-order`)
+
+// 销售计划
+export const listForecasts = (params?: Record<string, any>) => get<PageResult<SalForecast>>('/sal/forecasts', params)
+export const getForecast = (id: string) => get<SalForecast>(`/sal/forecasts/${id}`)
+export const createForecast = (data: Record<string, any>) => post<SalForecast>('/sal/forecasts', data)
+export const updateForecast = (id: string, data: Record<string, any>) => put<SalForecast>(`/sal/forecasts/${id}`, data)
+export const deleteForecast = (id: string) => del(`/sal/forecasts/${id}`)
+export const auditForecast = (id: string) => post<SalForecast>(`/sal/forecasts/${id}/audit`)
+export const unauditForecast = (id: string) => post<SalForecast>(`/sal/forecasts/${id}/unaudit`)
+export const closeForecast = (id: string, reason = '') => post<SalForecast>(`/sal/forecasts/${id}/close`, { reason })
+
+// 销售价目表
+export const listPriceLists = (params?: Record<string, any>) => get<PageResult<SalPriceList>>('/sal/price-lists', params)
+export const getPriceList = (id: string) => get<SalPriceList>(`/sal/price-lists/${id}`)
+export const createPriceList = (data: Record<string, any>) => post<SalPriceList>('/sal/price-lists', data)
+export const updatePriceList = (id: string, data: Record<string, any>) => put<SalPriceList>(`/sal/price-lists/${id}`, data)
+export const deletePriceList = (id: string) => del(`/sal/price-lists/${id}`)
+export const auditPriceList = (id: string) => post<SalPriceList>(`/sal/price-lists/${id}/audit`)
+export const unauditPriceList = (id: string) => post<SalPriceList>(`/sal/price-lists/${id}/unaudit`)
+
+// 销售报价
+export const listQuotations = (params?: Record<string, any>) => get<PageResult<SalQuotation>>('/sal/quotations', params)
+export const getQuotation = (id: string) => get<SalQuotation>(`/sal/quotations/${id}`)
+export const createQuotation = (data: Record<string, any>) => post<SalQuotation>('/sal/quotations', data)
+export const updateQuotation = (id: string, data: Record<string, any>) => put<SalQuotation>(`/sal/quotations/${id}`, data)
+export const deleteQuotation = (id: string) => del(`/sal/quotations/${id}`)
+export const auditQuotation = (id: string) => post<SalQuotation>(`/sal/quotations/${id}/audit`)
+export const unauditQuotation = (id: string) => post<SalQuotation>(`/sal/quotations/${id}/unaudit`)
+export const closeQuotation = (id: string, reason = '') => post<SalQuotation>(`/sal/quotations/${id}/close`, { reason })
+export const pushQuotationToOrder = (id: string) => post<SalOrder>(`/sal/quotations/${id}/push-order`)
+
+// 销售订单
+export const listOrders = (params?: Record<string, any>) => get<PageResult<SalOrder>>('/sal/orders', params)
+export const getOrder = (id: string) => get<SalOrder>(`/sal/orders/${id}`)
+export const createOrder = (data: Record<string, any>) => post<SalOrder>('/sal/orders', data)
+export const updateOrder = (id: string, data: Record<string, any>) => put<SalOrder>(`/sal/orders/${id}`, data)
+export const deleteOrder = (id: string) => del(`/sal/orders/${id}`)
+export const auditOrder = (id: string) => post<SalOrder>(`/sal/orders/${id}/audit`)
+export const unauditOrder = (id: string) => post<SalOrder>(`/sal/orders/${id}/unaudit`)
+export const closeOrder = (id: string, reason = '') => post<SalOrder>(`/sal/orders/${id}/close`, { reason })
+export const reopenOrder = (id: string) => post<SalOrder>(`/sal/orders/${id}/reopen`)
+export const pushOrderToOutbound = (id: string, warehouseId?: string) =>
+  post<SalOutbound>(`/sal/orders/${id}/push-outbound`, warehouseId ? { warehouseId } : {})
+
+// 销售出库
+export const listOutbounds = (params?: Record<string, any>) => get<PageResult<SalOutbound>>('/sal/outbounds', params)
+export const getOutbound = (id: string) => get<SalOutbound>(`/sal/outbounds/${id}`)
+export const createOutbound = (data: Record<string, any>) => post<SalOutbound>('/sal/outbounds', data)
+export const updateOutbound = (id: string, data: Record<string, any>) => put<SalOutbound>(`/sal/outbounds/${id}`, data)
+export const deleteOutbound = (id: string) => del(`/sal/outbounds/${id}`)
+export const auditOutbound = (id: string) => post<SalOutbound>(`/sal/outbounds/${id}/audit`)
+export const unauditOutbound = (id: string) => post<SalOutbound>(`/sal/outbounds/${id}/unaudit`)
+export const pushOutboundToReturn = (id: string, data: { returnType?: string; warehouseId?: string } = {}) =>
+  post<SalReturn>(`/sal/outbounds/${id}/push-return`, data)
+
+// 发运管理
+export const listShipments = (params?: Record<string, any>) => get<PageResult<SalShipment>>('/sal/shipments', params)
+export const getShipment = (id: string) => get<SalShipment>(`/sal/shipments/${id}`)
+export const createShipment = (data: Record<string, any>) => post<SalShipment>('/sal/shipments', data)
+export const updateShipment = (id: string, data: Record<string, any>) => put<SalShipment>(`/sal/shipments/${id}`, data)
+export const deleteShipment = (id: string) => del(`/sal/shipments/${id}`)
+export const dispatchShipment = (id: string) => post<SalShipment>(`/sal/shipments/${id}/dispatch`)
+export const deliverShipment = (id: string, receiptNote = '') => post<SalShipment>(`/sal/shipments/${id}/deliver`, { receiptNote })
+
+// 销售退货
+export const listReturns = (params?: Record<string, any>) => get<PageResult<SalReturn>>('/sal/returns', params)
+export const getReturn = (id: string) => get<SalReturn>(`/sal/returns/${id}`)
+export const createReturn = (data: Record<string, any>) => post<SalReturn>('/sal/returns', data)
+export const updateReturn = (id: string, data: Record<string, any>) => put<SalReturn>(`/sal/returns/${id}`, data)
+export const deleteReturn = (id: string) => del(`/sal/returns/${id}`)
+export const auditReturn = (id: string) => post<SalReturn>(`/sal/returns/${id}/audit`)
+export const unauditReturn = (id: string) => post<SalReturn>(`/sal/returns/${id}/unaudit`)
+
+// ==================== WP-18 客户 360（历史售价/信誉度/评价/异常） ====================
+
+export interface CustomerPriceHistoryItem {
+  date: string
+  sourceType: 'sal_quotation' | 'sal_price_list' | 'sal_order' | string
+  billId: string
+  billNo: string
+  customerId: string
+  itemId: string
+  itemCode: string
+  itemName: string
+  spec: string
+  qty: string
+  unitName: string
+  currencyCode: string
+  price?: string | null
+  taxRate?: string | null
+  priceWithTax?: string | null
+  discountRate: string
+  dealStatus: string
+  marginRate?: string | null
+  changePct?: string | null
+}
+
+export interface CustomerPriceStats {
+  minPrice?: string | null
+  maxPrice?: string | null
+  avg90dPrice?: string | null
+  minPriceWithTax?: string | null
+  maxPriceWithTax?: string | null
+  avg90dWithTax?: string | null
+  recordCount: number
+}
+
+export interface CustomerPriceHistoryResp {
+  items: CustomerPriceHistoryItem[]
+  stats: CustomerPriceStats
+}
+
+export interface CustomerScoreSnapshot {
+  id: string
+  customerId: string
+  periodMonth: string
+  paymentOnTimeRate: string
+  paymentScore: string
+  returnRate: string
+  returnScore: string
+  fulfillRate: string
+  fulfillScore: string
+  evalRawAvg: string
+  evalScore: string
+  incidentDeduct: string
+  totalScore: string
+  grade: string
+  outboundQty: string
+  nonQualityReturnQty: string
+  orderCount: number
+  cancelledCount: number
+  evalCount: number
+  incidentCount: number
+  hasFinData: boolean
+  calculatedAt: string
+}
+
+export interface CustomerScoreResp {
+  latest: CustomerScoreSnapshot | null
+  history: CustomerScoreSnapshot[]
+}
+
+export interface Customer360Summary {
+  customerId: string
+  score: CustomerScoreSnapshot | null
+  credit: SalCreditCheck | null
+  orderCount: number
+  openOrderCount: number
+  totalOrderAmount?: string | null
+  outboundCount: number
+  totalOutboundAmount?: string | null
+  returnCount: number
+  totalReturnAmount?: string | null
+  activePriceListCount: number
+  recentEvalCount: number
+  openIncidentCount: number
+}
+
+export interface CustomerEvalRecord {
+  id: string
+  billNo: string
+  billDate: string
+  customerId: string
+  customerCode?: string
+  customerName?: string
+  evalMode: 'order' | 'periodic' | string
+  evalPeriod?: string
+  sourceBillType?: string
+  sourceBillNo?: string
+  starRating: number
+  communicationScore: string
+  paymentWillingnessScore: string
+  potentialScore: string
+  cooperationScore: string
+  totalScore: string
+  tags?: string
+  comment?: string
+  docStatus: string
+  approvedAt?: string | null
+}
+
+export interface CustomerIncidentRecord {
+  id: string
+  customerId: string
+  incidentDate: string
+  incidentType: 'overdue' | 'reject' | 'breach' | 'other' | string
+  severity: 'low' | 'medium' | 'high' | 'critical' | string
+  title: string
+  description?: string
+  deductScore: string
+  sourceBillType?: string
+  sourceBillNo?: string
+  attachmentIds?: string
+  status: 'open' | 'resolved' | 'closed' | string
+  resolutionNote?: string
+}
+
+export const getCustomerPriceHistory = (
+  customerId: string,
+  params?: { itemId?: string; from?: string; to?: string },
+) => get<CustomerPriceHistoryResp>(`/sal/customers/${customerId}/price-history`, params)
+
+export const getCustomerScore = (customerId: string) =>
+  get<CustomerScoreResp>(`/sal/customers/${customerId}/score`)
+
+export const recalcCustomerScore = (customerId: string, periodMonth?: string) =>
+  post<CustomerScoreSnapshot>(
+    `/sal/customers/${customerId}/score/recalc${periodMonth ? `?periodMonth=${encodeURIComponent(periodMonth)}` : ''}`,
+  )
+
+export const getCustomer360 = (customerId: string) =>
+  get<Customer360Summary>(`/sal/customers/${customerId}/360`)
+
+export const listCustomerEvals = (params?: {
+  customerId?: string
+  evalMode?: string
+  docStatus?: string
+  page?: number
+  pageSize?: number
+}) => get<PageResult<CustomerEvalRecord>>('/sal/customer-evals', params)
+
+export const createCustomerEval = (data: Record<string, any>) =>
+  post<CustomerEvalRecord>('/sal/customer-evals', data)
+
+export const auditCustomerEval = (id: string) =>
+  post<CustomerEvalRecord>(`/sal/customer-evals/${id}/audit`)
+
+export const deleteCustomerEval = (id: string) => del<void>(`/sal/customer-evals/${id}`)
+
+export const listCustomerIncidents = (params?: {
+  customerId?: string
+  incidentType?: string
+  status?: string
+  page?: number
+  pageSize?: number
+}) => get<PageResult<CustomerIncidentRecord>>('/sal/customer-incidents', params)
+
+export const createCustomerIncident = (data: Record<string, any>) =>
+  post<CustomerIncidentRecord>('/sal/customer-incidents', data)
+
+export const updateCustomerIncident = (id: string, data: Record<string, any>) =>
+  put<CustomerIncidentRecord>(`/sal/customer-incidents/${id}`, data)
+
+export const deleteCustomerIncident = (id: string) => del<void>(`/sal/customer-incidents/${id}`)

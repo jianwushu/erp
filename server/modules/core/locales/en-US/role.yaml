@@ -1,0 +1,3 @@
+invalid_params: Invalid role parameters
+builtin_readonly: Built-in super admin role cannot be modified
+builtin_undeletable: Built-in role cannot be deleted

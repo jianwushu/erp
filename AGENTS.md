@@ -1,0 +1,69 @@
+# AGENTS.md — base-admin 二开规范（AI 必读）
+
+本项目是前后端一体化系统底座，二次开发主要由 AI 完成。动手前必须先读本文件，涉及具体领域时再读对应文档。
+
+## 必读文档
+
+| 场景 | 文档 |
+|---|---|
+| 整体架构、模块清单、目录 | `docs/01-架构总览.md` |
+| 新增/修改模块、扩展点、前端模块 | `docs/02-模块集成规范.md` |
+| 租户相关 | `docs/03-租户隔离设计.md` |
+| 认证、缓存、权限、数据、接口、日志、前端约定 | `docs/04-基础技术规范.md` |
+| 新增业务模块的完整步骤 | `.agents/skills/module-dev/SKILL.md`（以 `server/modules/notice` 为样板） |
+
+## 核心规则（违反即视为错误）
+
+1. **模块化**：新功能一律做成模块（`server/modules/<name>` + `web/src/modules/<name>`），在 `server/modules/registry.go` 注册即启用；不存在 enabled 开关配置。
+2. **不改底座**：禁止修改 `server/pkg/appkit/`、`server/modules/core/`、`web/src/kernel/`、`web/src/layout/`。需要增强时使用扩展点（docs/02 §5）、插槽或 `web/src/overrides/`；确需改底座时先说明原因并征得用户同意。
+3. **依赖方向**：内核不得 import 模块；模块之间只能 import 对方的 `api` 子包，不得访问对方的表。
+4. **数据库**：只支持 PostgreSQL。**禁止自动建表/自动迁移**（不得调用 `AutoMigrate`）；表结构写在模块 `sql/schema.sql`，菜单/权限/字典写在 `sql/seed.sql`（可重复执行），由用户人工执行。
+5. **租户无感**：模型、SQL、业务代码中不得出现 `tenant_id`；需要隔离的表只在模块 `sql/tenant.sql` 中调用 `tenant_enable(...)`。非 HTTP 场景使用 `tenant.Each / With / AsPlatform`。
+6. **数据库访问**：一律通过 `pgdb.DB(ctx)`（多数据源显式用 `pgdb.DBOf(ctx, name)` 或 `pgdb.Use(ctx, name)`），事务使用 `Tx.InTx(ctx, fn)` / `Tx.InTxOf(ctx, name, fn)`（不支持跨库分布式事务）；禁止持有全局 `*gorm.DB`，禁止包级全局变量。
+7. **权限码**：在模块 `perms.go` 中声明，路由通过 `r.Perm(变量)` 引用，禁止手写权限字符串；`seed.sql` 中的 `sys_menu.perms` 必须与声明一致。
+8. **数据权限**：需要按部门/本人过滤的查询，显式调用 `authz.DataScope(...)`。
+9. **数据规范**：主键为应用侧生成的 UUIDv7；金额/数量用 decimal，禁止 float；软删除表的唯一索引必须带 `WHERE deleted_at IS NULL`。
+10. **工程纪律**：先读真实代码再修改；不堆砌未要求的抽象、假数据和过度兜底；声称完成前必须给出真实的编译/测试结果，未验证项如实说明。
+
+## 常用命令
+
+```powershell
+# 后端（在 server/ 下）
+go build ./...
+go vet ./...
+go test ./...
+go run ./cmd/server --check      # 只做启动自检（表/权限码/租户一致性）
+go run ./cmd/server              # 启动
+
+# 前端（在 web/ 下）
+pnpm install
+pnpm dev
+pnpm typecheck
+pnpm build
+```
+
+## 新增业务模块检查清单
+
+- [ ] `server/modules/<name>/`：module.go、perms.go、handler/service/model、sql/schema.sql、sql/seed.sql、README.md
+- [ ] 租户表需要隔离时补充 `sql/tenant.sql`
+- [ ] 在 `registry.go` 注册
+- [ ] `web/src/modules/<name>/index.ts` 使用 `defineModule`，`views` 的 key 与 `seed.sql` 中菜单的 `component` 一致
+- [ ] 按钮使用 `v-perm`，枚举展示使用字典
+- [ ] `go build ./... && go vet ./...`、`pnpm typecheck` 通过
+- [ ] README 写明需要人工执行的 SQL 与配置参数
+
+---
+
+## ERP 重构补充规范（本项目必读）
+
+1. **分步开发防偏离**：每次会话开始先读 `docs/PROGRESS.md` 与 `docs/90-附录/91-术语与编码字典.md`，再只读当前 WP 对应的 1~2 份设计文档（详见 `docs/40-开发指南/47-分步开发执行手册与进度追踪.md`）。
+2. **数据一致性铁律**：
+   - 严禁绕过 `inv` 库存核心直接写库存表；
+   - 严禁业务代码自行修改 `linked_qty / executed_qty / exec_status`，一律经 `bill_link` 反写；
+   - 价税计算统一调用 `server/pkg/erpkit/pricing`（前端 `web/src/erp-kit/pricing.ts`），严禁 `float`；
+   - 含价格/成本/毛利/伙伴联系方式的响应与 MCP 输出必须经 `server/pkg/erpkit/mask` 脱敏。
+3. **旧原型归档**：`legacy/` 目录仅供查阅参考，严禁被新代码 import。
+4. **底座定制与回馈**：本项目允许按 ERP 需求定制 `base-admin`，通用增强登记在 `docs/90-附录/92-底座与通用模块变更申请.md` 并同步回馈 `e:\Golang\base-admin`。
+5. **模块目录分包与公共资源复用**：
+   - 仅含单个实体的轻量模块（如 `notice`）可根包平铺；多实体的 ERP 业务模块（`bill/mdm/inv/pur/sal/plan/mfg/fin`）统一参照 `core` / `workflow` 与 `docs/40-开发指南/41-工程结构与开发规范.md §2` 分包：`module.go`、`perms.go`、`api/`、`model/`（按实体/域拆文件）、`internal/service/`、`internal/handler/`、`internal/impexp/`、`locales/`、`sql/`。
+   - 不强制所有表都嵌套 `pgdb.BaseModel`（如不可变流水表、无软删除关联/余额表可按需显式声明字段），但**无特殊需求时优先统一复用 `pgdb.BaseModel`**，避免重复手写主键/审计/软删除字段及钩子。

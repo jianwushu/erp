@@ -1,0 +1,85 @@
+package mcp
+
+import (
+	"base-admin/modules/mcp/api"
+	"base-admin/modules/mcp/locales"
+	"base-admin/pkg/appkit/boot"
+	"base-admin/pkg/appkit/httpx"
+	"base-admin/pkg/appkit/schema"
+)
+
+type Module struct {
+	svc *Service
+	h   *handler
+	k   *boot.Kernel
+}
+
+func New() *Module { return &Module{} }
+
+func (m *Module) Name() string        { return "mcp" }
+func (m *Module) DependsOn() []string { return []string{"core"} }
+
+// Executor 供未来内置 Agent 进程内直调。
+func (m *Module) Executor() api.Executor { return m.svc }
+
+func (m *Module) Setup(k *boot.Kernel) error {
+	m.k = k
+	if err := k.I18n.Register(m.Name(), locales.FS); err != nil {
+		return err
+	}
+	var cfg Config
+	if err := k.Config.Section("mcp", &cfg); err != nil {
+		return err
+	}
+	m.svc = NewService(k, cfg)
+	m.h = newHandler(m.svc)
+
+	k.Ext.Capability.Add(m.Name(), func() map[string]any {
+		return map[string]any{
+			"mcp": map[string]any{
+				"endpoint": "/mcp",
+				"protocol": mcpProtocolVersion,
+			},
+		}
+	})
+	return nil
+}
+
+func (m *Module) Schema() schema.Requirement {
+	return schema.Requirement{
+		Module:     "mcp",
+		SchemaFile: "server/modules/mcp/sql/schema.sql",
+		SeedFile:   "server/modules/mcp/sql/seed.sql",
+		TenantFile: "server/modules/mcp/sql/tenant.sql",
+		Tables: []schema.TableSpec{
+			{
+				Name:    "mcp_token",
+				Columns: []string{"id", "user_id", "name", "token_prefix", "token_hash", "allow_write", "max_sensitivity", "allowed_tools", "allowed_perms", "status"},
+				Tenant:  true,
+			},
+		},
+	}
+}
+
+func (m *Module) Routes(r *boot.Router) {
+	// 外部 AI Agent 接入点（Streamable HTTP，经过 DBScope 中间件并在 handler 内完成 Bearer JWT/PAT 认证）
+	r.Root.POST("/mcp", m.k.Ext.DBScope.Get().WrapMiddleware(), m.h.handleMCP)
+
+	g := r.Authed.Group("/mcp")
+	g.GET("/tools", r.Perm(PermTokenSelf), m.h.listRegisteredTools)
+
+	// 个人令牌
+	my := g.Group("/my-tokens")
+	my.GET("", r.Perm(PermTokenSelf), m.h.listMyTokens)
+	my.POST("", r.Perm(PermTokenSelf), r.OperLog("个人 MCP 令牌", httpx.OpCreate), m.h.createMyToken)
+	my.PUT("/:id", r.Perm(PermTokenSelf), r.OperLog("个人 MCP 令牌", httpx.OpUpdate), m.h.updateMyToken)
+	my.DELETE("/:id", r.Perm(PermTokenSelf), r.OperLog("个人 MCP 令牌", httpx.OpDelete), m.h.revokeMyToken)
+
+	// 管理员管理全部令牌（含服务账号令牌）
+	all := g.Group("/tokens")
+	all.GET("", r.Perm(PermTokenManage), m.h.listAllTokens)
+	all.POST("", r.Perm(PermTokenManage), r.OperLog("MCP 令牌管理", httpx.OpCreate), m.h.createManagedToken)
+	all.PUT("/:id", r.Perm(PermTokenManage), r.OperLog("MCP 令牌管理", httpx.OpUpdate), m.h.updateManagedToken)
+	all.PUT("/:id/status", r.Perm(PermTokenManage), r.OperLog("MCP 令牌管理", httpx.OpUpdate), m.h.updateTokenStatus)
+	all.DELETE("/:id", r.Perm(PermTokenManage), r.OperLog("MCP 令牌管理", httpx.OpDelete), m.h.revokeManagedToken)
+}

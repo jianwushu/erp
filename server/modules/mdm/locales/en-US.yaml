@@ -1,0 +1,39 @@
+menu:
+  root: Master Data
+  item: Items
+  category: Item Categories
+  unit: Units of Measure
+  supplier: Suppliers
+  customer: Customers
+  warehouse: Warehouses & Locations
+  finance: Tax Rates & Currencies
+  paymentTerm: Payment Terms
+  whPerm: Warehouse Permissions
+  bom: Bill of Materials (BOM)
+err:
+  categoryNotFound: Item category not found
+  categoryParentSelf: Parent category cannot be itself
+  categoryParentDescendant: Parent category cannot be a descendant of itself
+  categoryHasChildren: Category has child categories and cannot be deleted
+  categoryInUse: Category is referenced by items and cannot be deleted
+  unitNotFound: Unit of measure not found
+  unitInUse: Unit is referenced by items and cannot be deleted
+  taxRateNotFound: Tax rate not found
+  currencyNotFound: Currency not found
+  paymentTermNotFound: Payment term not found
+  itemNotFound: Item not found
+  uomNotConfigured: Auxiliary UOM conversion is not configured for this item
+  supplierNotFound: Supplier not found
+  customerNotFound: Customer not found
+  warehouseNotFound: Warehouse not found
+  warehouseHasLocations: Warehouse still has locations and cannot be deleted
+  locationNotFound: Location not found
+  invalidPartnerType: Invalid partner type
+  invalidStatus: Invalid status value
+  bomNotFound: BOM not found
+  bomCycleDetected: Circular reference detected in BOM hierarchy
+  bomMaxDepthExceeded: BOM explosion depth exceeded limit
+  bomStatusNotEditable: Current BOM status does not allow editing
+  bomStatusNotDeletable: Current BOM status does not allow deletion
+  bomInvalidTransition: Invalid BOM status transition
+  bomOnlyApprovedDefault: Only approved BOM can be set as default

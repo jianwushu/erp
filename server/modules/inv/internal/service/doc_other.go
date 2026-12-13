@@ -1,0 +1,813 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	invapi "base-admin/modules/inv/api"
+	"base-admin/modules/inv/model"
+	"base-admin/pkg/appkit/httpx"
+	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/billtype"
+	"base-admin/pkg/erpkit/docstate"
+	"base-admin/pkg/erpkit/mask"
+	"base-admin/pkg/erpkit/money"
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// --- 其他入库单 / 其他出库单 DTO ---
+
+type OtherInItemReq struct {
+	ItemID      uuid.UUID       `json:"itemId" binding:"required"`
+	LocationID  uuid.UUID       `json:"locationId"`
+	BatchNo     string          `json:"batchNo"`
+	ProdDate    *time.Time      `json:"prodDate"`
+	ExpiryDate  *time.Time      `json:"expiryDate"`
+	StockStatus string          `json:"stockStatus"`
+	Qty         decimal.Decimal `json:"qty"`
+	UnitCost    decimal.Decimal `json:"unitCost"`
+	Amount      decimal.Decimal `json:"amount"`
+	SerialNos   []string        `json:"serialNos"`
+	Remark      string          `json:"remark"`
+}
+
+type SaveOtherInReq struct {
+	BillDate      time.Time        `json:"billDate"`
+	WarehouseID   uuid.UUID        `json:"warehouseId" binding:"required"`
+	ReasonCode    string           `json:"reasonCode"`
+	DeptID        *uuid.UUID       `json:"deptId"`
+	HandlerID     *uuid.UUID       `json:"handlerId"`
+	DocStatus     string           `json:"docStatus"`
+	SourceChannel string           `json:"sourceChannel"`
+	Remark        string           `json:"remark"`
+	Items         []OtherInItemReq `json:"items" binding:"required,min=1"`
+}
+
+type OtherInDetailResp struct {
+	model.InvOtherIn
+	WhName string                 `json:"whName,omitempty"`
+	Items  []model.InvOtherInItem `json:"items"`
+}
+
+type OtherOutItemReq struct {
+	ItemID      uuid.UUID       `json:"itemId" binding:"required"`
+	LocationID  uuid.UUID       `json:"locationId"`
+	BatchID     uuid.UUID       `json:"batchId"`
+	BatchNo     string          `json:"batchNo"`
+	StockStatus string          `json:"stockStatus"`
+	Qty         decimal.Decimal `json:"qty"`
+	SerialNos   []string        `json:"serialNos"`
+	Remark      string          `json:"remark"`
+}
+
+type SaveOtherOutReq struct {
+	BillDate      time.Time         `json:"billDate"`
+	WarehouseID   uuid.UUID         `json:"warehouseId" binding:"required"`
+	ReasonCode    string            `json:"reasonCode"`
+	DeptID        *uuid.UUID        `json:"deptId"`
+	HandlerID     *uuid.UUID        `json:"handlerId"`
+	DocStatus     string            `json:"docStatus"`
+	SourceChannel string            `json:"sourceChannel"`
+	Remark        string            `json:"remark"`
+	Items         []OtherOutItemReq `json:"items" binding:"required,min=1"`
+}
+
+type OtherOutDetailResp struct {
+	model.InvOtherOut
+	WhName string                  `json:"whName,omitempty"`
+	Items  []model.InvOtherOutItem `json:"items"`
+}
+
+// ============================================================================
+// 1. 其他入库单 Service
+// ============================================================================
+
+func (s *Service) ListOtherIns(ctx context.Context, q DocListQuery) ([]model.InvOtherIn, int64, error) {
+	page, pageSize := NormalizePage(q.Page, q.PageSize)
+	db := pgdb.DB(ctx).Model(&model.InvOtherIn{})
+	if s.mdm != nil {
+		var err error
+		db, err = s.mdm.ApplyWarehouseScope(ctx, db, "warehouse_id")
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	if q.WarehouseID != nil {
+		db = db.Where("warehouse_id = ?", *q.WarehouseID)
+	}
+	if q.BillNo != "" {
+		db = db.Where("bill_no ILIKE ?", "%"+q.BillNo+"%")
+	}
+	if q.DocStatus != "" {
+		db = db.Where("doc_status = ?", q.DocStatus)
+	}
+	if q.DateFrom != nil {
+		db = db.Where("bill_date >= ?", *q.DateFrom)
+	}
+	if q.DateTo != nil {
+		db = db.Where("bill_date <= ?", *q.DateTo)
+	}
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, httpx.Internal("统计其他入库单失败", err)
+	}
+	var rows []model.InvOtherIn
+	if err := db.Order("bill_date DESC, created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
+		return nil, 0, httpx.Internal("查询其他入库单失败", err)
+	}
+	mask.Apply(ctx, &rows)
+	return rows, total, nil
+}
+
+func (s *Service) GetOtherIn(ctx context.Context, id uuid.UUID) (*OtherInDetailResp, error) {
+	var doc model.InvOtherIn
+	if err := pgdb.DB(ctx).Where("id = ?", id).First(&doc).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, httpx.NotFound("其他入库单不存在")
+		}
+		return nil, httpx.Internal("查询其他入库单失败", err)
+	}
+	if err := s.checkWarehousePerm(ctx, doc.WarehouseID); err != nil {
+		return nil, err
+	}
+	var items []model.InvOtherInItem
+	if err := pgdb.DB(ctx).Where("other_in_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
+		return nil, httpx.Internal("查询其他入库明细失败", err)
+	}
+	resp := &OtherInDetailResp{InvOtherIn: doc, Items: items}
+	if s.mdm != nil {
+		if wh, err := s.mdm.GetWarehouse(ctx, doc.WarehouseID); err == nil && wh != nil {
+			resp.WhName = wh.WhName
+		}
+	}
+	mask.Apply(ctx, resp)
+	return resp, nil
+}
+
+func (s *Service) CreateOtherIn(ctx context.Context, req SaveOtherInReq) (*OtherInDetailResp, error) {
+	if err := s.checkWarehousePerm(ctx, req.WarehouseID); err != nil {
+		return nil, err
+	}
+	if len(req.Items) == 0 {
+		return nil, httpx.BadRequest("其他入库单明细不能为空")
+	}
+	billDate := req.BillDate
+	if billDate.IsZero() {
+		billDate = time.Now()
+	}
+	billNo, err := s.nextBillNo(ctx, billtype.InvOtherIn, "OIN")
+	if err != nil {
+		return nil, err
+	}
+	uid := currentUserID(ctx)
+	now := time.Now()
+	docID := pgdb.NewID()
+
+	totalQty := decimal.Zero
+	totalAmt := decimal.Zero
+	items := make([]model.InvOtherInItem, 0, len(req.Items))
+	for i, it := range req.Items {
+		if it.Qty.LessThanOrEqual(decimal.Zero) {
+			return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行数量必须大于 0", i+1))
+		}
+		uc, amt := calcLineCostAndAmount(it.Qty, it.UnitCost, it.Amount)
+		totalQty = totalQty.Add(it.Qty)
+		totalAmt = totalAmt.Add(amt)
+		items = append(items, model.InvOtherInItem{
+			ID:          pgdb.NewID(),
+			OtherInID:   docID,
+			LineNo:      i + 1,
+			ItemID:      it.ItemID,
+			LocationID:  it.LocationID,
+			BatchNo:     strings.TrimSpace(it.BatchNo),
+			ProdDate:    it.ProdDate,
+			ExpiryDate:  it.ExpiryDate,
+			StockStatus: NormalizeStockStatus(it.StockStatus),
+			Qty:         it.Qty,
+			UnitCost:    uc,
+			Amount:      amt,
+			SerialNos:   model.StringList(it.SerialNos),
+			Remark:      strings.TrimSpace(it.Remark),
+		})
+	}
+
+	doc := model.InvOtherIn{
+		BaseModel: pgdb.BaseModel{
+			ID:        docID,
+			CreatedBy: uid,
+			UpdatedBy: uid,
+			CreatedAt: now,
+			UpdatedAt: now,
+		},
+		BillNo:        billNo,
+		BillDate:      billDate,
+		WarehouseID:   req.WarehouseID,
+		ReasonCode:    strings.TrimSpace(req.ReasonCode),
+		DeptID:        req.DeptID,
+		HandlerID:     req.HandlerID,
+		DocStatus:     normalizeDocStatus(req.DocStatus),
+		PostSeq:       0,
+		TotalQty:      totalQty,
+		TotalAmount:   money.RoundAmount(totalAmt),
+		SourceChannel: normalizeSourceChannel(req.SourceChannel),
+		Remark:        strings.TrimSpace(req.Remark),
+		Version:       1,
+	}
+
+	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		if err := db.Create(&doc).Error; err != nil {
+			return httpx.Internal("创建其他入库单失败", err)
+		}
+		if err := db.Create(&items).Error; err != nil {
+			return httpx.Internal("创建其他入库明细失败", err)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	s.logDocAction(ctx, billtype.InvOtherIn, doc.ID, doc.BillNo, docstate.ActionSave, "", doc.DocStatus, "")
+	return s.GetOtherIn(ctx, doc.ID)
+}
+
+func (s *Service) UpdateOtherIn(ctx context.Context, id uuid.UUID, req SaveOtherInReq) (*OtherInDetailResp, error) {
+	if err := s.checkWarehousePerm(ctx, req.WarehouseID); err != nil {
+		return nil, err
+	}
+	if len(req.Items) == 0 {
+		return nil, httpx.BadRequest("其他入库单明细不能为空")
+	}
+	uid := currentUserID(ctx)
+	now := time.Now()
+
+	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var doc model.InvOtherIn
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&doc).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("其他入库单不存在")
+			}
+			return httpx.Internal("查询其他入库单失败", err)
+		}
+		if !docstate.CanEdit(doc.DocStatus) {
+			return httpx.Conflict("当前单据状态不允许修改")
+		}
+		billDate := req.BillDate
+		if billDate.IsZero() {
+			billDate = doc.BillDate
+		}
+		totalQty := decimal.Zero
+		totalAmt := decimal.Zero
+		items := make([]model.InvOtherInItem, 0, len(req.Items))
+		for i, it := range req.Items {
+			if it.Qty.LessThanOrEqual(decimal.Zero) {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行数量必须大于 0", i+1))
+			}
+			uc, amt := calcLineCostAndAmount(it.Qty, it.UnitCost, it.Amount)
+			totalQty = totalQty.Add(it.Qty)
+			totalAmt = totalAmt.Add(amt)
+			items = append(items, model.InvOtherInItem{
+				ID:          pgdb.NewID(),
+				OtherInID:   id,
+				LineNo:      i + 1,
+				ItemID:      it.ItemID,
+				LocationID:  it.LocationID,
+				BatchNo:     strings.TrimSpace(it.BatchNo),
+				ProdDate:    it.ProdDate,
+				ExpiryDate:  it.ExpiryDate,
+				StockStatus: NormalizeStockStatus(it.StockStatus),
+				Qty:         it.Qty,
+				UnitCost:    uc,
+				Amount:      amt,
+				SerialNos:   model.StringList(it.SerialNos),
+				Remark:      strings.TrimSpace(it.Remark),
+			})
+		}
+		if err := db.Where("other_in_id = ?", id).Delete(&model.InvOtherInItem{}).Error; err != nil {
+			return httpx.Internal("清理其他入库明细失败", err)
+		}
+		if err := db.Create(&items).Error; err != nil {
+			return httpx.Internal("更新其他入库明细失败", err)
+		}
+		nextStatus := doc.DocStatus
+		if strings.TrimSpace(req.DocStatus) != "" {
+			nextStatus = normalizeDocStatus(req.DocStatus)
+		}
+		return db.Model(&doc).Updates(map[string]any{
+			"bill_date":    billDate,
+			"warehouse_id": req.WarehouseID,
+			"reason_code":  strings.TrimSpace(req.ReasonCode),
+			"dept_id":      req.DeptID,
+			"handler_id":   req.HandlerID,
+			"doc_status":   nextStatus,
+			"total_qty":    totalQty,
+			"total_amount": money.RoundAmount(totalAmt),
+			"remark":       strings.TrimSpace(req.Remark),
+			"version":      gorm.Expr("version + 1"),
+			"updated_by":   uid,
+			"updated_at":   now,
+		}).Error
+	}); err != nil {
+		return nil, err
+	}
+	return s.GetOtherIn(ctx, id)
+}
+
+func (s *Service) DeleteOtherIn(ctx context.Context, id uuid.UUID) error {
+	return s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var doc model.InvOtherIn
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&doc).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("其他入库单不存在")
+			}
+			return httpx.Internal("查询其他入库单失败", err)
+		}
+		if err := s.checkWarehousePerm(txCtx, doc.WarehouseID); err != nil {
+			return err
+		}
+		if !docstate.CanDelete(doc.DocStatus) {
+			return httpx.Conflict("当前单据状态不允许删除")
+		}
+		return db.Delete(&doc).Error
+	})
+}
+
+func (s *Service) AuditOtherIn(ctx context.Context, id uuid.UUID) (*OtherInDetailResp, error) {
+	uid := currentUserID(ctx)
+	now := time.Now()
+	var billNo, fromSt string
+
+	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var doc model.InvOtherIn
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&doc).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("其他入库单不存在")
+			}
+			return httpx.Internal("查询其他入库单失败", err)
+		}
+		if doc.DocStatus != docstate.Draft && doc.DocStatus != docstate.Pending {
+			return httpx.Conflict("只有草稿或待审状态的其他入库单允许审核")
+		}
+		var items []model.InvOtherInItem
+		if err := db.Where("other_in_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
+			return httpx.Internal("查询其他入库明细失败", err)
+		}
+		if len(items) == 0 {
+			return httpx.BadRequest("其他入库单明细不能为空")
+		}
+		nextSeq := doc.PostSeq + 1
+		lines := make([]invapi.PostLine, 0, len(items))
+		for _, it := range items {
+			lines = append(lines, invapi.PostLine{
+				BillLineID:  it.ID,
+				Direction:   invapi.DirectionIn,
+				WarehouseID: doc.WarehouseID,
+				LocationID:  it.LocationID,
+				ItemID:      it.ItemID,
+				BatchNo:     it.BatchNo,
+				ProdDate:    it.ProdDate,
+				ExpiryDate:  it.ExpiryDate,
+				StockStatus: it.StockStatus,
+				Qty:         it.Qty,
+				UnitCost:    it.UnitCost,
+				Amount:      it.Amount,
+				SerialNos:   []string(it.SerialNos),
+				Remark:      it.Remark,
+			})
+		}
+		if _, err := s.Post(txCtx, invapi.PostCmd{
+			BillType: billtype.InvOtherIn,
+			BillID:   doc.ID,
+			BillNo:   doc.BillNo,
+			BillDate: doc.BillDate,
+			PostSeq:  nextSeq,
+			Lines:    lines,
+		}); err != nil {
+			return err
+		}
+		billNo = doc.BillNo
+		fromSt = doc.DocStatus
+		return db.Model(&doc).Updates(map[string]any{
+			"doc_status":  docstate.Approved,
+			"post_seq":    nextSeq,
+			"approved_by": uid,
+			"approved_at": now,
+			"version":     gorm.Expr("version + 1"),
+			"updated_by":  uid,
+			"updated_at":  now,
+		}).Error
+	}); err != nil {
+		return nil, err
+	}
+	s.logDocAction(ctx, billtype.InvOtherIn, id, billNo, docstate.ActionAudit, fromSt, docstate.Approved, "")
+	return s.GetOtherIn(ctx, id)
+}
+
+func (s *Service) UnauditOtherIn(ctx context.Context, id uuid.UUID) (*OtherInDetailResp, error) {
+	uid := currentUserID(ctx)
+	now := time.Now()
+	var billNo string
+
+	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var doc model.InvOtherIn
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&doc).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("其他入库单不存在")
+			}
+			return httpx.Internal("查询其他入库单失败", err)
+		}
+		if doc.DocStatus != docstate.Approved {
+			return httpx.Conflict("只有已审核的其他入库单允许反审核")
+		}
+		if _, err := s.Reverse(txCtx, billtype.InvOtherIn, doc.ID, doc.PostSeq); err != nil {
+			return err
+		}
+		billNo = doc.BillNo
+		return db.Model(&doc).Updates(map[string]any{
+			"doc_status":  docstate.Draft,
+			"approved_by": nil,
+			"approved_at": nil,
+			"version":     gorm.Expr("version + 1"),
+			"updated_by":  uid,
+			"updated_at":  now,
+		}).Error
+	}); err != nil {
+		return nil, err
+	}
+	s.logDocAction(ctx, billtype.InvOtherIn, id, billNo, docstate.ActionUnaudit, docstate.Approved, docstate.Draft, "")
+	return s.GetOtherIn(ctx, id)
+}
+
+// ============================================================================
+// 2. 其他出库单 Service
+// ============================================================================
+
+func (s *Service) ListOtherOuts(ctx context.Context, q DocListQuery) ([]model.InvOtherOut, int64, error) {
+	page, pageSize := NormalizePage(q.Page, q.PageSize)
+	db := pgdb.DB(ctx).Model(&model.InvOtherOut{})
+	if s.mdm != nil {
+		var err error
+		db, err = s.mdm.ApplyWarehouseScope(ctx, db, "warehouse_id")
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	if q.WarehouseID != nil {
+		db = db.Where("warehouse_id = ?", *q.WarehouseID)
+	}
+	if q.BillNo != "" {
+		db = db.Where("bill_no ILIKE ?", "%"+q.BillNo+"%")
+	}
+	if q.DocStatus != "" {
+		db = db.Where("doc_status = ?", q.DocStatus)
+	}
+	if q.DateFrom != nil {
+		db = db.Where("bill_date >= ?", *q.DateFrom)
+	}
+	if q.DateTo != nil {
+		db = db.Where("bill_date <= ?", *q.DateTo)
+	}
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, httpx.Internal("统计其他出库单失败", err)
+	}
+	var rows []model.InvOtherOut
+	if err := db.Order("bill_date DESC, created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
+		return nil, 0, httpx.Internal("查询其他出库单失败", err)
+	}
+	mask.Apply(ctx, &rows)
+	return rows, total, nil
+}
+
+func (s *Service) GetOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutDetailResp, error) {
+	var doc model.InvOtherOut
+	if err := pgdb.DB(ctx).Where("id = ?", id).First(&doc).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, httpx.NotFound("其他出库单不存在")
+		}
+		return nil, httpx.Internal("查询其他出库单失败", err)
+	}
+	if err := s.checkWarehousePerm(ctx, doc.WarehouseID); err != nil {
+		return nil, err
+	}
+	var items []model.InvOtherOutItem
+	if err := pgdb.DB(ctx).Where("other_out_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
+		return nil, httpx.Internal("查询其他出库明细失败", err)
+	}
+	resp := &OtherOutDetailResp{InvOtherOut: doc, Items: items}
+	if s.mdm != nil {
+		if wh, err := s.mdm.GetWarehouse(ctx, doc.WarehouseID); err == nil && wh != nil {
+			resp.WhName = wh.WhName
+		}
+	}
+	mask.Apply(ctx, resp)
+	return resp, nil
+}
+
+func (s *Service) CreateOtherOut(ctx context.Context, req SaveOtherOutReq) (*OtherOutDetailResp, error) {
+	if err := s.checkWarehousePerm(ctx, req.WarehouseID); err != nil {
+		return nil, err
+	}
+	if len(req.Items) == 0 {
+		return nil, httpx.BadRequest("其他出库单明细不能为空")
+	}
+	billDate := req.BillDate
+	if billDate.IsZero() {
+		billDate = time.Now()
+	}
+	billNo, err := s.nextBillNo(ctx, billtype.InvOtherOut, "OOT")
+	if err != nil {
+		return nil, err
+	}
+	uid := currentUserID(ctx)
+	now := time.Now()
+	docID := pgdb.NewID()
+
+	totalQty := decimal.Zero
+	items := make([]model.InvOtherOutItem, 0, len(req.Items))
+	for i, it := range req.Items {
+		if it.Qty.LessThanOrEqual(decimal.Zero) {
+			return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行数量必须大于 0", i+1))
+		}
+		totalQty = totalQty.Add(it.Qty)
+		items = append(items, model.InvOtherOutItem{
+			ID:          pgdb.NewID(),
+			OtherOutID:  docID,
+			LineNo:      i + 1,
+			ItemID:      it.ItemID,
+			LocationID:  it.LocationID,
+			BatchID:     it.BatchID,
+			BatchNo:     strings.TrimSpace(it.BatchNo),
+			StockStatus: NormalizeStockStatus(it.StockStatus),
+			Qty:         it.Qty,
+			UnitCost:    decimal.Zero,
+			Amount:      decimal.Zero,
+			SerialNos:   model.StringList(it.SerialNos),
+			Remark:      strings.TrimSpace(it.Remark),
+		})
+	}
+
+	doc := model.InvOtherOut{
+		BaseModel: pgdb.BaseModel{
+			ID:        docID,
+			CreatedBy: uid,
+			UpdatedBy: uid,
+			CreatedAt: now,
+			UpdatedAt: now,
+		},
+		BillNo:        billNo,
+		BillDate:      billDate,
+		WarehouseID:   req.WarehouseID,
+		ReasonCode:    strings.TrimSpace(req.ReasonCode),
+		DeptID:        req.DeptID,
+		HandlerID:     req.HandlerID,
+		DocStatus:     normalizeDocStatus(req.DocStatus),
+		PostSeq:       0,
+		TotalQty:      totalQty,
+		TotalAmount:   decimal.Zero,
+		SourceChannel: normalizeSourceChannel(req.SourceChannel),
+		Remark:        strings.TrimSpace(req.Remark),
+		Version:       1,
+	}
+
+	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		if err := db.Create(&doc).Error; err != nil {
+			return httpx.Internal("创建其他出库单失败", err)
+		}
+		if err := db.Create(&items).Error; err != nil {
+			return httpx.Internal("创建其他出库明细失败", err)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	s.logDocAction(ctx, billtype.InvOtherOut, doc.ID, doc.BillNo, docstate.ActionSave, "", doc.DocStatus, "")
+	return s.GetOtherOut(ctx, doc.ID)
+}
+
+func (s *Service) UpdateOtherOut(ctx context.Context, id uuid.UUID, req SaveOtherOutReq) (*OtherOutDetailResp, error) {
+	if err := s.checkWarehousePerm(ctx, req.WarehouseID); err != nil {
+		return nil, err
+	}
+	if len(req.Items) == 0 {
+		return nil, httpx.BadRequest("其他出库单明细不能为空")
+	}
+	uid := currentUserID(ctx)
+	now := time.Now()
+
+	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var doc model.InvOtherOut
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&doc).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("其他出库单不存在")
+			}
+			return httpx.Internal("查询其他出库单失败", err)
+		}
+		if !docstate.CanEdit(doc.DocStatus) {
+			return httpx.Conflict("当前单据状态不允许修改")
+		}
+		billDate := req.BillDate
+		if billDate.IsZero() {
+			billDate = doc.BillDate
+		}
+		totalQty := decimal.Zero
+		items := make([]model.InvOtherOutItem, 0, len(req.Items))
+		for i, it := range req.Items {
+			if it.Qty.LessThanOrEqual(decimal.Zero) {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行数量必须大于 0", i+1))
+			}
+			totalQty = totalQty.Add(it.Qty)
+			items = append(items, model.InvOtherOutItem{
+				ID:          pgdb.NewID(),
+				OtherOutID:  id,
+				LineNo:      i + 1,
+				ItemID:      it.ItemID,
+				LocationID:  it.LocationID,
+				BatchID:     it.BatchID,
+				BatchNo:     strings.TrimSpace(it.BatchNo),
+				StockStatus: NormalizeStockStatus(it.StockStatus),
+				Qty:         it.Qty,
+				UnitCost:    decimal.Zero,
+				Amount:      decimal.Zero,
+				SerialNos:   model.StringList(it.SerialNos),
+				Remark:      strings.TrimSpace(it.Remark),
+			})
+		}
+		if err := db.Where("other_out_id = ?", id).Delete(&model.InvOtherOutItem{}).Error; err != nil {
+			return httpx.Internal("清理其他出库明细失败", err)
+		}
+		if err := db.Create(&items).Error; err != nil {
+			return httpx.Internal("更新其他出库明细失败", err)
+		}
+		nextStatus := doc.DocStatus
+		if strings.TrimSpace(req.DocStatus) != "" {
+			nextStatus = normalizeDocStatus(req.DocStatus)
+		}
+		return db.Model(&doc).Updates(map[string]any{
+			"bill_date":    billDate,
+			"warehouse_id": req.WarehouseID,
+			"reason_code":  strings.TrimSpace(req.ReasonCode),
+			"dept_id":      req.DeptID,
+			"handler_id":   req.HandlerID,
+			"doc_status":   nextStatus,
+			"total_qty":    totalQty,
+			"remark":       strings.TrimSpace(req.Remark),
+			"version":      gorm.Expr("version + 1"),
+			"updated_by":   uid,
+			"updated_at":   now,
+		}).Error
+	}); err != nil {
+		return nil, err
+	}
+	return s.GetOtherOut(ctx, id)
+}
+
+func (s *Service) DeleteOtherOut(ctx context.Context, id uuid.UUID) error {
+	return s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var doc model.InvOtherOut
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&doc).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("其他出库单不存在")
+			}
+			return httpx.Internal("查询其他出库单失败", err)
+		}
+		if err := s.checkWarehousePerm(txCtx, doc.WarehouseID); err != nil {
+			return err
+		}
+		if !docstate.CanDelete(doc.DocStatus) {
+			return httpx.Conflict("当前单据状态不允许删除")
+		}
+		return db.Delete(&doc).Error
+	})
+}
+
+func (s *Service) AuditOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutDetailResp, error) {
+	uid := currentUserID(ctx)
+	now := time.Now()
+	var billNo, fromSt string
+
+	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var doc model.InvOtherOut
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&doc).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("其他出库单不存在")
+			}
+			return httpx.Internal("查询其他出库单失败", err)
+		}
+		if doc.DocStatus != docstate.Draft && doc.DocStatus != docstate.Pending {
+			return httpx.Conflict("只有草稿或待审状态的其他出库单允许审核")
+		}
+		var items []model.InvOtherOutItem
+		if err := db.Where("other_out_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
+			return httpx.Internal("查询其他出库明细失败", err)
+		}
+		if len(items) == 0 {
+			return httpx.BadRequest("其他出库单明细不能为空")
+		}
+		nextSeq := doc.PostSeq + 1
+		lines := make([]invapi.PostLine, 0, len(items))
+		for _, it := range items {
+			lines = append(lines, invapi.PostLine{
+				BillLineID:  it.ID,
+				Direction:   invapi.DirectionOut,
+				WarehouseID: doc.WarehouseID,
+				LocationID:  it.LocationID,
+				ItemID:      it.ItemID,
+				BatchID:     it.BatchID,
+				BatchNo:     it.BatchNo,
+				StockStatus: it.StockStatus,
+				Qty:         it.Qty,
+				SerialNos:   []string(it.SerialNos),
+				Remark:      it.Remark,
+			})
+		}
+		ledgers, err := s.Post(txCtx, invapi.PostCmd{
+			BillType: billtype.InvOtherOut,
+			BillID:   doc.ID,
+			BillNo:   doc.BillNo,
+			BillDate: doc.BillDate,
+			PostSeq:  nextSeq,
+			Lines:    lines,
+		})
+		if err != nil {
+			return err
+		}
+		// 回填移动加权出库成本
+		totalAmt := decimal.Zero
+		for _, l := range ledgers {
+			totalAmt = totalAmt.Add(l.Amount)
+			if err := db.Model(&model.InvOtherOutItem{}).Where("id = ?", l.BillLineID).Updates(map[string]any{
+				"unit_cost": l.UnitCost,
+				"amount":    l.Amount,
+				"batch_id":  l.BatchID,
+			}).Error; err != nil {
+				return httpx.Internal("回填出库明细成本失败", err)
+			}
+		}
+		billNo = doc.BillNo
+		fromSt = doc.DocStatus
+		return db.Model(&doc).Updates(map[string]any{
+			"doc_status":   docstate.Approved,
+			"post_seq":     nextSeq,
+			"total_amount": money.RoundAmount(totalAmt),
+			"approved_by":  uid,
+			"approved_at":  now,
+			"version":      gorm.Expr("version + 1"),
+			"updated_by":   uid,
+			"updated_at":   now,
+		}).Error
+	}); err != nil {
+		return nil, err
+	}
+	s.logDocAction(ctx, billtype.InvOtherOut, id, billNo, docstate.ActionAudit, fromSt, docstate.Approved, "")
+	return s.GetOtherOut(ctx, id)
+}
+
+func (s *Service) UnauditOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutDetailResp, error) {
+	uid := currentUserID(ctx)
+	now := time.Now()
+	var billNo string
+
+	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var doc model.InvOtherOut
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&doc).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("其他出库单不存在")
+			}
+			return httpx.Internal("查询其他出库单失败", err)
+		}
+		if doc.DocStatus != docstate.Approved {
+			return httpx.Conflict("只有已审核的其他出库单允许反审核")
+		}
+		if _, err := s.Reverse(txCtx, billtype.InvOtherOut, doc.ID, doc.PostSeq); err != nil {
+			return err
+		}
+		billNo = doc.BillNo
+		return db.Model(&doc).Updates(map[string]any{
+			"doc_status":  docstate.Draft,
+			"approved_by": nil,
+			"approved_at": nil,
+			"version":     gorm.Expr("version + 1"),
+			"updated_by":  uid,
+			"updated_at":  now,
+		}).Error
+	}); err != nil {
+		return nil, err
+	}
+	s.logDocAction(ctx, billtype.InvOtherOut, id, billNo, docstate.ActionUnaudit, docstate.Approved, docstate.Draft, "")
+	return s.GetOtherOut(ctx, id)
+}

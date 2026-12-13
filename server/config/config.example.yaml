@@ -1,51 +1,37 @@
 server:
   addr: ":8080"
-  mode: "debug"
+  mode: debug              # debug | release
 
-platform_db:
-  host: "127.0.0.1"
-  port: 5432
-  db_name: "postgres"
-  schema: "erp"
-  user: "postgres"
-  password: "postgres"
-  ssl_mode: "disable"
-  time_zone: "UTC"
-  max_open_conns: 20
-  max_idle_conns: 5
+deploy: single             # single | cluster（cluster 必须配置 redis.addr）
 
-# 本地开发可与 platform_db 同库同模式；生产可配置独立共享库
-shared_db:
-  host: "127.0.0.1"
-  port: 5432
-  db_name: "postgres"
-  schema: "erp"
-  user: "postgres"
-  password: "postgres"
-  ssl_mode: "disable"
-  time_zone: "UTC"
-  max_open_conns: 30
-  max_idle_conns: 10
+database:
+  dsn: "postgres://postgres:postgres@127.0.0.1:5432/base_admin?sslmode=disable&search_path=myschema"
+  maxOpenConns: 50
+  maxIdleConns: 10
+  logSQL: false
+  # 静态扩展数据源（可选，不配即单库）
+  # extras:
+  #   replica:
+  #     dsn: "postgres://readonly:readonly@127.0.0.1:5432/base_admin?sslmode=disable"
+  #     maxOpenConns: 30
+  #     readOnly: true       # 只读保护（数据库会话层 + GORM 回调双重拦截写操作）
+  #     rls: false           # 是否启用租户 RLS（默认 false，避免误伤外部库）
 
-redis:
-  addr: "" # 填 "127.0.0.1:6379" 启用 Redis；留空自动降级为 PG 兜底
+redis:                     # 留空则使用进程内内存实现（仅限 single 部署）
+  addr: ""
   password: ""
   db: 0
-  key_prefix: "erp"
 
-jwt:
-  secret: "change-me-to-a-strong-32-char-secret-key"
-  issuer: "erp-server"
-  expire_minutes: 120
-  refresh_window: 30
+auth:
+  secret: "change-me-in-production-via-BA_AUTH_SECRET"
+  accessTTL: 30m
+  refreshTTL: 168h
+  issuer: "base-admin"
 
-tenant:
-  mode: "hybrid" # disabled / shared / hybrid
-  crypto_key: "0123456789abcdef0123456789abcdef"
-  pool_idle_min: 30
-  max_dedicated_db: 64
+i18n:
+  defaultLocale: zh-CN
+  supportedLocales: [zh-CN, en-US]   # 仅需中文时改为 [zh-CN]，前端自动隐藏语言切换器
 
 log:
-  level: "info"
-  console: true
-  filename: ""
+  level: info              # debug | info | warn | error
+  dir: ""                  # 留空只输出 stdout；填目录则同时写滚动文件

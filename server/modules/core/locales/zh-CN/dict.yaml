@@ -1,0 +1,4 @@
+type_required: 字典名称和编码不能为空
+type_invalid: 字典类型参数无效
+data_required: 字典编码和标签不能为空
+data_invalid: 字典项参数无效

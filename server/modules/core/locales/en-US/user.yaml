@@ -1,0 +1,7 @@
+invalid_params: Invalid user parameters
+username_required: Username is required
+cannot_delete_self: Cannot delete the currently signed-in account
+cannot_delete_admin: Cannot delete built-in super admin account
+cannot_modify_admin: Not allowed to modify built-in super admin account
+cannot_assign_admin: Only super admin can assign built-in admin role
+forbidden_scope: Access denied to target user

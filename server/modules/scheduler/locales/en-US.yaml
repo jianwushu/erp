@@ -1,0 +1,7 @@
+invalid_request: Invalid request payload
+invalid_cron: Invalid cron expression, expected standard 5-field format
+invalid_status: Invalid job status, must be enabled (1) or disabled (0)
+name_required: Job name is required
+job_not_found: Scheduled job not found
+handler_not_registered: Job handler is not registered in this service instance
+conflict: Record not found or modified by another user, please refresh

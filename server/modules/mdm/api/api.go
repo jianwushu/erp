@@ -1,0 +1,308 @@
+package api
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+)
+
+// 伙伴类型常量（mdm_partner_contact / mdm_partner_address / GetPartner 共用）。
+const (
+	PartnerTypeSupplier = "supplier"
+	PartnerTypeCustomer = "customer"
+)
+
+// 伙伴状态常量。
+const (
+	PartnerStatusPotential = "potential"
+	PartnerStatusActive    = "active"
+	PartnerStatusFrozen    = "frozen"
+	PartnerStatusBlacklist = "blacklist"
+)
+
+// 仓库类型常量（对齐 docs/91 §5）。
+const (
+	WhTypeNormal  = "normal"
+	WhTypeDefect  = "defect"
+	WhTypeTransit = "transit"
+	WhTypeVirtual = "virtual"
+)
+
+// 物料追踪方式常量（对齐 docs/91 §5）。
+const (
+	TrackModeNone   = "none"
+	TrackModeBatch  = "batch"
+	TrackModeSerial = "serial"
+)
+
+// 物料属性常量（对齐 docs/91 §5）。
+const (
+	ItemTypeRaw      = "raw"
+	ItemTypeSemi     = "semi"
+	ItemTypeFinished = "finished"
+	ItemTypeGoods    = "goods"
+	ItemTypeService  = "service"
+)
+
+// 补货方式常量（对齐 docs/91 §5）。
+const (
+	SupplyTypeBuy       = "buy"
+	SupplyTypeMake      = "make"
+	SupplyTypeOutsource = "outsource"
+)
+
+// ItemInfo 物料主档只读摘要（跨模块共享）。
+type ItemInfo struct {
+	ID                uuid.UUID       `json:"id"`
+	ItemCode          string          `json:"itemCode"`
+	ItemName          string          `json:"itemName"`
+	Spec              string          `json:"spec"`
+	Model             string          `json:"model"`
+	Barcode           string          `json:"barcode"`
+	CategoryID        *uuid.UUID      `json:"categoryId,omitempty"`
+	ItemType          string          `json:"itemType"`
+	SupplyType        string          `json:"supplyType"`
+	BaseUnitID        uuid.UUID       `json:"baseUnitId"`
+	BaseUnitCode      string          `json:"baseUnitCode"`
+	BaseUnitName      string          `json:"baseUnitName"`
+	BaseUnitPrecision int16           `json:"baseUnitPrecision"`
+	TrackMode         string          `json:"trackMode"`
+	EnableExpiry      bool            `json:"enableExpiry"`
+	ShelfLifeDays     int             `json:"shelfLifeDays"`
+	SafetyStock       decimal.Decimal `json:"safetyStock"`
+	ReorderPoint      decimal.Decimal `json:"reorderPoint"`
+	MinStock          decimal.Decimal `json:"minStock"`
+	MaxStock          decimal.Decimal `json:"maxStock"`
+	LeadTimeDays      int             `json:"leadTimeDays"`
+	PlanStrategy      string          `json:"planStrategy"`
+	LotRule           string          `json:"lotRule"`
+	MinOrderQty       decimal.Decimal `json:"minOrderQty"`
+	LotMultiple       decimal.Decimal `json:"lotMultiple"`
+	RefPurPrice       decimal.Decimal `json:"refPurPrice"`
+	RefSalPrice       decimal.Decimal `json:"refSalPrice"`
+	StdCost           decimal.Decimal `json:"stdCost"`
+	StdLaborCost      decimal.Decimal `json:"stdLaborCost"`
+	StdOverheadCost   decimal.Decimal `json:"stdOverheadCost"`
+	DefaultTaxRateID  *uuid.UUID      `json:"defaultTaxRateId,omitempty"`
+	DefaultWhID       *uuid.UUID      `json:"defaultWhId,omitempty"`
+	CoverFileID       *uuid.UUID      `json:"coverFileId,omitempty"`
+	Status            string          `json:"status"`
+}
+
+// PartnerInfo 供应商/客户只读摘要（跨模块共享）。
+type PartnerInfo struct {
+	PartnerType      string          `json:"partnerType"`
+	ID               uuid.UUID       `json:"id"`
+	Code             string          `json:"code"`
+	Name             string          `json:"name"`
+	ShortName        string          `json:"shortName"`
+	Grade            string          `json:"grade"`
+	CreditScore      decimal.Decimal `json:"creditScore"`
+	Status           string          `json:"status"`
+	DefaultTaxRateID *uuid.UUID      `json:"defaultTaxRateId,omitempty"`
+	CurrencyCode     string          `json:"currencyCode"`
+	PaymentTermID    *uuid.UUID      `json:"paymentTermId,omitempty"`
+	CreditLimit      decimal.Decimal `json:"creditLimit"`
+	CreditDays       int             `json:"creditDays"`
+	PriceLevel       string          `json:"priceLevel"`
+	OwnerID          *uuid.UUID      `json:"ownerId,omitempty"`
+	DeptID           *uuid.UUID      `json:"deptId,omitempty"`
+}
+
+// WarehouseInfo 仓库只读摘要。
+type WarehouseInfo struct {
+	ID             uuid.UUID  `json:"id"`
+	WhCode         string     `json:"whCode"`
+	WhName         string     `json:"whName"`
+	WhType         string     `json:"whType"`
+	ManagerID      *uuid.UUID `json:"managerId,omitempty"`
+	AllowNegative  bool       `json:"allowNegative"`
+	EnableLocation bool       `json:"enableLocation"`
+	IsMrpIncluded  bool       `json:"isMrpIncluded"`
+	Status         string     `json:"status"`
+}
+
+// LocationInfo 库位只读摘要。
+type LocationInfo struct {
+	ID          uuid.UUID `json:"id"`
+	WarehouseID uuid.UUID `json:"warehouseId"`
+	LocCode     string    `json:"locCode"`
+	LocName     string    `json:"locName"`
+	Zone        string    `json:"zone"`
+	Status      string    `json:"status"`
+}
+
+// TaxRateInfo 税率只读摘要。
+type TaxRateInfo struct {
+	ID        uuid.UUID       `json:"id"`
+	TaxCode   string          `json:"taxCode"`
+	TaxName   string          `json:"taxName"`
+	Rate      decimal.Decimal `json:"rate"`
+	IsDefault bool            `json:"isDefault"`
+}
+
+// CurrencyInfo 币种只读摘要。
+type CurrencyInfo struct {
+	ID           uuid.UUID       `json:"id"`
+	CurrencyCode string          `json:"currencyCode"`
+	CurrencyName string          `json:"currencyName"`
+	Symbol       string          `json:"symbol"`
+	ExchangeRate decimal.Decimal `json:"exchangeRate"`
+	IsBase       bool            `json:"isBase"`
+}
+
+// WarehouseScope 当前用户的仓库访问范围（L4 权限）。
+type WarehouseScope struct {
+	All          bool        `json:"all"`
+	WarehouseIDs []uuid.UUID `json:"warehouseIds"`
+}
+
+// BomExplodeOpts BOM 展开选项（WP-08 实现）。
+type BomExplodeOpts struct {
+	MultiLevel   bool // true=多层展平直至采购件/原材料，false=单层直接子件
+	MergeSame    bool // 多层展平时是否按 child_item_id 合并净需求
+	IncludeScrap bool // 是否包含损耗率（默认 true）
+}
+
+// BomExplodeLine BOM 展开结果行（WP-08 实现）。
+type BomExplodeLine struct {
+	Level         int             `json:"level"`
+	BomID         uuid.UUID       `json:"bomId"`
+	BomItemID     uuid.UUID       `json:"bomItemId"`
+	ParentItemID  uuid.UUID       `json:"parentItemId"`
+	ChildItemID   uuid.UUID       `json:"childItemId"`
+	ItemCode      string          `json:"itemCode"`
+	ItemName      string          `json:"itemName"`
+	Spec          string          `json:"spec"`
+	ItemType      string          `json:"itemType"`
+	SupplyType    string          `json:"supplyType"`
+	CoverFileID   *uuid.UUID      `json:"coverFileId,omitempty"`
+	UnitID        uuid.UUID       `json:"unitId"`
+	UnitName      string          `json:"unitName"`
+	Qty           decimal.Decimal `json:"qty"`
+	BaseQty       decimal.Decimal `json:"baseQty"`
+	ScrapRate     decimal.Decimal `json:"scrapRate"`
+	NetQty        decimal.Decimal `json:"netQty"`
+	RefCost       decimal.Decimal `json:"refCost"`
+	RefAmount     decimal.Decimal `json:"refAmount"`
+	PositionNo    string          `json:"positionNo"`
+	IsKey         bool            `json:"isKey"`
+	IssueWhID     *uuid.UUID      `json:"issueWhId,omitempty"`
+	ChildBomID    *uuid.UUID      `json:"childBomId,omitempty"`
+}
+
+// BomCompareHeader BOM 并排对比头部摘要（WP-08 实现）。
+type BomCompareHeader struct {
+	ID                uuid.UUID        `json:"id"`
+	BomCode           string           `json:"bomCode"`
+	BomName           string           `json:"bomName"`
+	BomType           string           `json:"bomType"`
+	Version           string           `json:"version"`
+	IsDefault         bool             `json:"isDefault"`
+	DocStatus         string           `json:"docStatus"`
+	BaseQty           decimal.Decimal  `json:"baseQty"`
+	CoverFileID       *uuid.UUID       `json:"coverFileId,omitempty"`
+	ItemCount         int              `json:"itemCount"`
+	EstCostExclTax    *decimal.Decimal `json:"estCostExclTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	EstCostInclTax    *decimal.Decimal `json:"estCostInclTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+}
+
+// BomCompareCell 矩阵对比单元格。
+type BomCompareCell struct {
+	BomID     uuid.UUID        `json:"bomId"`
+	Present   bool             `json:"present"`
+	Qty       *decimal.Decimal `json:"qty,omitempty"`
+	ScrapRate *decimal.Decimal `json:"scrapRate,omitempty"`
+	NetQty    *decimal.Decimal `json:"netQty,omitempty"`
+	EstCost   *decimal.Decimal `json:"estCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	DiffType  string           `json:"diffType"` // same / added / removed / changed
+}
+
+// BomCompareRow 矩阵对比行（按子件物料并集）。
+type BomCompareRow struct {
+	ChildItemID uuid.UUID        `json:"childItemId"`
+	ItemCode    string           `json:"itemCode"`
+	ItemName    string           `json:"itemName"`
+	Spec        string           `json:"spec"`
+	UnitName    string           `json:"unitName"`
+	CoverFileID *uuid.UUID       `json:"coverFileId,omitempty"`
+	HasDiff     bool             `json:"hasDiff"`
+	Cells       []BomCompareCell `json:"cells"`
+}
+
+// BomCompareResult 同一成品多 BOM 差异矩阵结果（WP-08 实现）。
+type BomCompareResult struct {
+	ParentItemID uuid.UUID          `json:"parentItemId"`
+	Headers      []BomCompareHeader `json:"headers"`
+	Rows         []BomCompareRow    `json:"rows"`
+}
+
+// BomSummary BOM 头部只读摘要（供 plan/mfg 跨模块调用）。
+type BomSummary struct {
+	ID           uuid.UUID       `json:"id"`
+	BomCode      string          `json:"bomCode"`
+	ParentItemID uuid.UUID       `json:"parentItemId"`
+	BomName      string          `json:"bomName"`
+	BomType      string          `json:"bomType"`
+	Version      string          `json:"version"`
+	IsDefault    bool            `json:"isDefault"`
+	BaseQty      decimal.Decimal `json:"baseQty"`
+	DocStatus    string          `json:"docStatus"`
+	CoverFileID  *uuid.UUID      `json:"coverFileId,omitempty"`
+}
+
+// BomSubstituteInfo BOM 子件替代料只读摘要（供 mfg 替代料补位调用）。
+type BomSubstituteInfo struct {
+	ID             uuid.UUID       `json:"id"`
+	BomID          uuid.UUID       `json:"bomId"`
+	BomItemID      uuid.UUID       `json:"bomItemId"`
+	SubItemID      uuid.UUID       `json:"subItemId"`
+	SubItemCode    string          `json:"subItemCode"`
+	SubItemName    string          `json:"subItemName"`
+	SubSpec        string          `json:"subSpec"`
+	SubUnitID      uuid.UUID       `json:"subUnitId"`
+	SubUnitName    string          `json:"subUnitName"`
+	ConversionRate decimal.Decimal `json:"conversionRate"`
+	Priority       int             `json:"priority"`
+	Remark         string          `json:"remark"`
+}
+
+// BomEdge BOM 父子物料边（供 plan MRP 低层码 LLC 计算）。
+type BomEdge struct {
+	BomID        uuid.UUID `json:"bomId"`
+	ParentItemID uuid.UUID `json:"parentItemId"`
+	ChildItemID  uuid.UUID `json:"childItemId"`
+}
+
+// Service mdm 对外服务接口（供 inv/pur/sal/plan/mfg/fin/mcp 跨模块调用）。
+type Service interface {
+	GetItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ItemInfo, error)
+	GetItemByCode(ctx context.Context, code string) (*ItemInfo, error)
+	GetPartner(ctx context.Context, partnerType string, id uuid.UUID) (*PartnerInfo, error)
+	UpdatePartnerScore(ctx context.Context, partnerType string, id uuid.UUID, creditScore decimal.Decimal, grade string) error
+	ListActivePartnerIDs(ctx context.Context, partnerType string) ([]uuid.UUID, error)
+	GetWarehouse(ctx context.Context, id uuid.UUID) (*WarehouseInfo, error)
+	GetWarehouses(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]WarehouseInfo, error)
+	ListMrpWarehouses(ctx context.Context) ([]WarehouseInfo, error)
+	GetLocation(ctx context.Context, id uuid.UUID) (*LocationInfo, error)
+	GetTaxRate(ctx context.Context, id uuid.UUID) (*TaxRateInfo, error)
+	GetCurrency(ctx context.Context, code string) (*CurrencyInfo, error)
+
+	// L4 仓库数据权限
+	UserWarehouses(ctx context.Context) (WarehouseScope, error)
+	AllowsWarehouse(ctx context.Context, warehouseID uuid.UUID) (bool, error)
+	ApplyWarehouseScope(ctx context.Context, db *gorm.DB, column string) (*gorm.DB, error)
+
+	// 多单位换算：将 (itemID, unitID, qty) 折算为基本单位数量
+	ConvertUom(ctx context.Context, itemID, unitID uuid.UUID, qty decimal.Decimal) (decimal.Decimal, error)
+
+	// BOM 能力（WP-08 实现 + WP-15/16 扩展只读查询）
+	GetBomSummary(ctx context.Context, bomID uuid.UUID) (*BomSummary, error)
+	GetDefaultBom(ctx context.Context, parentItemID uuid.UUID) (*BomSummary, error)
+	ListBomSubstitutes(ctx context.Context, bomItemIDs []uuid.UUID) (map[uuid.UUID][]BomSubstituteInfo, error)
+	ListActiveBomEdges(ctx context.Context) ([]BomEdge, error)
+	ExplodeBom(ctx context.Context, bomID uuid.UUID, planQty decimal.Decimal, opts BomExplodeOpts) ([]BomExplodeLine, error)
+	CompareBoms(ctx context.Context, bomIDs []uuid.UUID) (*BomCompareResult, error)
+}

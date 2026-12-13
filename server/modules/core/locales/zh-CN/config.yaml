@@ -1,0 +1,3 @@
+name_key_required: 参数名称和键名不能为空
+invalid_params: 参数无效
+builtin_undeletable: 系统内置参数不可删除

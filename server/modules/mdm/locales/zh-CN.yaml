@@ -1,0 +1,39 @@
+menu:
+  root: 基础资料
+  item: 物料档案
+  category: 物料分类
+  unit: 计量单位
+  supplier: 供应商管理
+  customer: 客户管理
+  warehouse: 仓库与库位
+  finance: 税率与币种
+  paymentTerm: 结算条件
+  whPerm: 仓库权限分配
+  bom: BOM 物料清单
+err:
+  categoryNotFound: 物料分类不存在
+  categoryParentSelf: 上级分类不能是自身
+  categoryParentDescendant: 上级分类不能是当前分类的子孙节点
+  categoryHasChildren: 该分类下存在子分类，禁止删除
+  categoryInUse: 该分类下存在关联物料，禁止删除
+  unitNotFound: 计量单位不存在
+  unitInUse: 该计量单位已被物料引用，禁止删除
+  taxRateNotFound: 税率档案不存在
+  currencyNotFound: 币种档案不存在
+  paymentTermNotFound: 结算条件不存在
+  itemNotFound: 物料档案不存在
+  uomNotConfigured: 物料未配置该辅助计量单位的换算关系
+  supplierNotFound: 供应商不存在
+  customerNotFound: 客户不存在
+  warehouseNotFound: 仓库不存在
+  warehouseHasLocations: 该仓库下存在库位，请先清理库位
+  locationNotFound: 库位不存在
+  invalidPartnerType: 无效的往来伙伴类型
+  invalidStatus: 无效的状态值
+  bomNotFound: BOM 不存在
+  bomCycleDetected: 检测到 BOM 循环引用，禁止保存
+  bomMaxDepthExceeded: BOM 展开层级超过最大限制
+  bomStatusNotEditable: 当前 BOM 状态不允许编辑
+  bomStatusNotDeletable: 当前 BOM 状态不允许删除
+  bomInvalidTransition: 无效的 BOM 状态流转
+  bomOnlyApprovedDefault: 仅已审核的 BOM 可设为默认 BOM

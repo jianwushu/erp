@@ -1,0 +1,7 @@
+name_required: 部门名称不能为空
+invalid_params: 部门参数无效
+parent_not_found: 上级部门不存在
+parent_self: 上级部门不能是自己
+parent_descendant: 不能将部门移动到自己的下级部门下
+has_children: 存在下级部门，请先删除下级部门
+has_users: 该部门下仍有用户，无法删除

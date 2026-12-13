@@ -2,40 +2,42 @@ package main
 
 import (
 	"flag"
-	"log"
+	"fmt"
+	"os"
 
-	"github.com/erp-base/appkit/boot"
-	"github.com/erp-base/appkit/config"
-	"github.com/erp-base/erp-server/internal/modules/scm"
-	"github.com/erp-base/erp-server/internal/modules/sys"
+	"base-admin/modules"
+	"base-admin/pkg/appkit/boot"
+	"base-admin/pkg/appkit/config"
 )
 
 func main() {
-	cfgPath := flag.String("config", "config/config.yaml", "path to yaml config file")
+	cfgPath := flag.String("config", "config/config.yaml", "配置文件路径")
+	checkOnly := flag.Bool("check", false, "仅执行启动只读自检（表/权限码/租户一致性）后退出")
 	flag.Parse()
 
-	cfg, err := config.Load[config.BaseConfig](*cfgPath, "ERP")
+	cfg, err := config.Load(*cfgPath)
 	if err != nil {
-		log.Fatalf("load config failed: %v", err)
+		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
+		os.Exit(1)
 	}
 
-	app, err := boot.NewApp(*cfg)
+	app, err := boot.New(cfg, modules.All())
 	if err != nil {
-		log.Fatalf("init appkit failed: %v", err)
+		fmt.Fprintf(os.Stderr, "初始化底座失败: %v\n", err)
+		os.Exit(1)
 	}
 
-	// 1. 装配平台与租户系统模块（并向底座注入租户解析器与 RBAC 范围加载器）
-	sysSvc := sys.NewService(app.Tx, app.JWT)
-	app.SetTenantMetaResolver(sysSvc)
-	app.SetScopeLoader(sysSvc)
-	sysMod := sys.NewModule(sysSvc, app.AuthzReg)
-
-	// 2. 装配供应链一体化模块（master / inventory / purchase / sales / production / report）
-	scmMod := scm.NewModule(app.Tx, app.CodeGen, app.Approval, app.EventBus, app.AuthzReg)
-
-	app.RegisterModules(sysMod, scmMod)
+	if *checkOnly {
+		if err := app.CheckOnly(); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println("启动自检全部通过")
+		return
+	}
 
 	if err := app.Run(); err != nil {
-		log.Fatalf("server exited with error: %v", err)
+		fmt.Fprintf(os.Stderr, "服务异常退出: %v\n", err)
+		os.Exit(1)
 	}
 }

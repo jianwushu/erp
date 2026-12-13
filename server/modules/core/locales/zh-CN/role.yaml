@@ -1,0 +1,3 @@
+invalid_params: 角色参数无效
+builtin_readonly: 内置超级管理员角色不可修改权限
+builtin_undeletable: 内置角色不可删除

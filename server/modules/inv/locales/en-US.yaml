@@ -1,0 +1,25 @@
+inv:
+  menu:
+    root: Inventory
+    stock: Stock On Hand
+    projection: Supply-Demand Projection
+    ledger: Stock Ledger
+    trace: Batch & Serial Trace
+    reserve: Stock Reserves
+    batch: Batches
+    serial: Serial Trace
+    init: Opening Stock
+    otherIn: Other Receipt
+    otherOut: Other Issue
+    transfer: Stock Transfer
+    count: Stocktaking
+    alert: Alert Center
+    summary: Stock Summary
+  err:
+    negativeStock: Insufficient stock and negative stock is disabled
+    insufficientStock: Insufficient available stock
+    stockFrozen: Stock dimension is frozen by stocktaking
+    warehouseForbidden: No permission for target warehouse
+    batchExpired: Batch has expired and cannot be issued
+    serialConflict: Serial number status conflict
+    pendingDocsExist: Pending inventory documents exist in period

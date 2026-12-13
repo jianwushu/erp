@@ -1,0 +1,16 @@
+credentials_required: 请输入用户名和密码
+invalid_captcha: 验证码错误或已过期
+account_locked: 连续失败次数过多，账号已锁定 %d 分钟
+invalid_credentials: 用户名或密码错误
+account_disabled: 账号已停用
+login_success: 登录成功
+refresh_required: 缺少 refreshToken
+refresh_invalid: 刷新令牌无效或已过期
+session_expired: 会话已失效，请重新登录
+session_kicked: 会话已失效或已被强退
+token_version_changed: 账号权限或密码已变更，请重新登录
+password_too_short: 密码长度不能少于 6 位
+old_password_wrong: 原密码不正确
+profile_invalid: 参数不完整
+password_required: 请输入原密码和新密码
+service_account_no_login: 服务账号禁止通过密码登录网页端

@@ -1,0 +1,21 @@
+bill:
+  menu:
+    root: Bills & Config
+    codeRule: Code Rules
+    convertRule: Convert Rules
+    bizFlow: Business Flows
+    param: Parameters
+    period: Accounting Periods
+    outbox: Outbox Events
+    reconcile: Daily Reconciliation
+    workspace: Workspace
+    dashboard: Supply Chain Cockpit
+    aiDrafts: AI Draft Inbox
+  err:
+    billTypeNotRegistered: Bill type is not registered
+    periodClosed: Accounting period is closed
+    invalidTransition: Current document status does not allow this action
+    mcpNotConfirmed: AI/MCP draft must be manually confirmed before submission
+    hasDownstream: Active downstream documents exist
+    overTolerance: Linked quantity exceeds source line tolerance
+    sourceLineClosed: Source document line is closed

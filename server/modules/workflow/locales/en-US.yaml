@@ -1,0 +1,49 @@
+conflict: Record not found or modified by another user, please refresh and retry
+nodes_required: At least one approval node is required
+duplicate_node_key: "Duplicate node key: %s"
+node_name_required: Node #%d name is required
+node_approvers_required: Node "%s" requires at least one approver or role
+invalid_approver_id: Node "%s" contains an invalid approver or department ID
+invalid_approver_type: Node "%s" has an invalid approver type
+invalid_approve_mode: Node "%s" has an invalid approval mode
+invalid_approve_percent: Node "%s" approval percent must be between 1 and 100
+invalid_empty_strategy: Node "%s" has an invalid empty-approver strategy
+invalid_condition: Node or edge "%s" has an incomplete condition or invalid operator
+node_approver_field_required: Node "%s" requires a form approver field name
+node_resolver_key_required: Node "%s" requires a custom resolver key
+graph_nodes_required: Workflow graph must contain start and end nodes
+graph_node_id_required: Graph node #%d ID is required
+invalid_node_type: Node "%s" has an invalid node type
+graph_start_invalid: Workflow graph must have exactly one start node with outgoing edges only
+graph_end_required: Workflow graph must have at least one end node
+graph_end_invalid: End node "%s" must have incoming edges and no outgoing edges
+duplicate_edge_id: "Duplicate edge ID: %s"
+invalid_edge_ref: Edge "%s" references a non-existent node
+graph_has_cycle: Workflow graph contains a cycle
+graph_gateway_edges_required: Gateway "%s" is missing required incoming or outgoing edges
+graph_unreachable_node: Node "%s" is unreachable from the start node
+graph_dead_end_node: Node "%s" cannot reach any end node
+no_matching_branch: Exclusive gateway "%s" matched no branch and has no default edge
+definition_not_found: Workflow definition not found or disabled
+definition_in_use: Cannot delete definition while pending instances exist
+instance_not_found: Workflow instance not found
+instance_forbidden: You do not have permission to view this workflow instance
+instance_finished: Workflow instance has already finished
+withdraw_forbidden: Only the initiator or an administrator can withdraw this instance
+withdraw_after_approve_forbidden: Cannot withdraw after an approval has already been recorded
+task_not_found: Approval task not found
+task_forbidden: This approval task is not assigned to you
+task_already_handled: This approval task has already been handled
+no_approver: No valid approver resolved for node "%s"
+transfer_self: Cannot transfer a task to yourself
+target_user_not_found: Target user not found or disabled
+return_target_required: Target node for return is required
+return_target_invalid: Invalid return target node
+return_target_not_allowed: Returning to the selected node is not allowed
+invalid_add_sign_mode: Invalid add-sign mode (only before/after supported)
+add_sign_users_required: At least one add-sign user is required
+cc_not_found: CC record not found
+delegate_self: Cannot delegate approvals to yourself
+delegate_invalid_time: Delegation end time must be after start time
+delegate_not_found: Approval delegation rule not found
+delegate_forbidden: You do not have permission to modify another user's delegation rule

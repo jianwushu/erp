@@ -1,0 +1,10 @@
+{
+  "plan.menu.root": "Planning & MRP",
+  "plan.menu.demand": "Demand Pool",
+  "plan.menu.mrp": "MRP Engine",
+  "plan.menu.order": "Planned Orders",
+  "plan.menu.kitting": "Kitting Analysis",
+  "plan.err.demandNotFound": "Demand record not found",
+  "plan.err.orderNotFound": "Planned order not found",
+  "plan.err.mrpLocked": "Another MRP run is currently in progress"
+}

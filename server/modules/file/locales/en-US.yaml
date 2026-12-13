@@ -1,0 +1,9 @@
+file_required: Please select a file to upload
+file_empty: Uploaded file cannot be empty
+file_too_large: File size exceeds limit (max %d MB)
+ext_forbidden: Uploading executable or script file is forbidden (%s)
+ext_not_allowed: Unsupported file extension (%s)
+mime_forbidden: Dangerous file content type detected (%s)
+not_found: File object not found or deleted
+invalid_biz_id: Invalid business ID format
+storage_error: Failed to read or write storage object

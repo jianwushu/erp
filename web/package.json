@@ -1,9 +1,33 @@
 {
-  "name": "erp-web-monorepo",
+  "name": "base-admin-web",
+  "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "pnpm --filter erp-web dev",
-    "build": "pnpm --filter erp-web build",
-    "typecheck": "pnpm --filter erp-web typecheck"
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "preview": "vite preview",
+    "verify:pricing": "node scripts/verify-pricing.mjs"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.1",
+    "axios": "^1.7.9",
+    "decimal.js": "^10.6.0",
+    "element-plus": "^2.9.5",
+    "pinia": "^2.3.0",
+    "vue": "^3.5.13",
+    "vue-i18n": "^11.4.27",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "playwright-core": "^1.66.0",
+    "tailwindcss": "^4.0.9",
+    "typescript": "~5.7.3",
+    "vite": "^6.2.0",
+    "vue-tsc": "^2.2.4"
   }
 }

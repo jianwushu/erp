@@ -1,0 +1,11 @@
+name_required: Token name is required
+token_not_found: MCP token not found
+token_invalid: MCP token is invalid or expired
+token_disabled: MCP token has been disabled
+forbidden_call: Current account or token is not allowed to call MCP tools
+forbidden_tool: Access denied for MCP tool %s
+write_not_allowed: Write operations are not enabled on this token
+destructive_blocked: Destructive tools cannot be invoked directly by external agents
+rate_limited: Too many MCP requests, please try again later
+tool_not_found: MCP tool not found
+resource_not_found: MCP resource not found

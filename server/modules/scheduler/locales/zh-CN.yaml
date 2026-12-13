@@ -1,0 +1,7 @@
+invalid_request: 请求参数格式无效
+invalid_cron: Cron 表达式不合法，请使用标准 5 段格式（分 时 日 月 周）
+invalid_status: 任务状态无效，仅支持启用(1)或停用(0)
+name_required: 任务名称不能为空
+job_not_found: 定时任务不存在
+handler_not_registered: 该任务尚未在服务中注册执行器，无法触发
+conflict: 记录不存在或已被他人修改，请刷新后重试

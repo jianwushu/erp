@@ -1,0 +1,21 @@
+bill:
+  menu:
+    root: 单据与配置
+    codeRule: 编码规则
+    convertRule: 转换规则
+    bizFlow: 业务流程编排
+    param: 业务参数
+    period: 会计期间与关账
+    outbox: 可靠事件中心
+    reconcile: 每日对账报告
+    workspace: 工作台
+    dashboard: 供应链驾驶舱
+    aiDrafts: AI 草稿箱
+  err:
+    billTypeNotRegistered: 单据类型未注册
+    periodClosed: 所属会计期间已关账，禁止操作
+    invalidTransition: 当前单据状态不允许执行该操作
+    mcpNotConfirmed: AI/MCP 生成的草稿需人工确认后才可提交
+    hasDownstream: 存在未作废的下游单据，禁止执行该操作
+    overTolerance: 下推数量超出上游行允许的容差范围
+    sourceLineClosed: 上游单据行已关闭，禁止继续下推

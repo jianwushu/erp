@@ -1,0 +1,15 @@
+export default {
+  keywordPlaceholder: '角色名称/编码',
+  addRole: '新增角色',
+  editRole: '编辑角色',
+  name: '角色名称',
+  code: '角色编码',
+  dataScope: '数据范围',
+  dataPerm: '数据权限',
+  customDepts: '自定义部门',
+  menuPerms: '菜单权限',
+  builtin: '内置',
+  created: '角色已创建',
+  updated: '角色已更新',
+  deleteConfirm: '确定删除角色「{name}」吗？',
+}

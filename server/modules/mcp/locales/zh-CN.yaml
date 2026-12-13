@@ -1,0 +1,11 @@
+name_required: 令牌名称不能为空
+token_not_found: MCP 令牌不存在
+token_invalid: MCP 令牌无效或已过期
+token_disabled: MCP 令牌已被停用
+forbidden_call: 当前账号或令牌无权通过 MCP 调用工具
+forbidden_tool: 当前令牌或角色无权调用工具 %s
+write_not_allowed: 当前令牌未开启写入权限
+destructive_blocked: 破坏性工具禁止通过外部 Agent 直接执行
+rate_limited: MCP 调用过于频繁，请稍后重试
+tool_not_found: 未找到指定的 MCP 工具
+resource_not_found: 未找到指定的 MCP 资源

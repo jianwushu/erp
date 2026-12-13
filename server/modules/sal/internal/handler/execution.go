@@ -1,0 +1,477 @@
+package handler
+
+import (
+	"base-admin/modules/sal/internal/service"
+	"base-admin/pkg/appkit/httpx"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+// ==================== 销售订单 ====================
+
+func (h *Handler) ListOrders(c *gin.Context) {
+	page, size := parsePage(c)
+	list, total, err := h.svc.ListOrders(c.Request.Context(), service.OrderFilter{
+		BillNo:     c.Query("billNo"),
+		CustomerID: parseOptionalUUID(c.Query("customerId")),
+		DocStatus:  c.Query("docStatus"),
+		ExecStatus: c.Query("execStatus"),
+		Page:       page,
+		PageSize:   size,
+	})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	okPage(c, list, total, page, size)
+}
+
+func (h *Handler) GetOrder(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.GetOrder(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) CreateOrder(c *gin.Context) {
+	var req service.SaveOrderReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := h.svc.CreateOrder(c.Request.Context(), req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) UpdateOrder(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	var req service.SaveOrderReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := h.svc.UpdateOrder(c.Request.Context(), id, req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) DeleteOrder(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteOrder(c.Request.Context(), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, nil)
+}
+
+func (h *Handler) AuditOrder(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.AuditOrder(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) UnauditOrder(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.UnauditOrder(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) CloseOrder(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	res, err := h.svc.CloseOrder(c.Request.Context(), id, body.Reason)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) ReopenOrder(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.ReopenOrder(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) PushOrderToOutbound(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		WarehouseID *uuid.UUID `json:"warehouseId"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	res, err := h.svc.PushOrderToOutbound(c.Request.Context(), id, body.WarehouseID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+// ==================== 销售出库单 ====================
+
+func (h *Handler) ListOutbounds(c *gin.Context) {
+	page, size := parsePage(c)
+	list, total, err := h.svc.ListOutbounds(c.Request.Context(), service.OutboundFilter{
+		BillNo:      c.Query("billNo"),
+		CustomerID:  parseOptionalUUID(c.Query("customerId")),
+		WarehouseID: parseOptionalUUID(c.Query("warehouseId")),
+		DocStatus:   c.Query("docStatus"),
+		Page:        page,
+		PageSize:    size,
+	})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	okPage(c, list, total, page, size)
+}
+
+func (h *Handler) GetOutbound(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.GetOutbound(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) CreateOutbound(c *gin.Context) {
+	var req service.SaveOutboundReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := h.svc.CreateOutbound(c.Request.Context(), req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) UpdateOutbound(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	var req service.SaveOutboundReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := h.svc.UpdateOutbound(c.Request.Context(), id, req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) DeleteOutbound(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteOutbound(c.Request.Context(), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, nil)
+}
+
+func (h *Handler) AuditOutbound(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.AuditOutbound(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) UnauditOutbound(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.UnauditOutbound(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) PushOutboundToReturn(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		ReturnType  string     `json:"returnType"`
+		WarehouseID *uuid.UUID `json:"warehouseId"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	res, err := h.svc.PushOutboundToReturn(c.Request.Context(), id, body.ReturnType, body.WarehouseID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+// ==================== 发运管理 ====================
+
+func (h *Handler) ListShipments(c *gin.Context) {
+	page, size := parsePage(c)
+	list, total, err := h.svc.ListShipments(c.Request.Context(), service.ShipmentFilter{
+		Keyword:    c.Query("keyword"),
+		CustomerID: parseOptionalUUID(c.Query("customerId")),
+		ShipStatus: c.Query("shipStatus"),
+		Page:       page,
+		PageSize:   size,
+	})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	okPage(c, list, total, page, size)
+}
+
+func (h *Handler) GetShipment(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.GetShipment(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) CreateShipment(c *gin.Context) {
+	var req service.SaveShipmentReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := h.svc.CreateShipment(c.Request.Context(), req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) UpdateShipment(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	var req service.SaveShipmentReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := h.svc.UpdateShipment(c.Request.Context(), id, req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) DeleteShipment(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteShipment(c.Request.Context(), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, nil)
+}
+
+func (h *Handler) DispatchShipment(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.DispatchShipment(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) DeliverShipment(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		ReceiptNote string `json:"receiptNote"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	res, err := h.svc.DeliverShipment(c.Request.Context(), id, body.ReceiptNote)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+// ==================== 销售退货单 ====================
+
+func (h *Handler) ListReturns(c *gin.Context) {
+	page, size := parsePage(c)
+	list, total, err := h.svc.ListReturns(c.Request.Context(), service.ReturnFilter{
+		BillNo:      c.Query("billNo"),
+		CustomerID:  parseOptionalUUID(c.Query("customerId")),
+		WarehouseID: parseOptionalUUID(c.Query("warehouseId")),
+		ReturnType:  c.Query("returnType"),
+		DocStatus:   c.Query("docStatus"),
+		Page:        page,
+		PageSize:    size,
+	})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	okPage(c, list, total, page, size)
+}
+
+func (h *Handler) GetReturn(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.GetReturn(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) CreateReturn(c *gin.Context) {
+	var req service.SaveReturnReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := h.svc.CreateReturn(c.Request.Context(), req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) UpdateReturn(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	var req service.SaveReturnReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := h.svc.UpdateReturn(c.Request.Context(), id, req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) DeleteReturn(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteReturn(c.Request.Context(), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, nil)
+}
+
+func (h *Handler) AuditReturn(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.AuditReturn(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) UnauditReturn(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.UnauditReturn(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}

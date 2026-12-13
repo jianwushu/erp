@@ -1,0 +1,16 @@
+credentials_required: Please enter username and password
+invalid_captcha: Captcha is incorrect or expired
+account_locked: Too many failed attempts, account locked for %d minutes
+invalid_credentials: Invalid username or password
+account_disabled: Account is disabled
+login_success: Login succeeded
+refresh_required: Missing refresh token
+refresh_invalid: Refresh token is invalid or expired
+session_expired: Session expired, please sign in again
+session_kicked: Session invalidated or forced logout
+token_version_changed: Permissions or password changed, please sign in again
+password_too_short: Password must be at least 6 characters
+old_password_wrong: Current password is incorrect
+profile_invalid: Incomplete profile parameters
+password_required: Please enter current and new password
+service_account_no_login: Service accounts cannot sign in with password

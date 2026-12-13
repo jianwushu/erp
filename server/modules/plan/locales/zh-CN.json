@@ -1,0 +1,10 @@
+{
+  "plan.menu.root": "计划管理",
+  "plan.menu.demand": "需求池",
+  "plan.menu.mrp": "MRP运算",
+  "plan.menu.order": "计划订单",
+  "plan.menu.kitting": "齐套分析",
+  "plan.err.demandNotFound": "需求记录不存在",
+  "plan.err.orderNotFound": "计划订单不存在",
+  "plan.err.mrpLocked": "当前租户已有正在执行的 MRP 运算，请稍后再试"
+}

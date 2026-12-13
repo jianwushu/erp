@@ -1,0 +1,58 @@
+-- =============================================================================
+-- tenant 模块建表脚本与租户列辅助函数（PostgreSQL 16+，人工执行，严禁自动迁移）
+-- =============================================================================
+
+-- 1. 对租户表/业务表一键开启租户隔离：加 tenant_id 列、回填默认平台租户值、设非空与默认值、建索引
+CREATE OR REPLACE FUNCTION tenant_enable(
+    p_table text,
+    p_default_tenant uuid DEFAULT '00000000-0000-7000-8000-000000000001'::uuid
+) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS tenant_id uuid', p_table);
+  EXECUTE format('UPDATE %I SET tenant_id = %L WHERE tenant_id IS NULL', p_table, p_default_tenant);
+  EXECUTE format(
+    'ALTER TABLE %I ALTER COLUMN tenant_id SET NOT NULL, ALTER COLUMN tenant_id SET DEFAULT %L',
+    p_table, p_default_tenant
+  );
+  EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %I (tenant_id)', 'idx_' || p_table || '_tenant', p_table);
+END $$;
+
+-- 2. 租户套餐表（平台表，不含 tenant_id）
+CREATE TABLE IF NOT EXISTS sys_tenant_package (
+    id         uuid         PRIMARY KEY,
+    name       varchar(64)  NOT NULL,
+    menu_ids   uuid[]       NOT NULL DEFAULT '{}',
+    status     smallint     NOT NULL DEFAULT 1, -- 1启用 0停用
+    remark     varchar(500) NOT NULL DEFAULT '',
+    created_by uuid,
+    created_at timestamptz  NOT NULL DEFAULT now(),
+    updated_by uuid,
+    updated_at timestamptz  NOT NULL DEFAULT now(),
+    deleted_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_tenant_package_name
+    ON sys_tenant_package (name) WHERE deleted_at IS NULL;
+
+-- 3. 租户表（平台表，不含 tenant_id）
+CREATE TABLE IF NOT EXISTS sys_tenant (
+    id            uuid         PRIMARY KEY,
+    code          varchar(64)  NOT NULL,
+    name          varchar(128) NOT NULL,
+    domain        varchar(200) NOT NULL DEFAULT '',
+    package_id    uuid,
+    contact_name  varchar(64)  NOT NULL DEFAULT '',
+    contact_phone varchar(32)  NOT NULL DEFAULT '',
+    expire_at     timestamptz,
+    status        smallint     NOT NULL DEFAULT 1, -- 1启用 0停用
+    remark        varchar(500) NOT NULL DEFAULT '',
+    created_by    uuid,
+    created_at    timestamptz  NOT NULL DEFAULT now(),
+    updated_by    uuid,
+    updated_at    timestamptz  NOT NULL DEFAULT now(),
+    deleted_at    timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_tenant_code
+    ON sys_tenant (code) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_tenant_domain
+    ON sys_tenant (domain) WHERE deleted_at IS NULL AND domain <> '';

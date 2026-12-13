@@ -1,0 +1,258 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { useI18n } from 'vue-i18n'
+import { useTable } from '@/kernel/composables/useTable'
+import { formatDateTime } from '@/utils/time'
+import {
+  addSignTask,
+  getInstanceDetail,
+  listTodoTasks,
+  listUserOptions,
+  returnTask,
+  type ReturnableNode,
+  type TaskItem,
+  type UserOption,
+} from '../api'
+import InstanceDetailDrawer from '../components/InstanceDetailDrawer.vue'
+
+const { t } = useI18n()
+const { loading, list, total, page, pageSize, query, load, search, reset } = useTable(listTodoTasks, {
+  keyword: '',
+})
+
+const drawerVisible = ref(false)
+const activeInstanceId = ref('')
+const activeTaskId = ref('')
+
+// 快捷退回弹窗
+const returnVisible = ref(false)
+const returnLoading = ref(false)
+const returnTaskId = ref('')
+const returnTargetNodeId = ref('')
+const returnComment = ref('')
+const returnNodes = ref<ReturnableNode[]>([])
+
+// 快捷加签弹窗
+const addSignVisible = ref(false)
+const addSignLoading = ref(false)
+const addSignTaskId = ref('')
+const addSignMode = ref<'before' | 'after'>('before')
+const addSignUserIds = ref<string[]>([])
+const addSignComment = ref('')
+const userOptions = ref<UserOption[]>([])
+
+function modeLabel(mode: string): string {
+  switch (mode) {
+    case 'all':
+      return t('workflow.common.modeAll')
+    case 'percent':
+      return t('workflow.common.modePercent')
+    case 'sequential':
+      return t('workflow.common.modeSequential')
+    default:
+      return t('workflow.common.modeAny')
+  }
+}
+
+function openHandle(row: TaskItem) {
+  activeInstanceId.value = row.instanceId
+  activeTaskId.value = row.id
+  drawerVisible.value = true
+}
+
+async function openReturnDialog(row: TaskItem) {
+  returnTaskId.value = row.id
+  returnTargetNodeId.value = ''
+  returnComment.value = ''
+  returnNodes.value = []
+  returnLoading.value = true
+  try {
+    const detail = await getInstanceDetail(row.instanceId)
+    returnNodes.value = detail.returnableNodes || []
+    if (returnNodes.value.length === 0) {
+      ElMessage.warning(t('workflow.task.noReturnableNodes'))
+      return
+    }
+    returnTargetNodeId.value = returnNodes.value[0].id
+    returnVisible.value = true
+  } finally {
+    returnLoading.value = false
+  }
+}
+
+async function confirmReturn() {
+  if (!returnTaskId.value || !returnTargetNodeId.value) {
+    ElMessage.warning(t('workflow.task.selectReturnNode'))
+    return
+  }
+  returnLoading.value = true
+  try {
+    await returnTask(returnTaskId.value, returnTargetNodeId.value, returnComment.value)
+    ElMessage.success(t('workflow.task.returned'))
+    returnVisible.value = false
+    await load()
+  } finally {
+    returnLoading.value = false
+  }
+}
+
+async function openAddSignDialog(row: TaskItem) {
+  addSignTaskId.value = row.id
+  addSignMode.value = 'before'
+  addSignUserIds.value = []
+  addSignComment.value = ''
+  if (userOptions.value.length === 0) {
+    userOptions.value = (await listUserOptions().catch(() => [])) || []
+  }
+  addSignVisible.value = true
+}
+
+async function confirmAddSign() {
+  if (!addSignTaskId.value || addSignUserIds.value.length === 0) {
+    ElMessage.warning(t('workflow.task.selectAddSignUsers'))
+    return
+  }
+  addSignLoading.value = true
+  try {
+    await addSignTask(addSignTaskId.value, addSignMode.value, addSignUserIds.value, addSignComment.value)
+    ElMessage.success(t('workflow.task.addSigned'))
+    addSignVisible.value = false
+    await load()
+  } finally {
+    addSignLoading.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <el-card shadow="never">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+      <el-form inline @submit.prevent="search">
+        <el-form-item :label="t('workflow.common.keyword')">
+          <el-input v-model="query.keyword" :placeholder="t('workflow.common.keywordPlaceholder')" clearable />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" native-type="submit">{{ t('common.search') }}</el-button>
+          <el-button @click="reset">{{ t('common.reset') }}</el-button>
+        </el-form-item>
+      </el-form>
+    </div>
+
+    <el-table :data="list" v-loading="loading" border stripe>
+      <el-table-column :label="t('workflow.common.title')" min-width="220">
+        <template #default="{ row }">
+          <el-link type="primary" underline="never" @click="openHandle(row)">{{ row.title }}</el-link>
+          <el-tag v-if="row.originalAssigneeName" size="small" type="warning" class="ml-1.5">
+            {{ t('workflow.task.delegatedFrom', { name: row.originalAssigneeName }) }}
+          </el-tag>
+          <el-tag v-if="row.addSignType" size="small" type="primary" class="ml-1">
+            {{
+              row.addSignType === 'before'
+                ? t('workflow.task.addSignBefore')
+                : t('workflow.task.addSignAfter')
+            }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="definitionName" :label="t('workflow.common.definition')" width="150" />
+      <el-table-column prop="nodeName" :label="t('workflow.common.node')" width="150" />
+      <el-table-column :label="t('workflow.common.mode')" width="110">
+        <template #default="{ row }">
+          <el-tag size="small" :type="row.approveMode === 'all' ? 'warning' : 'info'">
+            {{ modeLabel(row.approveMode) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="initiatorName" :label="t('workflow.common.initiator')" width="120" />
+      <el-table-column :label="t('workflow.common.createdAt')" width="180">
+        <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+      </el-table-column>
+      <el-table-column :label="t('common.actions')" width="200" fixed="right">
+        <template #default="{ row }">
+          <el-button v-perm="'workflow:task:handle'" link type="primary" @click="openHandle(row)">
+            {{ t('workflow.detail.handleTitle') }}
+          </el-button>
+          <el-button v-perm="'workflow:task:handle'" link type="warning" @click="openReturnDialog(row)">
+            {{ t('workflow.common.return') }}
+          </el-button>
+          <el-button v-perm="'workflow:task:handle'" link type="primary" @click="openAddSignDialog(row)">
+            {{ t('workflow.common.addSign') }}
+          </el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <div class="flex justify-end mt-4">
+      <el-pagination
+        v-model:current-page="page"
+        v-model:page-size="pageSize"
+        :total="total"
+        layout="total, prev, pager, next"
+        @current-change="load"
+      />
+    </div>
+  </el-card>
+
+  <InstanceDetailDrawer
+    v-model="drawerVisible"
+    :instance-id="activeInstanceId"
+    :task-id="activeTaskId"
+    @handled="load"
+  />
+
+  <!-- 快捷退回弹窗 -->
+  <el-dialog v-model="returnVisible" :title="t('workflow.task.returnTitle')" width="420px" destroy-on-close>
+    <el-form label-width="88px">
+      <el-form-item :label="t('workflow.task.returnTargetNode')" required>
+        <el-select v-model="returnTargetNodeId" :placeholder="t('workflow.task.selectReturnNode')" class="w-full">
+          <el-option v-for="n in returnNodes" :key="n.id" :label="n.name" :value="n.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t('workflow.common.comment')">
+        <el-input v-model="returnComment" type="textarea" :rows="2" :placeholder="t('workflow.common.commentPlaceholder')" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="returnVisible = false">{{ t('common.cancel') }}</el-button>
+      <el-button type="warning" :loading="returnLoading" @click="confirmReturn">{{ t('common.confirm') }}</el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 快捷加签弹窗 -->
+  <el-dialog v-model="addSignVisible" :title="t('workflow.task.addSignTitle')" width="460px" destroy-on-close>
+    <el-form label-width="88px">
+      <el-form-item :label="t('workflow.task.addSignMode')" required>
+        <el-radio-group v-model="addSignMode">
+          <el-radio value="before">{{ t('workflow.task.addSignBefore') }}</el-radio>
+          <el-radio value="after">{{ t('workflow.task.addSignAfter') }}</el-radio>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item :label="t('workflow.task.addSignUsers')" required>
+        <el-select
+          v-model="addSignUserIds"
+          multiple
+          filterable
+          :placeholder="t('workflow.task.selectAddSignUsers')"
+          class="w-full"
+        >
+          <el-option
+            v-for="u in userOptions"
+            :key="u.id"
+            :label="u.nickname ? `${u.nickname} (${u.username})` : u.username"
+            :value="u.id"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t('workflow.common.comment')">
+        <el-input v-model="addSignComment" type="textarea" :rows="2" :placeholder="t('workflow.common.commentPlaceholder')" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="addSignVisible = false">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="addSignLoading" @click="confirmAddSign">{{ t('common.confirm') }}</el-button>
+    </template>
+  </el-dialog>
+</template>

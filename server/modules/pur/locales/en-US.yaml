@@ -1,0 +1,24 @@
+menu:
+  root: Procurement
+  priceList: Price Lists
+  requisition: Purchase Requisitions
+  rfq: RFQs
+  quote: Supplier Quotes
+  compare: Bid Comparison
+  order: Purchase Orders
+  receipt: Purchase Receipts
+  return: Purchase Returns
+error:
+  supplier_blocked: Supplier is frozen or blacklisted
+  doc_not_editable: Current document status does not allow editing or deletion
+  doc_not_auditable: Current document status does not allow auditing
+  doc_not_unauditable: Only approved documents can be unaudited
+  has_downstream: Downstream documents exist; unaudit is forbidden
+  award_qty_exceeded: Total awarded quantity for an item exceeds demand quantity
+  non_lowest_reason_required: Non-lowest bid award requires an explicit reason
+  non_lowest_perm_required: Missing permission for non-lowest bid override (pur:compare:override_lowest)
+  compare_required: Order amount exceeds threshold; approved bid comparison or valid price list is required
+  warehouse_denied: Current account has no permission for the selected warehouse
+  over_receipt_exceeded: Receipt quantity exceeds purchase order over-receipt tolerance
+  over_return_exceeded: Return quantity exceeds returnable quantity of source receipt
+  order_closed: Purchase order or line is closed and cannot be received

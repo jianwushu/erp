@@ -1,4 +1,25 @@
-# Go build output
+# ---------------- 系统 / 编辑器 ----------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ---------------- 环境与本地配置 ----------------
+# 本地配置含数据库账号密码，按 README 从 config.example.yaml 复制生成
+.env
+.env.*
+!.env.example
+*.local
+server/config/config.yaml
+!server/config/config.example.yaml
+
+# ---------------- Go ----------------
+server/bin/
+server/server
 *.exe
 *.exe~
 *.dll
@@ -6,36 +27,21 @@
 *.dylib
 *.test
 *.out
-bin/
-build/
-server/server
+coverage.out
+server/logs/
+*.log
 
-# Frontend / Node
+# ---------------- 前端 / Node ----------------
 node_modules/
 dist/
-.pnpm-store/
-web/dist/
-*.local
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+web/tmp-*.mjs
 
-# Local configuration (may contain secrets); keep the example template
-config.yaml
-!config.example.yaml
-
-# Environment files
-.env
-.env.*
-!.env.example
-
-# Logs
-*.log
-logs/
-
-# IDE / editor
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# OS files
-.DS_Store
-Thumbs.db
+# ---------------- 临时文件 ----------------
+tmp/
+temp/
+*.tmp

@@ -1,0 +1,5 @@
+name_type_required: Menu name and type are required
+invalid_params: Invalid menu parameters
+parent_self: Parent menu cannot be itself
+parent_cycle: Parent menu cannot be a descendant of itself
+has_children: Please delete child menus first

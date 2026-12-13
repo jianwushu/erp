@@ -1,0 +1,597 @@
+package mcp
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"base-admin/modules/mcp/api"
+	"base-admin/pkg/appkit/auth"
+	"base-admin/pkg/appkit/authz"
+	"base-admin/pkg/appkit/boot"
+	"base-admin/pkg/appkit/ext"
+	"base-admin/pkg/appkit/httpx"
+	"base-admin/pkg/appkit/log"
+	"base-admin/pkg/appkit/pgdb"
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+const (
+	patPrefix      = "ba_pat_"
+	rateLimitKey   = "mcp:rl:"
+	defaultRLLimit = 60
+)
+
+type Config struct {
+	RateLimitPerMin int `mapstructure:"rateLimitPerMin"`
+}
+
+// tokenPolicyCtxKey 在通过 PAT 认证时将令牌级收窄策略写入 ctx。
+type tokenPolicyCtxKey struct{}
+
+type tokenPolicy struct {
+	TokenID        uuid.UUID
+	TokenName      string
+	AllowWrite     bool
+	MaxSensitivity string
+	AllowedTools   map[string]struct{}
+	AllowedPerms   map[string]struct{}
+	IsExternal     bool
+}
+
+func withTokenPolicy(ctx context.Context, p *tokenPolicy) context.Context {
+	return context.WithValue(ctx, tokenPolicyCtxKey{}, p)
+}
+
+func policyFromCtx(ctx context.Context) (*tokenPolicy, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	p, ok := ctx.Value(tokenPolicyCtxKey{}).(*tokenPolicy)
+	return p, ok && p != nil
+}
+
+type Service struct {
+	k   *boot.Kernel
+	cfg Config
+}
+
+func NewService(k *boot.Kernel, cfg Config) *Service {
+	if cfg.RateLimitPerMin <= 0 {
+		cfg.RateLimitPerMin = defaultRLLimit
+	}
+	return &Service{k: k, cfg: cfg}
+}
+
+var _ api.Executor = (*Service)(nil)
+
+type CreateTokenReq struct {
+	UserID         *uuid.UUID `json:"userId"` // 仅 mcp:token:manage 可代其他账号（如服务账号）签发
+	Name           string     `json:"name"`
+	AllowWrite     bool       `json:"allowWrite"`
+	MaxSensitivity string     `json:"maxSensitivity"` // S0 | S1 | S2（默认 S1，禁止 S3）
+	AllowedTools   []string   `json:"allowedTools"`
+	AllowedPerms   []string   `json:"allowedPerms"`
+	ExpiresDays    int        `json:"expiresDays"` // 0 表示长期有效
+	Remark         string     `json:"remark"`
+}
+
+type CreateTokenResp struct {
+	Token      McpToken `json:"token"`
+	PlainToken string   `json:"plainToken"` // 明文仅在创建时返回一次
+}
+
+type UpdateTokenReq struct {
+	Name           string   `json:"name"`
+	AllowWrite     bool     `json:"allowWrite"`
+	MaxSensitivity string   `json:"maxSensitivity"` // S0 | S1 | S2（空串保持 S1，禁止 S3）
+	AllowedTools   []string `json:"allowedTools"`
+	AllowedPerms   []string `json:"allowedPerms"`
+	ExpiresDays    *int     `json:"expiresDays"` // nil 保持原过期时间；0 改为长期有效；>0 从当前时间起顺延 N 天
+	Remark         string   `json:"remark"`
+}
+
+func hashToken(plain string) string {
+	sum := sha256.Sum256([]byte(plain))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Service) CreateToken(ctx context.Context, req CreateTokenReq, allowOtherUser bool) (*CreateTokenResp, error) {
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		return nil, httpx.BadRequestKey("mcp.name_required")
+	}
+	if !api.IsValidSensitivity(req.MaxSensitivity) {
+		return nil, httpx.BadRequest("maxSensitivity 仅允许 S0 / S1 / S2，禁止 S3")
+	}
+	maxSens := api.NormalizeSensitivity(req.MaxSensitivity)
+	me, ok := auth.FromCtx(ctx)
+	if !ok {
+		return nil, httpx.UnauthorizedKey("appkit.unauthorized")
+	}
+	targetUserID := me.UserID
+	if allowOtherUser && req.UserID != nil && *req.UserID != uuid.Nil {
+		targetUserID = *req.UserID
+	}
+
+	rawRand, err := auth.NewOpaqueToken(32)
+	if err != nil {
+		return nil, err
+	}
+	plain := patPrefix + rawRand
+	prefix := plain
+	if len(prefix) > 16 {
+		prefix = prefix[:16]
+	}
+
+	var expiresAt *time.Time
+	if req.ExpiresDays > 0 {
+		t := time.Now().Add(time.Duration(req.ExpiresDays) * 24 * time.Hour)
+		expiresAt = &t
+	}
+
+	rec := McpToken{
+		UserID:         targetUserID,
+		Name:           req.Name,
+		TokenPrefix:    prefix,
+		TokenHash:      hashToken(plain),
+		AllowWrite:     req.AllowWrite,
+		MaxSensitivity: maxSens,
+		AllowedTools:   StringList(req.AllowedTools),
+		AllowedPerms:   StringList(req.AllowedPerms),
+		ExpiresAt:      expiresAt,
+		Status:         1,
+		Remark:         req.Remark,
+	}
+	if err := pgdb.DB(ctx).Create(&rec).Error; err != nil {
+		return nil, err
+	}
+	return &CreateTokenResp{Token: rec, PlainToken: plain}, nil
+}
+
+func (s *Service) ListMyTokens(ctx context.Context) ([]McpToken, error) {
+	me, ok := auth.FromCtx(ctx)
+	if !ok {
+		return nil, httpx.UnauthorizedKey("appkit.unauthorized")
+	}
+	var list []McpToken
+	if err := pgdb.DB(ctx).Where("user_id = ?", me.UserID).Order("created_at DESC").Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+func (s *Service) ListAllTokens(ctx context.Context, q httpx.PageQuery, keyword string) (httpx.PageResult[McpToken], error) {
+	offset, limit := q.Normalize()
+	db := pgdb.DB(ctx).Model(&McpToken{})
+	if kw := strings.TrimSpace(keyword); kw != "" {
+		like := "%" + kw + "%"
+		db = db.Where("(name ILIKE ? OR token_prefix ILIKE ? OR remark ILIKE ?)", like, like, like)
+	}
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return httpx.PageResult[McpToken]{}, err
+	}
+	var list []McpToken
+	if err := db.Order("created_at DESC").Offset(offset).Limit(limit).Find(&list).Error; err != nil {
+		return httpx.PageResult[McpToken]{}, err
+	}
+	return httpx.PageResult[McpToken]{List: list, Total: total}, nil
+}
+
+func (s *Service) UpdateToken(ctx context.Context, id uuid.UUID, req UpdateTokenReq, manageAll bool) error {
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		return httpx.BadRequestKey("mcp.name_required")
+	}
+	db := pgdb.DB(ctx).Model(&McpToken{}).Where("id = ?", id)
+	if !manageAll {
+		me, ok := auth.FromCtx(ctx)
+		if !ok {
+			return httpx.UnauthorizedKey("appkit.unauthorized")
+		}
+		db = db.Where("user_id = ?", me.UserID)
+	}
+	allowedTools := req.AllowedTools
+	if allowedTools == nil {
+		allowedTools = []string{}
+	}
+	allowedPerms := req.AllowedPerms
+	if allowedPerms == nil {
+		allowedPerms = []string{}
+	}
+	if !api.IsValidSensitivity(req.MaxSensitivity) {
+		return httpx.BadRequest("maxSensitivity 仅允许 S0 / S1 / S2，禁止 S3")
+	}
+	updates := map[string]any{
+		"name":            req.Name,
+		"allow_write":     req.AllowWrite,
+		"max_sensitivity": api.NormalizeSensitivity(req.MaxSensitivity),
+		"allowed_tools":   StringList(allowedTools),
+		"allowed_perms":   StringList(allowedPerms),
+		"remark":          req.Remark,
+	}
+	if req.ExpiresDays != nil {
+		if *req.ExpiresDays <= 0 {
+			updates["expires_at"] = nil
+		} else {
+			t := time.Now().Add(time.Duration(*req.ExpiresDays) * 24 * time.Hour)
+			updates["expires_at"] = &t
+		}
+	}
+	res := db.Updates(updates)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return httpx.NotFoundKey("mcp.token_not_found")
+	}
+	return nil
+}
+
+func (s *Service) RevokeToken(ctx context.Context, id uuid.UUID, manageAll bool) error {
+	db := pgdb.DB(ctx).Where("id = ?", id)
+	if !manageAll {
+		me, ok := auth.FromCtx(ctx)
+		if !ok {
+			return httpx.UnauthorizedKey("appkit.unauthorized")
+		}
+		db = db.Where("user_id = ?", me.UserID)
+	}
+	res := db.Delete(&McpToken{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return httpx.NotFoundKey("mcp.token_not_found")
+	}
+	return nil
+}
+
+func (s *Service) SetTokenStatus(ctx context.Context, id uuid.UUID, status int16) error {
+	res := pgdb.DB(ctx).Model(&McpToken{}).Where("id = ?", id).Update("status", status)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return httpx.NotFoundKey("mcp.token_not_found")
+	}
+	return nil
+}
+
+// AuthenticateBearer 认证 /mcp 请求的 Bearer 凭据：支持个人/服务账号 PAT（ba_pat_xxx）与用户 JWT。
+func (s *Service) AuthenticateBearer(ctx context.Context, bearer string) (context.Context, error) {
+	bearer = strings.TrimSpace(bearer)
+	if bearer == "" {
+		return ctx, httpx.UnauthorizedKey("appkit.unauthorized")
+	}
+
+	if strings.HasPrefix(bearer, patPrefix) {
+		return s.authenticatePAT(ctx, bearer)
+	}
+	return s.authenticateJWT(ctx, bearer)
+}
+
+func (s *Service) authenticateJWT(ctx context.Context, tokenStr string) (context.Context, error) {
+	id, err := s.k.JWT.ParseAccess(tokenStr)
+	if err != nil {
+		return ctx, httpx.UnauthorizedKey("appkit.token_expired")
+	}
+	ctx = auth.IntoCtx(ctx, id)
+	ctx = log.WithFields(ctx, zap.String("uid", id.UserID.String()), zap.String("usr", id.Username))
+
+	if v := s.k.SessionValidator(); v != nil {
+		if err := v.ValidateSession(ctx, id); err != nil {
+			return ctx, err
+		}
+	}
+	if loader := s.k.ScopeLoader(); loader != nil {
+		sc, err := loader.LoadScope(ctx, id.UserID, id.DeptID, id.IsAdmin)
+		if err != nil {
+			return ctx, err
+		}
+		ctx = authz.IntoCtx(ctx, sc)
+	}
+	ctx = api.WithMeta(ctx, api.ContextMeta{
+		IsMCP:          true,
+		MaxSensitivity: api.SensitivityS1,
+	})
+	return withTokenPolicy(ctx, &tokenPolicy{
+		AllowWrite:     true,
+		MaxSensitivity: api.SensitivityS1,
+		IsExternal:     true,
+	}), nil
+}
+
+func (s *Service) authenticatePAT(ctx context.Context, plain string) (context.Context, error) {
+	var tok McpToken
+	if err := pgdb.DB(ctx).Where("token_hash = ?", hashToken(plain)).First(&tok).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ctx, httpx.UnauthorizedKey("mcp.token_invalid")
+		}
+		return ctx, err
+	}
+	if tok.Status != 1 {
+		return ctx, httpx.UnauthorizedKey("mcp.token_disabled")
+	}
+	if tok.ExpiresAt != nil && time.Now().After(*tok.ExpiresAt) {
+		return ctx, httpx.UnauthorizedKey("mcp.token_invalid")
+	}
+
+	pLoader := s.k.PrincipalLoader()
+	if pLoader == nil {
+		return ctx, httpx.Internal("principal loader not registered", nil)
+	}
+	id, err := pLoader.LoadPrincipal(ctx, tok.UserID)
+	if err != nil {
+		return ctx, err
+	}
+
+	ctx = auth.IntoCtx(ctx, id)
+	ctx = log.WithFields(ctx,
+		zap.String("uid", id.UserID.String()),
+		zap.String("usr", id.Username),
+		zap.String("mcpToken", tok.Name),
+	)
+
+	if sLoader := s.k.ScopeLoader(); sLoader != nil {
+		sc, err := sLoader.LoadScope(ctx, id.UserID, id.DeptID, id.IsAdmin)
+		if err != nil {
+			return ctx, err
+		}
+		ctx = authz.IntoCtx(ctx, sc)
+	}
+
+	// 异步刷新最近使用时间，不阻塞主链路
+	now := time.Now()
+	_ = pgdb.DB(ctx).Model(&McpToken{}).Where("id = ?", tok.ID).Update("last_used_at", now).Error
+
+	maxSens := api.NormalizeSensitivity(tok.MaxSensitivity)
+	pol := &tokenPolicy{
+		TokenID:        tok.ID,
+		TokenName:      tok.Name,
+		AllowWrite:     tok.AllowWrite,
+		MaxSensitivity: maxSens,
+		IsExternal:     true,
+	}
+	if len(tok.AllowedTools) > 0 {
+		pol.AllowedTools = make(map[string]struct{}, len(tok.AllowedTools))
+		for _, t := range tok.AllowedTools {
+			pol.AllowedTools[t] = struct{}{}
+		}
+	}
+	if len(tok.AllowedPerms) > 0 {
+		pol.AllowedPerms = make(map[string]struct{}, len(tok.AllowedPerms))
+		for _, p := range tok.AllowedPerms {
+			pol.AllowedPerms[p] = struct{}{}
+		}
+	}
+	ctx = api.WithMeta(ctx, api.ContextMeta{
+		IsMCP:          true,
+		TokenID:        tok.ID,
+		TokenName:      tok.Name,
+		MaxSensitivity: maxSens,
+	})
+	return withTokenPolicy(ctx, pol), nil
+}
+
+// canAccessTool 严格执行统一权限公式：普通 RBAC 权限 ∩ MCP 准入(mcp:call + Risk) ∩ PAT 收窄范围。
+func (s *Service) canAccessTool(ctx context.Context, tool ext.AgentTool) error {
+	sc, ok := authz.FromCtx(ctx)
+	if !ok {
+		return httpx.ForbiddenKey("mcp.forbidden_call")
+	}
+	if !sc.HasPerm(PermCall.Code) {
+		return httpx.ForbiddenKey("mcp.forbidden_call")
+	}
+	if tool.Perm.Code != "" && !sc.HasPerm(tool.Perm.Code) {
+		return httpx.ForbiddenKey("mcp.forbidden_tool", tool.Name)
+	}
+
+	pol, hasPol := policyFromCtx(ctx)
+	if tool.Risk == ext.RiskDestructive && hasPol && pol.IsExternal {
+		return httpx.ForbiddenKey("mcp.destructive_blocked")
+	}
+	if hasPol {
+		if tool.Risk == ext.RiskWrite && !pol.AllowWrite {
+			return httpx.ForbiddenKey("mcp.write_not_allowed")
+		}
+		if len(pol.AllowedTools) > 0 {
+			if _, ok := pol.AllowedTools[tool.Name]; !ok {
+				return httpx.ForbiddenKey("mcp.forbidden_tool", tool.Name)
+			}
+		}
+		if len(pol.AllowedPerms) > 0 && tool.Perm.Code != "" {
+			if _, ok := pol.AllowedPerms[tool.Perm.Code]; !ok {
+				return httpx.ForbiddenKey("mcp.forbidden_tool", tool.Name)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Service) ListTools(ctx context.Context) []api.ToolInfo {
+	items := s.k.Ext.AgentTool.Items()
+	out := make([]api.ToolInfo, 0, len(items))
+	for _, it := range items {
+		t := it.Value
+		if err := s.canAccessTool(ctx, t); err != nil {
+			continue
+		}
+		out = append(out, api.ToolInfo{
+			Name:        t.Name,
+			Description: t.Description,
+			Perm:        t.Perm.Code,
+			Risk:        t.Risk,
+			InputSchema: t.InputSchema,
+		})
+	}
+	return out
+}
+
+// ListSelectableTools 返回当前用户可见/可勾选的 MCP 工具列表。
+// includeAll 为 true 且调用者具备 mcp:token:manage 权限时返回全量（供管理员为其他账号/服务账号签发）；
+// 否则按调用者当前 RBAC 权限过滤，只展示其实际有权调用的工具。
+func (s *Service) ListSelectableTools(ctx context.Context, includeAll bool) []api.ToolInfo {
+	sc, ok := authz.FromCtx(ctx)
+	if !ok {
+		return nil
+	}
+	showAll := sc.IsAdmin || (includeAll && sc.HasPerm(PermTokenManage.Code))
+	items := s.k.Ext.AgentTool.Items()
+	out := make([]api.ToolInfo, 0, len(items))
+	for _, it := range items {
+		t := it.Value
+		if !showAll && t.Perm.Code != "" && !sc.HasPerm(t.Perm.Code) {
+			continue
+		}
+		out = append(out, api.ToolInfo{
+			Name:        t.Name,
+			Description: t.Description,
+			Perm:        t.Perm.Code,
+			Risk:        t.Risk,
+			InputSchema: t.InputSchema,
+		})
+	}
+	return out
+}
+
+func (s *Service) CallTool(ctx context.Context, name string, rawArgs json.RawMessage) (any, error) {
+	if err := s.checkRateLimit(ctx); err != nil {
+		return nil, err
+	}
+
+	var found *ext.AgentTool
+	for _, it := range s.k.Ext.AgentTool.Items() {
+		if it.Value.Name == name {
+			v := it.Value
+			found = &v
+			break
+		}
+	}
+	if found == nil {
+		return nil, httpx.NotFoundKey("mcp.tool_not_found")
+	}
+	if err := s.canAccessTool(ctx, *found); err != nil {
+		return nil, err
+	}
+
+	start := time.Now()
+	res, err := found.Handler(ctx, rawArgs)
+	s.recordAudit(ctx, name, rawArgs, start, err)
+	return res, err
+}
+
+func (s *Service) ListResources(ctx context.Context) []api.ResourceInfo {
+	sc, ok := authz.FromCtx(ctx)
+	if !ok || !sc.HasPerm(PermCall.Code) {
+		return nil
+	}
+	items := s.k.Ext.AgentResource.Items()
+	out := make([]api.ResourceInfo, 0, len(items))
+	for _, it := range items {
+		r := it.Value
+		if r.Perm.Code != "" && !sc.HasPerm(r.Perm.Code) {
+			continue
+		}
+		out = append(out, api.ResourceInfo{
+			URI:         r.URI,
+			Name:        r.Name,
+			Description: r.Description,
+			MimeType:    r.MimeType,
+		})
+	}
+	return out
+}
+
+func (s *Service) ReadResource(ctx context.Context, uri string) (string, string, error) {
+	sc, ok := authz.FromCtx(ctx)
+	if !ok || !sc.HasPerm(PermCall.Code) {
+		return "", "", httpx.ForbiddenKey("mcp.forbidden_call")
+	}
+	for _, it := range s.k.Ext.AgentResource.Items() {
+		r := it.Value
+		if r.URI != uri {
+			continue
+		}
+		if r.Perm.Code != "" && !sc.HasPerm(r.Perm.Code) {
+			return "", "", httpx.ForbiddenKey("mcp.forbidden_tool", r.URI)
+		}
+		content, err := r.Read(ctx)
+		mime := r.MimeType
+		if mime == "" {
+			mime = "application/json"
+		}
+		return content, mime, err
+	}
+	return "", "", httpx.NotFoundKey("mcp.resource_not_found")
+}
+
+func (s *Service) checkRateLimit(ctx context.Context) error {
+	if s.k.Cache == nil || s.cfg.RateLimitPerMin <= 0 {
+		return nil
+	}
+	subject := "anon"
+	if pol, ok := policyFromCtx(ctx); ok && pol.TokenID != uuid.Nil {
+		subject = "tok:" + pol.TokenID.String()
+	} else if id, ok := auth.FromCtx(ctx); ok {
+		subject = "usr:" + id.UserID.String()
+	}
+	bucket := time.Now().Format("200601021504")
+	n, err := s.k.Cache.Incr(ctx, fmt.Sprintf("%s%s:%s", rateLimitKey, subject, bucket), 90*time.Second)
+	if err != nil {
+		return nil // 缓存抖动不阻断业务
+	}
+	if int(n) > s.cfg.RateLimitPerMin {
+		return httpx.BadRequestKey("mcp.rate_limited")
+	}
+	return nil
+}
+
+func (s *Service) recordAudit(ctx context.Context, toolName string, rawArgs json.RawMessage, start time.Time, callErr error) {
+	sink := s.k.OperLogSink()
+	if sink == nil {
+		return
+	}
+	var uid *uuid.UUID
+	var uname string
+	if id, ok := auth.FromCtx(ctx); ok {
+		u := id.UserID
+		uid = &u
+		uname = id.Username
+	}
+	status := int16(1)
+	errMsg := ""
+	if callErr != nil {
+		status = 0
+		errMsg = callErr.Error()
+	}
+	title := "MCP:" + toolName
+	if pol, ok := policyFromCtx(ctx); ok && pol.TokenName != "" {
+		title = fmt.Sprintf("MCP[%s]:%s", pol.TokenName, toolName)
+	}
+	body := string(rawArgs)
+	if len(body) > 2000 {
+		body = body[:2000] + "...(truncated)"
+	}
+	sink.Record(ctx, httpx.OperLogRecord{
+		Title:     title,
+		OpType:    "MCP",
+		Method:    "MCP",
+		Path:      "/mcp/" + toolName,
+		UserID:    uid,
+		Username:  uname,
+		ReqBody:   body,
+		Status:    status,
+		ErrMsg:    errMsg,
+		CostMs:    time.Since(start).Milliseconds(),
+		CreatedAt: start,
+	})
+}

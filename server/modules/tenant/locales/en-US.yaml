@@ -1,0 +1,13 @@
+code_required: Please enter tenant code
+not_found: Tenant not found
+disabled: Tenant has been disabled
+expired: Tenant has expired
+context_missing: Missing valid tenant context
+platform_only: Only platform administrators can perform this action
+platform_immutable: Platform tenant cannot be disabled or deleted
+invalid_params: Invalid request parameters
+code_exists: Tenant code already exists
+domain_exists: Tenant domain is already bound
+package_not_found: Tenant package not found
+package_in_use: Package is in use by tenants and cannot be deleted
+password_too_short: Initial admin password must be at least 6 characters

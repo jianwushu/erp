@@ -1,0 +1,15 @@
+export default {
+  keywordPlaceholder: 'Role name / code',
+  addRole: 'Add Role',
+  editRole: 'Edit Role',
+  name: 'Role Name',
+  code: 'Role Code',
+  dataScope: 'Data Scope',
+  dataPerm: 'Data Permission',
+  customDepts: 'Custom Departments',
+  menuPerms: 'Menu Permissions',
+  builtin: 'Built-in',
+  created: 'Role created',
+  updated: 'Role updated',
+  deleteConfirm: 'Are you sure you want to delete role "{name}"?',
+}

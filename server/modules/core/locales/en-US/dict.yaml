@@ -1,0 +1,4 @@
+type_required: Dictionary name and code are required
+type_invalid: Invalid dictionary type parameters
+data_required: Dictionary code and label are required
+data_invalid: Invalid dictionary item parameters

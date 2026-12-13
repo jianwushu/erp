@@ -1,0 +1,97 @@
+[
+  {
+    "name": "tax_included_standard_13pct",
+    "input": {
+      "taxIncluded": true,
+      "exchangeRate": "1",
+      "lines": [
+        { "qty": "10", "price": "0", "priceWithTax": "113", "taxRate": "13", "discountRate": "0" },
+        { "qty": "3", "price": "0", "priceWithTax": "33.33", "taxRate": "13", "discountRate": "5" }
+      ]
+    },
+    "expected": {
+      "amount": "1084.06",
+      "taxAmount": "140.93",
+      "amountWithTax": "1224.99",
+      "amountLocal": "1084.06",
+      "taxAmountLocal": "140.93",
+      "amountWithTaxLocal": "1224.99",
+      "lines": [
+        { "price": "100", "priceWithTax": "113", "amount": "1000", "taxAmount": "130", "amountWithTax": "1130" },
+        { "price": "28.02", "priceWithTax": "33.33", "amount": "84.06", "taxAmount": "10.93", "amountWithTax": "94.99" }
+      ]
+    }
+  },
+  {
+    "name": "tax_excluded_with_discount_and_fx",
+    "input": {
+      "taxIncluded": false,
+      "exchangeRate": "7.235",
+      "lines": [
+        { "qty": "7", "price": "19.99", "priceWithTax": "0", "taxRate": "13", "discountRate": "10" },
+        { "qty": "2.5", "price": "40", "priceWithTax": "0", "taxRate": "6", "discountRate": "0" }
+      ]
+    },
+    "expected": {
+      "amount": "225.94",
+      "taxAmount": "22.37",
+      "amountWithTax": "248.31",
+      "amountLocal": "1634.68",
+      "taxAmountLocal": "161.84",
+      "amountWithTaxLocal": "1796.52",
+      "lines": [
+        { "price": "19.99", "priceWithTax": "20.33", "amount": "125.94", "taxAmount": "16.37", "amountWithTax": "142.31" },
+        { "price": "40", "priceWithTax": "42.4", "amount": "100", "taxAmount": "6", "amountWithTax": "106" }
+      ]
+    }
+  },
+  {
+    "name": "whole_order_target_price_allocation_last_line_remainder",
+    "input": {
+      "taxIncluded": true,
+      "exchangeRate": "1",
+      "targetAmountWithTax": "100",
+      "lines": [
+        { "qty": "1", "price": "0", "priceWithTax": "40", "taxRate": "13", "discountRate": "0" },
+        { "qty": "1", "price": "0", "priceWithTax": "40", "taxRate": "13", "discountRate": "0" },
+        { "qty": "1", "price": "0", "priceWithTax": "40", "taxRate": "13", "discountRate": "0" }
+      ]
+    },
+    "expected": {
+      "amount": "88.5",
+      "taxAmount": "11.5",
+      "amountWithTax": "100",
+      "amountLocal": "88.5",
+      "taxAmountLocal": "11.5",
+      "amountWithTaxLocal": "100",
+      "lines": [
+        { "price": "29.5", "priceWithTax": "33.33", "amount": "29.5", "taxAmount": "3.83", "amountWithTax": "33.33" },
+        { "price": "29.5", "priceWithTax": "33.33", "amount": "29.5", "taxAmount": "3.83", "amountWithTax": "33.33" },
+        { "price": "29.5", "priceWithTax": "33.34", "amount": "29.5", "taxAmount": "3.84", "amountWithTax": "33.34" }
+      ]
+    }
+  },
+  {
+    "name": "zero_qty_and_zero_tax",
+    "input": {
+      "taxIncluded": true,
+      "exchangeRate": "1",
+      "lines": [
+        { "qty": "0", "price": "0", "priceWithTax": "50", "taxRate": "13", "discountRate": "0" },
+        { "qty": "5", "price": "0", "priceWithTax": "12.5", "taxRate": "0", "discountRate": "0" }
+      ]
+    },
+    "expected": {
+      "amount": "62.5",
+      "taxAmount": "0",
+      "amountWithTax": "62.5",
+      "amountLocal": "62.5",
+      "taxAmountLocal": "0",
+      "amountWithTaxLocal": "62.5",
+      "lines": [
+        { "price": "0", "priceWithTax": "50", "amount": "0", "taxAmount": "0", "amountWithTax": "0" },
+        { "price": "12.5", "priceWithTax": "12.5", "amount": "62.5", "taxAmount": "0", "amountWithTax": "62.5" }
+      ]
+    }
+  }
+]

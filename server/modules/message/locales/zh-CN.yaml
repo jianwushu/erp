@@ -1,0 +1,9 @@
+title_required: 消息标题不能为空
+invalid_request: 请求参数格式错误
+channel_name_required: 渠道名称不能为空
+channel_type_invalid: 不支持的推送渠道类型
+webhook_url_required: Webhook 地址不能为空
+smtp_host_required: SMTP 服务器地址不能为空
+min_level_invalid: 无效的最低推送级别
+channel_not_found: 推送渠道不存在
+test_push_failed: 测试消息推送失败：%s

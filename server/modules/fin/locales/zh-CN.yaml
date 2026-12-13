@@ -1,0 +1,13 @@
+menu:
+  root: 财务接口
+  ap: 应付单
+  ar: 应收单
+  payment: 付款单
+  collection: 收款单
+  statement: 往来对账单
+  voucher: 业务凭证
+  voucherTpl: 凭证模板
+err:
+  notFound: 单据不存在
+  unbalanced: 凭证借贷不平衡
+  alreadySettled: 单据已存在核销记录

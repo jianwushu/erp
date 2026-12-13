@@ -1,0 +1,7 @@
+name_required: Department name is required
+invalid_params: Invalid department parameters
+parent_not_found: Parent department not found
+parent_self: Parent department cannot be itself
+parent_descendant: Cannot move department under its own sub-department
+has_children: Please delete sub-departments first
+has_users: Department still has assigned users

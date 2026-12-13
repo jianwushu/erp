@@ -1,0 +1,3 @@
+name_key_required: Config name and key are required
+invalid_params: Invalid config parameters
+builtin_undeletable: Built-in system config cannot be deleted

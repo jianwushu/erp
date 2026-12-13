@@ -1,0 +1,9 @@
+file_required: 请选择要上传的文件
+file_empty: 上传的文件内容不能为空
+file_too_large: 文件大小超过上限（最大 %d MB）
+ext_forbidden: 禁止上传此类型的可执行或脚本文件（%s）
+ext_not_allowed: 不支持的文件扩展名（%s）
+mime_forbidden: 检测到危险的文件内容类型（%s）
+not_found: 附件不存在或已被删除
+invalid_biz_id: 业务对象 ID 格式无效
+storage_error: 文件存储读写失败

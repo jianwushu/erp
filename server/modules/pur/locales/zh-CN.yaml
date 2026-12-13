@@ -1,0 +1,24 @@
+menu:
+  root: 采购管理
+  priceList: 采购价目表
+  requisition: 采购申请
+  rfq: 询价单
+  quote: 供应商报价
+  compare: 货比三家定标
+  order: 采购订单
+  receipt: 采购入库
+  return: 采购退料
+error:
+  supplier_blocked: 供应商处于冻结或黑名单状态，禁止操作
+  doc_not_editable: 当前单据状态不允许修改或删除
+  doc_not_auditable: 当前单据状态不允许审核
+  doc_not_unauditable: 仅已审核单据允许反审核
+  has_downstream: 存在下游关联单据，禁止反审核
+  award_qty_exceeded: 同一物料中标数量合计不能超过需求数量
+  non_lowest_reason_required: 存在非最低价中标行，必须填写定标理由
+  non_lowest_perm_required: 缺少非最低价中标权限（pur:compare:override_lowest）
+  compare_required: 采购含税金额超过强制比价阈值，须先完成货比三家比价定标或维护有效价目表
+  warehouse_denied: 当前账号无权操作所选仓库
+  over_receipt_exceeded: 采购入库数量超出订单允许的超收容差
+  over_return_exceeded: 采购退料数量超过原入库单可退数量
+  order_closed: 采购订单或订单行已关闭，禁止继续收货
