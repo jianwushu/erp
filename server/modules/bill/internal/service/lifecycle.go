@@ -109,9 +109,6 @@ func (s *Service) Submit(ctx context.Context, req api.ActionReq) (*api.ActionRes
 		if st.SourceChannel == docstate.ChannelMCP && !st.AIConfirmed {
 			return httpx.BadRequest("AI/MCP 生成的草稿需人工确认后才可提交")
 		}
-		if err := s.AssertPeriodOpen(txCtx, spec.PeriodDomain, st.BillDate); err != nil {
-			return err
-		}
 		if spec.BeforeSubmit != nil {
 			if err := spec.BeforeSubmit(txCtx, req.BillID); err != nil {
 				return err
@@ -131,6 +128,27 @@ func (s *Service) Submit(ctx context.Context, req api.ActionReq) (*api.ActionRes
 		formData["billNo"] = st.BillNo
 		formData["billType"] = req.BillType
 
+		fromStatus := st.DocStatus
+		// 先落 pending 与提交日志，再发起审批：
+		// 审批流可能在网关内同步走完（去重制单人 / 空审批人自动通过），
+		// 此时同步回调必须看到 pending 才能正确执行 OnApprove。
+		pending := docstate.Pending
+		if err := spec.UpdateState(txCtx, req.BillID, api.StatePatch{DocStatus: &pending}); err != nil {
+			return err
+		}
+		if err := s.LogAction(txCtx, api.DocLogInput{
+			BillType:      req.BillType,
+			BillID:        req.BillID,
+			BillNo:        st.BillNo,
+			Action:        docstate.ActionSubmit,
+			FromStatus:    fromStatus,
+			ToStatus:      docstate.Pending,
+			SourceChannel: pickChannel(req.SourceChannel, st.SourceChannel),
+			Comment:       req.Comment,
+		}); err != nil {
+			return err
+		}
+
 		var gw ext.ApprovalGateway = ext.DirectApprovalGateway{}
 		if s.ext != nil {
 			gw = s.ext.ApprovalGateway.Get()
@@ -146,15 +164,35 @@ func (s *Service) Submit(ctx context.Context, req api.ActionReq) (*api.ActionRes
 			return err
 		}
 
-		fromStatus := st.DocStatus
 		var instID *uuid.UUID
 		if wfRes.InstanceID != uuid.Nil {
 			id := wfRes.InstanceID
 			instID = &id
+			if err := spec.UpdateState(txCtx, req.BillID, api.StatePatch{WfInstanceID: instID}); err != nil {
+				return err
+			}
 		}
 
+		// 重新加载：流程同步通过时单据已由回调置为 approved，避免重复执行审核效果
+		cur, err := spec.LoadState(txCtx, req.BillID, false)
+		if err != nil {
+			return err
+		}
+		if cur.DocStatus == docstate.Approved {
+			result = &api.ActionResult{
+				BillType:     req.BillType,
+				BillID:       req.BillID,
+				BillNo:       st.BillNo,
+				FromStatus:   fromStatus,
+				ToStatus:     docstate.Approved,
+				WfInstanceID: instID,
+			}
+			return nil
+		}
+
+		// 无审批流（直审网关）或流程直通但未触发回调：同事务完成审核效果
 		if wfRes.Status == docstate.Approved {
-			if err := s.applyApproveInTx(txCtx, spec, st, instID, docstate.ActionAudit, req.Comment, formData); err != nil {
+			if err := s.applyApproveInTx(txCtx, spec, cur, instID, docstate.ActionAudit, req.Comment, formData); err != nil {
 				return err
 			}
 			result = &api.ActionResult{
@@ -168,25 +206,6 @@ func (s *Service) Submit(ctx context.Context, req api.ActionReq) (*api.ActionRes
 			return nil
 		}
 
-		pending := docstate.Pending
-		if err := spec.UpdateState(txCtx, req.BillID, api.StatePatch{
-			DocStatus:    &pending,
-			WfInstanceID: instID,
-		}); err != nil {
-			return err
-		}
-		if err := s.LogAction(txCtx, api.DocLogInput{
-			BillType:      req.BillType,
-			BillID:        req.BillID,
-			BillNo:        st.BillNo,
-			Action:        docstate.ActionSubmit,
-			FromStatus:    fromStatus,
-			ToStatus:      docstate.Pending,
-			SourceChannel: pickChannel(req.SourceChannel, st.SourceChannel),
-			Comment:       req.Comment,
-		}); err != nil {
-			return err
-		}
 		result = &api.ActionResult{
 			BillType:     req.BillType,
 			BillID:       req.BillID,
@@ -218,9 +237,6 @@ func (s *Service) Audit(ctx context.Context, req api.ActionReq) (*api.ActionResu
 		}
 		if !docstate.CanSubmit(st.DocStatus) {
 			return httpx.BadRequest(fmt.Sprintf("当前状态 %s 不允许直接审核", st.DocStatus))
-		}
-		if err := s.AssertPeriodOpen(txCtx, spec.PeriodDomain, st.BillDate); err != nil {
-			return err
 		}
 		if spec.BeforeSubmit != nil {
 			if err := spec.BeforeSubmit(txCtx, req.BillID); err != nil {
@@ -271,9 +287,6 @@ func (s *Service) handleWorkflowApproved(txCtx context.Context, bt string, billI
 	}
 	if st.DocStatus != docstate.Pending {
 		return httpx.BadRequest(fmt.Sprintf("审批回调状态异常：单据当前为 %s", st.DocStatus))
-	}
-	if err := s.AssertPeriodOpen(txCtx, spec.PeriodDomain, st.BillDate); err != nil {
-		return err
 	}
 	if spec.BeforeSubmit != nil {
 		if err := spec.BeforeSubmit(txCtx, billID); err != nil {
@@ -354,20 +367,7 @@ func (s *Service) applyApproveInTx(
 			return err
 		}
 	}
-	// 3. 执行业务流程编排动作
-	if err := s.RunPostActions(txCtx, spec.BillType, st.ID, api.TriggerOnApprove, vars); err != nil {
-		return err
-	}
-	// 4. 写入可靠事件 bill.doc.approved
-	if _, err := s.Emit(txCtx, api.TopicDocApproved, map[string]any{
-		"billType": spec.BillType,
-		"billId":   st.ID,
-		"billNo":   st.BillNo,
-		"billDate": st.BillDate.Format("2006-01-02"),
-	}); err != nil {
-		return err
-	}
-	// 5. 写单据动作日志
+	// 3. 写单据动作日志
 	return s.LogAction(txCtx, api.DocLogInput{
 		BillType:      spec.BillType,
 		BillID:        st.ID,
@@ -395,9 +395,6 @@ func (s *Service) Unaudit(ctx context.Context, req api.ActionReq) (*api.ActionRe
 		if !docstate.CanUnaudit(st.DocStatus) {
 			return httpx.BadRequest(fmt.Sprintf("当前状态 %s 不允许反审核", st.DocStatus))
 		}
-		if err := s.AssertPeriodOpen(txCtx, spec.PeriodDomain, st.BillDate); err != nil {
-			return err
-		}
 		hasDown, err := s.HasActiveDownstream(txCtx, req.BillType, req.BillID)
 		if err != nil {
 			return err
@@ -423,16 +420,6 @@ func (s *Service) Unaudit(ctx context.Context, req api.ActionReq) (*api.ActionRe
 			if err := spec.OnUnaudit(txCtx, req.BillID); err != nil {
 				return err
 			}
-		}
-		if err := s.RunPostActions(txCtx, req.BillType, req.BillID, api.TriggerOnUnaudit, map[string]any{"billNo": st.BillNo}); err != nil {
-			return err
-		}
-		if _, err := s.Emit(txCtx, api.TopicDocUnaudited, map[string]any{
-			"billType": req.BillType,
-			"billId":   req.BillID,
-			"billNo":   st.BillNo,
-		}); err != nil {
-			return err
 		}
 		if err := s.LogAction(txCtx, api.DocLogInput{
 			BillType:      req.BillType,
@@ -567,16 +554,6 @@ func (s *Service) Close(ctx context.Context, req api.ActionReq) (*api.ActionResu
 			if err := spec.OnClose(txCtx, req.BillID); err != nil {
 				return err
 			}
-		}
-		if err := s.RunPostActions(txCtx, req.BillType, req.BillID, api.TriggerOnClose, map[string]any{"billNo": st.BillNo}); err != nil {
-			return err
-		}
-		if _, err := s.Emit(txCtx, api.TopicDocClosed, map[string]any{
-			"billType": req.BillType,
-			"billId":   req.BillID,
-			"billNo":   st.BillNo,
-		}); err != nil {
-			return err
 		}
 		if err := s.LogAction(txCtx, api.DocLogInput{
 			BillType:      req.BillType,

@@ -12,6 +12,7 @@ import (
 	"base-admin/modules/pur/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -154,6 +155,7 @@ type ReceiptView struct {
 
 type ReceiptDetailResp struct {
 	ReceiptView
+	auditmeta.Names
 	Items []ReceiptItemView `json:"items"`
 }
 
@@ -277,6 +279,7 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 
 	resp := &ReceiptDetailResp{
 		ReceiptView: s.toReceiptView(ctx, head),
+		Names:       auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:       make([]ReceiptItemView, 0, len(items)),
 	}
 	for _, it := range items {
@@ -823,6 +826,8 @@ func (s *Service) PushOrderToReceipt(ctx context.Context, poID uuid.UUID, req Pu
 	})
 }
 
+// AuditReceipt 审核采购入库单：L4 仓库权限校验后交由 bill 引擎审核，
+// 过账（inv.Post）与反写等业务效果在 onReceiptApprove 中同事务完成。
 func (s *Service) AuditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailResp, error) {
 	var head model.PurReceipt
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
@@ -831,149 +836,19 @@ func (s *Service) AuditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetai
 	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
 		return nil, err
 	}
-	if !docstate.CanSubmit(head.DocStatus) {
-		return nil, httpx.BadRequestKey("pur.error.doc_not_auditable")
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
 	}
-	if s.bill != nil {
-		if err := s.bill.AssertPeriodOpen(ctx, billapi.PeriodDomainInv, head.BillDate); err != nil {
-			return nil, err
-		}
-	}
-
-	var items []model.PurReceiptItem
-	if err := pgdb.DB(ctx).Where("receipt_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
-		return nil, err
-	}
-	if len(items) == 0 {
-		return nil, httpx.BadRequest("采购入库单明细不能为空")
-	}
-
-	now := time.Now()
-	uid := currentUserID(ctx)
-	nextSeq := head.PostSeq + 1
-
-	if err := s.inTx(ctx, func(txCtx context.Context) error {
-		db := pgdb.DB(txCtx)
-		if err := s.validateOverReceipt(txCtx, id, items); err != nil {
-			return err
-		}
-
-		// 1. 同事务调用 inv.Post(in) 过账入库
-		if s.inv != nil {
-			postLines := make([]invapi.PostLine, 0, len(items))
-			for _, it := range items {
-				supID := head.SupplierID
-				postLines = append(postLines, invapi.PostLine{
-					BillLineID:  it.ID,
-					Direction:   invapi.DirectionIn,
-					WarehouseID: it.WarehouseID,
-					LocationID:  it.LocationID,
-					ItemID:      it.ItemID,
-					BatchID:     invapi.ZeroUUID,
-					BatchNo:     it.BatchNo,
-					ProdDate:    it.ProdDate,
-					ExpiryDate:  it.ExpiryDate,
-					SupplierID:  &supID,
-					StockStatus: invapi.StockStatusNormal,
-					Qty:         it.BaseQty,
-					UnitCost:    it.InvUnitCost,
-					Amount:      it.InvAmount,
-					SerialNos:   it.SerialNos,
-					Remark:      it.Remark,
-				})
-			}
-			if _, err := s.inv.Post(txCtx, invapi.PostCmd{
-				BillType: billtype.PurReceipt,
-				BillID:   head.ID,
-				BillNo:   head.BillNo,
-				BillDate: head.BillDate,
-				PostSeq:  nextSeq,
-				Lines:    postLines,
-			}); err != nil {
-				return err
-			}
-		}
-
-		// 2. 记录准时交货指标（供 WP-18 供应商信誉度评分）
-		poIDs := make([]uuid.UUID, 0)
-		poItemIDs := make([]uuid.UUID, 0)
-		for _, it := range items {
-			if it.PoID != nil && *it.PoID != uuid.Nil {
-				poIDs = append(poIDs, *it.PoID)
-			}
-			if it.PoItemID != nil && *it.PoItemID != uuid.Nil {
-				poItemIDs = append(poItemIDs, *it.PoItemID)
-			}
-		}
-		var headOnTime *bool
-		if len(poItemIDs) > 0 {
-			var poLines []model.PurOrderItem
-			_ = db.Where("id IN ?", poItemIDs).Find(&poLines).Error
-			expMap := make(map[uuid.UUID]*time.Time, len(poLines))
-			for _, pl := range poLines {
-				expMap[pl.ID] = pl.ExpectedDate
-			}
-			allOnTime := true
-			hasAnyExp := false
-			for _, it := range items {
-				if it.PoItemID == nil {
-					continue
-				}
-				exp := expMap[*it.PoItemID]
-				if exp == nil {
-					continue
-				}
-				hasAnyExp = true
-				ot := !head.BillDate.After(exp.Truncate(24 * time.Hour))
-				if !ot {
-					allOnTime = false
-				}
-				_ = db.Model(&model.PurReceiptItem{}).Where("id = ?", it.ID).Update("on_time", ot).Error
-			}
-			if hasAnyExp {
-				headOnTime = &allOnTime
-			}
-		}
-
-		// 3. 更新入库单状态
-		if err := db.Model(&model.PurReceipt{}).Where("id = ?", id).Updates(map[string]any{
-			"doc_status":       docstate.Approved,
-			"post_seq":         nextSeq,
-			"on_time_delivery": headOnTime,
-			"approved_by":      uid,
-			"approved_at":      now,
-			"version":          gorm.Expr("version + 1"),
-		}).Error; err != nil {
-			return err
-		}
-
-		// 4. 反写上游 PO executed_qty / exec_status & 实际入库金额 & 推送可靠事件通知财务
-		if s.bill != nil {
-			if err := s.bill.Execute(txCtx, billtype.PurReceipt, id, docstate.Approved); err != nil {
-				return err
-			}
-			_, _ = s.bill.Emit(txCtx, billapi.TopicDocApproved, map[string]any{
-				"billType":          billtype.PurReceipt,
-				"billId":            head.ID,
-				"billNo":            head.BillNo,
-				"supplierId":        head.SupplierID,
-				"currencyCode":      head.CurrencyCode,
-				"exchangeRate":      head.ExchangeRate.String(),
-				"baseAmount":        head.BaseAmount.StringFixed(2),
-				"baseAmountWithTax": head.BaseAmountWithTax.StringFixed(2),
-			})
-		}
-		if err := s.recalcOrderActuals(txCtx, poIDs); err != nil {
-			return err
-		}
-		return nil
+	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
+		BillType: billtype.PurReceipt,
+		BillID:   id,
 	}); err != nil {
 		return nil, err
 	}
-
 	return s.GetReceipt(ctx, id)
 }
 
+// UnauditReceipt 反审核采购入库单：冲销过账并回退上游反写。
 func (s *Service) UnauditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailResp, error) {
 	var head model.PurReceipt
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
@@ -982,32 +857,140 @@ func (s *Service) UnauditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDet
 	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
 		return nil, err
 	}
-	if !docstate.CanUnaudit(head.DocStatus) {
-		return nil, httpx.BadRequestKey("pur.error.doc_not_unauditable")
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法反审核", nil)
 	}
-	if s.bill != nil {
-		if err := s.bill.AssertPeriodOpen(ctx, billapi.PeriodDomainInv, head.BillDate); err != nil {
-			return nil, err
-		}
-		has, err := s.bill.HasActiveDownstream(ctx, billtype.PurReceipt, id)
-		if err != nil {
-			return nil, err
-		}
-		if has {
-			return nil, httpx.BadRequestKey("pur.error.has_downstream")
-		}
-	}
-	var retCount int64
-	if err := pgdb.DB(ctx).Model(&model.PurReturnItem{}).Where("receipt_id = ?", id).Count(&retCount).Error; err != nil {
+	if _, err := s.bill.Unaudit(ctx, billapi.ActionReq{
+		BillType: billtype.PurReceipt,
+		BillID:   id,
+	}); err != nil {
 		return nil, err
 	}
-	if retCount > 0 {
-		return nil, httpx.BadRequestKey("pur.error.has_downstream")
+	return s.GetReceipt(ctx, id)
+}
+
+// onReceiptApprove 采购入库审核生效的同事务业务效果：inv.Post(in) 过账、准时交货指标、实际入库金额反写。
+func (s *Service) onReceiptApprove(txCtx context.Context, id uuid.UUID) error {
+	db := pgdb.DB(txCtx)
+	var head model.PurReceipt
+	if err := db.Where("id = ?", id).First(&head).Error; err != nil {
+		return err
+	}
+	var items []model.PurReceiptItem
+	if err := db.Where("receipt_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return httpx.BadRequest("采购入库单明细不能为空")
+	}
+	if err := s.validateOverReceipt(txCtx, id, items); err != nil {
+		return err
+	}
+	nextSeq := head.PostSeq + 1
+
+	// 1. 同事务调用 inv.Post(in) 过账入库
+	if s.inv != nil {
+		postLines := make([]invapi.PostLine, 0, len(items))
+		for _, it := range items {
+			supID := head.SupplierID
+			postLines = append(postLines, invapi.PostLine{
+				BillLineID:  it.ID,
+				Direction:   invapi.DirectionIn,
+				WarehouseID: it.WarehouseID,
+				LocationID:  it.LocationID,
+				ItemID:      it.ItemID,
+				BatchID:     invapi.ZeroUUID,
+				BatchNo:     it.BatchNo,
+				ProdDate:    it.ProdDate,
+				ExpiryDate:  it.ExpiryDate,
+				SupplierID:  &supID,
+				StockStatus: invapi.StockStatusNormal,
+				Qty:         it.BaseQty,
+				UnitCost:    it.InvUnitCost,
+				Amount:      it.InvAmount,
+				SerialNos:   it.SerialNos,
+				Remark:      it.Remark,
+			})
+		}
+		if _, err := s.inv.Post(txCtx, invapi.PostCmd{
+			BillType: billtype.PurReceipt,
+			BillID:   head.ID,
+			BillNo:   head.BillNo,
+			BillDate: head.BillDate,
+			PostSeq:  nextSeq,
+			Lines:    postLines,
+		}); err != nil {
+			return err
+		}
 	}
 
+	// 2. 记录准时交货指标（供 WP-18 供应商信誉度评分）
+	poIDs := make([]uuid.UUID, 0)
+	poItemIDs := make([]uuid.UUID, 0)
+	for _, it := range items {
+		if it.PoID != nil && *it.PoID != uuid.Nil {
+			poIDs = append(poIDs, *it.PoID)
+		}
+		if it.PoItemID != nil && *it.PoItemID != uuid.Nil {
+			poItemIDs = append(poItemIDs, *it.PoItemID)
+		}
+	}
+	var headOnTime *bool
+	if len(poItemIDs) > 0 {
+		var poLines []model.PurOrderItem
+		_ = db.Where("id IN ?", poItemIDs).Find(&poLines).Error
+		expMap := make(map[uuid.UUID]*time.Time, len(poLines))
+		for _, pl := range poLines {
+			expMap[pl.ID] = pl.ExpectedDate
+		}
+		allOnTime := true
+		hasAnyExp := false
+		for _, it := range items {
+			if it.PoItemID == nil {
+				continue
+			}
+			exp := expMap[*it.PoItemID]
+			if exp == nil {
+				continue
+			}
+			hasAnyExp = true
+			ot := !head.BillDate.After(exp.Truncate(24 * time.Hour))
+			if !ot {
+				allOnTime = false
+			}
+			_ = db.Model(&model.PurReceiptItem{}).Where("id = ?", it.ID).Update("on_time", ot).Error
+		}
+		if hasAnyExp {
+			headOnTime = &allOnTime
+		}
+	}
+
+	// 3. 过账序号与准时交货标记（单据状态与审核人由 bill 引擎写入）
+	if err := db.Model(&model.PurReceipt{}).Where("id = ?", id).Updates(map[string]any{
+		"post_seq":         nextSeq,
+		"on_time_delivery": headOnTime,
+	}).Error; err != nil {
+		return err
+	}
+
+	// 4. 上游 PO 实际入库金额回算（executed_qty 反写由 bill.Execute 完成）
+	return s.recalcOrderActuals(txCtx, poIDs)
+}
+
+// onReceiptUnaudit 采购入库反审核的同事务业务效果：inv.Reverse 冲销并回算 PO 实际金额。
+func (s *Service) onReceiptUnaudit(txCtx context.Context, id uuid.UUID) error {
+	var head model.PurReceipt
+	if err := pgdb.DB(txCtx).Where("id = ?", id).First(&head).Error; err != nil {
+		return err
+	}
+	if s.inv != nil && head.PostSeq > 0 {
+		if _, err := s.inv.Reverse(txCtx, billtype.PurReceipt, head.ID, head.PostSeq); err != nil {
+			return err
+		}
+	}
 	var items []model.PurReceiptItem
-	if err := pgdb.DB(ctx).Where("receipt_id = ?", id).Find(&items).Error; err != nil {
-		return nil, err
+	if err := pgdb.DB(txCtx).Where("receipt_id = ?", id).Find(&items).Error; err != nil {
+		return err
 	}
 	poIDs := make([]uuid.UUID, 0, len(items))
 	for _, it := range items {
@@ -1015,31 +998,19 @@ func (s *Service) UnauditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDet
 			poIDs = append(poIDs, *it.PoID)
 		}
 	}
+	return s.recalcOrderActuals(txCtx, poIDs)
+}
 
-	if err := s.inTx(ctx, func(txCtx context.Context) error {
-		if s.inv != nil && head.PostSeq > 0 {
-			if _, err := s.inv.Reverse(txCtx, billtype.PurReceipt, head.ID, head.PostSeq); err != nil {
-				return err
-			}
-		}
-		if err := pgdb.DB(txCtx).Model(&model.PurReceipt{}).Where("id = ?", id).Updates(map[string]any{
-			"doc_status":  docstate.Draft,
-			"approved_by": nil,
-			"approved_at": nil,
-			"version":     gorm.Expr("version + 1"),
-		}).Error; err != nil {
-			return err
-		}
-		if s.bill != nil {
-			if err := s.bill.Execute(txCtx, billtype.PurReceipt, id, docstate.Draft); err != nil {
-				return err
-			}
-		}
-		return s.recalcOrderActuals(txCtx, poIDs)
-	}); err != nil {
-		return nil, err
+// beforeReceiptUnaudit 反审核前守卫：兜底检查是否已被退料单引用。
+func (s *Service) beforeReceiptUnaudit(ctx context.Context, id uuid.UUID) error {
+	var retCount int64
+	if err := pgdb.DB(ctx).Model(&model.PurReturnItem{}).Where("receipt_id = ?", id).Count(&retCount).Error; err != nil {
+		return err
 	}
-	return s.GetReceipt(ctx, id)
+	if retCount > 0 {
+		return httpx.BadRequestKey("pur.error.has_downstream")
+	}
+	return nil
 }
 
 // ============================================================================

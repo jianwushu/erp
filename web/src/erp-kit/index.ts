@@ -1,10 +1,22 @@
 export * from './date'
 export * from './pricing'
 export * from './useFieldPerm'
+export * from './useColumnConfig'
 
 export { default as DocPageLayout } from './DocPageLayout.vue'
+export { default as DocFormDrawer } from './DocFormDrawer.vue'
+export type {
+  StatusTagType,
+  DocBadgeItem,
+  DocTabItem,
+  DocTotalItem,
+  DocSourceRef,
+} from './DocFormDrawer.vue'
+export { default as DocColumnSelector } from './DocColumnSelector.vue'
 export { default as DocEditableGrid } from './DocEditableGrid.vue'
-export { default as TaskPreviewPanel } from './TaskPreviewPanel.vue'
+export { default as DocTraceGraph } from './DocTraceGraph.vue'
 export { default as DocTraceDrawer } from './DocTraceDrawer.vue'
+export { default as DocLogsPanel } from './DocLogsPanel.vue'
+export { default as DocAuditInfo } from './DocAuditInfo.vue'
 export { default as ImpExpDialog } from './ImpExpDialog.vue'
 export { default as ImageGallery } from './ImageGallery.vue'

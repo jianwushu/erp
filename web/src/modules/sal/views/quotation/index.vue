@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTable } from '@/kernel/composables/useTable'
-import { DocTraceDrawer, TaskPreviewPanel, toRfc3339Date, useFieldPerm } from '@/erp-kit'
+import { DocAuditInfo, DocTraceDrawer, toRfc3339Date, useFieldPerm } from '@/erp-kit'
 import { listCustomers, listItems, unwrapList, type MdmCustomer, type MdmItem } from '@/modules/mdm/api'
 import {
   addDaysStr,
@@ -12,11 +12,11 @@ import {
   DOC_STATUS_OPTIONS,
   formatDate,
   formatMoney,
+  formatQty,
   getQuotation,
   listQuotations,
   lookupSalesPrice,
   metaOf,
-  previewSalesTask,
   pushQuotationToOrder,
   todayStr,
   unauditQuotation,
@@ -56,7 +56,6 @@ interface EditLine {
 const dialogVisible = ref(false)
 const saving = ref(false)
 const editingId = ref('')
-const costBasis = ref('avg')
 const form = reactive({
   billDate: todayStr(),
   customerId: '',
@@ -68,36 +67,6 @@ const form = reactive({
   remark: '',
   items: [] as EditLine[],
 })
-
-const previewPayload = computed(() => ({
-  customerId: form.customerId || undefined,
-  billDate: toRfc3339Date(form.billDate) || undefined,
-  currencyCode: form.currencyCode,
-  exchangeRate: form.exchangeRate || '1',
-  taxIncluded: form.taxIncluded,
-  costBasis: costBasis.value,
-  lines: form.items
-    .filter((l) => l.itemId && Number(l.qty) > 0)
-    .map((l) => ({
-      itemId: l.itemId,
-      unitId: l.unitId,
-      qty: l.qty,
-      price: l.price || '0',
-      taxRate: l.taxRate || '13',
-      priceWithTax: l.priceWithTax || '0',
-      discountRate: l.discountRate || '0',
-    })),
-}))
-
-async function fetchPreview(payload: any) {
-  const res = await previewSalesTask(payload)
-  return {
-    ...res,
-    creditUsed: res.credit?.usedCredit,
-    creditLimit: res.credit?.creditLimit,
-    creditExceeded: res.credit?.exceeded,
-  }
-}
 
 function addLine() {
   form.items.push({
@@ -233,6 +202,19 @@ function openTrace(row: SalQuotation) {
   traceVisible.value = true
 }
 
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const currentDetail = ref<SalQuotation | null>(null)
+async function openDetail(row: SalQuotation) {
+  detailVisible.value = true
+  detailLoading.value = true
+  try {
+    currentDetail.value = await getQuotation(row.id)
+  } finally {
+    detailLoading.value = false
+  }
+}
+
 onMounted(() => {
   loadRefs()
   refresh()
@@ -266,7 +248,11 @@ onMounted(() => {
 
     <el-card shadow="never">
       <el-table v-loading="loading" :data="rows" border stripe>
-        <el-table-column prop="billNo" label="报价单号" width="160" />
+        <el-table-column prop="billNo" label="报价单号" width="160">
+          <template #default="{ row }">
+            <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
+          </template>
+        </el-table-column>
         <el-table-column prop="customerName" label="客户" min-width="150" show-overflow-tooltip />
         <el-table-column label="有效期" width="195">
           <template #default="{ row }">{{ formatDate(row.validFrom) }} ~ {{ formatDate(row.validTo) }}</template>
@@ -295,8 +281,9 @@ onMounted(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="250" fixed="right">
+        <el-table-column label="操作" width="280" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
             <el-button v-if="row.docStatus === 'draft'" v-perm="'sal:quotation:edit'" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="row.docStatus === 'draft'" v-perm="'sal:quotation:audit'" link type="success" @click="handleAudit(row)">审核</el-button>
             <el-button v-if="row.docStatus === 'approved'" v-perm="'sal:quotation:unaudit'" link type="warning" @click="handleUnaudit(row)">反审核</el-button>
@@ -362,21 +349,55 @@ onMounted(() => {
             </el-table-column>
           </el-table>
         </div>
-        <div class="w-80 shrink-0">
-          <TaskPreviewPanel
-            mode="sales"
-            :payload="previewPayload"
-            :fetcher="fetchPreview"
-            show-cost-basis-switch
-            @update:cost-basis="(v) => (costBasis = v)"
-          />
-        </div>
       </div>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="detailVisible" :title="`销售报价单详情 ${currentDetail?.billNo || ''}`" size="76%" destroy-on-close>
+      <div v-loading="detailLoading" class="space-y-4">
+        <el-descriptions v-if="currentDetail" :column="3" border size="small">
+          <el-descriptions-item label="报价单号">{{ currentDetail.billNo }}</el-descriptions-item>
+          <el-descriptions-item label="客户">{{ currentDetail.customerName }}</el-descriptions-item>
+          <el-descriptions-item label="报价日期">{{ formatDate(currentDetail.billDate) }}</el-descriptions-item>
+          <el-descriptions-item label="有效期">{{ formatDate(currentDetail.validFrom) }} ~ {{ formatDate(currentDetail.validTo) }}</el-descriptions-item>
+          <el-descriptions-item v-if="canViewSalPrice" label="含税总额">{{ formatMoney(currentDetail.totalAmountWithTax) }}</el-descriptions-item>
+          <el-descriptions-item label="审批状态">
+            <el-tag :type="metaOf(DOC_STATUS_OPTIONS, currentDetail.docStatus).type" size="small">
+              {{ metaOf(DOC_STATUS_OPTIONS, currentDetail.docStatus).label }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="备注" :span="3">{{ currentDetail.remark || '-' }}</el-descriptions-item>
+        </el-descriptions>
+
+        <el-table :data="currentDetail?.items || []" border size="small">
+          <el-table-column prop="lineNo" label="#" width="45" />
+          <el-table-column label="物料" min-width="180">
+            <template #default="{ row }">{{ row.itemCode }} {{ row.itemName }}</template>
+          </el-table-column>
+          <el-table-column label="报价数量" width="90" align="right"><template #default="{ row }">{{ formatQty(row.qty) }}</template></el-table-column>
+          <el-table-column label="已转订单" width="90" align="right"><template #default="{ row }">{{ formatQty(row.executedQty) }}</template></el-table-column>
+          <el-table-column v-if="canViewSalPrice" label="含税单价" width="105" align="right"><template #default="{ row }">{{ formatMoney(row.priceWithTax) }}</template></el-table-column>
+          <el-table-column label="折扣%" width="75" align="right"><template #default="{ row }">{{ row.discountRate || 0 }}%</template></el-table-column>
+          <el-table-column v-if="canViewSalPrice" label="含税金额" width="110" align="right"><template #default="{ row }">{{ formatMoney(row.amountWithTax) }}</template></el-table-column>
+        </el-table>
+
+        <DocAuditInfo :doc="currentDetail" />
+      </div>
+      <template v-if="currentDetail" #footer>
+        <el-button @click="openTrace(currentDetail)">单据追溯</el-button>
+        <el-button
+          v-if="currentDetail.docStatus === 'approved'"
+          v-perm="'sal:quotation:push'"
+          type="success"
+          @click="detailVisible = false; handlePushOrder(currentDetail)"
+        >
+          下推销售订单
+        </el-button>
+      </template>
+    </el-drawer>
 
     <DocTraceDrawer v-model="traceVisible" bill-type="sal_quotation" :bill-id="traceBillId" />
   </div>

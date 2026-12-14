@@ -79,8 +79,7 @@ func (s *Service) GetDashboard(ctx context.Context) (*DashboardSummary, error) {
 		}
 	}
 
-	// bill 自身指标：死信事件、最新对账报告、AI 草稿箱待确认数、最近 10 条单据动作
-	_ = pgdb.DB(ctx).Model(&model.BillOutbox{}).Where("status = ?", model.OutboxDead).Count(&summary.DeadOutbox).Error
+	// bill 自身指标：最新对账报告、AI 草稿箱待确认数、最近 10 条单据动作
 	var pendingAIDrafts int64
 	_ = pgdb.DB(ctx).Model(&model.BillAIDraft{}).Where("status = ?", model.AIDraftPending).Count(&pendingAIDrafts).Error
 	if pendingAIDrafts > summary.TotalAIDrafts {

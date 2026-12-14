@@ -15,19 +15,38 @@ func (h *Handler) ListOrders(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	reqID, err := parseOptionalUUID(c.Query("requesterId"), "requesterId")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	reqDeptID, err := parseOptionalUUID(c.Query("requesterDeptId"), "requesterDeptId")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	buyerID, err := parseOptionalUUID(c.Query("buyerId"), "buyerId")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	var closed *bool
 	if raw := strings.TrimSpace(c.Query("closed")); raw != "" {
 		b := raw == "true" || raw == "1"
 		closed = &b
 	}
 	rows, total, err := h.svc.ListOrders(c.Request.Context(), service.OrderQuery{
-		BillNo:     strings.TrimSpace(c.Query("billNo")),
-		SupplierID: supID,
-		DocStatus:  strings.TrimSpace(c.Query("docStatus")),
-		ExecStatus: strings.TrimSpace(c.Query("execStatus")),
-		Closed:     closed,
-		Page:       page,
-		PageSize:   pageSize,
+		BillNo:           strings.TrimSpace(c.Query("billNo")),
+		SupplierID:       supID,
+		RequesterID:      reqID,
+		RequesterDeptID:  reqDeptID,
+		RequesterKeyword: strings.TrimSpace(c.Query("requesterKeyword")),
+		BuyerID:          buyerID,
+		DocStatus:        strings.TrimSpace(c.Query("docStatus")),
+		ExecStatus:       strings.TrimSpace(c.Query("execStatus")),
+		Closed:           closed,
+		Page:             page,
+		PageSize:         pageSize,
 	})
 	if err != nil {
 		httpx.Fail(c, err)
@@ -96,6 +115,22 @@ func (h *Handler) DeleteOrder(c *gin.Context) {
 	httpx.OK(c, nil)
 }
 
+func (h *Handler) SubmitOrder(c *gin.Context) {
+	id, err := parsePathUUID(c, "id")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var req service.SubmitReq
+	_ = c.ShouldBindJSON(&req)
+	resp, err := h.svc.SubmitOrder(c.Request.Context(), id, req.Comment)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, resp)
+}
+
 func (h *Handler) AuditOrder(c *gin.Context) {
 	id, err := parsePathUUID(c, "id")
 	if err != nil {
@@ -147,20 +182,6 @@ func (h *Handler) ReopenOrder(c *gin.Context) {
 		return
 	}
 	resp, err := h.svc.ReopenOrder(c.Request.Context(), id)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, resp)
-}
-
-func (h *Handler) PushCompareToOrders(c *gin.Context) {
-	id, err := parsePathUUID(c, "id")
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	resp, err := h.svc.PushCompareToOrders(c.Request.Context(), id)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

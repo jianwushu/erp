@@ -6,12 +6,12 @@ import (
 	"strings"
 	"time"
 
-	billapi "base-admin/modules/bill/api"
 	invapi "base-admin/modules/inv/api"
 	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/modules/mfg/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -96,7 +96,9 @@ type ReceiptView struct {
 
 type ReceiptDetailResp struct {
 	ReceiptView
-	Items []ReceiptItemView `json:"items"`
+	auditmeta.Names
+	UpdatedAt time.Time         `json:"updatedAt"`
+	Items     []ReceiptItemView `json:"items"`
 }
 
 // CloseOrderCostReq 工单结案与最终成本核算入参。
@@ -104,32 +106,6 @@ type CloseOrderCostReq struct {
 	Reason             string           `json:"reason"`
 	ActualLaborCost    *decimal.Decimal `json:"actualLaborCost,omitempty"`
 	ActualOverheadCost *decimal.Decimal `json:"actualOverheadCost,omitempty"`
-}
-
-type CostVarianceView struct {
-	ID                 uuid.UUID        `json:"id"`
-	OrderID            uuid.UUID        `json:"orderId"`
-	OrderBillNo        string           `json:"orderBillNo"`
-	ItemID             uuid.UUID        `json:"itemId"`
-	ItemCode           string           `json:"itemCode,omitempty"`
-	ItemName           string           `json:"itemName,omitempty"`
-	PlanQty            decimal.Decimal  `json:"planQty"`
-	CompletedQty       decimal.Decimal  `json:"completedQty"`
-	EstMaterialCost    *decimal.Decimal `json:"estMaterialCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	EstLaborCost       *decimal.Decimal `json:"estLaborCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	EstOverheadCost    *decimal.Decimal `json:"estOverheadCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	EstTotalCost       *decimal.Decimal `json:"estTotalCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	ActualMaterialCost *decimal.Decimal `json:"actualMaterialCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	ActualLaborCost    *decimal.Decimal `json:"actualLaborCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	ActualOverheadCost *decimal.Decimal `json:"actualOverheadCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	ActualTotalCost    *decimal.Decimal `json:"actualTotalCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	ReceiptCostAmount  *decimal.Decimal `json:"receiptCostAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	VarianceAmount     *decimal.Decimal `json:"varianceAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	MaterialVariance   *decimal.Decimal `json:"materialVariance,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	LaborVariance      *decimal.Decimal `json:"laborVariance,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	OverheadVariance   *decimal.Decimal `json:"overheadVariance,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	ClosedAt           time.Time        `json:"closedAt"`
-	Remark             string           `json:"remark"`
 }
 
 // CalcBatchReceiptUnitCost 计算分批完工入库单位成本（严格对齐 docs/26 §5）。
@@ -149,32 +125,6 @@ func CalcBatchReceiptUnitCost(order model.MfgOrder, incomingGoodQty decimal.Deci
 	}
 	totalPool := order.ActualMaterialCost.Add(order.EstLaborCost).Add(order.EstOverheadCost)
 	return totalPool.Div(denom).Round(6)
-}
-
-// CalcOrderCloseVariance 纯函数：计算工单结案时的实际总成本与已入库金额尾差及分项差异。
-func CalcOrderCloseVariance(order model.MfgOrder, actualLabor, actualOverhead decimal.Decimal) model.MfgCostVariance {
-	actualTotal := money.RoundAmount(order.ActualMaterialCost.Add(actualLabor).Add(actualOverhead))
-	variance := money.RoundAmount(actualTotal.Sub(order.ActualReceiptCost))
-	return model.MfgCostVariance{
-		OrderID:            order.ID,
-		OrderBillNo:        order.BillNo,
-		ItemID:             order.ItemID,
-		PlanQty:            order.PlanQty,
-		CompletedQty:       order.CompletedQty,
-		EstMaterialCost:    order.EstMaterialCost,
-		EstLaborCost:       order.EstLaborCost,
-		EstOverheadCost:    order.EstOverheadCost,
-		EstTotalCost:       order.EstTotalCost,
-		ActualMaterialCost: order.ActualMaterialCost,
-		ActualLaborCost:    actualLabor,
-		ActualOverheadCost: actualOverhead,
-		ActualTotalCost:    actualTotal,
-		ReceiptCostAmount:  order.ActualReceiptCost,
-		VarianceAmount:     variance,
-		MaterialVariance:   money.RoundAmount(order.ActualMaterialCost.Sub(order.EstMaterialCost)),
-		LaborVariance:      money.RoundAmount(actualLabor.Sub(order.EstLaborCost)),
-		OverheadVariance:   money.RoundAmount(actualOverhead.Sub(order.EstOverheadCost)),
-	}
 }
 
 func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptView, int64, error) {
@@ -222,6 +172,8 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 	}
 	resp := &ReceiptDetailResp{
 		ReceiptView: toReceiptView(head),
+		Names:       auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
+		UpdatedAt:   head.UpdatedAt,
 		Items:       s.enrichReceiptItems(ctx, items),
 	}
 	mask.Apply(ctx, resp)
@@ -531,17 +483,6 @@ func (s *Service) AuditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetai
 			return err
 		}
 
-		if s.bill != nil {
-			_, _ = s.bill.Emit(txCtx, billapi.TopicDocApproved, map[string]any{
-				"billType":    billtype.MfgReceipt,
-				"billId":      head.ID,
-				"billNo":      head.BillNo,
-				"orderId":     order.ID,
-				"orderBillNo": order.BillNo,
-				"goodQty":     head.TotalGoodQty.String(),
-				"costAmount":  totalCost.StringFixed(2),
-			})
-		}
 		return nil
 	})
 	if err != nil {
@@ -658,19 +599,16 @@ func (s *Service) CloseOrderWithCost(ctx context.Context, id uuid.UUID, req Clos
 			actualOverhead = money.RoundAmount(*req.ActualOverheadCost)
 		}
 
-		varRec := CalcOrderCloseVariance(head, actualLabor, actualOverhead)
+		actualTotal := money.RoundAmount(head.ActualMaterialCost.Add(actualLabor).Add(actualOverhead))
 		now := time.Now()
 		uid := currentUserID(txCtx)
-		varRec.ClosedBy = uid
-		varRec.ClosedAt = now
-		varRec.Remark = strings.TrimSpace(req.Reason)
 
 		if err := db.Model(&head).Updates(map[string]any{
 			"closed":               true,
 			"mfg_status":           docstate.MfgClosed,
 			"actual_labor_cost":    actualLabor,
 			"actual_overhead_cost": actualOverhead,
-			"actual_total_cost":    varRec.ActualTotalCost,
+			"actual_total_cost":    actualTotal,
 			"closed_by":            uid,
 			"closed_at":            &now,
 			"close_reason":         strings.TrimSpace(req.Reason),
@@ -680,75 +618,12 @@ func (s *Service) CloseOrderWithCost(ctx context.Context, id uuid.UUID, req Clos
 		}).Error; err != nil {
 			return err
 		}
-
-		// 只要存在尾差或已归集成本，写入结案成本差异记录供财务结转
-		if !varRec.VarianceAmount.IsZero() || varRec.ActualTotalCost.IsPositive() || varRec.ReceiptCostAmount.IsPositive() {
-			if err := db.Create(&varRec).Error; err != nil {
-				return err
-			}
-		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.GetOrder(ctx, id)
-}
-
-// ListCostVariances 查询工单结案成本差异记录列表。
-func (s *Service) ListCostVariances(ctx context.Context, orderBillNo string, page, pageSize int) ([]CostVarianceView, int64, error) {
-	page, pageSize = NormalizePage(page, pageSize)
-	db := pgdb.DB(ctx).Model(&model.MfgCostVariance{})
-	if kw := strings.TrimSpace(orderBillNo); kw != "" {
-		db = db.Where("order_bill_no ILIKE ?", "%"+kw+"%")
-	}
-	var total int64
-	if err := db.Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-	var rows []model.MfgCostVariance
-	if err := db.Order("closed_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
-		return nil, 0, err
-	}
-	itemIDs := make([]uuid.UUID, 0, len(rows))
-	for _, r := range rows {
-		itemIDs = append(itemIDs, r.ItemID)
-	}
-	var itemMap map[uuid.UUID]mdmapi.ItemInfo
-	if s.mdm != nil && len(itemIDs) > 0 {
-		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
-	}
-	out := make([]CostVarianceView, 0, len(rows))
-	for _, r := range rows {
-		it := itemMap[r.ItemID]
-		out = append(out, CostVarianceView{
-			ID:                 r.ID,
-			OrderID:            r.OrderID,
-			OrderBillNo:        r.OrderBillNo,
-			ItemID:             r.ItemID,
-			ItemCode:           it.ItemCode,
-			ItemName:           it.ItemName,
-			PlanQty:            r.PlanQty,
-			CompletedQty:       r.CompletedQty,
-			EstMaterialCost:    decPtr(r.EstMaterialCost),
-			EstLaborCost:       decPtr(r.EstLaborCost),
-			EstOverheadCost:    decPtr(r.EstOverheadCost),
-			EstTotalCost:       decPtr(r.EstTotalCost),
-			ActualMaterialCost: decPtr(r.ActualMaterialCost),
-			ActualLaborCost:    decPtr(r.ActualLaborCost),
-			ActualOverheadCost: decPtr(r.ActualOverheadCost),
-			ActualTotalCost:    decPtr(r.ActualTotalCost),
-			ReceiptCostAmount:  decPtr(r.ReceiptCostAmount),
-			VarianceAmount:     decPtr(r.VarianceAmount),
-			MaterialVariance:   decPtr(r.MaterialVariance),
-			LaborVariance:      decPtr(r.LaborVariance),
-			OverheadVariance:   decPtr(r.OverheadVariance),
-			ClosedAt:           r.ClosedAt,
-			Remark:             r.Remark,
-		})
-	}
-	mask.Apply(ctx, &out)
-	return out, total, nil
 }
 
 func toReceiptView(r model.MfgReceipt) ReceiptView {

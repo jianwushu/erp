@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTable } from '@/kernel/composables/useTable'
-import { ImpExpDialog } from '@/erp-kit'
+import { DocAuditInfo, ImpExpDialog } from '@/erp-kit'
 import { listCustomers, listItems, unwrapList, type MdmCustomer, type MdmItem } from '@/modules/mdm/api'
 import { exportProvider } from '@/modules/impexp/api'
 import {
@@ -12,6 +12,8 @@ import {
   deletePriceList,
   DOC_STATUS_OPTIONS,
   formatDate,
+  formatPrice,
+  formatQty,
   getPriceList,
   listPriceLists,
   metaOf,
@@ -183,6 +185,19 @@ async function handleExport() {
   ElMessage.success('已触发导出任务，请在导入导出中心下载')
 }
 
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const currentDetail = ref<SalPriceList | null>(null)
+async function openDetail(row: SalPriceList) {
+  detailVisible.value = true
+  detailLoading.value = true
+  try {
+    currentDetail.value = await getPriceList(row.id)
+  } finally {
+    detailLoading.value = false
+  }
+}
+
 onMounted(() => {
   loadRefs()
   refresh()
@@ -221,7 +236,11 @@ onMounted(() => {
 
     <el-card shadow="never">
       <el-table v-loading="loading" :data="rows" border stripe>
-        <el-table-column prop="billNo" label="价目表编号" width="160" />
+        <el-table-column prop="billNo" label="价目表编号" width="160">
+          <template #default="{ row }">
+            <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
+          </template>
+        </el-table-column>
         <el-table-column prop="name" label="名称" min-width="150" />
         <el-table-column label="适用对象" min-width="160">
           <template #default="{ row }">
@@ -240,8 +259,9 @@ onMounted(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="250" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
             <el-button v-if="row.docStatus === 'draft'" v-perm="'sal:price_list:edit'" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="row.docStatus === 'draft'" v-perm="'sal:price_list:audit'" link type="success" @click="handleAudit(row)">审核</el-button>
             <el-button v-if="row.docStatus === 'approved'" v-perm="'sal:price_list:unaudit'" link type="warning" @click="handleUnaudit(row)">反审核</el-button>
@@ -320,6 +340,44 @@ onMounted(() => {
         <el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="detailVisible" :title="`销售价目表详情 ${currentDetail?.billNo || ''}`" size="76%" destroy-on-close>
+      <div v-loading="detailLoading" class="space-y-4">
+        <el-descriptions v-if="currentDetail" :column="3" border size="small">
+          <el-descriptions-item label="价目表编号">{{ currentDetail.billNo }}</el-descriptions-item>
+          <el-descriptions-item label="名称">{{ currentDetail.name || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="适用对象">
+            {{ currentDetail.customerName ? `客户：${currentDetail.customerName}` : `等级：${currentDetail.priceLevel || '-'}` }}
+          </el-descriptions-item>
+          <el-descriptions-item label="币种">{{ currentDetail.currencyCode || 'CNY' }}</el-descriptions-item>
+          <el-descriptions-item label="有效区间">
+            {{ formatDate(currentDetail.effectiveFrom) }} ~ {{ currentDetail.effectiveTo ? formatDate(currentDetail.effectiveTo) : '长期' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="审批状态">
+            <el-tag :type="metaOf(DOC_STATUS_OPTIONS, currentDetail.docStatus).type" size="small">
+              {{ metaOf(DOC_STATUS_OPTIONS, currentDetail.docStatus).label }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="含税录入">{{ currentDetail.taxIncluded ? '是' : '否' }}</el-descriptions-item>
+          <el-descriptions-item label="备注" :span="2">{{ currentDetail.remark || '-' }}</el-descriptions-item>
+        </el-descriptions>
+
+        <el-table :data="currentDetail?.items || []" border size="small">
+          <el-table-column prop="lineNo" label="#" width="45" />
+          <el-table-column label="物料" min-width="180">
+            <template #default="{ row }">{{ row.itemCode }} {{ row.itemName }}</template>
+          </el-table-column>
+          <el-table-column label="起订量" width="90" align="right"><template #default="{ row }">{{ formatQty(row.minQty) }}</template></el-table-column>
+          <el-table-column label="未税售价" width="105" align="right"><template #default="{ row }">{{ formatPrice(row.price) }}</template></el-table-column>
+          <el-table-column label="含税售价" width="105" align="right"><template #default="{ row }">{{ formatPrice(row.priceWithTax) }}</template></el-table-column>
+          <el-table-column label="未税底价" width="105" align="right"><template #default="{ row }">{{ formatPrice(row.floorPrice) }}</template></el-table-column>
+          <el-table-column label="含税底价" width="105" align="right"><template #default="{ row }">{{ formatPrice(row.floorPriceWithTax) }}</template></el-table-column>
+          <el-table-column label="税率%" width="75" align="right"><template #default="{ row }">{{ row.taxRate || 0 }}%</template></el-table-column>
+        </el-table>
+
+        <DocAuditInfo :doc="currentDetail" />
+      </div>
+    </el-drawer>
 
     <ImpExpDialog v-model="impexpVisible" provider-key="sal.price_list" title="销售价目表导入" @imported="refresh" />
   </div>

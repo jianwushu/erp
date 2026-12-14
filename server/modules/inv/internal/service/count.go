@@ -11,6 +11,7 @@ import (
 	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -148,12 +149,14 @@ type UpdateCountItemsReq struct {
 
 type CountDetailResp struct {
 	model.InvCount
+	auditmeta.Names
 	WhName string          `json:"whName,omitempty"`
 	Items  []CountItemView `json:"items"`
 }
 
 type CountDiffDetailResp struct {
 	model.InvCountDiff
+	auditmeta.Names
 	WhName string                   `json:"whName,omitempty"`
 	Items  []model.InvCountDiffItem `json:"items"`
 }
@@ -546,6 +549,7 @@ func (s *Service) GetCount(ctx context.Context, id uuid.UUID) (*CountDetailResp,
 	views = ApplyBlindMode(views, cnt.BlindMode, cnt.Status)
 	resp := &CountDetailResp{
 		InvCount: cnt,
+		Names:    auditmeta.ResolveNames(ctx, nil, cnt.CreatedBy, cnt.UpdatedBy, nil),
 		WhName:   whName,
 		Items:    views,
 	}
@@ -856,7 +860,11 @@ func (s *Service) GetCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffDet
 	if err := pgdb.DB(ctx).Where("diff_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
 		return nil, httpx.Internal("查询盘盈盘亏明细失败", err)
 	}
-	resp := &CountDiffDetailResp{InvCountDiff: diff, Items: items}
+	resp := &CountDiffDetailResp{
+		InvCountDiff: diff,
+		Names:        auditmeta.ResolveNames(ctx, nil, diff.CreatedBy, diff.UpdatedBy, diff.ApprovedBy),
+		Items:        items,
+	}
 	if s.mdm != nil {
 		if wh, err := s.mdm.GetWarehouse(ctx, diff.WarehouseID); err == nil && wh != nil {
 			resp.WhName = wh.WhName

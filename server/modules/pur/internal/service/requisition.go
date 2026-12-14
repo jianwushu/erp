@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"base-admin/modules/pur/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -26,13 +26,26 @@ import (
 // 采购申请（pur_requisition）+ bill.SourceProvider
 // ============================================================================
 
+// 采购申请单的采购进度（面向用户展示的三态口径，与内部 exec_status 正交）：
+// pending_order 还有剩余可下推量；ordered 已全部转单但未全部到货；received 已全部到货。
+const (
+	RequisitionStagePendingOrder = "pending_order"
+	RequisitionStageOrdered      = "ordered"
+	RequisitionStageReceived     = "received"
+)
+
 type RequisitionQuery struct {
-	BillNo     string
-	DocStatus  string
-	ExecStatus string
-	Closed     *bool
-	Page       int
-	PageSize   int
+	BillNo           string
+	DeptID           *uuid.UUID
+	ApplicantID      *uuid.UUID
+	ApplicantKeyword string
+	DocStatus        string
+	ExecStatus       string
+	// ExecStage 按采购进度过滤（pending_order / ordered / received）
+	ExecStage string
+	Closed    *bool
+	Page      int
+	PageSize  int
 }
 
 type RequisitionItemReq struct {
@@ -79,18 +92,32 @@ type RequisitionItemView struct {
 	EstAmountWithTax    *decimal.Decimal `json:"estAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	RequiredDate        *time.Time       `json:"requiredDate,omitempty"`
 	Closed              bool             `json:"closed"`
-	Remark              string           `json:"remark"`
+	// ChangeStatus 变更状态：none 原始 / modify 变更 / cancel 取消（变更单新增行不反写申请单）。
+	ChangeStatus string     `json:"changeStatus"`
+	ChangeBillNo string     `json:"changeBillNo,omitempty"`
+	ChangeSeq    int        `json:"changeSeq,omitempty"`
+	ChangeAt     *time.Time `json:"changeAt,omitempty"`
+	ChangeCount  int        `json:"changeCount"`
+	Remark       string     `json:"remark"`
 }
 
 type RequisitionView struct {
-	ID               uuid.UUID        `json:"id"`
-	BillNo           string           `json:"billNo"`
-	BillDate         time.Time        `json:"billDate"`
-	DeptID           *uuid.UUID       `json:"deptId,omitempty"`
-	ApplicantID      *uuid.UUID       `json:"applicantId,omitempty"`
-	RequiredDate     *time.Time       `json:"requiredDate,omitempty"`
-	DocStatus        string           `json:"docStatus"`
-	ExecStatus       string           `json:"execStatus"`
+	ID           uuid.UUID  `json:"id"`
+	BillNo        string     `json:"billNo"`
+	BillDate      time.Time  `json:"billDate"`
+	DeptID        *uuid.UUID `json:"deptId,omitempty"`
+	DeptName      string     `json:"deptName,omitempty"`
+	ApplicantID   *uuid.UUID `json:"applicantId,omitempty"`
+	ApplicantName string     `json:"applicantName,omitempty"`
+	RequiredDate  *time.Time `json:"requiredDate,omitempty"`
+	DocStatus    string     `json:"docStatus"`
+	ExecStatus   string     `json:"execStatus"`
+	// ExecStage 采购进度：pending_order(待下单) / ordered(已转订单) / received(已到货)
+	ExecStage string `json:"execStage"`
+	// RemainQty 剩余可下推量（未关闭行 qty - linked_qty 之和）
+	RemainQty decimal.Decimal `json:"remainQty"`
+	// ReceivedQty 已入库量（各行 executed_qty 之和）
+	ReceivedQty      decimal.Decimal  `json:"receivedQty"`
 	Closed           bool             `json:"closed"`
 	CloseReason      string           `json:"closeReason,omitempty"`
 	SourceChannel    string           `json:"sourceChannel"`
@@ -99,14 +126,21 @@ type RequisitionView struct {
 	EstAmountWithTax *decimal.Decimal `json:"estAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	Remark           string           `json:"remark"`
 	Version          int              `json:"version"`
-	ApprovedAt       *time.Time       `json:"approvedAt,omitempty"`
-	CreatedAt        time.Time        `json:"createdAt"`
-	UpdatedAt        time.Time        `json:"updatedAt"`
+	// Changed 该申请单是否被已审核的采购订单变更单反写过（列表标记）。
+	Changed          bool       `json:"changed"`
+	LastChangeBillNo string     `json:"lastChangeBillNo,omitempty"`
+	LastChangeType   string     `json:"lastChangeType,omitempty"`
+	ApprovedAt       *time.Time `json:"approvedAt,omitempty"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	UpdatedAt        time.Time  `json:"updatedAt"`
 }
 
 type RequisitionDetailResp struct {
 	RequisitionView
-	Items []RequisitionItemView `json:"items"`
+	CreatedByName  string                `json:"createdByName,omitempty"`
+	UpdatedByName  string                `json:"updatedByName,omitempty"`
+	ApprovedByName string                `json:"approvedByName,omitempty"`
+	Items          []RequisitionItemView `json:"items"`
 }
 
 type CloseRequisitionReq struct {
@@ -156,11 +190,38 @@ func (s *Service) ListRequisitions(ctx context.Context, q RequisitionQuery) ([]R
 	if q.BillNo != "" {
 		db = db.Where("bill_no ILIKE ?", "%"+q.BillNo+"%")
 	}
+	if q.DeptID != nil && *q.DeptID != uuid.Nil {
+		deptIDs, err := auditmeta.DeptAndDescendantIDs(ctx, *q.DeptID)
+		if err != nil {
+			return nil, 0, err
+		}
+		db = db.Where("dept_id IN ?", deptIDs)
+	}
+	if q.ApplicantID != nil && *q.ApplicantID != uuid.Nil {
+		db = db.Where("applicant_id = ?", *q.ApplicantID)
+	}
+	if kw := strings.TrimSpace(q.ApplicantKeyword); kw != "" {
+		userIDs, err := auditmeta.SearchUserIDsByKeyword(ctx, kw)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(userIDs) == 0 {
+			return []RequisitionView{}, 0, nil
+		}
+		db = db.Where("applicant_id IN ?", userIDs)
+	}
 	if q.DocStatus != "" {
 		db = db.Where("doc_status = ?", q.DocStatus)
 	}
 	if q.ExecStatus != "" {
 		db = db.Where("exec_status = ?", q.ExecStatus)
+	}
+	if stage := strings.TrimSpace(q.ExecStage); stage != "" {
+		cond, err := requisitionStageCond(stage)
+		if err != nil {
+			return nil, 0, err
+		}
+		db = db.Where(cond)
 	}
 	if q.Closed != nil {
 		db = db.Where("closed = ?", *q.Closed)
@@ -173,12 +234,115 @@ func (s *Service) ListRequisitions(ctx context.Context, q RequisitionQuery) ([]R
 	if err := db.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
+	ids := make([]uuid.UUID, 0, len(rows))
+	userIDs := make([]uuid.UUID, 0, len(rows))
+	deptIDs := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+		if r.ApplicantID != nil {
+			userIDs = append(userIDs, *r.ApplicantID)
+		}
+		if r.DeptID != nil {
+			deptIDs = append(deptIDs, *r.DeptID)
+		}
+	}
+	userMap, deptMap := auditmeta.ResolveUserDeptMaps(ctx, userIDs, deptIDs)
+	aggs, err := loadRequisitionAggs(ctx, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	flags, err := loadRequisitionChangeFlags(ctx, ids)
+	if err != nil {
+		return nil, 0, err
+	}
 	out := make([]RequisitionView, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, toRequisitionView(r))
+		v := toRequisitionView(r)
+		if r.ApplicantID != nil {
+			if u, ok := userMap[*r.ApplicantID]; ok {
+				v.ApplicantName = u.DisplayName()
+				if v.DeptID == nil && u.DeptID != nil {
+					v.DeptID = u.DeptID
+					v.DeptName = u.DeptName
+				}
+			}
+		}
+		if v.DeptID != nil && v.DeptName == "" {
+			v.DeptName = deptMap[*v.DeptID]
+		}
+		applyRequisitionStage(&v, aggs[r.ID])
+		if f, ok := flags[r.ID]; ok {
+			v.Changed = true
+			v.LastChangeBillNo = f.BillNo
+			v.LastChangeType = f.Status
+		}
+		out = append(out, v)
 	}
 	mask.Apply(ctx, &out)
 	return out, total, nil
+}
+
+// requisitionAgg 采购申请单的行级汇总，用于推导采购进度（待下单/已转订单/已到货）。
+type requisitionAgg struct {
+	RequisitionID uuid.UUID       `gorm:"column:requisition_id"`
+	TotalQty      decimal.Decimal `gorm:"column:total_qty"`
+	RemainQty     decimal.Decimal `gorm:"column:remain_qty"`
+	ReceivedQty   decimal.Decimal `gorm:"column:received_qty"`
+}
+
+func loadRequisitionAggs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]requisitionAgg, error) {
+	out := make(map[uuid.UUID]requisitionAgg, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []requisitionAgg
+	if err := pgdb.DB(ctx).Model(&model.PurRequisitionItem{}).
+		Select(`requisition_id,
+			COALESCE(SUM(qty), 0) AS total_qty,
+			COALESCE(SUM(CASE WHEN closed = false AND qty > linked_qty THEN qty - linked_qty ELSE 0 END), 0) AS remain_qty,
+			COALESCE(SUM(executed_qty), 0) AS received_qty`).
+		Where("requisition_id IN ?", ids).
+		Group("requisition_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.RequisitionID] = r
+	}
+	return out, nil
+}
+
+// applyRequisitionStage 按行级汇总填充采购进度与展示用数量。
+func applyRequisitionStage(v *RequisitionView, agg requisitionAgg) {
+	v.RemainQty = agg.RemainQty
+	v.ReceivedQty = agg.ReceivedQty
+	switch {
+	case agg.RemainQty.IsPositive():
+		v.ExecStage = RequisitionStagePendingOrder
+	case agg.TotalQty.IsPositive() && agg.ReceivedQty.GreaterThanOrEqual(agg.TotalQty):
+		v.ExecStage = RequisitionStageReceived
+	default:
+		v.ExecStage = RequisitionStageOrdered
+	}
+}
+
+// requisitionStageCond 生成按采购进度过滤的 SQL 条件（子查询聚合行数量，避免额外派生列）。
+func requisitionStageCond(stage string) (string, error) {
+	const (
+		remainSub = `(SELECT COALESCE(SUM(CASE WHEN i.closed = false AND i.qty > i.linked_qty THEN i.qty - i.linked_qty ELSE 0 END), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
+		totalSub  = `(SELECT COALESCE(SUM(i.qty), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
+		recvSub   = `(SELECT COALESCE(SUM(i.executed_qty), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
+	)
+	switch stage {
+	case RequisitionStagePendingOrder:
+		return remainSub + " > 0", nil
+	case RequisitionStageReceived:
+		return remainSub + " = 0 AND " + totalSub + " > 0 AND " + recvSub + " >= " + totalSub, nil
+	case RequisitionStageOrdered:
+		return remainSub + " = 0 AND (" + totalSub + " = 0 OR " + recvSub + " < " + totalSub + ")", nil
+	default:
+		return "", httpx.BadRequest("采购进度过滤值无效，仅支持 pending_order / ordered / received")
+	}
 }
 
 func (s *Service) GetRequisition(ctx context.Context, id uuid.UUID) (*RequisitionDetailResp, error) {
@@ -192,19 +356,59 @@ func (s *Service) GetRequisition(ctx context.Context, id uuid.UUID) (*Requisitio
 		return nil, err
 	}
 	itemIDs := make([]uuid.UUID, 0, len(items))
+	lineIDs := make([]uuid.UUID, 0, len(items))
 	for _, it := range items {
 		itemIDs = append(itemIDs, it.ItemID)
+		lineIDs = append(lineIDs, it.ID)
 	}
 	var itemMap map[uuid.UUID]mdmapi.ItemInfo
 	if s.mdm != nil && len(itemIDs) > 0 {
 		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
 	}
+	changeMap, err := loadRequisitionLineChanges(ctx, lineIDs)
+	if err != nil {
+		return nil, err
+	}
+	names := auditmeta.ResolveNames(ctx, head.DeptID, head.CreatedBy, head.UpdatedBy, head.ApprovedBy)
 	resp := &RequisitionDetailResp{
 		RequisitionView: toRequisitionView(head),
+		CreatedByName:   names.CreatedByName,
+		UpdatedByName:   names.UpdatedByName,
+		ApprovedByName:  names.ApprovedByName,
 		Items:           make([]RequisitionItemView, 0, len(items)),
 	}
+	if head.ApplicantID != nil {
+		var deptIDs []uuid.UUID
+		if head.DeptID != nil {
+			deptIDs = append(deptIDs, *head.DeptID)
+		}
+		uMap, dMap := auditmeta.ResolveUserDeptMaps(ctx, []uuid.UUID{*head.ApplicantID}, deptIDs)
+		if u, ok := uMap[*head.ApplicantID]; ok {
+			resp.ApplicantName = u.DisplayName()
+			if resp.DeptID == nil && u.DeptID != nil {
+				resp.DeptID = u.DeptID
+				resp.DeptName = u.DeptName
+			}
+		}
+		if resp.DeptID != nil && resp.DeptName == "" {
+			resp.DeptName = dMap[*resp.DeptID]
+		}
+	}
+	if resp.DeptName == "" {
+		resp.DeptName = names.DeptName
+	}
+	agg := requisitionAgg{RequisitionID: head.ID}
+	for _, it := range items {
+		agg.TotalQty = agg.TotalQty.Add(it.Qty)
+		agg.ReceivedQty = agg.ReceivedQty.Add(it.ExecutedQty)
+		if !it.Closed && it.Qty.GreaterThan(it.LinkedQty) {
+			agg.RemainQty = agg.RemainQty.Add(it.Qty.Sub(it.LinkedQty))
+		}
+	}
+	applyRequisitionStage(&resp.RequisitionView, agg)
 	for _, it := range items {
 		info := itemMap[it.ItemID]
+		summary := summarizeLineChanges(changeMap[it.ID])
 		resp.Items = append(resp.Items, RequisitionItemView{
 			ID:                  it.ID,
 			RequisitionID:       it.RequisitionID,
@@ -226,6 +430,11 @@ func (s *Service) GetRequisition(ctx context.Context, id uuid.UUID) (*Requisitio
 			EstAmountWithTax:    decPtr(it.EstAmountWithTax),
 			RequiredDate:        it.RequiredDate,
 			Closed:              it.Closed,
+			ChangeStatus:        summary.Status,
+			ChangeBillNo:        summary.BillNo,
+			ChangeSeq:           summary.Seq,
+			ChangeAt:            summary.ChangeAt,
+			ChangeCount:         summary.Count,
 			Remark:              it.Remark,
 		})
 	}
@@ -329,6 +538,10 @@ func (s *Service) CreateRequisition(ctx context.Context, req SaveRequisitionReq)
 		if applicantID == nil {
 			applicantID = uid
 		}
+		deptID := req.DeptID
+		if deptID == nil && applicantID != nil {
+			deptID = auditmeta.UserDeptID(txCtx, *applicantID)
+		}
 		head := model.PurRequisition{
 			BaseModel: pgdb.BaseModel{
 				ID:        prID,
@@ -339,7 +552,7 @@ func (s *Service) CreateRequisition(ctx context.Context, req SaveRequisitionReq)
 			},
 			BillNo:           billNo,
 			BillDate:         billDate,
-			DeptID:           req.DeptID,
+			DeptID:           deptID,
 			ApplicantID:      applicantID,
 			RequiredDate:     req.RequiredDate,
 			DocStatus:        docstate.Draft,
@@ -387,10 +600,18 @@ func (s *Service) UpdateRequisition(ctx context.Context, id uuid.UUID, req SaveR
 			return err
 		}
 		uid := currentUserID(txCtx)
+		applicantID := req.ApplicantID
+		if applicantID == nil {
+			applicantID = head.ApplicantID
+		}
+		deptID := req.DeptID
+		if deptID == nil && applicantID != nil {
+			deptID = auditmeta.UserDeptID(txCtx, *applicantID)
+		}
 		if err := db.Model(&head).Updates(map[string]any{
 			"bill_date":           billDate,
-			"dept_id":             req.DeptID,
-			"applicant_id":        req.ApplicantID,
+			"dept_id":             deptID,
+			"applicant_id":        applicantID,
 			"required_date":       req.RequiredDate,
 			"total_qty":           totalQty,
 			"est_amount":          docRes.Amount,
@@ -427,64 +648,44 @@ func (s *Service) DeleteRequisition(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
-func (s *Service) AuditRequisition(ctx context.Context, id uuid.UUID) (*RequisitionDetailResp, error) {
-	err := s.inTx(ctx, func(txCtx context.Context) error {
-		db := pgdb.DB(txCtx)
-		var head model.PurRequisition
-		if err := db.Where("id = ?", id).First(&head).Error; err != nil {
-			return err
-		}
-		if head.DocStatus != docstate.Draft && head.DocStatus != docstate.Pending {
-			return httpx.BadRequestKey("pur.error.doc_not_auditable")
-		}
-		now := time.Now()
-		uid := currentUserID(txCtx)
-		return db.Model(&head).Updates(map[string]any{
-			"doc_status":  docstate.Approved,
-			"approved_by": uid,
-			"approved_at": &now,
-			"updated_by":  uid,
-			"updated_at":  now,
-			"version":     gorm.Expr("version + 1"),
-		}).Error
-	})
-	if err != nil {
+// SubmitRequisition 提交采购申请审批：命中启用审批流则进入 pending，否则同事务直审（docs/12 §5）。
+func (s *Service) SubmitRequisition(ctx context.Context, id uuid.UUID, comment string) (*RequisitionDetailResp, error) {
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法提交审批", nil)
+	}
+	if _, err := s.bill.Submit(ctx, billapi.ActionReq{
+		BillType: billtype.PurRequisition,
+		BillID:   id,
+		Comment:  comment,
+	}); err != nil {
 		return nil, err
 	}
 	return s.GetRequisition(ctx, id)
 }
 
+// AuditRequisition 直审采购申请（跳过审批流，需具备 pur:requisition:audit 权限）。
+func (s *Service) AuditRequisition(ctx context.Context, id uuid.UUID) (*RequisitionDetailResp, error) {
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
+	}
+	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
+		BillType: billtype.PurRequisition,
+		BillID:   id,
+	}); err != nil {
+		return nil, err
+	}
+	return s.GetRequisition(ctx, id)
+}
+
+// UnauditRequisition 反审核采购申请（守卫：已审核 + 无未作废下游）。
 func (s *Service) UnauditRequisition(ctx context.Context, id uuid.UUID) (*RequisitionDetailResp, error) {
-	err := s.inTx(ctx, func(txCtx context.Context) error {
-		db := pgdb.DB(txCtx)
-		var head model.PurRequisition
-		if err := db.Where("id = ?", id).First(&head).Error; err != nil {
-			return err
-		}
-		if !docstate.CanUnaudit(head.DocStatus) {
-			return httpx.BadRequestKey("pur.error.doc_not_unauditable")
-		}
-		if s.bill != nil {
-			hasDown, err := s.bill.HasActiveDownstream(txCtx, billtype.PurRequisition, head.ID)
-			if err != nil {
-				return err
-			}
-			if hasDown {
-				return httpx.BadRequestKey("pur.error.has_downstream")
-			}
-		}
-		now := time.Now()
-		uid := currentUserID(txCtx)
-		return db.Model(&head).Updates(map[string]any{
-			"doc_status":  docstate.Draft,
-			"approved_by": nil,
-			"approved_at": nil,
-			"updated_by":  uid,
-			"updated_at":  now,
-			"version":     gorm.Expr("version + 1"),
-		}).Error
-	})
-	if err != nil {
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法反审核", nil)
+	}
+	if _, err := s.bill.Unaudit(ctx, billapi.ActionReq{
+		BillType: billtype.PurRequisition,
+		BillID:   id,
+	}); err != nil {
 		return nil, err
 	}
 	return s.GetRequisition(ctx, id)
@@ -519,250 +720,6 @@ func (s *Service) CloseRequisition(ctx context.Context, id uuid.UUID, reason str
 		return nil, err
 	}
 	return s.GetRequisition(ctx, id)
-}
-
-// ensureNoOpenRFQ 校验待下推的采购申请行没有进行中的询价单。
-// “进行中”指询价单未删除且 rfq_status <> closed；询价单关闭后可对该行重新发起询价。
-func (s *Service) ensureNoOpenRFQ(
-	ctx context.Context,
-	pushLines []PushToRFQLineReq,
-	prItemMap map[uuid.UUID]model.PurRequisitionItem,
-) error {
-	if len(pushLines) == 0 {
-		return nil
-	}
-	db := pgdb.DB(ctx)
-	lineIDs := make([]uuid.UUID, 0, len(pushLines))
-	for _, pl := range pushLines {
-		lineIDs = append(lineIDs, pl.PrLineID)
-	}
-
-	var rfqItems []model.PurRFQItem
-	if err := db.Where("src_pr_line_id IN ?", lineIDs).Find(&rfqItems).Error; err != nil {
-		return err
-	}
-	if len(rfqItems) == 0 {
-		return nil
-	}
-	rfqIDs := make([]uuid.UUID, 0, len(rfqItems))
-	lineByRFQ := make(map[uuid.UUID][]uuid.UUID, len(rfqItems))
-	for _, it := range rfqItems {
-		if it.SrcPrLineID == nil {
-			continue
-		}
-		rfqIDs = append(rfqIDs, it.RfqID)
-		lineByRFQ[it.RfqID] = append(lineByRFQ[it.RfqID], *it.SrcPrLineID)
-	}
-	if len(rfqIDs) == 0 {
-		return nil
-	}
-
-	var openRFQs []model.PurRFQ
-	if err := db.Where("id IN ? AND rfq_status <> ?", rfqIDs, model.RFQStatusClosed).
-		Order("bill_no ASC").Find(&openRFQs).Error; err != nil {
-		return err
-	}
-	if len(openRFQs) == 0 {
-		return nil
-	}
-
-	// 同一行可能被多张询价单引用，按行去重并保留最早的一张单号
-	lineRFQ := make(map[uuid.UUID]string, len(lineIDs))
-	for _, rfq := range openRFQs {
-		for _, lineID := range lineByRFQ[rfq.ID] {
-			if _, ok := lineRFQ[lineID]; !ok {
-				lineRFQ[lineID] = rfq.BillNo
-			}
-		}
-	}
-	msgs := make([]string, 0, len(lineIDs))
-	for _, lineID := range lineIDs {
-		billNo, ok := lineRFQ[lineID]
-		if !ok {
-			continue
-		}
-		lineNo := 0
-		if it, exist := prItemMap[lineID]; exist {
-			lineNo = it.LineNo
-		}
-		msgs = append(msgs, fmt.Sprintf("第 %d 行（询价单 %s）", lineNo, billNo))
-	}
-	if len(msgs) == 0 {
-		return nil
-	}
-	return httpx.BadRequest("以下采购申请行已有进行中的询价单，请先完成或关闭该询价单后再重新询价：" + strings.Join(msgs, "、"))
-}
-
-// PushRequisitionToRFQ 将已审核采购申请下推为询价单（通过 bill.Link 写入上下游关系，禁止业务代码直接改 linked_qty/exec_status）。
-func (s *Service) PushRequisitionToRFQ(ctx context.Context, prID uuid.UUID, req PushToRFQReq) (*RFQDetailResp, error) {
-	var rfqID uuid.UUID
-	err := s.inTx(ctx, func(txCtx context.Context) error {
-		db := pgdb.DB(txCtx)
-		var pr model.PurRequisition
-		if err := db.Where("id = ?", prID).First(&pr).Error; err != nil {
-			return err
-		}
-		if pr.DocStatus != docstate.Approved {
-			return httpx.BadRequest("仅已审核的采购申请允许下推询价单")
-		}
-		if pr.Closed {
-			return httpx.BadRequest("已关闭的采购申请不允许下推")
-		}
-
-		var prItems []model.PurRequisitionItem
-		if err := db.Where("requisition_id = ?", pr.ID).Order("line_no ASC").Find(&prItems).Error; err != nil {
-			return err
-		}
-		prItemMap := make(map[uuid.UUID]model.PurRequisitionItem, len(prItems))
-		for _, it := range prItems {
-			prItemMap[it.ID] = it
-		}
-
-		// 若未显式指定下推明细，则默认下推全部未关闭且有剩余可推数量的行
-		pushLines := req.Lines
-		if len(pushLines) == 0 {
-			for _, it := range prItems {
-				if it.Closed {
-					continue
-				}
-				rem := it.Qty.Sub(it.LinkedQty)
-				if rem.GreaterThan(decimal.Zero) {
-					pushLines = append(pushLines, PushToRFQLineReq{
-						PrLineID: it.ID,
-						Qty:      rem,
-					})
-				}
-			}
-		}
-		if len(pushLines) == 0 {
-			return httpx.BadRequest("没有可下推的采购申请明细行")
-		}
-
-		// 守卫：同一申请行若已有进行中的询价单（未关闭、未删除），不允许重复发起询价。
-		// 询价关系为 TraceOnly（不占用申请数量），没有此守卫时重复下推会产生多张内容相同的询价单。
-		if err := s.ensureNoOpenRFQ(txCtx, pushLines, prItemMap); err != nil {
-			return err
-		}
-
-		billNo, err := s.nextCode(txCtx, billtype.PurRFQ, "RFQ")
-		if err != nil {
-			return err
-		}
-		now := time.Now()
-		uid := currentUserID(txCtx)
-		title := strings.TrimSpace(req.Title)
-		if title == "" {
-			title = fmt.Sprintf("来自采购申请 %s 的询价", pr.BillNo)
-		}
-		rfq := model.PurRFQ{
-			BaseModel: pgdb.BaseModel{
-				ID:        pgdb.NewID(),
-				CreatedBy: uid,
-				UpdatedBy: uid,
-				CreatedAt: now,
-				UpdatedAt: now,
-			},
-			BillNo:     billNo,
-			BillDate:   now.Truncate(24 * time.Hour),
-			Title:      title,
-			Deadline:   req.Deadline,
-			RfqStatus:  model.RFQStatusDraft,
-			SourcePrID: &pr.ID,
-			Remark:     strings.TrimSpace(req.Remark),
-			Version:    1,
-		}
-
-		rfqItems := make([]model.PurRFQItem, 0, len(pushLines))
-		links := make([]billapi.LinkInput, 0, len(pushLines))
-		for i, pl := range pushLines {
-			src, ok := prItemMap[pl.PrLineID]
-			if !ok {
-				return httpx.BadRequest("采购申请行不存在")
-			}
-			if src.Closed {
-				return httpx.BadRequest("采购申请行已关闭，无法下推")
-			}
-			qty := pl.Qty
-			if qty.IsZero() {
-				qty = src.Qty.Sub(src.LinkedQty)
-			}
-			if !qty.GreaterThan(decimal.Zero) {
-				return httpx.BadRequest("下推数量必须大于 0")
-			}
-			srcLineID := src.ID
-			tgtLineID := pgdb.NewID()
-			rfqItems = append(rfqItems, model.PurRFQItem{
-				ID:           tgtLineID,
-				RfqID:        rfq.ID,
-				LineNo:       i + 1,
-				ItemID:       src.ItemID,
-				UnitID:       src.UnitID,
-				Qty:          qty,
-				RequiredDate: src.RequiredDate,
-				SrcPrLineID:  &srcLineID,
-				Remark:       src.Remark,
-			})
-			// 询价只表示“该申请行已发起询价”，不消耗申请数量：
-			// 关系仅用于全链路追溯（TraceOnly），申请表 linked_qty / executed_qty 只由真正下推的订单/询价结果变动。
-			links = append(links, billapi.LinkInput{
-				SrcType:   billtype.PurRequisition,
-				SrcID:     pr.ID,
-				SrcLineID: src.ID,
-				TgtLineID: tgtLineID,
-				Qty:       qty,
-				RuleCode:  "pur_req_to_rfq",
-				TraceOnly: true,
-			})
-		}
-
-		if err := db.Create(&rfq).Error; err != nil {
-			return err
-		}
-		if err := db.Create(&rfqItems).Error; err != nil {
-			return err
-		}
-		if len(req.SupplierIDs) > 0 {
-			sups := make([]model.PurRFQSupplier, 0, len(req.SupplierIDs))
-			seen := make(map[uuid.UUID]struct{}, len(req.SupplierIDs))
-			for _, sid := range req.SupplierIDs {
-				if sid == uuid.Nil {
-					continue
-				}
-				if _, dup := seen[sid]; dup {
-					continue
-				}
-				if _, err := s.validateSupplierActive(txCtx, sid); err != nil {
-					return err
-				}
-				seen[sid] = struct{}{}
-				sups = append(sups, model.PurRFQSupplier{
-					ID:         pgdb.NewID(),
-					RfqID:      rfq.ID,
-					SupplierID: sid,
-					Quoted:     false,
-				})
-			}
-			if len(sups) > 0 {
-				if err := db.Create(&sups).Error; err != nil {
-					return err
-				}
-			}
-		}
-
-		// 经 bill_link 写入上下游关系，由 bill 引擎反写 PR 的 linked_qty / exec_status
-		if s.bill != nil {
-			if err := s.bill.Link(txCtx, billtype.PurRFQ, rfq.ID, docstate.Draft, links); err != nil {
-				return err
-			}
-		}
-
-		rfqID = rfq.ID
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return s.GetRFQ(ctx, rfqID)
 }
 
 // prSourceProvider 向 bill 中台注册的采购申请反写提供者。

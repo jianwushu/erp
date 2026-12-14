@@ -31,17 +31,11 @@ var (
 
 // Service sal 销售管理核心服务（实现 salapi.Service）。
 type Service struct {
-	mdm   mdmapi.Service
-	bill  billapi.Service
-	inv   invapi.Service
-	pur   purapi.Service
-	tx    *pgdb.TxManager
-	finAr FinArProvider
-}
-
-// SetFinArProvider 由外部装配层（registry.go）注入财务应收查询提供者，避免 sal -> fin 循环依赖。
-func (s *Service) SetFinArProvider(p FinArProvider) {
-	s.finAr = p
+	mdm  mdmapi.Service
+	bill billapi.Service
+	inv  invapi.Service
+	pur  purapi.Service
+	tx   *pgdb.TxManager
 }
 
 var _ salapi.Service = (*Service)(nil)
@@ -65,16 +59,14 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 		s.tx = k.Tx
 	}
 	if s.bill != nil {
-		s.bill.RegisterSource(billtype.SalOpportunity, &oppSourceProvider{})
-		s.bill.RegisterSource(billtype.SalForecast, &forecastSourceProvider{})
 		s.bill.RegisterSource(billtype.SalQuotation, &quotationSourceProvider{})
 		s.bill.RegisterSource(billtype.SalOrder, &soSourceProvider{})
+		s.bill.RegisterSource(billtype.SalOrderChange, &salTraceOnlyProvider{bt: billtype.SalOrderChange})
 		s.bill.RegisterSource(billtype.SalOutbound, &outboundSourceProvider{})
+		s.bill.RegisterSource(billtype.SalShipment, &salTraceOnlyProvider{bt: billtype.SalShipment})
+		s.bill.RegisterSource(billtype.SalReturn, &salTraceOnlyProvider{bt: billtype.SalReturn})
 		s.bill.RegisterReconcileChecker("sal", s)
 		s.bill.RegisterDashboardProvider("sal", s.DashboardMetrics)
-	}
-	if s.inv != nil {
-		s.inv.RegisterSupplyDemand(&soSupplyDemandProvider{})
 	}
 }
 
@@ -106,6 +98,11 @@ func currentUserID(ctx context.Context) *uuid.UUID {
 func decPtr(d decimal.Decimal) *decimal.Decimal {
 	v := d
 	return &v
+}
+
+type oppTotals struct {
+	TotalQty decimal.Decimal
+	pricing.DocResult
 }
 
 func sumPricingLines(lines []pricing.LineResult) pricing.DocResult {

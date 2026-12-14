@@ -326,16 +326,6 @@ func (h *Handler) UnauditReceipt(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
-func (h *Handler) ListCostVariances(c *gin.Context) {
-	page, pageSize := parsePage(c)
-	rows, total, err := h.svc.ListCostVariances(c.Request.Context(), c.Query("orderBillNo"), page, pageSize)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	okPage(c, rows, total, page, pageSize)
-}
-
 // PushPickFromOrder 生产订单下推领料草稿。
 func (h *Handler) PushPickFromOrder(c *gin.Context) {
 	id, ok := parseUUID(c, "id")

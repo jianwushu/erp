@@ -9,3 +9,15 @@ export function toRfc3339Date(val?: string | null): string | null {
   if (s.includes('T')) return s
   return `${s.slice(0, 10)}T00:00:00Z`
 }
+
+/**
+ * 将后端时间字符串格式化为 `YYYY-MM-DD HH:mm:ss`（本地时区）。
+ * 空值或非法时间返回 '-'，供审计信息等只读展示使用。
+ */
+export function formatDateTime(val?: string | null): string {
+  if (!val) return '-'
+  const d = new Date(String(val))
+  if (Number.isNaN(d.getTime())) return '-'
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}

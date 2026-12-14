@@ -4,7 +4,6 @@ import (
 	"base-admin/modules/bill"
 	"base-admin/modules/core"
 	"base-admin/modules/file"
-	"base-admin/modules/fin"
 	"base-admin/modules/impexp"
 	"base-admin/modules/inv"
 	"base-admin/modules/mcp"
@@ -12,7 +11,6 @@ import (
 	"base-admin/modules/message"
 	"base-admin/modules/mfg"
 	"base-admin/modules/notice"
-	"base-admin/modules/plan"
 	"base-admin/modules/pur"
 	"base-admin/modules/sal"
 	"base-admin/modules/scheduler"
@@ -33,9 +31,6 @@ func All() []boot.Module {
 	purMod := pur.New(mdmMod.API(), billMod.API(), invMod.API(), impexpMod.Registry())
 	salMod := sal.New(mdmMod.API(), billMod.API(), invMod.API(), purMod.API(), impexpMod.Registry())
 	mfgMod := mfg.New(mdmMod.API(), billMod.API(), invMod.API(), purMod.API(), msgMod.Sender(), impexpMod.Registry())
-	planMod := plan.New(mdmMod.API(), billMod.API(), invMod.API(), purMod.API(), salMod.API(), mfgMod.API())
-	finMod := fin.New(mdmMod.API(), billMod.API(), impexpMod.Registry())
-	salMod.SetFinArProvider(finMod.API())
 
 	return []boot.Module{
 		core.New(),
@@ -53,8 +48,6 @@ func All() []boot.Module {
 		purMod,
 		salMod,
 		mfgMod,
-		planMod,
-		finMod,
 		// 后续可选模块：
 		// monitor.New(),
 	}

@@ -11,6 +11,7 @@ import (
 	"base-admin/modules/inv/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -48,6 +49,7 @@ type SaveInitReq struct {
 
 type InitDetailResp struct {
 	model.InvInit
+	auditmeta.Names
 	WhName string              `json:"whName,omitempty"`
 	Items  []model.InvInitItem `json:"items"`
 }
@@ -108,7 +110,11 @@ func (s *Service) GetInit(ctx context.Context, id uuid.UUID) (*InitDetailResp, e
 	if err := pgdb.DB(ctx).Where("init_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
 		return nil, httpx.Internal("查询期初库存明细失败", err)
 	}
-	resp := &InitDetailResp{InvInit: doc, Items: items}
+	resp := &InitDetailResp{
+		InvInit: doc,
+		Names:   auditmeta.ResolveNames(ctx, nil, doc.CreatedBy, doc.UpdatedBy, doc.ApprovedBy),
+		Items:   items,
+	}
 	if s.mdm != nil {
 		if wh, err := s.mdm.GetWarehouse(ctx, doc.WarehouseID); err == nil && wh != nil {
 			resp.WhName = wh.WhName

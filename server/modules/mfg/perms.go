@@ -18,6 +18,12 @@ var (
 	PermOrderImport     = authz.Perm{Code: "mfg:order:import", Name: "生产订单导入"}
 	PermOrderExport     = authz.Perm{Code: "mfg:order:export", Name: "生产订单导出"}
 
+	// 生产订单变更单（审核后不支持反审核，仅支持新增反向变更单）
+	PermOrderChangeList   = authz.Perm{Code: "mfg:order_change:list", Name: "生产订单变更查询"}
+	PermOrderChangeAdd    = authz.Perm{Code: "mfg:order_change:add", Name: "生产订单变更新增"}
+	PermOrderChangeRemove = authz.Perm{Code: "mfg:order_change:remove", Name: "生产订单变更删除"}
+	PermOrderChangeAudit  = authz.Perm{Code: "mfg:order_change:audit", Name: "生产订单变更审核"}
+
 	// 缺料处理（缺料明细在生产订单详情中查看）
 	PermShortageTrigger = authz.Perm{Code: "mfg:shortage:trigger", Name: "缺料触发补采"}
 	PermShortageSubMO   = authz.Perm{Code: "mfg:shortage:sub-mo", Name: "缺料自制补产"}
@@ -45,9 +51,6 @@ var (
 	PermReceiptRemove  = authz.Perm{Code: "mfg:receipt:remove", Name: "生产入库删除"}
 	PermReceiptAudit   = authz.Perm{Code: "mfg:receipt:audit", Name: "生产入库审核过账"}
 	PermReceiptUnaudit = authz.Perm{Code: "mfg:receipt:unaudit", Name: "生产入库反审核冲销"}
-
-	// 工单成本与差异
-	PermCostList = authz.Perm{Code: "mfg:cost:list", Name: "工单成本与差异查询"}
 )
 
 // AllPerms 返回本模块声明的全部权限码（用于 seed 一致性单测校验）。
@@ -65,6 +68,10 @@ func AllPerms() []authz.Perm {
 		PermOrderClose,
 		PermOrderImport,
 		PermOrderExport,
+		PermOrderChangeList,
+		PermOrderChangeAdd,
+		PermOrderChangeRemove,
+		PermOrderChangeAudit,
 		PermShortageTrigger,
 		PermShortageSubMO,
 		PermPickList,
@@ -85,7 +92,6 @@ func AllPerms() []authz.Perm {
 		PermReceiptRemove,
 		PermReceiptAudit,
 		PermReceiptUnaudit,
-		PermCostList,
 	}
 }
 

@@ -90,6 +90,22 @@ export function unwrapList<T>(res: T[] | PageResult<T> | null | undefined): T[] 
   return Array.isArray(res) ? res : res.list || []
 }
 
+/**
+ * 入库类单据（采购订单/入库/退料等）的默认仓库：
+ * 优先普通仓中的原料仓 → 普通仓 → 任意启用仓库。
+ * 仓库列表按 wh_code 排序，不良品仓可能排在首位，不能直接取 list[0]。
+ */
+export function pickDefaultWarehouse(
+  list: MdmWarehouse[] | null | undefined,
+): MdmWarehouse | undefined {
+  const whs = list || []
+  const active = whs.filter((w) => !w.status || w.status === 'active')
+  const pool = active.length ? active : whs
+  const normal = pool.filter((w) => (w.whType || 'normal') === 'normal')
+  const isRaw = (w: MdmWarehouse) => /原料|raw/i.test(`${w.whName || ''}${w.whCode || ''}`)
+  return normal.find(isRaw) || normal[0] || pool.find(isRaw) || pool[0]
+}
+
 // ==================== 类型定义 ====================
 
 export interface MdmCategory {

@@ -3,7 +3,6 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTable } from '@/kernel/composables/useTable'
 import { ImpExpDialog, useFieldPerm } from '@/erp-kit'
-import Supplier360Drawer from './Supplier360Drawer.vue'
 import { exportProvider } from '@/modules/impexp/api'
 import {
   createSupplier,
@@ -43,13 +42,6 @@ const drawerVisible = ref(false)
 const drawerTab = ref('basic')
 const saving = ref(false)
 const isEdit = ref(false)
-const view360Visible = ref(false)
-const view360SupplierId = ref('')
-
-function open360(row: MdmSupplier) {
-  view360SupplierId.value = row.id
-  view360Visible.value = true
-}
 
 const form = reactive({
   id: '',
@@ -327,11 +319,8 @@ onMounted(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right" align="center">
+        <el-table-column label="操作" width="140" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button v-perm="'pur:supplier360:view'" link type="success" @click="open360(row)">
-              360
-            </el-button>
             <el-button v-perm="'mdm:supplier:edit'" link type="primary" @click="openEdit(row)">
               编辑
             </el-button>
@@ -560,12 +549,6 @@ onMounted(() => {
       provider-key="mdm.supplier"
       title="导入供应商档案"
       @imported="load"
-    />
-
-    <Supplier360Drawer
-      v-model="view360Visible"
-      :supplier-id="view360SupplierId"
-      @updated="load"
     />
   </div>
 </template>

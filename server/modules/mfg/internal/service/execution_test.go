@@ -60,32 +60,3 @@ func TestCalcBatchReceiptUnitCost(t *testing.T) {
 		t.Fatalf("expected over-production unitCost=40, got %s", got)
 	}
 }
-
-func TestCalcOrderCloseVariance(t *testing.T) {
-	order := model.MfgOrder{
-		BillNo:             "MO202612120001",
-		PlanQty:            decimal.NewFromInt(10),
-		CompletedQty:       decimal.NewFromInt(10),
-		EstMaterialCost:    decimal.NewFromInt(300),
-		EstLaborCost:       decimal.NewFromInt(100),
-		EstOverheadCost:    decimal.NewFromInt(50),
-		EstTotalCost:       decimal.NewFromInt(450),
-		ActualMaterialCost: decimal.NewFromInt(320), // 超料 20
-		ActualReceiptCost:  decimal.NewFromInt(450), // 分批入库已结转 450
-	}
-	order.ID = uuid.New()
-
-	// 结案录入实际人工 110（+10）、实际制费 45（-5） -> 实际总成本 475，尾差 = 475 - 450 = +25
-	v := CalcOrderCloseVariance(order, decimal.NewFromInt(110), decimal.NewFromInt(45))
-	if !v.ActualTotalCost.Equal(decimal.NewFromInt(475)) {
-		t.Fatalf("expected actualTotalCost=475, got %s", v.ActualTotalCost)
-	}
-	if !v.VarianceAmount.Equal(decimal.NewFromInt(25)) {
-		t.Fatalf("expected varianceAmount=25, got %s", v.VarianceAmount)
-	}
-	if !v.MaterialVariance.Equal(decimal.NewFromInt(20)) ||
-		!v.LaborVariance.Equal(decimal.NewFromInt(10)) ||
-		!v.OverheadVariance.Equal(decimal.NewFromInt(-5)) {
-		t.Fatalf("unexpected sub-variances: mat=%s labor=%s oh=%s", v.MaterialVariance, v.LaborVariance, v.OverheadVariance)
-	}
-}

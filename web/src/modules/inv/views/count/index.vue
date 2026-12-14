@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { hasPerm, useTable } from '@/kernel'
-import { useFieldPerm } from '@/erp-kit'
+import { DocAuditInfo, useFieldPerm } from '@/erp-kit'
 import {
   listCategories,
   listItems,
@@ -831,6 +831,8 @@ onMounted(async () => {
             <template #default="{ row }">{{ formatMoney(row.diffAmount) }}</template>
           </el-table-column>
         </el-table>
+
+        <DocAuditInfo :doc="currentDiff" />
       </template>
     </el-drawer>
   </div>

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"math/rand"
 	"sync"
 	"testing"
@@ -225,54 +224,6 @@ func TestMatchesFreezeAndCostScope(t *testing.T) {
 	}
 	if ResolveCostScopeID(invapi.CostScopeWarehouse, wh1) != wh1 {
 		t.Fatal("warehouse scope should resolve to warehouseID")
-	}
-}
-
-type stubSDProvider struct {
-	name  string
-	items []invapi.SupplyDemandItem
-}
-
-func (p stubSDProvider) Name() string { return p.name }
-func (p stubSDProvider) ListSupplyDemand(_ context.Context, _ invapi.SupplyDemandFilter) ([]invapi.SupplyDemandItem, error) {
-	return p.items, nil
-}
-
-func TestSupplyDemandRegistryAndFiltering(t *testing.T) {
-	svc := New(nil, nil)
-	t1 := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
-	t2 := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
-
-	svc.RegisterSupplyDemand(stubSDProvider{
-		name: "pur",
-		items: []invapi.SupplyDemandItem{
-			{Direction: invapi.DirectionIn, Stage: invapi.SupplyDemandStageOpenOrder, BillNo: "PO001", ExpectedDate: t1, Qty: d("10")},
-			{Direction: invapi.DirectionIn, Stage: invapi.SupplyDemandStageDraft, BillNo: "PO002", ExpectedDate: t2, Qty: d("5")},
-		},
-	})
-	svc.RegisterSupplyDemand(stubSDProvider{
-		name: "sal",
-		items: []invapi.SupplyDemandItem{
-			{Direction: invapi.DirectionOut, Stage: invapi.SupplyDemandStagePendingAudit, BillNo: "SOT001", ExpectedDate: t2, Qty: d("3")},
-		},
-	})
-
-	// 默认不含草稿，按日期升序
-	items, err := svc.ListSupplyDemand(context.Background(), invapi.SupplyDemandFilter{IncludeDraft: false})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(items) != 2 || items[0].BillNo != "SOT001" || items[1].BillNo != "PO001" {
-		t.Fatalf("unexpected supply/demand items: %+v", items)
-	}
-
-	// 勾选包含草稿
-	withDraft, err := svc.ListSupplyDemand(context.Background(), invapi.SupplyDemandFilter{IncludeDraft: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(withDraft) != 3 {
-		t.Fatalf("expected 3 items with draft, got %d", len(withDraft))
 	}
 }
 

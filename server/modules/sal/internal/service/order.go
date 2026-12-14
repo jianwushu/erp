@@ -13,6 +13,7 @@ import (
 	"base-admin/modules/sal/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -164,6 +165,8 @@ type OrderDTO struct {
 	ApprovedBy                 *uuid.UUID       `json:"approvedBy,omitempty"`
 	ApprovedAt                 *time.Time       `json:"approvedAt,omitempty"`
 	CreatedAt                  time.Time        `json:"createdAt"`
+	UpdatedAt                  time.Time        `json:"updatedAt"`
+	auditmeta.Names
 	Items                      []OrderItemDTO   `json:"items,omitempty"`
 }
 
@@ -210,6 +213,8 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDTO, error)
 		return nil, err
 	}
 	dto := s.toOrderDTO(ctx, &row, true)
+	dto.UpdatedAt = row.UpdatedAt
+	dto.Names = auditmeta.ResolveNames(ctx, row.DeptID, row.CreatedBy, row.UpdatedBy, row.ApprovedBy)
 	mask.Apply(ctx, &dto)
 	return &dto, nil
 }
@@ -270,19 +275,11 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDTO,
 		if err := pgdb.DB(txCtx).Create(&items).Error; err != nil {
 			return err
 		}
-		credit, _ := s.CheckCredit(txCtx, req.CustomerID, totals.AmountWithTaxLocal, &hdr.ID)
-		estCost, estProfit, estMargin := s.estimateMarginQuick(txCtx, req.CustomerID, cur, rate, req.TaxIncluded, itemsToOrderPreviewLines(items))
-		lowMargin := totals.AmountLocal.IsPositive() && estMargin.LessThan(s.getMinMarginRate(txCtx))
-		creditExceeded := credit != nil && credit.Exceeded
-		creditWarn := ""
-		if credit != nil {
-			creditWarn = credit.Message
-		}
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
-			"credit_exceeded":       creditExceeded,
-			"credit_warning":        creditWarn,
+			"credit_exceeded":       false,
+			"credit_warning":        "",
 			"below_floor_price":     belowFloor,
-			"low_margin":            lowMargin,
+			"low_margin":            false,
 			"total_qty":             totals.TotalQty,
 			"total_amount":          totals.Amount,
 			"total_tax_amount":      totals.TaxAmount,
@@ -290,9 +287,9 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDTO,
 			"base_amount":           totals.AmountLocal,
 			"base_amount_with_tax":  totals.AmountWithTaxLocal,
 			"est_revenue":           totals.AmountLocal,
-			"est_cost":              estCost,
-			"est_profit":            estProfit,
-			"est_margin_rate":       estMargin,
+			"est_cost":              decimal.Zero,
+			"est_profit":            decimal.Zero,
+			"est_margin_rate":       decimal.Zero,
 		}).Error; err != nil {
 			return err
 		}
@@ -334,14 +331,6 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 		if err := pgdb.DB(txCtx).Create(&items).Error; err != nil {
 			return err
 		}
-		credit, _ := s.CheckCredit(txCtx, req.CustomerID, totals.AmountWithTaxLocal, &id)
-		estCost, estProfit, estMargin := s.estimateMarginQuick(txCtx, req.CustomerID, cur, rate, req.TaxIncluded, itemsToOrderPreviewLines(items))
-		lowMargin := totals.AmountLocal.IsPositive() && estMargin.LessThan(s.getMinMarginRate(txCtx))
-		creditExceeded := credit != nil && credit.Exceeded
-		creditWarn := ""
-		if credit != nil {
-			creditWarn = credit.Message
-		}
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
 			"bill_date":             req.BillDate,
 			"customer_id":           req.CustomerID,
@@ -353,10 +342,10 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 			"tax_included":          req.TaxIncluded,
 			"payment_term_id":       req.PaymentTermID,
 			"expected_date":         req.ExpectedDate,
-			"credit_exceeded":       creditExceeded,
-			"credit_warning":        creditWarn,
+			"credit_exceeded":       false,
+			"credit_warning":        "",
 			"below_floor_price":     belowFloor,
-			"low_margin":            lowMargin,
+			"low_margin":            false,
 			"total_qty":             totals.TotalQty,
 			"total_amount":          totals.Amount,
 			"total_tax_amount":      totals.TaxAmount,
@@ -364,9 +353,9 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 			"base_amount":           totals.AmountLocal,
 			"base_amount_with_tax":  totals.AmountWithTaxLocal,
 			"est_revenue":           totals.AmountLocal,
-			"est_cost":              estCost,
-			"est_profit":            estProfit,
-			"est_margin_rate":       estMargin,
+			"est_cost":              decimal.Zero,
+			"est_profit":            decimal.Zero,
+			"est_margin_rate":       decimal.Zero,
 			"remark":                strings.TrimSpace(req.Remark),
 			"version":               hdr.Version + 1,
 		}).Error; err != nil {
@@ -420,20 +409,10 @@ func (s *Service) AuditOrder(ctx context.Context, id uuid.UUID) (*OrderDTO, erro
 			return httpx.BadRequest("该销售订单已审核")
 		}
 
-		// 1. 客户信用强校验
-		credit, err := s.CheckCredit(txCtx, hdr.CustomerID, hdr.BaseAmountWithTax, &hdr.ID)
-		if err != nil {
-			return err
-		}
-		if credit != nil && credit.Exceeded && credit.ControlMode == "block" {
-			return httpx.BadRequest("信用控制拦截：" + credit.Message)
-		}
+		estCost, estProfit, estMargin := decimal.Zero, decimal.Zero, decimal.Zero
+		lowMargin := false
 
-		// 2. 固化预估毛利快照
-		estCost, estProfit, estMargin := s.estimateMarginQuick(txCtx, hdr.CustomerID, hdr.CurrencyCode, hdr.ExchangeRate, hdr.TaxIncluded, itemsToOrderPreviewLines(hdr.Items))
-		lowMargin := hdr.BaseAmount.IsPositive() && estMargin.LessThan(s.getMinMarginRate(txCtx))
-
-		// 3. 审核锁库（默认开启，允许部分锁库）
+		// 1. 审核锁库（默认开启，允许部分锁库）
 		reserveOnApprove := true
 		partialAllowed := true
 		if s.bill != nil {
@@ -497,17 +476,12 @@ func (s *Service) AuditOrder(ctx context.Context, id uuid.UUID) (*OrderDTO, erro
 		}
 
 		now := time.Now()
-		creditExceeded := credit != nil && credit.Exceeded
-		creditWarn := ""
-		if credit != nil {
-			creditWarn = credit.Message
-		}
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
 			"doc_status":      docstate.Approved,
 			"approved_by":     currentUserID(txCtx),
 			"approved_at":     &now,
-			"credit_exceeded": creditExceeded,
-			"credit_warning":  creditWarn,
+			"credit_exceeded": false,
+			"credit_warning":  "",
 			"low_margin":      lowMargin,
 			"reserved":        reserved,
 			"est_revenue":     hdr.BaseAmount,
@@ -705,9 +679,6 @@ func (s *Service) linkOrderSources(txCtx context.Context, orderID uuid.UUID, sta
 	for _, it := range items {
 		if it.SrcType != "" && it.SrcID != nil && it.SrcLineID != nil {
 			rule := "sq_to_so"
-			if it.SrcType == billtype.SalOpportunity {
-				rule = "opp_to_so"
-			}
 			links = append(links, billapi.LinkInput{
 				SrcType:   it.SrcType,
 				SrcID:     *it.SrcID,
@@ -1044,105 +1015,3 @@ func (p *soSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 	}, nil
 }
 
-// soSupplyDemandProvider 实现 invapi.SupplyDemandProvider（向库存推演提供未出库销售订单的预计出库需求）。
-type soSupplyDemandProvider struct{}
-
-func (p *soSupplyDemandProvider) Name() string { return "sal.order" }
-
-func (p *soSupplyDemandProvider) ListSupplyDemand(ctx context.Context, filter invapi.SupplyDemandFilter) ([]invapi.SupplyDemandItem, error) {
-	type sdRow struct {
-		BillID       uuid.UUID
-		BillNo       string
-		DocStatus    string
-		PlanTrackNo  string
-		OwnerID      *uuid.UUID
-		LineID       uuid.UUID
-		ItemID       uuid.UUID
-		WarehouseID  *uuid.UUID
-		HdrWhID      *uuid.UUID
-		Qty          decimal.Decimal
-		BaseQty      decimal.Decimal
-		ExecutedQty  decimal.Decimal
-		ReservedQty  decimal.Decimal
-		ExpectedDate *time.Time
-		BillDate     time.Time
-	}
-	statuses := []string{docstate.Approved}
-	if filter.IncludeDraft {
-		statuses = append(statuses, docstate.Draft, docstate.Pending)
-	}
-	q := pgdb.DB(ctx).Table("sal_order_item AS i").
-		Select("h.id AS bill_id, h.bill_no, h.doc_status, h.plan_track_no, h.owner_id, i.id AS line_id, i.item_id, i.warehouse_id, h.warehouse_id AS hdr_wh_id, i.qty, i.base_qty, i.executed_qty, i.reserved_qty, COALESCE(i.expected_date, h.expected_date) AS expected_date, h.bill_date").
-		Joins("JOIN sal_order AS h ON h.id = i.order_id AND h.deleted_at IS NULL").
-		Where("h.closed = FALSE AND i.closed = FALSE AND h.doc_status IN ? AND i.executed_qty < i.qty", statuses)
-	if len(filter.ItemIDs) > 0 {
-		q = q.Where("i.item_id IN ?", filter.ItemIDs)
-	}
-	var rows []sdRow
-	if err := q.Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	whSet := make(map[uuid.UUID]struct{}, len(filter.WarehouseIDs))
-	for _, id := range filter.WarehouseIDs {
-		whSet[id] = struct{}{}
-	}
-	out := make([]invapi.SupplyDemandItem, 0, len(rows))
-	for _, r := range rows {
-		whID := invapi.ZeroUUID
-		if r.WarehouseID != nil && *r.WarehouseID != uuid.Nil {
-			whID = *r.WarehouseID
-		} else if r.HdrWhID != nil && *r.HdrWhID != uuid.Nil {
-			whID = *r.HdrWhID
-		}
-		if len(whSet) > 0 {
-			if _, ok := whSet[whID]; !ok {
-				continue
-			}
-		}
-		expDate := r.BillDate
-		if r.ExpectedDate != nil {
-			expDate = *r.ExpectedDate
-		}
-		if filter.FromDate != nil && expDate.Before(*filter.FromDate) {
-			continue
-		}
-		if filter.ToDate != nil && expDate.After(*filter.ToDate) {
-			continue
-		}
-		remQty := r.Qty.Sub(r.ExecutedQty)
-		if !remQty.IsPositive() {
-			continue
-		}
-		ratio := decimal.NewFromInt(1)
-		if r.Qty.IsPositive() {
-			ratio = r.BaseQty.Div(r.Qty)
-		}
-		remBase := remQty.Mul(ratio)
-		unreserved := remBase.Sub(r.ReservedQty)
-		if unreserved.IsNegative() {
-			unreserved = decimal.Zero
-		}
-		stage := invapi.SupplyDemandStageOpenOrder
-		if r.DocStatus == docstate.Draft {
-			stage = invapi.SupplyDemandStageDraft
-		} else if r.DocStatus == docstate.Pending {
-			stage = invapi.SupplyDemandStagePendingAudit
-		}
-		out = append(out, invapi.SupplyDemandItem{
-			Direction:     invapi.DirectionOut,
-			Stage:         stage,
-			BillType:      billtype.SalOrder,
-			BillID:        r.BillID,
-			BillNo:        r.BillNo,
-			BillLineID:    r.LineID,
-			WarehouseID:   whID,
-			ItemID:        r.ItemID,
-			ExpectedDate:  expDate,
-			Qty:           remBase,
-			UnreservedQty: unreserved,
-			OwnerID:       r.OwnerID,
-			PlanTrackNo:   r.PlanTrackNo,
-		})
-	}
-	return out, nil
-}

@@ -56,6 +56,11 @@ func CheckOverTolerance(lineQty, newLinkedQty, tolerancePct decimal.Decimal) (al
 	return allowedMax, newLinkedQty.GreaterThan(allowedMax)
 }
 
+type linkSrcKey struct {
+	srcType string
+	lineID  uuid.UUID
+}
+
 // Link 在下游单据保存事务内写入/更新行级关系并反写上游 linked_qty 与 executed_qty（严格按 docs/11 §4.3）。
 func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, tgtStatus string, links []api.LinkInput) error {
 	if tgtType == "" || tgtID == uuid.Nil {
@@ -78,18 +83,14 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 
 	// 汇总所有受影响且需计量的上游行（旧 + 新），按 (src_type, src_line_id) 升序排序防死锁；
 	// 仅 TraceOnly（count_qty=false）的关系跳过加锁、超额校验与反写。
-	type srcKey struct {
-		srcType string
-		lineID  uuid.UUID
-	}
-	affectedMap := make(map[srcKey]struct{}, len(oldLinks)+len(links))
+	affectedMap := make(map[linkSrcKey]struct{}, len(oldLinks)+len(links))
 	// countByLine 仅统计“计入型”关系（TraceOnly=false），超额校验只针对这些数量
-	countByLine := make(map[srcKey]decimal.Decimal, len(links))
-	ruleByLine := make(map[srcKey]string, len(links))
+	countByLine := make(map[linkSrcKey]decimal.Decimal, len(links))
+	ruleByLine := make(map[linkSrcKey]string, len(links))
 
 	for _, ol := range oldLinks {
 		if ol.CountQty {
-			affectedMap[srcKey{ol.SrcType, ol.SrcLineID}] = struct{}{}
+			affectedMap[linkSrcKey{ol.SrcType, ol.SrcLineID}] = struct{}{}
 		}
 	}
 	for _, nl := range links {
@@ -97,7 +98,7 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 			return httpx.BadRequest("单据关联数量必须大于 0")
 		}
 		if !nl.TraceOnly {
-			k := srcKey{nl.SrcType, nl.SrcLineID}
+			k := linkSrcKey{nl.SrcType, nl.SrcLineID}
 			affectedMap[k] = struct{}{}
 			countByLine[k] = countByLine[k].Add(nl.Qty)
 			if nl.RuleCode != "" {
@@ -108,10 +109,10 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 
 	var srcTypes []string
 	var groupedLineIDs map[string][]uuid.UUID
-	var lockedInfo map[srcKey]api.SourceLineInfo
+	var lockedInfo map[linkSrcKey]api.SourceLineInfo
 
 	if len(affectedMap) > 0 {
-		keys := make([]srcKey, 0, len(affectedMap))
+		keys := make([]linkSrcKey, 0, len(affectedMap))
 		for k := range affectedMap {
 			keys = append(keys, k)
 		}
@@ -133,7 +134,7 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 		}
 		sort.Strings(srcTypes)
 
-		lockedInfo = make(map[srcKey]api.SourceLineInfo)
+		lockedInfo = make(map[linkSrcKey]api.SourceLineInfo)
 		for _, st := range srcTypes {
 			if prov, ok := s.getSource(st); ok {
 				infos, err := prov.LockLines(txCtx, groupedLineIDs[st])
@@ -141,7 +142,7 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 					return err
 				}
 				for lid, info := range infos {
-					lockedInfo[srcKey{st, lid}] = info
+					lockedInfo[linkSrcKey{st, lid}] = info
 				}
 			}
 		}
@@ -287,11 +288,7 @@ func (s *Service) Execute(txCtx context.Context, tgtType string, tgtID uuid.UUID
 	}
 	sort.Strings(srcTypes)
 
-	type srcKey struct {
-		srcType string
-		lineID  uuid.UUID
-	}
-	lockedInfo := make(map[srcKey]api.SourceLineInfo)
+	lockedInfo := make(map[linkSrcKey]api.SourceLineInfo)
 	for _, st := range srcTypes {
 		if prov, ok := s.getSource(st); ok {
 			infos, err := prov.LockLines(txCtx, groupedIDs[st])
@@ -299,7 +296,7 @@ func (s *Service) Execute(txCtx context.Context, tgtType string, tgtID uuid.UUID
 				return err
 			}
 			for lid, info := range infos {
-				lockedInfo[srcKey{st, lid}] = info
+				lockedInfo[linkSrcKey{st, lid}] = info
 			}
 		}
 	}
@@ -311,7 +308,7 @@ func (s *Service) recalcAndWriteback(
 	txCtx context.Context,
 	srcTypes []string,
 	groupedLineIDs map[string][]uuid.UUID,
-	lockedInfo any,
+	lockedInfo map[linkSrcKey]api.SourceLineInfo,
 ) error {
 	db := pgdb.DB(txCtx)
 	for _, st := range srcTypes {
@@ -350,8 +347,14 @@ func (s *Service) recalcAndWriteback(
 		items := make([]api.WritebackItem, 0, len(lineIDs))
 		for _, lid := range lineIDs {
 			a, found := aggMap[lid]
+			srcID := a.SrcID
+			if srcID == uuid.Nil {
+				if info, ok := lockedInfo[linkSrcKey{st, lid}]; ok {
+					srcID = info.SrcID
+				}
+			}
 			item := api.WritebackItem{
-				SrcID:       a.SrcID,
+				SrcID:       srcID,
 				SrcLineID:   lid,
 				LinkedQty:   a.LinkedQty,
 				ExecutedQty: a.ExecutedQty,
@@ -366,7 +369,6 @@ func (s *Service) recalcAndWriteback(
 			return err
 		}
 	}
-	_ = lockedInfo
 	return nil
 }
 
@@ -401,8 +403,15 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 		from     string
 		to       string
 		ruleCode string
+		countQty bool
 	}
-	edgeQty := make(map[edgeKey]decimal.Decimal)
+	type edgeAgg struct {
+		qty       decimal.Decimal
+		lineCount int
+		tgtStatus string
+	}
+	edgeMap := make(map[edgeKey]*edgeAgg)
+	seenLinks := make(map[uuid.UUID]struct{})
 
 	for len(queue) > 0 {
 		cur := queue[0]
@@ -422,10 +431,24 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 		}
 
 		for _, l := range links {
+			if _, dup := seenLinks[l.ID]; dup {
+				continue
+			}
+			seenLinks[l.ID] = struct{}{}
+
 			fk := traceNodeKey(l.SrcType, l.SrcID)
 			tk := traceNodeKey(l.TgtType, l.TgtID)
-			ek := edgeKey{from: fk, to: tk, ruleCode: l.RuleCode}
-			edgeQty[ek] = edgeQty[ek].Add(l.Qty)
+			ek := edgeKey{from: fk, to: tk, ruleCode: l.RuleCode, countQty: l.CountQty}
+			agg, exists := edgeMap[ek]
+			if !exists {
+				agg = &edgeAgg{tgtStatus: l.TgtStatus}
+				edgeMap[ek] = agg
+			}
+			agg.qty = agg.qty.Add(l.Qty)
+			agg.lineCount++
+			if l.TgtStatus != "" {
+				agg.tgtStatus = l.TgtStatus
+			}
 
 			if _, ok := visited[fk]; !ok {
 				ni := queueItem{billType: l.SrcType, billID: l.SrcID, depth: cur.depth + 1}
@@ -465,20 +488,26 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 	}
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Key < nodes[j].Key })
 
-	edges := make([]api.TraceEdge, 0, len(edgeQty))
-	for ek, q := range edgeQty {
+	edges := make([]api.TraceEdge, 0, len(edgeMap))
+	for ek, agg := range edgeMap {
 		edges = append(edges, api.TraceEdge{
-			From:     ek.from,
-			To:       ek.to,
-			Qty:      q.String(),
-			RuleCode: ek.ruleCode,
+			From:      ek.from,
+			To:        ek.to,
+			Qty:       agg.qty.String(),
+			RuleCode:  ek.ruleCode,
+			CountQty:  ek.countQty,
+			LineCount: agg.lineCount,
+			TgtStatus: agg.tgtStatus,
 		})
 	}
 	sort.Slice(edges, func(i, j int) bool {
 		if edges[i].From != edges[j].From {
 			return edges[i].From < edges[j].From
 		}
-		return edges[i].To < edges[j].To
+		if edges[i].To != edges[j].To {
+			return edges[i].To < edges[j].To
+		}
+		return edges[i].CountQty && !edges[j].CountQty
 	})
 
 	return &api.TraceGraph{Nodes: nodes, Edges: edges}, nil

@@ -4,8 +4,6 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
-
-	"base-admin/modules/bill/api"
 )
 
 // JSONMap 用于 PostgreSQL jsonb 对象字段的扫描与序列化。
@@ -85,45 +83,5 @@ func (s *JSONStrings) Scan(src any) error {
 		return err
 	}
 	*s = out
-	return nil
-}
-
-// BizActionList 用于 PostgreSQL jsonb 业务动作列表字段。
-type BizActionList []api.BizAction
-
-func (a BizActionList) Value() (driver.Value, error) {
-	if a == nil {
-		return "[]", nil
-	}
-	b, err := json.Marshal(a)
-	if err != nil {
-		return nil, err
-	}
-	return string(b), nil
-}
-
-func (a *BizActionList) Scan(src any) error {
-	if src == nil {
-		*a = BizActionList{}
-		return nil
-	}
-	var raw []byte
-	switch v := src.(type) {
-	case []byte:
-		raw = v
-	case string:
-		raw = []byte(v)
-	default:
-		return fmt.Errorf("bill: unsupported jsonb actions scan type %T", src)
-	}
-	if len(raw) == 0 {
-		*a = BizActionList{}
-		return nil
-	}
-	var out BizActionList
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return err
-	}
-	*a = out
 	return nil
 }

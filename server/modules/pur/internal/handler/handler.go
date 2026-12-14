@@ -19,6 +19,15 @@ type Handler struct {
 func New(svc *service.Service) *Handler {
 	return &Handler{svc: svc}
 }
+
+func (h *Handler) ListOrgOptions(c *gin.Context) {
+	res, err := h.svc.ListOrgOptions(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
 func parsePathUUID(c *gin.Context, param string) (uuid.UUID, error) {
 	id, err := uuid.Parse(strings.TrimSpace(c.Param(param)))
 	if err != nil {

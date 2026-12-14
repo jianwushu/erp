@@ -3,17 +3,16 @@ package service
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	billapi "base-admin/modules/bill/api"
-	invapi "base-admin/modules/inv/api"
 	mdmapi "base-admin/modules/mdm/api"
 	purapi "base-admin/modules/pur/api"
 	"base-admin/modules/pur/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -30,13 +29,17 @@ import (
 // ============================================================================
 
 type OrderQuery struct {
-	BillNo     string
-	SupplierID *uuid.UUID
-	DocStatus  string
-	ExecStatus string
-	Closed     *bool
-	Page       int
-	PageSize   int
+	BillNo           string
+	SupplierID       *uuid.UUID
+	RequesterID      *uuid.UUID
+	RequesterDeptID  *uuid.UUID
+	RequesterKeyword string
+	BuyerID          *uuid.UUID
+	DocStatus        string
+	ExecStatus       string
+	Closed           *bool
+	Page             int
+	PageSize         int
 }
 
 type OrderItemReq struct {
@@ -57,22 +60,24 @@ type OrderItemReq struct {
 }
 
 type SaveOrderReq struct {
-	BillDate        time.Time      `json:"billDate"`
-	SupplierID      uuid.UUID      `json:"supplierId" binding:"required"`
-	BuyerID         *uuid.UUID     `json:"buyerId"`
-	DeptID          *uuid.UUID     `json:"deptId"`
-	WarehouseID     *uuid.UUID     `json:"warehouseId"`
-	CurrencyCode    string         `json:"currencyCode"`
+	BillDate        time.Time       `json:"billDate"`
+	SupplierID      uuid.UUID       `json:"supplierId" binding:"required"`
+	BuyerID         *uuid.UUID      `json:"buyerId"`
+	DeptID          *uuid.UUID      `json:"deptId"`
+	RequesterID     *uuid.UUID      `json:"requesterId"`
+	RequesterDeptID *uuid.UUID      `json:"requesterDeptId"`
+	WarehouseID     *uuid.UUID      `json:"warehouseId"`
+	CurrencyCode    string          `json:"currencyCode"`
 	ExchangeRate    decimal.Decimal `json:"exchangeRate"`
-	TaxIncluded     *bool          `json:"taxIncluded"`
-	PaymentTermID   *uuid.UUID     `json:"paymentTermId"`
-	ExpectedDate    *time.Time     `json:"expectedDate"`
-	SourceCompareID *uuid.UUID     `json:"sourceCompareId"`
-	SourcePrID      *uuid.UUID     `json:"sourcePrId"`
-	SourceChannel   string         `json:"sourceChannel"`
+	TaxIncluded     *bool           `json:"taxIncluded"`
+	PaymentTermID   *uuid.UUID      `json:"paymentTermId"`
+	ExpectedDate    *time.Time      `json:"expectedDate"`
+	SourceCompareID *uuid.UUID      `json:"sourceCompareId"`
+	SourcePrID      *uuid.UUID      `json:"sourcePrId"`
+	SourceChannel   string          `json:"sourceChannel"`
 	ExtraFee        decimal.Decimal `json:"extraFee"`
-	Remark          string         `json:"remark"`
-	Items           []OrderItemReq `json:"items" binding:"required,min=1"`
+	Remark          string          `json:"remark"`
+	Items           []OrderItemReq  `json:"items" binding:"required,min=1"`
 }
 
 type OrderItemView struct {
@@ -106,7 +111,13 @@ type OrderItemView struct {
 	SrcID             *uuid.UUID       `json:"srcId,omitempty"`
 	SrcLineID         *uuid.UUID       `json:"srcLineId,omitempty"`
 	Closed            bool             `json:"closed"`
-	Remark            string           `json:"remark"`
+	// ChangeStatus 变更状态：none 原始 / add 新增 / modify 变更 / cancel 取消（取最新已审核变更单）。
+	ChangeStatus string     `json:"changeStatus"`
+	ChangeBillNo string     `json:"changeBillNo,omitempty"`
+	ChangeSeq    int        `json:"changeSeq,omitempty"`
+	ChangeAt     *time.Time `json:"changeAt,omitempty"`
+	ChangeCount  int        `json:"changeCount"`
+	Remark       string     `json:"remark"`
 }
 
 type OrderView struct {
@@ -117,7 +128,12 @@ type OrderView struct {
 	SupplierCode               string           `json:"supplierCode,omitempty"`
 	SupplierName               string           `json:"supplierName,omitempty"`
 	BuyerID                    *uuid.UUID       `json:"buyerId,omitempty"`
+	BuyerName                  string           `json:"buyerName,omitempty"`
 	DeptID                     *uuid.UUID       `json:"deptId,omitempty"`
+	RequesterID                *uuid.UUID       `json:"requesterId,omitempty"`
+	RequesterName              string           `json:"requesterName,omitempty"`
+	RequesterDeptID            *uuid.UUID       `json:"requesterDeptId,omitempty"`
+	RequesterDeptName          string           `json:"requesterDeptName,omitempty"`
 	WarehouseID                *uuid.UUID       `json:"warehouseId,omitempty"`
 	WarehouseName              string           `json:"warehouseName,omitempty"`
 	CurrencyCode               string           `json:"currencyCode"`
@@ -127,6 +143,7 @@ type OrderView struct {
 	ExpectedDate               *time.Time       `json:"expectedDate,omitempty"`
 	SourceCompareID            *uuid.UUID       `json:"sourceCompareId,omitempty"`
 	SourcePrID                 *uuid.UUID       `json:"sourcePrId,omitempty"`
+	SourcePrBillNo             string           `json:"sourcePrBillNo,omitempty"`
 	HasCompare                 bool             `json:"hasCompare"`
 	SourceChannel              string           `json:"sourceChannel"`
 	DocStatus                  string           `json:"docStatus"`
@@ -149,13 +166,18 @@ type OrderView struct {
 	ActualNetSpendWithTax      *decimal.Decimal `json:"actualNetSpendWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	Remark                     string           `json:"remark"`
 	Version                    int              `json:"version"`
-	ApprovedAt                 *time.Time       `json:"approvedAt,omitempty"`
-	CreatedAt                  time.Time        `json:"createdAt"`
-	UpdatedAt                  time.Time        `json:"updatedAt"`
+	// Changed 该订单是否被已审核的变更单反写过（列表标记）。
+	Changed          bool       `json:"changed"`
+	LastChangeBillNo string     `json:"lastChangeBillNo,omitempty"`
+	LastChangeType   string     `json:"lastChangeType,omitempty"`
+	ApprovedAt       *time.Time `json:"approvedAt,omitempty"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	UpdatedAt        time.Time  `json:"updatedAt"`
 }
 
 type OrderDetailResp struct {
 	OrderView
+	auditmeta.Names
 	Items []OrderItemView `json:"items"`
 }
 
@@ -172,14 +194,18 @@ type PushPRToOrderLineReq struct {
 }
 
 type PushPRToOrderReq struct {
-	SupplierID   uuid.UUID              `json:"supplierId" binding:"required"`
-	WarehouseID  *uuid.UUID             `json:"warehouseId"`
-	CurrencyCode string                 `json:"currencyCode"`
-	ExchangeRate decimal.Decimal        `json:"exchangeRate"`
-	TaxIncluded  *bool                  `json:"taxIncluded"`
-	ExpectedDate *time.Time             `json:"expectedDate"`
-	Remark       string                 `json:"remark"`
-	Lines        []PushPRToOrderLineReq `json:"lines"`
+	SupplierID      uuid.UUID              `json:"supplierId" binding:"required"`
+	WarehouseID     *uuid.UUID             `json:"warehouseId"`
+	BuyerID         *uuid.UUID             `json:"buyerId"`
+	DeptID          *uuid.UUID             `json:"deptId"`
+	RequesterID     *uuid.UUID             `json:"requesterId"`
+	RequesterDeptID *uuid.UUID             `json:"requesterDeptId"`
+	CurrencyCode    string                 `json:"currencyCode"`
+	ExchangeRate    decimal.Decimal        `json:"exchangeRate"`
+	TaxIncluded     *bool                  `json:"taxIncluded"`
+	ExpectedDate    *time.Time             `json:"expectedDate"`
+	Remark          string                 `json:"remark"`
+	Lines           []PushPRToOrderLineReq `json:"lines"`
 }
 
 func (s *Service) resolveExchangeRate(ctx context.Context, currencyCode string, inputRate decimal.Decimal) (string, decimal.Decimal) {
@@ -221,6 +247,8 @@ func (s *Service) toOrderView(ctx context.Context, r model.PurOrder) OrderView {
 		SupplierID:                 r.SupplierID,
 		BuyerID:                    r.BuyerID,
 		DeptID:                     r.DeptID,
+		RequesterID:                r.RequesterID,
+		RequesterDeptID:            r.RequesterDeptID,
 		WarehouseID:                r.WarehouseID,
 		CurrencyCode:               r.CurrencyCode,
 		ExchangeRate:               r.ExchangeRate,
@@ -278,6 +306,29 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 	if q.SupplierID != nil && *q.SupplierID != uuid.Nil {
 		db = db.Where("supplier_id = ?", *q.SupplierID)
 	}
+	if q.RequesterID != nil && *q.RequesterID != uuid.Nil {
+		db = db.Where("requester_id = ?", *q.RequesterID)
+	}
+	if q.RequesterDeptID != nil && *q.RequesterDeptID != uuid.Nil {
+		deptIDs, err := auditmeta.DeptAndDescendantIDs(ctx, *q.RequesterDeptID)
+		if err != nil {
+			return nil, 0, err
+		}
+		db = db.Where("requester_dept_id IN ?", deptIDs)
+	}
+	if kw := strings.TrimSpace(q.RequesterKeyword); kw != "" {
+		userIDs, err := auditmeta.SearchUserIDsByKeyword(ctx, kw)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(userIDs) == 0 {
+			return []OrderView{}, 0, nil
+		}
+		db = db.Where("requester_id IN ?", userIDs)
+	}
+	if q.BuyerID != nil && *q.BuyerID != uuid.Nil {
+		db = db.Where("buyer_id = ?", *q.BuyerID)
+	}
 	if q.DocStatus != "" {
 		db = db.Where("doc_status = ?", q.DocStatus)
 	}
@@ -295,9 +346,60 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 	if err := db.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
+	orderIDs := make([]uuid.UUID, 0, len(rows))
+	userIDs := make([]uuid.UUID, 0, len(rows)*2)
+	deptIDs := make([]uuid.UUID, 0, len(rows))
+	prIDs := make([]uuid.UUID, 0)
+	for _, r := range rows {
+		orderIDs = append(orderIDs, r.ID)
+		if r.RequesterID != nil {
+			userIDs = append(userIDs, *r.RequesterID)
+		}
+		if r.BuyerID != nil {
+			userIDs = append(userIDs, *r.BuyerID)
+		}
+		if r.RequesterDeptID != nil {
+			deptIDs = append(deptIDs, *r.RequesterDeptID)
+		}
+		if r.SourcePrID != nil && *r.SourcePrID != uuid.Nil {
+			prIDs = append(prIDs, *r.SourcePrID)
+		}
+	}
+	userMap, deptMap := auditmeta.ResolveUserDeptMaps(ctx, userIDs, deptIDs)
+	prBillMap := loadPrBillNoMap(ctx, prIDs)
+	flags, err := loadOrderChangeFlags(ctx, orderIDs)
+	if err != nil {
+		return nil, 0, err
+	}
 	out := make([]OrderView, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, s.toOrderView(ctx, r))
+		v := s.toOrderView(ctx, r)
+		if r.BuyerID != nil {
+			if u, ok := userMap[*r.BuyerID]; ok {
+				v.BuyerName = u.DisplayName()
+			}
+		}
+		if r.RequesterID != nil {
+			if u, ok := userMap[*r.RequesterID]; ok {
+				v.RequesterName = u.DisplayName()
+				if v.RequesterDeptID == nil && u.DeptID != nil {
+					v.RequesterDeptID = u.DeptID
+					v.RequesterDeptName = u.DeptName
+				}
+			}
+		}
+		if v.RequesterDeptID != nil && v.RequesterDeptName == "" {
+			v.RequesterDeptName = deptMap[*v.RequesterDeptID]
+		}
+		if r.SourcePrID != nil {
+			v.SourcePrBillNo = prBillMap[*r.SourcePrID]
+		}
+		if f, ok := flags[r.ID]; ok {
+			v.Changed = true
+			v.LastChangeBillNo = f.BillNo
+			v.LastChangeType = f.Status
+		}
+		out = append(out, v)
 	}
 	mask.Apply(ctx, &out)
 	return out, total, nil
@@ -314,20 +416,60 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp,
 		return nil, err
 	}
 	itemIDs := make([]uuid.UUID, 0, len(items))
+	lineIDs := make([]uuid.UUID, 0, len(items))
 	for _, it := range items {
 		itemIDs = append(itemIDs, it.ItemID)
+		lineIDs = append(lineIDs, it.ID)
 	}
 	var itemMap map[uuid.UUID]mdmapi.ItemInfo
 	if s.mdm != nil && len(itemIDs) > 0 {
 		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
 	}
+	changeMap, err := loadOrderLineChanges(ctx, lineIDs)
+	if err != nil {
+		return nil, err
+	}
 
 	resp := &OrderDetailResp{
 		OrderView: s.toOrderView(ctx, head),
+		Names:     auditmeta.ResolveNames(ctx, head.DeptID, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:     make([]OrderItemView, 0, len(items)),
+	}
+	var uIDs, dIDs []uuid.UUID
+	if head.BuyerID != nil {
+		uIDs = append(uIDs, *head.BuyerID)
+	}
+	if head.RequesterID != nil {
+		uIDs = append(uIDs, *head.RequesterID)
+	}
+	if head.RequesterDeptID != nil {
+		dIDs = append(dIDs, *head.RequesterDeptID)
+	}
+	uMap, dMap := auditmeta.ResolveUserDeptMaps(ctx, uIDs, dIDs)
+	if head.BuyerID != nil {
+		if u, ok := uMap[*head.BuyerID]; ok {
+			resp.BuyerName = u.DisplayName()
+		}
+	}
+	if head.RequesterID != nil {
+		if u, ok := uMap[*head.RequesterID]; ok {
+			resp.RequesterName = u.DisplayName()
+			if resp.RequesterDeptID == nil && u.DeptID != nil {
+				resp.RequesterDeptID = u.DeptID
+				resp.RequesterDeptName = u.DeptName
+			}
+		}
+	}
+	if resp.RequesterDeptID != nil && resp.RequesterDeptName == "" {
+		resp.RequesterDeptName = dMap[*resp.RequesterDeptID]
+	}
+	if head.SourcePrID != nil && *head.SourcePrID != uuid.Nil {
+		prMap := loadPrBillNoMap(ctx, []uuid.UUID{*head.SourcePrID})
+		resp.SourcePrBillNo = prMap[*head.SourcePrID]
 	}
 	for _, it := range items {
 		info := itemMap[it.ItemID]
+		summary := summarizeLineChanges(changeMap[it.ID])
 		resp.Items = append(resp.Items, OrderItemView{
 			ID:                it.ID,
 			OrderID:           it.OrderID,
@@ -359,6 +501,11 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp,
 			SrcID:             it.SrcID,
 			SrcLineID:         it.SrcLineID,
 			Closed:            it.Closed,
+			ChangeStatus:      summary.Status,
+			ChangeBillNo:      summary.BillNo,
+			ChangeSeq:         summary.Seq,
+			ChangeAt:          summary.ChangeAt,
+			ChangeCount:       summary.Count,
 			Remark:            it.Remark,
 		})
 	}
@@ -508,12 +655,27 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDeta
 		return nil, err
 	}
 
+	buyerID := req.BuyerID
+	if buyerID == nil {
+		buyerID = currentUserID(ctx)
+	}
+	deptID := req.DeptID
+	if deptID == nil && buyerID != nil {
+		deptID = auditmeta.UserDeptID(ctx, *buyerID)
+	}
+	requesterDeptID := req.RequesterDeptID
+	if requesterDeptID == nil && req.RequesterID != nil {
+		requesterDeptID = auditmeta.UserDeptID(ctx, *req.RequesterID)
+	}
+
 	head := model.PurOrder{
 		BillNo:          billNo,
 		BillDate:        billDate.Truncate(24 * time.Hour),
 		SupplierID:      req.SupplierID,
-		BuyerID:         req.BuyerID,
-		DeptID:          req.DeptID,
+		BuyerID:         buyerID,
+		DeptID:          deptID,
+		RequesterID:     req.RequesterID,
+		RequesterDeptID: requesterDeptID,
 		WarehouseID:     req.WarehouseID,
 		CurrencyCode:    currencyCode,
 		ExchangeRate:    exchangeRate,
@@ -531,9 +693,6 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDeta
 		Version:         1,
 	}
 	head.ID = pgdb.NewID()
-	if head.BuyerID == nil {
-		head.BuyerID = currentUserID(ctx)
-	}
 
 	items, totalQty, totals, err := s.buildOrderItems(ctx, head.ID, head.SupplierID, head.BillDate, taxIncluded, exchangeRate, head.WarehouseID, head.ExpectedDate, req.Items)
 	if err != nil {
@@ -557,7 +716,7 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDeta
 				SrcLineID: *it.SrcLineID,
 				TgtLineID: it.ID,
 				Qty:       it.Qty,
-				RuleCode:  "pur_requisition_to_pur_order",
+				RuleCode:  "pur_req_to_po",
 			})
 		}
 	}
@@ -618,19 +777,33 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 				SrcLineID: *it.SrcLineID,
 				TgtLineID: it.ID,
 				Qty:       it.Qty,
-				RuleCode:  "pur_requisition_to_pur_order",
+				RuleCode:  "pur_req_to_po",
 			})
 		}
 	}
 
+	buyerID := req.BuyerID
+	if buyerID == nil {
+		buyerID = head.BuyerID
+	}
+	deptID := req.DeptID
+	if deptID == nil {
+		deptID = head.DeptID
+	}
+	requesterDeptID := req.RequesterDeptID
+	if requesterDeptID == nil && req.RequesterID != nil {
+		requesterDeptID = auditmeta.UserDeptID(ctx, *req.RequesterID)
+	}
 	extraFee := money.RoundAmount(req.ExtraFee)
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
 		db := pgdb.DB(txCtx)
 		if err := db.Model(&model.PurOrder{}).Where("id = ?", id).Updates(map[string]any{
 			"bill_date":             billDate.Truncate(24 * time.Hour),
 			"supplier_id":           req.SupplierID,
-			"buyer_id":              req.BuyerID,
-			"dept_id":               req.DeptID,
+			"buyer_id":              buyerID,
+			"dept_id":               deptID,
+			"requester_id":          req.RequesterID,
+			"requester_dept_id":     requesterDeptID,
 			"warehouse_id":          req.WarehouseID,
 			"currency_code":         currencyCode,
 			"exchange_rate":         exchangeRate,
@@ -692,167 +865,73 @@ func (s *Service) DeleteOrder(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
-// checkCompareCompliance 检查采购订单是否满足货比三家门槛（docs/23 §3.2 & §6）。
-func (s *Service) checkCompareCompliance(ctx context.Context, head *model.PurOrder, items []model.PurOrderItem) error {
+// SubmitOrder 提交采购订单审批：命中启用审批流则进入 pending，否则同事务直审（docs/12 §5）。
+func (s *Service) SubmitOrder(ctx context.Context, id uuid.UUID, comment string) (*OrderDetailResp, error) {
 	if s.bill == nil {
-		return nil
+		return nil, httpx.Internal("单据中台未就绪，无法提交审批", nil)
 	}
-	enforce, _ := s.bill.GetParam(ctx, "pur.compare.enforce")
-	enforce = strings.ToLower(strings.TrimSpace(enforce))
-	if enforce == "" || enforce == "off" || enforce == "warn_approve" {
-		return nil
-	}
-	if enforce != "block" {
-		return nil
-	}
-	threshold := s.bill.GetDecimal(ctx, "pur.compare.amount_threshold", decimal.NewFromInt(10000))
-	if head.BaseAmountWithTax.LessThanOrEqual(threshold) {
-		return nil
-	}
-	if head.HasCompare && head.SourceCompareID != nil && *head.SourceCompareID != uuid.Nil {
-		var cmp model.PurCompare
-		if err := pgdb.DB(ctx).Where("id = ? AND doc_status = ?", *head.SourceCompareID, docstate.Approved).First(&cmp).Error; err == nil {
-			return nil
-		}
-	}
-	// 若全部明细均匹配有效采购价目表（框架协议），豁免强制比价
-	allCovered := len(items) > 0
-	for _, it := range items {
-		if it.PriceSource != purapi.PriceSourcePriceList {
-			allCovered = false
-			break
-		}
-	}
-	if allCovered {
-		return nil
-	}
-	return httpx.BadRequestKey("pur.error.compare_required")
-}
-
-func (s *Service) AuditOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp, error) {
-	var head model.PurOrder
-	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
-		return nil, err
-	}
-	if !docstate.CanSubmit(head.DocStatus) {
-		return nil, httpx.BadRequestKey("pur.error.doc_not_auditable")
-	}
-	var items []model.PurOrderItem
-	if err := pgdb.DB(ctx).Where("order_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
-		return nil, err
-	}
-	if err := s.checkCompareCompliance(ctx, &head, items); err != nil {
-		return nil, err
-	}
-
-	// 固化预览快照（est_amount_with_tax / est_saving）
-	estAmountWithTax := money.RoundAmount(head.BaseAmountWithTax.Add(head.ExtraFee))
-	estSaving := decimal.Zero
-	prevReq := purapi.PreviewReq{
-		SupplierID:   &head.SupplierID,
-		WarehouseID:  head.WarehouseID,
-		BillDate:     &head.BillDate,
-		CurrencyCode: head.CurrencyCode,
-		ExchangeRate: head.ExchangeRate,
-		TaxIncluded:  head.TaxIncluded,
-		ExtraFee:     head.ExtraFee,
-		HasCompare:   head.HasCompare,
-		Lines:        make([]purapi.PreviewLineReq, 0, len(items)),
-	}
-	for _, it := range items {
-		prevReq.Lines = append(prevReq.Lines, purapi.PreviewLineReq{
-			ItemID:       it.ItemID,
-			UnitID:       it.UnitID,
-			Qty:          it.Qty,
-			Price:        it.Price,
-			TaxRate:      it.TaxRate,
-			PriceWithTax: it.PriceWithTax,
-			DiscountRate: it.DiscountRate,
-			PriceSource:  it.PriceSource,
-			WarehouseID:  it.WarehouseID,
-		})
-	}
-	if prev, err := s.computePreviewRaw(ctx, prevReq); err == nil && prev != nil {
-		if prev.SavingVsAvg != nil {
-			estSaving = *prev.SavingVsAvg
-		}
-	}
-
-	now := time.Now()
-	uid := currentUserID(ctx)
-	if err := s.inTx(ctx, func(txCtx context.Context) error {
-		if err := pgdb.DB(txCtx).Model(&model.PurOrder{}).Where("id = ?", id).Updates(map[string]any{
-			"doc_status":          docstate.Approved,
-			"est_amount_with_tax": estAmountWithTax,
-			"est_saving":          estSaving,
-			"approved_by":         uid,
-			"approved_at":         now,
-			"version":             gorm.Expr("version + 1"),
-		}).Error; err != nil {
-			return err
-		}
-		if s.bill != nil {
-			if err := s.bill.Execute(txCtx, billtype.PurOrder, id, docstate.Approved); err != nil {
-				return err
-			}
-			_, _ = s.bill.Emit(txCtx, billapi.TopicDocApproved, map[string]any{
-				"billType": billtype.PurOrder,
-				"billId":   id,
-				"billNo":   head.BillNo,
-			})
-		}
-		return nil
+	if _, err := s.bill.Submit(ctx, billapi.ActionReq{
+		BillType: billtype.PurOrder,
+		BillID:   id,
+		Comment:  comment,
 	}); err != nil {
 		return nil, err
 	}
 	return s.GetOrder(ctx, id)
 }
 
-func (s *Service) UnauditOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp, error) {
-	var head model.PurOrder
-	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
+// AuditOrder 直审采购订单（跳过审批流，需具备 pur:order:audit 权限）。
+func (s *Service) AuditOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp, error) {
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
+	}
+	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
+		BillType: billtype.PurOrder,
+		BillID:   id,
+	}); err != nil {
 		return nil, err
 	}
-	if !docstate.CanUnaudit(head.DocStatus) {
-		return nil, httpx.BadRequestKey("pur.error.doc_not_unauditable")
+	return s.GetOrder(ctx, id)
+}
+
+// UnauditOrder 反审核采购订单（守卫：已审核 + 无未作废下游 + 无入库单关联）。
+func (s *Service) UnauditOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp, error) {
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法反审核", nil)
 	}
-	if s.bill != nil {
-		has, err := s.bill.HasActiveDownstream(ctx, billtype.PurOrder, id)
-		if err != nil {
-			return nil, err
-		}
-		if has {
-			return nil, httpx.BadRequestKey("pur.error.has_downstream")
-		}
+	if _, err := s.bill.Unaudit(ctx, billapi.ActionReq{
+		BillType: billtype.PurOrder,
+		BillID:   id,
+	}); err != nil {
+		return nil, err
 	}
-	// 兜底检查是否已有入库单直接关联
+	return s.GetOrder(ctx, id)
+}
+
+// onOrderApprove 采购订单审核生效的同事务业务效果（由 bill 引擎在状态置 approved 后调用）。
+// 反写上游 executed_qty 已由 bill.Execute 完成，此处仅固化预估金额快照。
+func (s *Service) onOrderApprove(txCtx context.Context, id uuid.UUID) error {
+	var head model.PurOrder
+	if err := pgdb.DB(txCtx).Where("id = ?", id).First(&head).Error; err != nil {
+		return err
+	}
+	estAmountWithTax := money.RoundAmount(head.BaseAmountWithTax.Add(head.ExtraFee))
+	return pgdb.DB(txCtx).Model(&model.PurOrder{}).Where("id = ?", id).Updates(map[string]any{
+		"est_amount_with_tax": estAmountWithTax,
+		"est_saving":          decimal.Zero,
+	}).Error
+}
+
+// beforeOrderUnaudit 反审核前的业务守卫：兜底检查是否已有入库单直接关联。
+func (s *Service) beforeOrderUnaudit(ctx context.Context, id uuid.UUID) error {
 	var grnCount int64
 	if err := pgdb.DB(ctx).Model(&model.PurReceiptItem{}).Where("po_id = ?", id).Count(&grnCount).Error; err != nil {
-		return nil, err
+		return err
 	}
 	if grnCount > 0 {
-		return nil, httpx.BadRequestKey("pur.error.has_downstream")
+		return httpx.BadRequestKey("pur.error.has_downstream")
 	}
-
-	if err := s.inTx(ctx, func(txCtx context.Context) error {
-		if err := pgdb.DB(txCtx).Model(&model.PurOrder{}).Where("id = ?", id).Updates(map[string]any{
-			"doc_status":  docstate.Draft,
-			"approved_by": nil,
-			"approved_at": nil,
-			"version":     gorm.Expr("version + 1"),
-		}).Error; err != nil {
-			return err
-		}
-		if s.bill != nil {
-			if err := s.bill.Execute(txCtx, billtype.PurOrder, id, docstate.Draft); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetOrder(ctx, id)
+	return nil
 }
 
 func (s *Service) CloseOrder(ctx context.Context, id uuid.UUID, reason string) (*OrderDetailResp, error) {
@@ -893,129 +972,6 @@ func (s *Service) ReopenOrder(ctx context.Context, id uuid.UUID) (*OrderDetailRe
 		return nil, err
 	}
 	return s.GetOrder(ctx, id)
-}
-
-// PushCompareToOrders 将已审核的比价定标单按中标供应商拆分生成多张采购订单草稿（docs/23 §3.1）。
-func (s *Service) PushCompareToOrders(ctx context.Context, compareID uuid.UUID) ([]*OrderDetailResp, error) {
-	db := pgdb.DB(ctx)
-	var cmp model.PurCompare
-	if err := db.Where("id = ?", compareID).First(&cmp).Error; err != nil {
-		return nil, err
-	}
-	if cmp.DocStatus != docstate.Approved {
-		return nil, httpx.BadRequest("仅已审核的比价定标单允许下推采购订单")
-	}
-	var cmpItems []model.PurCompareItem
-	if err := db.Where("compare_id = ?", compareID).Order("line_no ASC").Find(&cmpItems).Error; err != nil {
-		return nil, err
-	}
-	if len(cmpItems) == 0 {
-		return nil, httpx.BadRequest("比价定标单无中标明细")
-	}
-
-	// 幂等守卫：同一张比价定标单只允许下推一次（已作废的订单不计），避免重复生成订单
-	var pushedOrders []model.PurOrder
-	if err := db.Where("source_compare_id = ? AND doc_status <> ?", cmp.ID, docstate.Voided).
-		Order("bill_no ASC").Find(&pushedOrders).Error; err != nil {
-		return nil, err
-	}
-	if len(pushedOrders) > 0 {
-		nos := make([]string, 0, len(pushedOrders))
-		for _, po := range pushedOrders {
-			nos = append(nos, po.BillNo)
-		}
-		return nil, httpx.BadRequest(fmt.Sprintf("该比价定标单已下推生成采购订单（%s），请勿重复生成；如需重做请先作废原订单",
-			strings.Join(nos, "、")))
-	}
-
-	// 查询关联 RFQ 以回溯源 PR
-	var rfq model.PurRFQ
-	var sourcePrID *uuid.UUID
-	rfqItemPRMap := make(map[uuid.UUID]*uuid.UUID)
-	if err := db.Where("id = ?", cmp.RfqID).First(&rfq).Error; err == nil {
-		sourcePrID = rfq.SourcePrID
-		var rfqItems []model.PurRFQItem
-		if err := db.Where("rfq_id = ?", rfq.ID).Find(&rfqItems).Error; err == nil {
-			for _, ri := range rfqItems {
-				if ri.SrcPrLineID != nil {
-					rfqItemPRMap[ri.ID] = ri.SrcPrLineID
-				}
-			}
-		}
-	}
-
-	// 按 award_supplier_id 分组拆单
-	type group struct {
-		supplierID uuid.UUID
-		items      []OrderItemReq
-	}
-	groupMap := make(map[uuid.UUID]*group)
-	supplierOrder := make([]uuid.UUID, 0)
-	now := time.Now().Truncate(24 * time.Hour)
-
-	for _, ci := range cmpItems {
-		if ci.AwardQty.LessThanOrEqual(decimal.Zero) {
-			continue
-		}
-		g, ok := groupMap[ci.AwardSupplierID]
-		if !ok {
-			g = &group{supplierID: ci.AwardSupplierID}
-			groupMap[ci.AwardSupplierID] = g
-			supplierOrder = append(supplierOrder, ci.AwardSupplierID)
-		}
-		var expDate *time.Time
-		if ci.LeadTimeDays > 0 {
-			d := now.AddDate(0, 0, ci.LeadTimeDays)
-			expDate = &d
-		}
-		itemReq := OrderItemReq{
-			ItemID:       ci.ItemID,
-			UnitID:       ci.UnitID,
-			Qty:          ci.AwardQty,
-			Price:        ci.Price,
-			TaxRate:      ci.TaxRate,
-			PriceWithTax: ci.PriceWithTax,
-			PriceSource:  purapi.PriceSourceQuote,
-			ExpectedDate: expDate,
-			Remark:       ci.Remark,
-		}
-		if prLineID := rfqItemPRMap[ci.RfqItemID]; prLineID != nil && sourcePrID != nil {
-			itemReq.SrcType = billtype.PurRequisition
-			itemReq.SrcID = sourcePrID
-			itemReq.SrcLineID = prLineID
-		} else {
-			itemReq.SrcType = billtype.PurCompare
-			itemReq.SrcID = &cmp.ID
-			idCopy := ci.ID
-			itemReq.SrcLineID = &idCopy
-		}
-		g.items = append(g.items, itemReq)
-	}
-
-	if len(supplierOrder) == 0 {
-		return nil, httpx.BadRequest("无有效中标数量可下推采购订单")
-	}
-
-	taxIncluded := true
-	results := make([]*OrderDetailResp, 0, len(supplierOrder))
-	for _, supID := range supplierOrder {
-		g := groupMap[supID]
-		po, err := s.CreateOrder(ctx, SaveOrderReq{
-			BillDate:        now,
-			SupplierID:      supID,
-			TaxIncluded:     &taxIncluded,
-			SourceCompareID: &cmp.ID,
-			SourcePrID:      sourcePrID,
-			SourceChannel:   docstate.ChannelPush,
-			Remark:          fmt.Sprintf("由比价定标单 %s 拆单生成", cmp.BillNo),
-			Items:           g.items,
-		})
-		if err != nil {
-			return nil, err
-		}
-		results = append(results, po)
-	}
-	return results, nil
 }
 
 // PushRequisitionToOrder 快捷路径：由已审核采购申请单直接下推采购订单（docs/23 §1）。
@@ -1105,23 +1061,70 @@ func (s *Service) PushRequisitionToOrder(ctx context.Context, prID uuid.UUID, re
 		return nil, httpx.BadRequest("没有可下推的剩余采购申请明细")
 	}
 
+	requesterID := req.RequesterID
+	if requesterID == nil {
+		requesterID = pr.ApplicantID
+	}
+	if requesterID == nil {
+		requesterID = pr.CreatedBy
+	}
+	requesterDeptID := req.RequesterDeptID
+	if requesterDeptID == nil {
+		requesterDeptID = pr.DeptID
+	}
+	if requesterDeptID == nil && requesterID != nil {
+		requesterDeptID = auditmeta.UserDeptID(ctx, *requesterID)
+	}
+	buyerID := req.BuyerID
+	if buyerID == nil {
+		buyerID = currentUserID(ctx)
+	}
+	deptID := req.DeptID
+	if deptID == nil && buyerID != nil {
+		deptID = auditmeta.UserDeptID(ctx, *buyerID)
+	}
+
 	remark := req.Remark
 	if remark == "" {
 		remark = fmt.Sprintf("由采购申请 %s 下推生成", pr.BillNo)
 	}
 	return s.CreateOrder(ctx, SaveOrderReq{
-		BillDate:      time.Now(),
-		SupplierID:    req.SupplierID,
-		WarehouseID:   req.WarehouseID,
-		CurrencyCode:  req.CurrencyCode,
-		ExchangeRate:  req.ExchangeRate,
-		TaxIncluded:   req.TaxIncluded,
-		ExpectedDate:  req.ExpectedDate,
-		SourcePrID:    &pr.ID,
-		SourceChannel: docstate.ChannelPush,
-		Remark:        remark,
-		Items:         orderItems,
+		BillDate:        time.Now(),
+		SupplierID:      req.SupplierID,
+		BuyerID:         buyerID,
+		DeptID:          deptID,
+		RequesterID:     requesterID,
+		RequesterDeptID: requesterDeptID,
+		WarehouseID:     req.WarehouseID,
+		CurrencyCode:    req.CurrencyCode,
+		ExchangeRate:    req.ExchangeRate,
+		TaxIncluded:     req.TaxIncluded,
+		ExpectedDate:    req.ExpectedDate,
+		SourcePrID:      &pr.ID,
+		SourceChannel:   docstate.ChannelPush,
+		Remark:          remark,
+		Items:           orderItems,
 	})
+}
+
+func loadPrBillNoMap(ctx context.Context, prIDs []uuid.UUID) map[uuid.UUID]string {
+	out := make(map[uuid.UUID]string)
+	if len(prIDs) == 0 {
+		return out
+	}
+	var rows []struct {
+		ID     uuid.UUID `gorm:"column:id"`
+		BillNo string    `gorm:"column:bill_no"`
+	}
+	if err := pgdb.DB(ctx).Model(&model.PurRequisition{}).
+		Select("id, bill_no").
+		Where("id IN ?", prIDs).
+		Scan(&rows).Error; err == nil {
+		for _, r := range rows {
+			out[r.ID] = r.BillNo
+		}
+	}
+	return out
 }
 
 // recalcOrderActuals 重算采购订单的实际入库金额、实际退料金额及行退料量（由 GRN/PRT 审核/反审核调用）。
@@ -1281,122 +1284,4 @@ func (p *poSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 		BillDate:      head.BillDate.Format("2006-01-02"),
 		AmountWithTax: head.BaseAmountWithTax.StringFixed(2),
 	}, nil
-}
-
-// ============================================================================
-// inv.SupplyDemandProvider 实现：采购订单预计入库
-// ============================================================================
-
-type poSupplyDemandProvider struct{}
-
-func (p *poSupplyDemandProvider) Name() string { return "pur_order" }
-
-func (p *poSupplyDemandProvider) ListSupplyDemand(ctx context.Context, filter invapi.SupplyDemandFilter) ([]invapi.SupplyDemandItem, error) {
-	db := pgdb.DB(ctx)
-	statuses := []string{docstate.Approved}
-	if filter.IncludeDraft {
-		statuses = append(statuses, docstate.Draft, docstate.Pending)
-	}
-
-	type row struct {
-		OrderID      uuid.UUID
-		BillNo       string
-		BillDate     time.Time
-		DocStatus    string
-		BuyerID      *uuid.UUID
-		HeadWhID     *uuid.UUID
-		HeadExpDate  *time.Time
-		LineID       uuid.UUID
-		ItemID       uuid.UUID
-		LineWhID     *uuid.UUID
-		LineExpDate  *time.Time
-		Qty          decimal.Decimal
-		BaseQty      decimal.Decimal
-		ExecutedQty  decimal.Decimal
-	}
-
-	q := db.Table("pur_order_item AS i").
-		Select("h.id AS order_id, h.bill_no, h.bill_date, h.doc_status, h.buyer_id, h.warehouse_id AS head_wh_id, h.expected_date AS head_exp_date, i.id AS line_id, i.item_id, i.warehouse_id AS line_wh_id, i.expected_date AS line_exp_date, i.qty, i.base_qty, i.executed_qty").
-		Joins("JOIN pur_order AS h ON h.id = i.order_id").
-		Where("h.deleted_at IS NULL AND h.closed = false AND i.closed = false AND h.doc_status IN ?", statuses)
-
-	if len(filter.ItemIDs) > 0 {
-		q = q.Where("i.item_id IN ?", filter.ItemIDs)
-	}
-
-	var rows []row
-	if err := q.Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-
-	whSet := make(map[uuid.UUID]struct{}, len(filter.WarehouseIDs))
-	for _, wid := range filter.WarehouseIDs {
-		whSet[wid] = struct{}{}
-	}
-
-	out := make([]invapi.SupplyDemandItem, 0, len(rows))
-	for _, r := range rows {
-		remQty := r.Qty.Sub(r.ExecutedQty)
-		if remQty.LessThanOrEqual(decimal.Zero) {
-			continue
-		}
-		// 按比例折算剩余基本单位数量
-		remBase := remQty
-		if r.Qty.GreaterThan(decimal.Zero) && r.BaseQty.GreaterThan(decimal.Zero) && !r.BaseQty.Equal(r.Qty) {
-			remBase = remQty.Mul(r.BaseQty).Div(r.Qty).Round(6)
-		}
-
-		whID := invapi.ZeroUUID
-		if r.LineWhID != nil && *r.LineWhID != uuid.Nil {
-			whID = *r.LineWhID
-		} else if r.HeadWhID != nil && *r.HeadWhID != uuid.Nil {
-			whID = *r.HeadWhID
-		}
-		if len(whSet) > 0 {
-			if _, ok := whSet[whID]; !ok {
-				continue
-			}
-		}
-
-		expDate := r.BillDate
-		if r.LineExpDate != nil && !r.LineExpDate.IsZero() {
-			expDate = *r.LineExpDate
-		} else if r.HeadExpDate != nil && !r.HeadExpDate.IsZero() {
-			expDate = *r.HeadExpDate
-		}
-		if filter.FromDate != nil && expDate.Before(*filter.FromDate) {
-			continue
-		}
-		if filter.ToDate != nil && expDate.After(*filter.ToDate) {
-			continue
-		}
-
-		stage := invapi.SupplyDemandStageOpenOrder
-		if r.DocStatus == docstate.Draft {
-			stage = invapi.SupplyDemandStageDraft
-		} else if r.DocStatus == docstate.Pending {
-			stage = invapi.SupplyDemandStagePendingAudit
-		}
-
-		out = append(out, invapi.SupplyDemandItem{
-			Direction:    invapi.DirectionIn,
-			Stage:        stage,
-			BillType:     billtype.PurOrder,
-			BillID:       r.OrderID,
-			BillNo:       r.BillNo,
-			BillLineID:   r.LineID,
-			WarehouseID:  whID,
-			ItemID:       r.ItemID,
-			ExpectedDate: expDate,
-			Qty:          remBase,
-			OwnerID:      r.BuyerID,
-		})
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if !out[i].ExpectedDate.Equal(out[j].ExpectedDate) {
-			return out[i].ExpectedDate.Before(out[j].ExpectedDate)
-		}
-		return out[i].BillNo < out[j].BillNo
-	})
-	return out, nil
 }

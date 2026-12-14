@@ -279,6 +279,7 @@ func (h *Handler) ListShipments(c *gin.Context) {
 	list, total, err := h.svc.ListShipments(c.Request.Context(), service.ShipmentFilter{
 		Keyword:    c.Query("keyword"),
 		CustomerID: parseOptionalUUID(c.Query("customerId")),
+		OutboundID: parseOptionalUUID(c.Query("outboundId")),
 		ShipStatus: c.Query("shipStatus"),
 		Page:       page,
 		PageSize:   size,

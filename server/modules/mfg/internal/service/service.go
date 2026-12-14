@@ -58,11 +58,12 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 	}
 	if s.bill != nil {
 		s.bill.RegisterSource(billtype.MfgOrder, &moSourceProvider{})
+		s.bill.RegisterSource(billtype.MfgOrderChange, &mfgTraceOnlyProvider{bt: billtype.MfgOrderChange})
+		s.bill.RegisterSource(billtype.MfgPick, &mfgTraceOnlyProvider{bt: billtype.MfgPick})
+		s.bill.RegisterSource(billtype.MfgReturn, &mfgTraceOnlyProvider{bt: billtype.MfgReturn})
+		s.bill.RegisterSource(billtype.MfgReceipt, &mfgTraceOnlyProvider{bt: billtype.MfgReceipt})
 		s.bill.RegisterReconcileChecker("mfg", s)
 		s.bill.RegisterDashboardProvider("mfg", s.DashboardMetrics)
-	}
-	if s.inv != nil {
-		s.inv.RegisterSupplyDemand(&moSupplyDemandProvider{})
 	}
 }
 
@@ -173,144 +174,3 @@ func (p *moSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 	}, nil
 }
 
-// ============================================================================
-// inv.SupplyDemandProvider（在制 MO 产成品预计入库 + 子件预计出库）
-// ============================================================================
-
-type moSupplyDemandProvider struct{}
-
-func (p *moSupplyDemandProvider) Name() string { return billtype.MfgOrder }
-
-func (p *moSupplyDemandProvider) ListSupplyDemand(ctx context.Context, filter invapi.SupplyDemandFilter) ([]invapi.SupplyDemandItem, error) {
-	db := pgdb.DB(ctx)
-	statuses := []string{docstate.Approved}
-	if filter.IncludeDraft {
-		statuses = append(statuses, docstate.Draft, docstate.Pending)
-	}
-	var orders []model.MfgOrder
-	if err := db.Where("doc_status IN ? AND closed = false AND mfg_status NOT IN ?",
-		statuses, []string{docstate.MfgFinished, docstate.MfgClosed}).Find(&orders).Error; err != nil {
-		return nil, err
-	}
-	if len(orders) == 0 {
-		return nil, nil
-	}
-
-	whSet := make(map[uuid.UUID]bool, len(filter.WarehouseIDs))
-	for _, w := range filter.WarehouseIDs {
-		whSet[w] = true
-	}
-	itemSet := make(map[uuid.UUID]bool, len(filter.ItemIDs))
-	for _, it := range filter.ItemIDs {
-		itemSet[it] = true
-	}
-
-	orderMap := make(map[uuid.UUID]model.MfgOrder, len(orders))
-	orderIDs := make([]uuid.UUID, 0, len(orders))
-	out := make([]invapi.SupplyDemandItem, 0, len(orders)*2)
-
-	for _, o := range orders {
-		orderMap[o.ID] = o
-		orderIDs = append(orderIDs, o.ID)
-
-		// 1. 产成品预计入库
-		remain := o.PlanQty.Sub(o.CompletedQty)
-		if remain.IsPositive() {
-			whID := invapi.ZeroUUID
-			if o.TargetWhID != nil {
-				whID = *o.TargetWhID
-			}
-			if (len(whSet) == 0 || whSet[whID]) && (len(itemSet) == 0 || itemSet[o.ItemID]) {
-				expDate := o.BillDate
-				if o.PlanEndDate != nil {
-					expDate = *o.PlanEndDate
-				}
-				if matchDateFilter(expDate, filter.FromDate, filter.ToDate) {
-					stage := invapi.SupplyDemandStageOpenOrder
-					if o.DocStatus == docstate.Draft {
-						stage = invapi.SupplyDemandStageDraft
-					} else if o.DocStatus == docstate.Pending {
-						stage = invapi.SupplyDemandStagePendingAudit
-					}
-					out = append(out, invapi.SupplyDemandItem{
-						Direction:    invapi.DirectionIn,
-						Stage:        stage,
-						BillType:     billtype.MfgOrder,
-						BillID:       o.ID,
-						BillNo:       o.BillNo,
-						BillLineID:   o.ID,
-						WarehouseID:  whID,
-						ItemID:       o.ItemID,
-						ExpectedDate: expDate,
-						Qty:          remain,
-						OwnerID:      o.OwnerID,
-						PlanTrackNo:  o.PlanTrackNo,
-					})
-				}
-			}
-		}
-	}
-
-	// 2. 子件预计出库（用料需求）
-	var boms []model.MfgOrderBom
-	if err := db.Where("order_id IN ?", orderIDs).Find(&boms).Error; err != nil {
-		return nil, err
-	}
-	for _, b := range boms {
-		o := orderMap[b.OrderID]
-		remainNeed := b.RequiredQty.Sub(b.IssuedQty)
-		if !remainNeed.IsPositive() {
-			continue
-		}
-		whID := invapi.ZeroUUID
-		if b.IssueWhID != nil {
-			whID = *b.IssueWhID
-		}
-		if (len(whSet) > 0 && !whSet[whID]) || (len(itemSet) > 0 && !itemSet[b.ChildItemID]) {
-			continue
-		}
-		expDate := o.BillDate
-		if o.PlanStartDate != nil {
-			expDate = *o.PlanStartDate
-		}
-		if !matchDateFilter(expDate, filter.FromDate, filter.ToDate) {
-			continue
-		}
-		unreserved := remainNeed.Sub(b.ReservedQty)
-		if unreserved.IsNegative() {
-			unreserved = decimal.Zero
-		}
-		stage := invapi.SupplyDemandStageOpenOrder
-		if o.DocStatus == docstate.Draft {
-			stage = invapi.SupplyDemandStageDraft
-		} else if o.DocStatus == docstate.Pending {
-			stage = invapi.SupplyDemandStagePendingAudit
-		}
-		out = append(out, invapi.SupplyDemandItem{
-			Direction:     invapi.DirectionOut,
-			Stage:         stage,
-			BillType:      billtype.MfgOrder,
-			BillID:        o.ID,
-			BillNo:        o.BillNo,
-			BillLineID:    b.ID,
-			WarehouseID:   whID,
-			ItemID:        b.ChildItemID,
-			ExpectedDate:  expDate,
-			Qty:           remainNeed,
-			UnreservedQty: unreserved,
-			OwnerID:       o.OwnerID,
-			PlanTrackNo:   o.PlanTrackNo,
-		})
-	}
-	return out, nil
-}
-
-func matchDateFilter(d time.Time, from, to *time.Time) bool {
-	if from != nil && d.Before(*from) {
-		return false
-	}
-	if to != nil && d.After(*to) {
-		return false
-	}
-	return true
-}

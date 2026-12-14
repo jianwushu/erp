@@ -11,6 +11,7 @@ import (
 	"base-admin/modules/mfg/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -100,7 +101,9 @@ type ReturnView struct {
 
 type ReturnDetailResp struct {
 	ReturnView
-	Items []ReturnItemView `json:"items"`
+	auditmeta.Names
+	UpdatedAt time.Time        `json:"updatedAt"`
+	Items     []ReturnItemView `json:"items"`
 }
 
 func (s *Service) ListReturns(ctx context.Context, q ReturnQuery) ([]ReturnView, int64, error) {
@@ -148,6 +151,8 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailRes
 	}
 	resp := &ReturnDetailResp{
 		ReturnView: toReturnView(head),
+		Names:      auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
+		UpdatedAt:  head.UpdatedAt,
 		Items:      s.enrichReturnItems(ctx, items),
 	}
 	mask.Apply(ctx, resp)

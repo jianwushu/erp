@@ -10,16 +10,6 @@ psql "$DATABASE_URL" -f server/modules/bill/sql/seed.sql
 psql "$DATABASE_URL" -f server/modules/bill/sql/tenant.sql   # 注册 tenant 模块时执行
 ```
 
-### 增量升级脚本（已有库）
-
-| 脚本 | 说明 |
-|---|---|
-| `sql/upgrade/20261213_bill_link_count_qty.sql` | `bill_link` 增加 `count_qty`（区分“计入数量的关系”与“仅追溯的关系”），把 `pur_req_to_rfq` 回填为仅追溯并重算采购申请行/单头。**新增该列后旧代码会报错，务必与新版本代码同时上线** |
-
-```bash
-psql "$DATABASE_URL" -f server/modules/bill/sql/upgrade/20261213_bill_link_count_qty.sql
-```
-
 ## 核心能力与 API 契约
 
 - 外部依赖入口：`base-admin/modules/bill/api`（`api.Service`）

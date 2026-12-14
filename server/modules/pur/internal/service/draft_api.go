@@ -57,6 +57,8 @@ func (s *Service) CreateRequisitionDraft(ctx context.Context, req purapi.CreateR
 		var err error
 		detail, err = s.CreateRequisition(txCtx, SaveRequisitionReq{
 			BillDate:      billDate,
+			DeptID:        req.DeptID,
+			ApplicantID:   req.ApplicantID,
 			RequiredDate:  req.RequiredDate,
 			TaxIncluded:   true,
 			SourceChannel: srcChan,
@@ -97,12 +99,13 @@ func (s *Service) CreateRequisitionDraft(ctx context.Context, req purapi.CreateR
 
 		docStatus = detail.DocStatus
 		if req.AutoSubmit {
-			audited, err := s.AuditRequisition(txCtx, detail.ID)
+			// 自动提交走审批流（命中流程则 pending，否则同事务直审）
+			submitted, err := s.SubmitRequisition(txCtx, detail.ID, "系统自动提交")
 			if err != nil {
 				return err
 			}
-			if audited != nil {
-				docStatus = audited.DocStatus
+			if submitted != nil {
+				docStatus = submitted.DocStatus
 			}
 		}
 		return nil
@@ -114,47 +117,6 @@ func (s *Service) CreateRequisitionDraft(ctx context.Context, req purapi.CreateR
 		BillID:    detail.ID,
 		BillNo:    detail.BillNo,
 		DocStatus: docStatus,
-	}, nil
-}
-
-// CreateRfqDraft 跨模块生成询价单草稿（供 plan 计划订单 / 齐套缺料投放调用）。
-func (s *Service) CreateRfqDraft(ctx context.Context, req purapi.CreateRfqDraftReq) (*purapi.DraftBillResult, error) {
-	if len(req.Lines) == 0 {
-		return nil, httpx.BadRequest("询价明细不能为空")
-	}
-	billDate := req.BillDate
-	if billDate.IsZero() {
-		billDate = time.Now()
-	}
-	title := strings.TrimSpace(req.Title)
-	if title == "" {
-		title = "计划需求询价单"
-	}
-	items := make([]RFQItemReq, 0, len(req.Lines))
-	for _, ln := range req.Lines {
-		items = append(items, RFQItemReq{
-			ItemID:       ln.ItemID,
-			UnitID:       ln.UnitID,
-			Qty:          ln.Qty,
-			RequiredDate: ln.RequiredDate,
-			Remark:       ln.Remark,
-		})
-	}
-	detail, err := s.CreateRFQ(ctx, SaveRFQReq{
-		BillDate:    billDate,
-		Title:       title,
-		Deadline:    req.Deadline,
-		Remark:      req.Remark,
-		Items:       items,
-		SupplierIDs: req.SupplierIDs,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &purapi.DraftBillResult{
-		BillID:    detail.ID,
-		BillNo:    detail.BillNo,
-		DocStatus: detail.RfqStatus,
 	}, nil
 }
 

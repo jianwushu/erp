@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { DocAuditInfo } from '@/erp-kit'
 import {
   getMfgOrder,
   getMfgPick,
@@ -252,6 +253,8 @@ watch(
             </template>
           </el-table-column>
         </el-table>
+
+        <DocAuditInfo :doc="detail" />
       </template>
     </div>
   </el-drawer>

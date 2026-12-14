@@ -14,6 +14,7 @@ import (
 	purapi "base-admin/modules/pur/api"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -145,8 +146,9 @@ type OrderView struct {
 
 type OrderDetailResp struct {
 	OrderView
-	Boms      []OrderBomView       `json:"boms"`
-	Shortages []ShortageLogView    `json:"shortages"`
+	auditmeta.Names
+	Boms      []OrderBomView    `json:"boms"`
+	Shortages []ShortageLogView `json:"shortages"`
 }
 
 func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, int64, error) {
@@ -206,6 +208,7 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp,
 	s.fillBomShortageInfo(ctx, head.ID, bomViews)
 	resp := &OrderDetailResp{
 		OrderView: views[0],
+		Names:     auditmeta.ResolveNames(ctx, head.DeptID, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Boms:      bomViews,
 		Shortages: s.enrichShortageViews(ctx, logs),
 	}

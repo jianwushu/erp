@@ -12,6 +12,7 @@ import (
 	"base-admin/modules/sal/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -139,6 +140,8 @@ type QuotationDTO struct {
 	ApprovedBy         *uuid.UUID         `json:"approvedBy,omitempty"`
 	ApprovedAt         *time.Time         `json:"approvedAt,omitempty"`
 	CreatedAt          time.Time          `json:"createdAt"`
+	UpdatedAt          time.Time          `json:"updatedAt"`
+	auditmeta.Names
 	Items              []QuotationItemDTO `json:"items,omitempty"`
 }
 
@@ -182,6 +185,8 @@ func (s *Service) GetQuotation(ctx context.Context, id uuid.UUID) (*QuotationDTO
 		return nil, err
 	}
 	dto := s.toQuotationDTO(ctx, &row, true)
+	dto.UpdatedAt = row.UpdatedAt
+	dto.Names = auditmeta.ResolveNames(ctx, row.DeptID, row.CreatedBy, row.UpdatedBy, row.ApprovedBy)
 	mask.Apply(ctx, &dto)
 	return &dto, nil
 }
@@ -241,20 +246,18 @@ func (s *Service) CreateQuotation(ctx context.Context, req SaveQuotationReq) (*Q
 		if err := pgdb.DB(txCtx).Create(&items).Error; err != nil {
 			return err
 		}
-		estCost, estProfit, estMargin := s.estimateMarginQuick(txCtx, req.CustomerID, cur, rate, req.TaxIncluded, itemsToQuotePreviewLines(items))
-		lowMargin := estMargin.LessThan(s.getMinMarginRate(txCtx))
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
 			"below_floor_price":     belowFloor,
-			"low_margin":            lowMargin,
+			"low_margin":            false,
 			"total_qty":             totals.TotalQty,
 			"total_amount":          totals.Amount,
 			"total_tax_amount":      totals.TaxAmount,
 			"total_amount_with_tax": totals.AmountWithTax,
 			"base_amount":           totals.AmountLocal,
 			"base_amount_with_tax":  totals.AmountWithTaxLocal,
-			"est_cost":              estCost,
-			"est_profit":            estProfit,
-			"est_margin_rate":       estMargin,
+			"est_cost":              decimal.Zero,
+			"est_profit":            decimal.Zero,
+			"est_margin_rate":       decimal.Zero,
 		}).Error; err != nil {
 			return err
 		}
@@ -296,8 +299,8 @@ func (s *Service) UpdateQuotation(ctx context.Context, id uuid.UUID, req SaveQuo
 		if err := pgdb.DB(txCtx).Create(&items).Error; err != nil {
 			return err
 		}
-		estCost, estProfit, estMargin := s.estimateMarginQuick(txCtx, req.CustomerID, cur, rate, req.TaxIncluded, itemsToQuotePreviewLines(items))
-		lowMargin := estMargin.LessThan(s.getMinMarginRate(txCtx))
+		estCost, estProfit, estMargin := decimal.Zero, decimal.Zero, decimal.Zero
+		lowMargin := false
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
 			"bill_date":             req.BillDate,
 			"customer_id":           req.CustomerID,

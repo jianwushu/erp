@@ -1,7 +1,7 @@
--- bill 单据中台模块表结构（PostgreSQL 16+，人工执行，严禁 AutoMigrate）
--- 不含 tenant_id，多租户隔离由 sql/tenant.sql 注入。
+﻿-- bill 鍗曟嵁涓彴妯″潡琛ㄧ粨鏋勶紙PostgreSQL 16+锛屼汉宸ユ墽琛岋紝涓ョ AutoMigrate锛?
+-- 涓嶅惈 tenant_id锛屽绉熸埛闅旂鐢?sql/tenant.sql 娉ㄥ叆銆?
 
--- 1. 单据编码规则
+-- 1. 鍗曟嵁缂栫爜瑙勫垯
 CREATE TABLE IF NOT EXISTS bill_code_rule (
     id           uuid PRIMARY KEY,
     bill_type    varchar(40)  NOT NULL,
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS bill_code_rule (
 CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_code_rule_bill_type
     ON bill_code_rule (bill_type) WHERE deleted_at IS NULL;
 
--- 2. 单据编码序列
+-- 2. 鍗曟嵁缂栫爜搴忓垪
 CREATE TABLE IF NOT EXISTS bill_code_seq (
     id         uuid PRIMARY KEY,
     rule_code  varchar(40) NOT NULL,
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS bill_code_seq (
 CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_code_seq_rule_scope
     ON bill_code_seq (rule_code, scope_key);
 
--- 3. 单据转换规则（BOTP）
+-- 3. 鍗曟嵁杞崲瑙勫垯锛圔OTP锛?
 CREATE TABLE IF NOT EXISTS bill_convert_rule (
     id                   uuid PRIMARY KEY,
     rule_code            varchar(64)    NOT NULL,
@@ -62,7 +62,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_convert_rule_code
 CREATE INDEX IF NOT EXISTS idx_bill_convert_rule_src_tgt
     ON bill_convert_rule (src_type, tgt_type) WHERE deleted_at IS NULL;
 
--- 4. 单据行级关系（上下游反写与全链路追溯唯一事实来源）
+-- 4. 鍗曟嵁琛岀骇鍏崇郴锛堜笂涓嬫父鍙嶅啓涓庡叏閾捐矾杩芥函鍞竴浜嬪疄鏉ユ簮锛?
 CREATE TABLE IF NOT EXISTS bill_link (
     id          uuid PRIMARY KEY,
     src_type    varchar(40)    NOT NULL,
@@ -74,8 +74,8 @@ CREATE TABLE IF NOT EXISTS bill_link (
     qty         numeric(20,6)  NOT NULL,
     rule_code   varchar(64)    NOT NULL DEFAULT '',
     tgt_status  varchar(16)    NOT NULL DEFAULT 'draft',
-    -- 是否计入上游行 linked_qty / executed_qty 并参与超额校验；
-    -- false 表示仅用于全链路追溯（如采购申请→询价单，询价不消耗申请数量）
+    -- 鏄惁璁″叆涓婃父琛?linked_qty / executed_qty 骞跺弬涓庤秴棰濇牎楠岋紱
+    -- false 琛ㄧず浠呯敤浜庡叏閾捐矾杩芥函锛堝閲囪喘鐢宠鈫掕浠峰崟锛岃浠蜂笉娑堣€楃敵璇锋暟閲忥級
     count_qty   boolean        NOT NULL DEFAULT true,
     created_by  uuid,
     created_at  timestamptz    NOT NULL DEFAULT now(),
@@ -91,27 +91,8 @@ CREATE INDEX IF NOT EXISTS idx_bill_link_src_doc
 CREATE INDEX IF NOT EXISTS idx_bill_link_tgt_doc
     ON bill_link (tgt_type, tgt_id);
 
--- 5. 业务流程编排（与审批流解耦：审核/反审核/关闭/缺料后的自动动作）
-CREATE TABLE IF NOT EXISTS bill_biz_flow (
-    id            uuid PRIMARY KEY,
-    bill_type     varchar(40)  NOT NULL,
-    trigger_event varchar(32)  NOT NULL, -- on_approve | on_unaudit | on_close | on_shortage
-    name          varchar(80)  NOT NULL DEFAULT '',
-    actions       jsonb        NOT NULL DEFAULT '[]'::jsonb,
-    enabled       boolean      NOT NULL DEFAULT true,
-    remark        varchar(255) NOT NULL DEFAULT '',
-    version       int          NOT NULL DEFAULT 1,
-    created_by    uuid,
-    created_at    timestamptz  NOT NULL DEFAULT now(),
-    updated_by    uuid,
-    updated_at    timestamptz  NOT NULL DEFAULT now(),
-    deleted_at    timestamptz
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_biz_flow_type_event
-    ON bill_biz_flow (bill_type, trigger_event) WHERE deleted_at IS NULL;
-
--- 6. 业务参数中心
+-- 5. 涓氬姟娴佺▼缂栨帓锛堜笌瀹℃壒娴佽В鑰︼細瀹℃牳/鍙嶅鏍?鍏抽棴/缂烘枡鍚庣殑鑷姩鍔ㄤ綔锛?
+-- 6. 涓氬姟鍙傛暟涓績
 CREATE TABLE IF NOT EXISTS bill_param (
     id          uuid PRIMARY KEY,
     param_key   varchar(80)  NOT NULL,
@@ -134,29 +115,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_param_key
 CREATE INDEX IF NOT EXISTS idx_bill_param_module
     ON bill_param (module) WHERE deleted_at IS NULL;
 
--- 7. 会计期间与关账
-CREATE TABLE IF NOT EXISTS bill_period (
-    id            uuid PRIMARY KEY,
-    year          smallint    NOT NULL,
-    month         smallint    NOT NULL,
-    inv_status    varchar(16) NOT NULL DEFAULT 'open', -- open | closed
-    fin_status    varchar(16) NOT NULL DEFAULT 'open', -- open | closed
-    inv_closed_at timestamptz,
-    inv_closed_by uuid,
-    fin_closed_at timestamptz,
-    fin_closed_by uuid,
-    remark        varchar(255) NOT NULL DEFAULT '',
-    version       int          NOT NULL DEFAULT 1,
-    created_by    uuid,
-    created_at    timestamptz  NOT NULL DEFAULT now(),
-    updated_by    uuid,
-    updated_at    timestamptz  NOT NULL DEFAULT now()
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_period_ym
-    ON bill_period (year, month);
-
--- 8. 单据动作日志
+-- 7. 浼氳鏈熼棿涓庡叧璐?
+-- 8. 鍗曟嵁鍔ㄤ綔鏃ュ織
 CREATE TABLE IF NOT EXISTS bill_doc_log (
     id             uuid PRIMARY KEY,
     bill_type      varchar(40)  NOT NULL,
@@ -175,34 +135,8 @@ CREATE TABLE IF NOT EXISTS bill_doc_log (
 CREATE INDEX IF NOT EXISTS idx_bill_doc_log_doc
     ON bill_doc_log (bill_type, bill_id, created_at DESC);
 
--- 9. 可靠事件 Outbox
-CREATE TABLE IF NOT EXISTS bill_outbox (
-    id            uuid PRIMARY KEY,
-    topic         varchar(64)  NOT NULL,
-    payload       jsonb        NOT NULL DEFAULT '{}'::jsonb,
-    status        varchar(16)  NOT NULL DEFAULT 'pending', -- pending | sent | dead
-    retry_count   int          NOT NULL DEFAULT 0,
-    next_retry_at timestamptz  NOT NULL DEFAULT now(),
-    last_error    text         NOT NULL DEFAULT '',
-    created_at    timestamptz  NOT NULL DEFAULT now(),
-    updated_at    timestamptz  NOT NULL DEFAULT now()
-);
-
-CREATE INDEX IF NOT EXISTS idx_bill_outbox_pending
-    ON bill_outbox (status, next_retry_at) WHERE status = 'pending';
-
--- 10. Outbox 消费去重表
-CREATE TABLE IF NOT EXISTS bill_outbox_consumed (
-    id          uuid PRIMARY KEY,
-    event_id    uuid        NOT NULL,
-    consumer    varchar(64) NOT NULL,
-    consumed_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_outbox_consumed
-    ON bill_outbox_consumed (event_id, consumer);
-
--- 11. 每日对账日志（WP-21 不变式 I1~I10 自动对账报告）
+-- 9. 鍙潬浜嬩欢 Outbox
+-- 11. 姣忔棩瀵硅处鏃ュ織锛圵P-21 涓嶅彉寮?I1~I10 鑷姩瀵硅处鎶ュ憡锛?
 CREATE TABLE IF NOT EXISTS bill_reconcile_log (
     id            uuid PRIMARY KEY,
     run_no        varchar(40)  NOT NULL,
@@ -229,7 +163,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_reconcile_log_run_no
 CREATE INDEX IF NOT EXISTS idx_bill_reconcile_log_started
     ON bill_reconcile_log (started_at DESC) WHERE deleted_at IS NULL;
 
--- 12. AI 草稿箱（WP-20 MCP 写入草稿统一登记与人工确认留痕）
+-- 12. AI 鑽夌绠憋紙WP-20 MCP 鍐欏叆鑽夌缁熶竴鐧昏涓庝汉宸ョ‘璁ょ暀鐥曪級
 CREATE TABLE IF NOT EXISTS bill_ai_draft (
     id             uuid PRIMARY KEY,
     bill_type      varchar(40)  NOT NULL,

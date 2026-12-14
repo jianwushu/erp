@@ -13,6 +13,7 @@ import (
 	"base-admin/modules/sal/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -139,6 +140,8 @@ type ReturnDTO struct {
 	ApprovedBy         *uuid.UUID       `json:"approvedBy,omitempty"`
 	ApprovedAt         *time.Time       `json:"approvedAt,omitempty"`
 	CreatedAt          time.Time        `json:"createdAt"`
+	UpdatedAt          time.Time        `json:"updatedAt"`
+	auditmeta.Names
 	Items              []ReturnItemDTO  `json:"items,omitempty"`
 }
 
@@ -194,6 +197,8 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDTO, erro
 		return nil, err
 	}
 	dto := s.toReturnDTO(ctx, &row, true)
+	dto.UpdatedAt = row.UpdatedAt
+	dto.Names = auditmeta.ResolveNames(ctx, nil, row.CreatedBy, row.UpdatedBy, row.ApprovedBy)
 	mask.Apply(ctx, &dto)
 	return &dto, nil
 }
@@ -381,11 +386,6 @@ func (s *Service) AuditReturn(ctx context.Context, id uuid.UUID) (*ReturnDTO, er
 				return httpx.BadRequest("不良品退货必须入不良品仓（仓库类型应为 defect）")
 			}
 		}
-		if s.bill != nil {
-			if err := s.bill.AssertPeriodOpen(txCtx, billapi.PeriodDomainInv, hdr.BillDate); err != nil {
-				return err
-			}
-		}
 
 		nextSeq := hdr.PostSeq + 1
 		postLines := make([]invapi.PostLine, 0, len(hdr.Items))
@@ -440,20 +440,6 @@ func (s *Service) AuditReturn(ctx context.Context, id uuid.UUID) (*ReturnDTO, er
 			if err := s.bill.Execute(txCtx, billtype.SalReturn, id, docstate.Approved); err != nil {
 				return err
 			}
-			_, err := s.bill.Emit(txCtx, billapi.TopicDocApproved, map[string]any{
-				"billType":          billtype.SalReturn,
-				"billId":            hdr.ID.String(),
-				"billNo":            hdr.BillNo,
-				"customerId":        hdr.CustomerID.String(),
-				"billDate":          hdr.BillDate.Format("2006-01-02"),
-				"baseAmount":        hdr.BaseAmount.StringFixed(2),
-				"baseAmountWithTax": hdr.BaseAmountWithTax.StringFixed(2),
-				"totalCostAmount":   hdr.TotalCostAmount.StringFixed(2),
-				"returnType":        hdr.ReturnType,
-			})
-			if err != nil {
-				return err
-			}
 		}
 		for soID := range soIDs {
 			if err := s.recalcOrderActuals(txCtx, soID); err != nil {
@@ -480,11 +466,6 @@ func (s *Service) UnauditReturn(ctx context.Context, id uuid.UUID) (*ReturnDTO, 
 		}
 		if hdr.DocStatus != docstate.Approved {
 			return httpx.BadRequest("仅已审核销售退货单允许反审核")
-		}
-		if s.bill != nil {
-			if err := s.bill.AssertPeriodOpen(txCtx, billapi.PeriodDomainInv, hdr.BillDate); err != nil {
-				return err
-			}
 		}
 		if s.inv != nil && hdr.PostSeq > 0 {
 			if _, err := s.inv.Reverse(txCtx, billtype.SalReturn, hdr.ID, hdr.PostSeq); err != nil {

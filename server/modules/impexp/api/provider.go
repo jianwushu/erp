@@ -66,6 +66,12 @@ type Provider interface {
 	Export(ctx context.Context, query map[string]any, w RowWriter) error
 }
 
+// ExportColumnProvider 可选扩展接口：当导出列集合需要与导入模板列区分（如补充单据编号、名称、含税价、状态等展示列）时实现；
+// 未实现该接口的 Provider 默认复用 TemplateColumns()。
+type ExportColumnProvider interface {
+	ExportColumns() []ColumnDef
+}
+
 // Registry 导入导出提供者注册中心接口。
 type Registry interface {
 	RegisterProvider(p Provider)

@@ -12,6 +12,7 @@ import (
 	"base-admin/modules/mfg/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -123,7 +124,9 @@ type PickView struct {
 
 type PickDetailResp struct {
 	PickView
-	Items []PickItemView `json:"items"`
+	auditmeta.Names
+	UpdatedAt time.Time      `json:"updatedAt"`
+	Items     []PickItemView `json:"items"`
 }
 
 // CalcKitPickLines 纯函数：按工单计划量与目标套数按 BOM 比例算出各子件配套领料建议量。
@@ -246,8 +249,10 @@ func (s *Service) GetPick(ctx context.Context, id uuid.UUID) (*PickDetailResp, e
 		return nil, err
 	}
 	resp := &PickDetailResp{
-		PickView: toPickView(head),
-		Items:    s.enrichPickItems(ctx, items),
+		PickView:  toPickView(head),
+		Names:     auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
+		UpdatedAt: head.UpdatedAt,
+		Items:     s.enrichPickItems(ctx, items),
 	}
 	mask.Apply(ctx, resp)
 	return resp, nil

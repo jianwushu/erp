@@ -39,6 +39,13 @@ export interface MfgOrderView {
   actualTotalCost?: string
   actualReceiptCost?: string
   remark: string
+  deptName?: string | null
+  createdByName?: string | null
+  createdAt?: string | null
+  updatedByName?: string | null
+  updatedAt?: string | null
+  approvedByName?: string | null
+  approvedAt?: string | null
 }
 
 export interface BomRelatedDoc {
@@ -185,9 +192,6 @@ export const closeMfgOrder = (
   id: string,
   payload: { reason?: string; actualLaborCost?: string; actualOverheadCost?: string } = {},
 ) => request<MfgOrderDetailResp>({ url: `/mfg/orders/${id}/close`, method: 'POST', data: payload })
-
-export const previewMfgOrder = (data: { itemId: string; planQty: string; planEndDate?: string }) =>
-  request<MfgPreviewResp>({ url: '/mfg/preview', method: 'POST', data })
 
 export const triggerShortagePr = (orderId: string, orderBomIds?: string[]) =>
   request<any>({ url: `/mfg/orders/${orderId}/trigger-shortage-pr`, method: 'POST', data: { orderBomIds: orderBomIds || [] } })
@@ -455,9 +459,6 @@ export const auditMfgReceipt = (id: string) =>
 export const unauditMfgReceipt = (id: string) =>
   request<any>({ url: `/mfg/receipts/${id}/unaudit`, method: 'POST' })
 
-export const listMfgCostVariances = (params: Record<string, any>) =>
-  request<PageResult<MfgCostVarianceView>>({ url: '/mfg/cost-variances', method: 'GET', params })
-
 export const listWarehousesSimple = () =>
   request<Array<{ id: string; whCode: string; whName: string }>>({ url: '/mdm/warehouses', method: 'GET' })
 
@@ -497,3 +498,71 @@ export const listInvBatchesForPick = (params: { itemId?: string; status?: string
 
 export const listInvSerialsForPick = (params: { warehouseId?: string; itemId?: string; status?: string; pageSize?: number }) =>
   request<PageResult<PickSerialItem>>({ url: '/inv/serials', method: 'GET', params })
+
+export const searchItems = (keyword = '') =>
+  request<PageResult<{ id: string; itemCode: string; itemName: string; spec: string; baseUnitId: string; baseUnitName: string }>>({
+    url: '/mdm/items',
+    method: 'GET',
+    params: { keyword, page: 1, pageSize: 100 },
+  })
+
+// ==================== 生产订单变更单 ====================
+
+export interface MfgOrderChangeItem {
+  id?: string
+  lineNo?: number
+  changeType: 'modify' | 'add' | string
+  orderBomId?: string | null
+  childItemId: string
+  childItemCode?: string
+  childItemName?: string
+  spec?: string
+  unitId: string
+  unitName?: string
+  oldRequiredQty?: string | number
+  newRequiredQty: string | number
+  issuedQty?: string | number
+  oldIssueWhId?: string | null
+  newIssueWhId?: string | null
+  remark?: string
+}
+
+export interface MfgOrderChange {
+  id: string
+  billNo: string
+  billDate: string
+  orderId: string
+  orderBillNo: string
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  changeSeq: number
+  changeReason: string
+  docStatus: string
+  oldPlanQty: string | number
+  newPlanQty: string | number
+  completedQty: string | number
+  oldPlanStartDate?: string
+  newPlanStartDate?: string
+  oldPlanEndDate?: string
+  newPlanEndDate?: string
+  remark?: string
+  approvedAt?: string | null
+  createdAt?: string
+  items?: MfgOrderChangeItem[]
+}
+
+export const listMfgOrderChanges = (params?: Record<string, any>) =>
+  request<PageResult<MfgOrderChange>>({ url: '/mfg/order-changes', method: 'GET', params })
+
+export const getMfgOrderChange = (id: string) =>
+  request<MfgOrderChange>({ url: `/mfg/order-changes/${id}`, method: 'GET' })
+
+export const createMfgOrderChange = (data: Record<string, any>) =>
+  request<MfgOrderChange>({ url: '/mfg/order-changes', method: 'POST', data })
+
+export const deleteMfgOrderChange = (id: string) =>
+  request<void>({ url: `/mfg/order-changes/${id}`, method: 'DELETE' })
+
+export const auditMfgOrderChange = (id: string) =>
+  request<MfgOrderChange>({ url: `/mfg/order-changes/${id}/audit`, method: 'POST' })

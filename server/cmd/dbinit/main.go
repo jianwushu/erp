@@ -39,20 +39,12 @@ var moduleOrder = []string{
 	"pur",
 	"sal",
 	"mfg",
-	"plan",
-	"fin",
 }
 
 var demoSQLFiles = []string{
 	"scripts/demo_seed/sql/01_tenant_org_rbac.sql",
 	"scripts/demo_seed/sql/02_bill_wf_config.sql",
 	"scripts/demo_seed/sql/03_mdm_master_bom.sql",
-	"scripts/demo_seed/sql/04_inv_stock_count.sql",
-	"scripts/demo_seed/sql/05_pur_full_cycle.sql",
-	"scripts/demo_seed/sql/06_sal_full_cycle.sql",
-	"scripts/demo_seed/sql/07_plan_mrp_kitting.sql",
-	"scripts/demo_seed/sql/08_mfg_order_shortage.sql",
-	"scripts/demo_seed/sql/09_fin_ap_ar_voucher_ai.sql",
 }
 
 func main() {
@@ -216,7 +208,7 @@ func runDemoSeed(ctx context.Context, db *sql.DB) error {
 		}
 		fmt.Printf("  ✓ %s\n", p)
 	}
-	fmt.Println("✓ 演示租户 9 份种子数据与演示图片导入完成！")
+	fmt.Println("✓ 演示租户基础资料种子数据 (01~03) 与演示图片导入完成！")
 	return nil
 }
 
@@ -428,39 +420,6 @@ LEFT JOIN active_ldg a ON a.bill_type = d.bt AND a.bill_id = d.id
 WHERE (d.doc_status = 'approved' AND a.bill_id IS NULL)
    OR (d.doc_status IN ('draft', 'rejected', 'voided') AND a.bill_id IS NOT NULL)`,
 		},
-		{
-			code: "I10",
-			name: "应收应付余额与核销流水一致 (fin_ap/fin_ar vs fin_settle)",
-			query: `
-WITH st AS (
-  SELECT direction, target_bill_id, COALESCE(SUM(settle_amount), 0) AS ssum
-  FROM fin_settle WHERE tenant_id = $1 AND is_reversed = false
-  GROUP BY direction, target_bill_id
-),
-bills AS (
-  SELECT 'ap' AS dir, id, amount_with_tax, settled_amount, balance_amount FROM fin_ap WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL
-  SELECT 'ar' AS dir, id, amount_with_tax, settled_amount, balance_amount FROM fin_ar WHERE tenant_id = $1 AND deleted_at IS NULL
-)
-SELECT COUNT(*) FROM bills b
-LEFT JOIN st ON st.direction = b.dir AND st.target_bill_id = b.id
-WHERE b.settled_amount <> COALESCE(st.ssum, 0)
-   OR b.balance_amount <> (b.amount_with_tax - COALESCE(st.ssum, 0))`,
-		},
-		{
-			code: "VCH_BAL",
-			name: "业务凭证借贷平衡检查 (fin_voucher vs fin_voucher_item)",
-			query: `
-WITH vi AS (
-  SELECT voucher_id, COALESCE(SUM(debit_amount), 0) AS td, COALESCE(SUM(credit_amount), 0) AS tc
-  FROM fin_voucher_item WHERE tenant_id = $1
-  GROUP BY voucher_id
-)
-SELECT COUNT(*) FROM fin_voucher v
-LEFT JOIN vi ON vi.voucher_id = v.id
-WHERE v.tenant_id = $1 AND v.deleted_at IS NULL
-  AND (v.total_debit <> v.total_credit OR v.total_debit <> COALESCE(vi.td, 0) OR v.total_credit <> COALESCE(vi.tc, 0))`,
-		},
 	}
 
 	totalDiffs := 0
@@ -494,10 +453,8 @@ func ensureDemoAssets() error {
 		accent color.RGBA
 	}{
 		{"fg_x1_controller.png", color.RGBA{26, 54, 93, 255}, color.RGBA{56, 178, 172, 255}},
-		{"fg_g2_gateway.png", color.RGBA{34, 49, 63, 255}, color.RGBA{237, 137, 54, 255}},
 		{"bom_x1_v1_std.png", color.RGBA{30, 64, 175, 255}, color.RGBA{147, 197, 253, 255}},
 		{"bom_x1_v2_pro.png", color.RGBA{88, 28, 135, 255}, color.RGBA{216, 180, 254, 255}},
-		{"bom_x1_v1_exp.png", color.RGBA{6, 95, 70, 255}, color.RGBA{110, 231, 183, 255}},
 	}
 	for _, sp := range specs {
 		dst := filepath.Join(assetsDir, sp.name)

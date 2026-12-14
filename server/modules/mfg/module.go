@@ -76,6 +76,8 @@ func (m *Module) Schema() schema.Requirement {
 		Tables: []schema.TableSpec{
 			{Name: "mfg_order", Columns: []string{"id", "bill_no", "bill_date", "item_id", "bom_id", "bom_version", "bom_cover_file_id", "unit_id", "plan_qty", "completed_qty", "scrap_qty", "plan_start_date", "plan_end_date", "plan_track_no", "target_wh_id", "owner_id", "dept_id", "priority", "doc_status", "mfg_status", "exec_status", "closed", "source_channel", "src_type", "src_id", "src_line_id", "kitting_rate", "shortage_count", "est_material_cost", "est_labor_cost", "est_overhead_cost", "est_total_cost", "est_unit_cost", "actual_material_cost", "actual_labor_cost", "actual_overhead_cost", "actual_total_cost", "actual_receipt_cost", "remark", "version", "approved_by", "approved_at", "released_by", "released_at"}, Tenant: true},
 			{Name: "mfg_order_bom", Columns: []string{"id", "order_id", "line_no", "bom_item_id", "child_item_id", "unit_id", "qty_per", "scrap_rate", "required_qty", "reserved_qty", "issued_qty", "returned_qty", "shortage_qty", "pr_qty", "issue_wh_id", "is_key", "is_substituted", "orig_item_id", "remark"}, Tenant: true},
+			{Name: "mfg_order_change", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "item_id", "change_seq", "change_reason", "doc_status", "old_plan_qty", "new_plan_qty", "completed_qty", "old_plan_start_date", "new_plan_start_date", "old_plan_end_date", "new_plan_end_date", "remark", "version", "approved_by", "approved_at"}, Tenant: true},
+			{Name: "mfg_order_change_item", Columns: []string{"id", "change_id", "line_no", "change_type", "order_bom_id", "child_item_id", "unit_id", "old_required_qty", "new_required_qty", "issued_qty", "old_issue_wh_id", "new_issue_wh_id", "remark"}, Tenant: true},
 			{Name: "mfg_shortage_log", Columns: []string{"id", "order_id", "order_bom_id", "order_bill_no", "item_id", "warehouse_id", "plan_track_no", "required_qty", "available_qty", "in_transit_qty", "shortage_qty", "pr_qty", "action_taken", "pr_id", "pr_bill_no", "est_amount", "est_amount_with_tax", "notified", "resolved", "resolved_at", "remark"}, Tenant: true},
 			{Name: "mfg_pick", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "warehouse_id", "pick_type", "kit_qty", "is_over_pick", "over_reason", "plan_track_no", "source_channel", "doc_status", "post_seq", "total_qty", "total_cost_amount", "remark", "version", "approved_by", "approved_at"}, Tenant: true},
 			{Name: "mfg_pick_item", Columns: []string{"id", "pick_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "over_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
@@ -83,16 +85,12 @@ func (m *Module) Schema() schema.Requirement {
 			{Name: "mfg_return_item", Columns: []string{"id", "return_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
 			{Name: "mfg_receipt", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "warehouse_id", "plan_track_no", "source_channel", "doc_status", "post_seq", "total_good_qty", "total_scrap_qty", "total_cost_amount", "remark", "version", "approved_by", "approved_at"}, Tenant: true},
 			{Name: "mfg_receipt_item", Columns: []string{"id", "receipt_id", "line_no", "order_id", "item_id", "unit_id", "good_qty", "scrap_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
-			{Name: "mfg_cost_variance", Columns: []string{"id", "order_id", "order_bill_no", "item_id", "plan_qty", "completed_qty", "est_material_cost", "est_labor_cost", "est_overhead_cost", "est_total_cost", "actual_material_cost", "actual_labor_cost", "actual_overhead_cost", "actual_total_cost", "receipt_cost_amount", "variance_amount", "material_variance", "labor_variance", "overhead_variance", "closed_by", "closed_at", "remark"}, Tenant: true},
 		},
 	}
 }
 
 func (m *Module) Routes(r *boot.Router) {
 	g := r.Authed.Group("/mfg")
-
-	// 生产任务动态预览
-	g.POST("/preview", r.Perm(PermOrderList), m.h.Preview)
 
 	// 生产订单（MO）
 	g.GET("/orders", r.Perm(PermOrderList), m.h.ListOrders)
@@ -110,6 +108,14 @@ func (m *Module) Routes(r *boot.Router) {
 	g.POST("/orders/:id/close", r.Perm(PermOrderClose), r.OperLog("生产订单结案核算", httpx.OpUpdate), m.h.CloseOrder)
 	g.GET("/orders/:id/kit-pick-suggest", r.Perm(PermPickList), m.h.SuggestKitPick)
 	g.POST("/orders/:id/push-pick", r.Perm(PermPickAdd), r.OperLog("生产订单下推领料", httpx.OpCreate), m.h.PushPickFromOrder)
+
+	// 生产订单变更单（MOC）
+	g.GET("/order-changes", r.Perm(PermOrderChangeList), m.h.ListOrderChanges)
+	g.POST("/order-changes", r.Perm(PermOrderChangeAdd), r.OperLog("生产订单变更单", httpx.OpCreate), m.h.CreateOrderChange)
+	g.GET("/order-changes/:id", r.Perm(PermOrderChangeList), m.h.GetOrderChange)
+	g.DELETE("/order-changes/:id", r.Perm(PermOrderChangeRemove), r.OperLog("生产订单变更单", httpx.OpDelete), m.h.DeleteOrderChange)
+	// 变更单审核后即生效，不支持反审核；恢复变更请新增一张反向变更单
+	g.POST("/order-changes/:id/audit", r.Perm(PermOrderChangeAudit), r.OperLog("生产订单变更审核生效", httpx.OpUpdate), m.h.AuditOrderChange)
 
 	// 缺料处理：外购件按用料行人工触发采购申请，自制件按用料行生成下级生产订单
 	g.POST("/orders/:id/trigger-shortage-pr", r.Perm(PermShortageTrigger), r.OperLog("缺料触发采购申请", httpx.OpCreate), m.h.TriggerShortagePR)
@@ -143,7 +149,4 @@ func (m *Module) Routes(r *boot.Router) {
 	g.DELETE("/receipts/:id", r.Perm(PermReceiptRemove), r.OperLog("生产入库", httpx.OpDelete), m.h.DeleteReceipt)
 	g.POST("/receipts/:id/audit", r.Perm(PermReceiptAudit), r.OperLog("生产入库过账", httpx.OpUpdate), m.h.AuditReceipt)
 	g.POST("/receipts/:id/unaudit", r.Perm(PermReceiptUnaudit), r.OperLog("生产入库冲销", httpx.OpUpdate), m.h.UnauditReceipt)
-
-	// 工单成本差异记录
-	g.GET("/cost-variances", r.Perm(PermCostList), m.h.ListCostVariances)
 }

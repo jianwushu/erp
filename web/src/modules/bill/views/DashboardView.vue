@@ -19,7 +19,6 @@ const invMod = computed(() => (data.value?.modules?.inv as Record<string, any>) 
 const purMod = computed(() => (data.value?.modules?.pur as Record<string, any>) || {})
 const salMod = computed(() => (data.value?.modules?.sal as Record<string, any>) || {})
 const mfgMod = computed(() => (data.value?.modules?.mfg as Record<string, any>) || {})
-const finMod = computed(() => (data.value?.modules?.fin as Record<string, any>) || {})
 
 const latestRec = computed(() => data.value?.latestReconcile || null)
 
@@ -250,36 +249,7 @@ onMounted(load)
           <el-empty v-else description="暂无近 6 个月已审核采销订单数据" :image-size="60" />
         </el-card>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <el-card shadow="never">
-            <template #header>
-              <span class="font-medium text-slate-700">财务往来概览</span>
-            </template>
-            <div class="space-y-3 text-sm">
-              <div class="flex justify-between">
-                <span class="text-slate-500">应收余额</span>
-                <span class="font-semibold tabular-nums">¥ {{ fmtMoney(finMod.arBalance, finMod.arMasked) }}</span>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-slate-500">逾期应收</span>
-                <span class="font-semibold text-red-600 tabular-nums">
-                  ¥ {{ fmtMoney(finMod.arOverdue, finMod.arMasked) }}
-                </span>
-              </div>
-              <el-divider class="!my-2" />
-              <div class="flex justify-between">
-                <span class="text-slate-500">应付余额</span>
-                <span class="font-semibold tabular-nums">¥ {{ fmtMoney(finMod.apBalance, finMod.apMasked) }}</span>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-slate-500">逾期应付</span>
-                <span class="font-semibold text-amber-600 tabular-nums">
-                  ¥ {{ fmtMoney(finMod.apOverdue, finMod.apMasked) }}
-                </span>
-              </div>
-            </div>
-          </el-card>
-
+        <div class="grid grid-cols-1 gap-4">
           <el-card shadow="never">
             <template #header>
               <span class="font-medium text-slate-700">生产执行概览</span>

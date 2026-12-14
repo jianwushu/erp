@@ -269,23 +269,14 @@ type BomSubstituteInfo struct {
 	Remark         string          `json:"remark"`
 }
 
-// BomEdge BOM 父子物料边（供 plan MRP 低层码 LLC 计算）。
-type BomEdge struct {
-	BomID        uuid.UUID `json:"bomId"`
-	ParentItemID uuid.UUID `json:"parentItemId"`
-	ChildItemID  uuid.UUID `json:"childItemId"`
-}
-
-// Service mdm 对外服务接口（供 inv/pur/sal/plan/mfg/fin/mcp 跨模块调用）。
+// Service mdm 对外服务接口（供 inv/pur/sal/mfg/mcp 跨模块调用）。
 type Service interface {
 	GetItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ItemInfo, error)
 	GetItemByCode(ctx context.Context, code string) (*ItemInfo, error)
 	GetPartner(ctx context.Context, partnerType string, id uuid.UUID) (*PartnerInfo, error)
-	UpdatePartnerScore(ctx context.Context, partnerType string, id uuid.UUID, creditScore decimal.Decimal, grade string) error
-	ListActivePartnerIDs(ctx context.Context, partnerType string) ([]uuid.UUID, error)
 	GetWarehouse(ctx context.Context, id uuid.UUID) (*WarehouseInfo, error)
 	GetWarehouses(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]WarehouseInfo, error)
-	ListMrpWarehouses(ctx context.Context) ([]WarehouseInfo, error)
+	ListActiveWarehouses(ctx context.Context) ([]WarehouseInfo, error)
 	GetLocation(ctx context.Context, id uuid.UUID) (*LocationInfo, error)
 	GetTaxRate(ctx context.Context, id uuid.UUID) (*TaxRateInfo, error)
 	GetCurrency(ctx context.Context, code string) (*CurrencyInfo, error)
@@ -298,11 +289,10 @@ type Service interface {
 	// 多单位换算：将 (itemID, unitID, qty) 折算为基本单位数量
 	ConvertUom(ctx context.Context, itemID, unitID uuid.UUID, qty decimal.Decimal) (decimal.Decimal, error)
 
-	// BOM 能力（WP-08 实现 + WP-15/16 扩展只读查询）
+	// BOM 能力（WP-08 实现 + WP-16 扩展只读查询）
 	GetBomSummary(ctx context.Context, bomID uuid.UUID) (*BomSummary, error)
 	GetDefaultBom(ctx context.Context, parentItemID uuid.UUID) (*BomSummary, error)
 	ListBomSubstitutes(ctx context.Context, bomItemIDs []uuid.UUID) (map[uuid.UUID][]BomSubstituteInfo, error)
-	ListActiveBomEdges(ctx context.Context) ([]BomEdge, error)
 	ExplodeBom(ctx context.Context, bomID uuid.UUID, planQty decimal.Decimal, opts BomExplodeOpts) ([]BomExplodeLine, error)
 	CompareBoms(ctx context.Context, bomIDs []uuid.UUID) (*BomCompareResult, error)
 }

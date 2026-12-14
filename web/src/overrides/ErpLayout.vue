@@ -307,7 +307,8 @@ async function handleLogout() {
         <router-view v-slot="{ Component, route: currentRoute }">
           <KeepAlive :include="cachedTabNames" :max="20">
             <component
-              :is="getWrappedComponent(Component, currentRoute)"
+              :is="getWrappedComponent(currentRoute)"
+              :inner="Component"
               v-if="Component && isTrackableRoute(currentRoute)"
               :key="getRouteCacheKey(currentRoute)"
             />

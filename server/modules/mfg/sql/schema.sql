@@ -1,5 +1,5 @@
--- mfg 生产管理模块表结构（WP-16：生产订单、工单用料 BOM、缺料跟踪日志）
--- 注意：严禁出现 tenant_id 列；多租户改造见 sql/tenant.sql。
+﻿-- mfg 鐢熶骇绠＄悊妯″潡琛ㄧ粨鏋勶紙WP-16锛氱敓浜ц鍗曘€佸伐鍗曠敤鏂?BOM銆佺己鏂欒窡韪棩蹇楋級
+-- 娉ㄦ剰锛氫弗绂佸嚭鐜?tenant_id 鍒楋紱澶氱鎴锋敼閫犺 sql/tenant.sql銆?
 
 CREATE TABLE IF NOT EXISTS mfg_order (
     id                   UUID PRIMARY KEY,
@@ -117,7 +117,7 @@ CREATE INDEX IF NOT EXISTS idx_mfg_shortage_order ON mfg_shortage_log (order_id,
 CREATE INDEX IF NOT EXISTS idx_mfg_shortage_item ON mfg_shortage_log (item_id, resolved);
 
 -- ============================================================================
--- WP-17：生产领料、生产退料、生产入库、工单结案成本差异
+-- WP-17锛氱敓浜ч鏂欍€佺敓浜ч€€鏂欍€佺敓浜у叆搴撱€佸伐鍗曠粨妗堟垚鏈樊寮?
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS mfg_pick (
@@ -276,30 +276,51 @@ CREATE TABLE IF NOT EXISTS mfg_receipt_item (
 
 CREATE INDEX IF NOT EXISTS idx_mfg_receipt_item_receipt ON mfg_receipt_item (receipt_id, line_no);
 
-CREATE TABLE IF NOT EXISTS mfg_cost_variance (
-    id                   UUID PRIMARY KEY,
-    order_id             UUID NOT NULL REFERENCES mfg_order(id),
-    order_bill_no        VARCHAR(64) NOT NULL DEFAULT '',
-    item_id              UUID NOT NULL,
-    plan_qty             NUMERIC(20,6) NOT NULL DEFAULT 0,
-    completed_qty        NUMERIC(20,6) NOT NULL DEFAULT 0,
-    est_material_cost    NUMERIC(20,2) NOT NULL DEFAULT 0,
-    est_labor_cost       NUMERIC(20,2) NOT NULL DEFAULT 0,
-    est_overhead_cost    NUMERIC(20,2) NOT NULL DEFAULT 0,
-    est_total_cost       NUMERIC(20,2) NOT NULL DEFAULT 0,
-    actual_material_cost NUMERIC(20,2) NOT NULL DEFAULT 0,
-    actual_labor_cost    NUMERIC(20,2) NOT NULL DEFAULT 0,
-    actual_overhead_cost NUMERIC(20,2) NOT NULL DEFAULT 0,
-    actual_total_cost    NUMERIC(20,2) NOT NULL DEFAULT 0,
-    receipt_cost_amount  NUMERIC(20,2) NOT NULL DEFAULT 0,
-    variance_amount      NUMERIC(20,2) NOT NULL DEFAULT 0,
-    material_variance    NUMERIC(20,2) NOT NULL DEFAULT 0,
-    labor_variance       NUMERIC(20,2) NOT NULL DEFAULT 0,
-    overhead_variance    NUMERIC(20,2) NOT NULL DEFAULT 0,
-    closed_by            UUID,
-    closed_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    remark               TEXT NOT NULL DEFAULT '',
-    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+-- 生产订单变更单（MOC）
+CREATE TABLE IF NOT EXISTS mfg_order_change (
+    id                  UUID PRIMARY KEY,
+    bill_no             VARCHAR(40)   NOT NULL,
+    bill_date           DATE          NOT NULL,
+    order_id            UUID          NOT NULL REFERENCES mfg_order(id),
+    order_bill_no       VARCHAR(40)   NOT NULL DEFAULT '',
+    item_id             UUID          NOT NULL,
+    change_seq          INT           NOT NULL DEFAULT 1,
+    change_reason       VARCHAR(500)  NOT NULL DEFAULT '',
+    doc_status          VARCHAR(16)   NOT NULL DEFAULT 'draft',
+    old_plan_qty        NUMERIC(20,6) NOT NULL DEFAULT 0,
+    new_plan_qty        NUMERIC(20,6) NOT NULL DEFAULT 0,
+    completed_qty       NUMERIC(20,6) NOT NULL DEFAULT 0,
+    old_plan_start_date DATE,
+    new_plan_start_date DATE,
+    old_plan_end_date   DATE,
+    new_plan_end_date   DATE,
+    remark              VARCHAR(500)  NOT NULL DEFAULT '',
+    version             INT           NOT NULL DEFAULT 1,
+    approved_by         UUID,
+    approved_at         TIMESTAMPTZ,
+    created_by          UUID,
+    updated_by          UUID,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    deleted_at          TIMESTAMPTZ
 );
+CREATE UNIQUE INDEX IF NOT EXISTS uq_mfg_order_change_bill_no ON mfg_order_change (bill_no) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_mfg_order_change_order ON mfg_order_change (order_id, doc_status) WHERE deleted_at IS NULL;
 
-CREATE INDEX IF NOT EXISTS idx_mfg_cost_variance_order ON mfg_cost_variance (order_id);
+CREATE TABLE IF NOT EXISTS mfg_order_change_item (
+    id               UUID PRIMARY KEY,
+    change_id        UUID          NOT NULL REFERENCES mfg_order_change(id) ON DELETE CASCADE,
+    line_no          INT           NOT NULL DEFAULT 1,
+    change_type      VARCHAR(16)   NOT NULL DEFAULT 'modify',
+    order_bom_id     UUID,
+    child_item_id    UUID          NOT NULL,
+    unit_id          UUID          NOT NULL,
+    old_required_qty NUMERIC(20,6) NOT NULL DEFAULT 0,
+    new_required_qty NUMERIC(20,6) NOT NULL DEFAULT 0,
+    issued_qty       NUMERIC(20,6) NOT NULL DEFAULT 0,
+    old_issue_wh_id  UUID,
+    new_issue_wh_id  UUID,
+    remark           VARCHAR(255)  NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_mfg_order_change_item_head ON mfg_order_change_item (change_id, line_no);
+

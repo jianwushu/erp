@@ -1,9 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useAuthStore } from '@/kernel/stores/auth'
 import { useTable } from '@/kernel/composables/useTable'
-import { calcDocPricing, toRfc3339Date, useFieldPerm } from '@/erp-kit'
+import {
+  calcDocPricing,
+  DocColumnSelector,
+  DocFormDrawer,
+  DocTraceDrawer,
+  toRfc3339Date,
+  useColumnConfig,
+  useFieldPerm,
+  type DocTabItem,
+  type DocTotalItem,
+} from '@/erp-kit'
+import LineChangeDrawer from '../../components/LineChangeDrawer.vue'
 import {
   listItems,
   listSuppliers,
@@ -20,36 +32,41 @@ import {
   createRequisition,
   deleteRequisition,
   DOC_STATUS_OPTIONS,
-  EXEC_STATUS_OPTIONS,
   formatDate,
   formatDateTime,
   formatMoney,
   formatPrice,
   formatQty,
   getRequisition,
-  gradeTagType,
+  listPurOrgOptions,
   listRequisitions,
+  lookupBestPrice,
   metaOf,
   PRICE_SOURCE_OPTIONS,
-  pushRequisitionToRfq,
-  queryPriceCandidates,
+  pushRequisitionToOrder,
+  REQUISITION_STAGE_OPTIONS,
   SOURCE_CHANNEL_OPTIONS,
+  submitRequisition,
   todayStr,
   toNumber,
   unauditRequisition,
   updateRequisition,
-  type PriceCandidatesResp,
+  type PurOrgDept,
+  type PurOrgUser,
   type PurRequisition,
   type PurRequisitionItem,
-  type SupplierPriceCandidate,
 } from '../../api'
 
+const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const { canViewPurPrice } = useFieldPerm()
 
 const items = ref<MdmItem[]>([])
 const suppliers = ref<MdmSupplier[]>([])
 const taxRates = ref<MdmTaxRate[]>([])
+const orgUsers = ref<PurOrgUser[]>([])
+const orgDepts = ref<PurOrgDept[]>([])
 
 const itemMap = computed(() => {
   const m = new Map<string, MdmItem>()
@@ -72,19 +89,67 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   PurRequisition,
   {
     billNo: string
+    deptId: string
+    applicantKeyword: string
     docStatus: string
-    execStatus: string
+    execStage: string
     closed: boolean | ''
   }
 >(listRequisitions, {
   billNo: '',
+  deptId: '',
+  applicantKeyword: '',
   docStatus: '',
-  execStatus: '',
+  execStage: '',
   closed: '',
 })
 
-// ==================== 抽屉编辑状态 ====================
+// ==================== 明细列筛选配置 ====================
+
+const {
+  columns: lineColumns,
+  presets: linePresets,
+  visibleKeys: lineVisibleKeys,
+  activePresetKey: lineActivePreset,
+  isVisible: isColVisible,
+  applyPreset: applyLinePreset,
+  resetColumns: resetLineColumns,
+} = useColumnConfig(
+  'pur_requisition_lines',
+  [
+    { key: 'item', label: '物料编码/名称', group: '核心字段', locked: true },
+    { key: 'unit', label: '单位', group: '核心字段', defaultVisible: true },
+    { key: 'changeStatus', label: '变更状态', group: '执行与流转', defaultVisible: true },
+    { key: 'qty', label: '需求数量', group: '核心字段', locked: true },
+    { key: 'progress', label: '已转单/已入库/可下推', group: '执行与流转', defaultVisible: true },
+    { key: 'requiredDate', label: '需求日期', group: '执行与流转', defaultVisible: true },
+    { key: 'suggestSupplier', label: '意向供应商', group: '执行与流转', defaultVisible: true },
+    { key: 'estPrice', label: '预估未税价', group: '价税预估', defaultVisible: true },
+    { key: 'taxRate', label: '税率(%)', group: '价税预估', defaultVisible: true },
+    { key: 'estPriceWithTax', label: '预估含税价', group: '价税预估', defaultVisible: true },
+    { key: 'estAmountWithTax', label: '预估含税额', group: '价税预估', defaultVisible: true },
+    { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+  ],
+  [
+    { key: 'all', label: '全部', keys: '*' },
+    { key: 'compact', label: '精简', keys: ['item', 'unit', 'qty', 'progress', 'estAmountWithTax'] },
+    {
+      key: 'pricing',
+      label: '价税预估',
+      keys: ['item', 'unit', 'qty', 'estPrice', 'taxRate', 'estPriceWithTax', 'estAmountWithTax'],
+    },
+    {
+      key: 'exec',
+      label: '执行进度',
+      keys: ['item', 'unit', 'changeStatus', 'qty', 'progress', 'requiredDate', 'suggestSupplier', 'remark'],
+    },
+  ],
+)
+
+// ==================== 6 段式抽屉状态 ====================
+
 const drawerVisible = ref(false)
+const drawerLoading = ref(false)
 const saving = ref(false)
 const isEdit = ref(false)
 const readonlyMode = ref(false)
@@ -97,15 +162,36 @@ interface EditableReqLine extends PurRequisitionItem {
   estAmount: string
   estTaxAmount: string
   estAmountWithTax: string
+  priceSource?: string
+  changeStatus?: string
+  changeCount?: number
 }
 
 const form = reactive({
   id: '',
   billNo: '',
   bizDate: todayStr(),
+  deptId: '',
+  applicantId: '',
   requiredDate: addDaysStr(14),
   remark: '',
   items: [] as EditableReqLine[],
+})
+
+function onApplicantChange(uid: string) {
+  const u = orgUsers.value.find((item) => item.id === uid)
+  if (u?.deptId) {
+    form.deptId = u.deptId
+  }
+}
+
+const headerTabs: DocTabItem[] = [
+  { name: 'extra', label: '来源与备注说明' },
+]
+
+const drawerMode = computed<'create' | 'edit' | 'view'>(() => {
+  if (readonlyMode.value) return 'view'
+  return isEdit.value ? 'edit' : 'create'
 })
 
 function emptyLine(): EditableReqLine {
@@ -128,17 +214,40 @@ function emptyLine(): EditableReqLine {
   }
 }
 
-const docTotals = computed(() => {
-  const res = calcDocPricing({
+const docTotals = computed(() =>
+  calcDocPricing({
     taxIncluded: false,
     lines: form.items.map((l) => ({
       qty: l.qty || '0',
       price: l.estPrice || '0',
       taxRate: l.taxRate || '0',
     })),
-  })
-  return res
+  }),
+)
+
+const totalQty = computed(() =>
+  form.items.reduce((acc, l) => acc + toNumber(l.qty), 0),
+)
+
+const totalBarItems = computed<DocTotalItem[]>(() => {
+  const arr: DocTotalItem[] = [
+    { label: '明细行数', value: form.items.length },
+    { label: '需求总量', value: formatQty(totalQty.value) },
+  ]
+  if (canViewPurPrice.value) {
+    arr.push(
+      { label: '预估未税额', value: `¥${formatMoney(docTotals.value.amount)}` },
+      { label: '预估税额', value: `¥${formatMoney(docTotals.value.taxAmount)}`, muted: true },
+      { label: '预估含税总额', value: `¥${formatMoney(docTotals.value.amountWithTax)}`, highlight: true },
+    )
+  }
+  return arr
 })
+
+function lineRemainQty(line: PurRequisitionItem): number {
+  if (line.closed) return 0
+  return Math.max(0, toNumber(line.qty) - toNumber(line.linkedQty))
+}
 
 function recalcLine(line: EditableReqLine, byTaxIncluded = false) {
   const res = calcDocPricing({
@@ -162,6 +271,47 @@ function recalcLine(line: EditableReqLine, byTaxIncluded = false) {
   }
 }
 
+async function fillReqLineBestPrice(line: EditableReqLine, force = false) {
+  if (!line.itemId) return
+  if (!force && Number(line.estPrice || 0) !== 0 && Number(line.estPriceWithTax || 0) !== 0) {
+    return
+  }
+  const targetItemId = line.itemId
+  const targetSupplierId = line.suggestSupplierId || ''
+  try {
+    const res = await lookupBestPrice({
+      supplierId: targetSupplierId || undefined,
+      itemId: targetItemId,
+      qty: line.qty || '1',
+      billDate: form.bizDate ? `${form.bizDate}T00:00:00Z` : undefined,
+    })
+    if (line.itemId !== targetItemId || (line.suggestSupplierId || '') !== targetSupplierId) return
+    if (res.matched && (res.price !== null || res.priceWithTax !== null)) {
+      line.estPrice = res.price !== null && res.price !== undefined ? String(res.price) : '0'
+      line.taxRate = String(res.taxRate ?? line.taxRate ?? '0')
+      line.estPriceWithTax =
+        res.priceWithTax !== null && res.priceWithTax !== undefined ? String(res.priceWithTax) : '0'
+      line.priceSource = res.priceSource || ''
+      recalcLine(line, false)
+    } else if (force) {
+      line.priceSource = ''
+    }
+  } catch {
+    // 查价失败时不从基础资料参考价带入
+  }
+}
+
+function onSuggestSupplierChange(line: EditableReqLine) {
+  if (
+    (Number(line.estPrice || 0) === 0 && Number(line.estPriceWithTax || 0) === 0) ||
+    line.priceSource === 'price_list' ||
+    line.priceSource === 'general_price_list' ||
+    line.priceSource === 'last_po'
+  ) {
+    void fillReqLineBestPrice(line, true)
+  }
+}
+
 function onItemChange(line: EditableReqLine) {
   const it = itemMap.value.get(line.itemId)
   if (!it) return
@@ -169,10 +319,9 @@ function onItemChange(line: EditableReqLine) {
   line.itemName = it.itemName
   line.spec = it.spec
   line.unitName = it.baseUnitName || ''
-  if (it.refPurPrice !== null && it.refPurPrice !== undefined) {
-    line.estPrice = String(it.refPurPrice)
-    recalcLine(line, false)
-  }
+  line.priceSource = ''
+  recalcLine(line, false)
+  void fillReqLineBestPrice(line, true)
 }
 
 function addLine() {
@@ -183,13 +332,36 @@ function removeLine(idx: number) {
   form.items.splice(idx, 1)
 }
 
+const currentDetail = ref<(PurRequisition & { changed?: boolean; lastChangeBillNo?: string }) | null>(null)
+
+const stageMeta = computed(() => {
+  if (!currentDetail.value) return { label: '', tagType: 'info' as const }
+  const m = metaOf(REQUISITION_STAGE_OPTIONS, currentDetail.value.execStage || 'pending_order')
+  return { label: `进度：${m.label}`, tagType: m.tagType || ('info' as const) }
+})
+
+/** 仍有剩余可下推量且未关闭的已审核申请单允许下推采购订单。 */
+function canPushRequisition(req?: PurRequisition | null): boolean {
+  return Boolean(req && req.docStatus === 'approved' && !req.closed && toNumber(req.remainQty) > 0)
+}
+
+/** 尚未全部到货且未关闭的已审核申请单允许手工关闭。 */
+function canCloseRequisition(req?: PurRequisition | null): boolean {
+  return Boolean(req && req.docStatus === 'approved' && !req.closed && req.execStage !== 'received')
+}
+
 function openCreate() {
   isEdit.value = false
   readonlyMode.value = false
+  currentDetail.value = null
+  const defaultUid = authStore.user?.id || ''
+  const defaultUser = orgUsers.value.find((u) => u.id === defaultUid)
   Object.assign(form, {
     id: '',
     billNo: '',
     bizDate: todayStr(),
+    deptId: authStore.user?.deptId || defaultUser?.deptId || '',
+    applicantId: defaultUid,
     requiredDate: addDaysStr(14),
     remark: '',
     items: [emptyLine()],
@@ -200,51 +372,65 @@ function openCreate() {
 async function openDetail(row: PurRequisition, readonly: boolean) {
   isEdit.value = true
   readonlyMode.value = readonly
-  const detail = await getRequisition(row.id)
-  const rawLines = detail.items || detail.lines || []
-  Object.assign(form, {
-    id: detail.id,
-    billNo: detail.billNo,
-    bizDate:
-      formatDate(detail.billDate || detail.bizDate) === '-'
-        ? todayStr()
-        : formatDate(detail.billDate || detail.bizDate),
-    requiredDate: detail.requiredDate ? formatDate(detail.requiredDate) : '',
-    remark: detail.remark || '',
-    items: rawLines.map((l) => {
-      const it = itemMap.value.get(l.itemId)
-      const line: EditableReqLine = {
-        ...l,
-        itemCode: l.itemCode || it?.itemCode || '',
-        itemName: l.itemName || it?.itemName || '',
-        spec: l.spec || it?.spec || '',
-        unitName: l.unitName || it?.baseUnitName || '',
-        qty: String(l.qty ?? '1'),
-        requiredDate: l.requiredDate ? formatDate(l.requiredDate) : null,
-        suggestSupplierId: l.suggestedSupplierId || l.suggestSupplierId || null,
-        estPrice: l.estPrice !== null && l.estPrice !== undefined ? String(l.estPrice) : '0',
-        taxRate: String(l.taxRate ?? defaultTaxRate.value),
-        estPriceWithTax:
-          l.estPriceWithTax !== null && l.estPriceWithTax !== undefined
-            ? String(l.estPriceWithTax)
-            : '0',
-        estAmount: l.estAmount !== null && l.estAmount !== undefined ? String(l.estAmount) : '0',
-        estTaxAmount:
-          l.estTaxAmount !== null && l.estTaxAmount !== undefined ? String(l.estTaxAmount) : '0',
-        estAmountWithTax:
-          l.estAmountWithTax !== null && l.estAmountWithTax !== undefined
-            ? String(l.estAmountWithTax)
-            : '0',
-        remark: l.remark || '',
-      }
-      if (toNumber(line.estAmountWithTax) === 0 && toNumber(line.estPrice) > 0) {
-        recalcLine(line, false)
-      }
-      return line
-    }),
-  })
-  if (!form.items.length && !readonly) form.items.push(emptyLine())
   drawerVisible.value = true
+  drawerLoading.value = true
+  try {
+    const detail = await getRequisition(row.id)
+    currentDetail.value = detail as any
+    const rawLines = detail.items || detail.lines || []
+    Object.assign(form, {
+      id: detail.id,
+      billNo: detail.billNo,
+      bizDate:
+        formatDate(detail.billDate || detail.bizDate) === '-'
+          ? todayStr()
+          : formatDate(detail.billDate || detail.bizDate),
+      deptId: detail.deptId || '',
+      applicantId: detail.applicantId || '',
+      requiredDate: detail.requiredDate ? formatDate(detail.requiredDate) : '',
+      remark: detail.remark || '',
+      items: rawLines.map((l) => {
+        const it = itemMap.value.get(l.itemId)
+        const line: EditableReqLine = {
+          ...l,
+          itemCode: l.itemCode || it?.itemCode || '',
+          itemName: l.itemName || it?.itemName || '',
+          spec: l.spec || it?.spec || '',
+          unitName: l.unitName || it?.baseUnitName || '',
+          qty: String(l.qty ?? '1'),
+          requiredDate: l.requiredDate ? formatDate(l.requiredDate) : null,
+          suggestSupplierId: l.suggestedSupplierId || l.suggestSupplierId || null,
+          estPrice: l.estPrice !== null && l.estPrice !== undefined ? String(l.estPrice) : '0',
+          taxRate: String(l.taxRate ?? defaultTaxRate.value),
+          estPriceWithTax:
+            l.estPriceWithTax !== null && l.estPriceWithTax !== undefined
+              ? String(l.estPriceWithTax)
+              : '0',
+          estAmount: l.estAmount !== null && l.estAmount !== undefined ? String(l.estAmount) : '0',
+          estTaxAmount:
+            l.estTaxAmount !== null && l.estTaxAmount !== undefined ? String(l.estTaxAmount) : '0',
+          estAmountWithTax:
+            l.estAmountWithTax !== null && l.estAmountWithTax !== undefined
+              ? String(l.estAmountWithTax)
+              : '0',
+          remark: l.remark || '',
+        }
+        if (toNumber(line.estAmountWithTax) === 0 && toNumber(line.estPrice) > 0) {
+          recalcLine(line, false)
+        }
+        return line
+      }),
+    })
+    if (!form.items.length && !readonly) form.items.push(emptyLine())
+  } finally {
+    drawerLoading.value = false
+  }
+}
+
+async function reloadCurrentIfOpen(id: string) {
+  if (drawerVisible.value && currentDetail.value?.id === id) {
+    await openDetail(currentDetail.value, true)
+  }
 }
 
 async function handleSave() {
@@ -257,6 +443,8 @@ async function handleSave() {
   try {
     const payload = {
       billDate: toRfc3339Date(form.bizDate) || toRfc3339Date(todayStr())!,
+      deptId: form.deptId || null,
+      applicantId: form.applicantId || null,
       requiredDate: toRfc3339Date(form.requiredDate),
       remark: form.remark,
       items: validItems.map((l, idx) => ({
@@ -286,13 +474,26 @@ async function handleSave() {
   }
 }
 
+async function handleSubmit(row: PurRequisition) {
+  await ElMessageBox.confirm(
+    `确认提交采购申请单「${row.billNo}」审批？提交后将按审批流规则流转给对应审批人。`,
+    '提交审批',
+    { type: 'warning' },
+  )
+  const res = await submitRequisition(row.id)
+  ElMessage.success(res.docStatus === 'pending' ? '已提交审批，等待审批人处理' : '无审批流，已直接审核通过')
+  await load()
+  await reloadCurrentIfOpen(row.id)
+}
+
 async function handleAudit(row: PurRequisition) {
-  await ElMessageBox.confirm(`确认审核采购申请单「${row.billNo}」？`, '审核确认', {
+  await ElMessageBox.confirm(`确认直接审核采购申请单「${row.billNo}」？`, '审核确认', {
     type: 'warning',
   })
   await auditRequisition(row.id)
   ElMessage.success('审核成功')
   await load()
+  await reloadCurrentIfOpen(row.id)
 }
 
 async function handleUnaudit(row: PurRequisition) {
@@ -302,6 +503,7 @@ async function handleUnaudit(row: PurRequisition) {
   await unauditRequisition(row.id)
   ElMessage.success('反审核成功')
   await load()
+  await reloadCurrentIfOpen(row.id)
 }
 
 async function handleClose(row: PurRequisition) {
@@ -318,6 +520,7 @@ async function handleClose(row: PurRequisition) {
   await closeRequisition(row.id, { reason: value || '' })
   ElMessage.success('采购申请单已关闭')
   await load()
+  await reloadCurrentIfOpen(row.id)
 }
 
 async function handleDelete(row: PurRequisition) {
@@ -326,109 +529,54 @@ async function handleDelete(row: PurRequisition) {
   })
   await deleteRequisition(row.id)
   ElMessage.success('已删除')
+  if (drawerVisible.value && currentDetail.value?.id === row.id) {
+    drawerVisible.value = false
+  }
   await load()
 }
 
-// ==================== 候选供应商采购成本分析弹窗 ====================
-const costDialogVisible = ref(false)
-const costLoading = ref(false)
-const costCanApply = ref(false)
-const costResult = ref<PriceCandidatesResp | null>(null)
+// ==================== 一键下推采购订单 ====================
 
-async function openCostPreviewFromDrawer() {
-  const validLines = form.items.filter((l) => l.itemId && toNumber(l.qty) > 0)
-  if (!validLines.length) {
-    ElMessage.warning('请先选择至少一条物料与数量')
-    return
-  }
-  costCanApply.value = !readonlyMode.value
-  await loadCostCandidates(
-    validLines.map((l) => ({ itemId: l.itemId, qty: String(l.qty) })),
-  )
-}
-
-async function openCostPreviewFromRow(row: PurRequisition) {
-  const detail = await getRequisition(row.id)
-  const rawLines = detail.items || detail.lines || []
-  const validLines = rawLines.filter((l) => l.itemId && toNumber(l.qty) > 0)
-  if (!validLines.length) {
-    ElMessage.warning('该申请单没有有效明细')
-    return
-  }
-  costCanApply.value = false
-  await loadCostCandidates(
-    validLines.map((l) => ({ itemId: l.itemId, qty: String(l.qty) })),
-  )
-}
-
-async function loadCostCandidates(lines: { itemId: string; qty: string }[]) {
-  costDialogVisible.value = true
-  costLoading.value = true
-  costResult.value = null
-  try {
-    costResult.value = await queryPriceCandidates({ lines })
-  } finally {
-    costLoading.value = false
-  }
-}
-
-function applyCandidateToForm(itemId: string, cand: SupplierPriceCandidate) {
-  let matched = 0
-  for (const line of form.items) {
-    if (line.itemId === itemId) {
-      line.suggestSupplierId = cand.supplierId
-      if (cand.price !== null && cand.price !== undefined) {
-        line.estPrice = String(cand.price)
-      }
-      line.taxRate = String(cand.taxRate ?? line.taxRate)
-      recalcLine(line, false)
-      matched++
-    }
-  }
-  if (matched > 0) {
-    ElMessage.success(`已将「${cand.supplierName}」应用到 ${matched} 条申请明细`)
-  }
-}
-
-// ==================== 一键下推生成询价单 ====================
 const pushVisible = ref(false)
 const pushing = ref(false)
 const pushTargetRow = ref<PurRequisition | null>(null)
 const pushForm = reactive({
-  title: '',
-  deadlineDate: addDaysStr(7),
-  supplierIds: [] as string[],
+  supplierId: '',
+  expectedDate: addDaysStr(7),
   remark: '',
 })
 
-function openPushRfq(row: PurRequisition) {
+function openPushOrder(row: PurRequisition) {
   pushTargetRow.value = row
-  pushForm.title = `采购申请 ${row.billNo} 询价`
-  pushForm.deadlineDate = addDaysStr(7)
-  pushForm.supplierIds = []
-  pushForm.remark = ''
+  pushForm.supplierId = suppliers.value[0]?.id || ''
+  pushForm.expectedDate = addDaysStr(7)
+  pushForm.remark = `由采购申请 ${row.billNo} 下推生成`
   pushVisible.value = true
 }
 
-async function handlePushRfq() {
+async function handlePushOrder() {
   if (!pushTargetRow.value) return
+  if (!pushForm.supplierId) {
+    ElMessage.warning('请选择供应商')
+    return
+  }
   pushing.value = true
   try {
-    const rfq = await pushRequisitionToRfq(pushTargetRow.value.id, {
-      title: pushForm.title,
-      deadline: toRfc3339Date(pushForm.deadlineDate),
-      supplierIds: pushForm.supplierIds,
+    const po = await pushRequisitionToOrder(pushTargetRow.value.id, {
+      supplierId: pushForm.supplierId,
+      expectedDate: toRfc3339Date(pushForm.expectedDate),
       remark: pushForm.remark,
     })
     pushVisible.value = false
     await load()
+    await reloadCurrentIfOpen(pushTargetRow.value.id)
     try {
       await ElMessageBox.confirm(
-        `已生成询价单「${rfq?.billNo || ''}」，是否立即前往询价单页面？`,
+        `已生成采购订单「${po?.billNo || ''}」，是否立即前往采购订单页面？`,
         '下推成功',
-        { confirmButtonText: '前往询价单', cancelButtonText: '留在当前页', type: 'success' },
+        { confirmButtonText: '前往采购订单', cancelButtonText: '留在当前页', type: 'success' },
       )
-      router.push({ path: '/pur/rfq', query: rfq?.id ? { rfqId: rfq.id } : {} })
+      router.push({ path: '/pur/order', query: po?.billNo ? { billNo: po.billNo } : undefined })
     } catch {
       // 用户选择留在当前页
     }
@@ -437,25 +585,65 @@ async function handlePushRfq() {
   }
 }
 
+// ==================== 追溯与行级变更状态 ====================
+
+const traceVisible = ref(false)
+const traceBillId = ref('')
+function openTrace(row: PurRequisition) {
+  traceBillId.value = row.id
+  traceVisible.value = true
+}
+
+function changeTypeLabel(t?: string): string {
+  if (t === 'add') return '新增'
+  if (t === 'cancel') return '取消'
+  if (t === 'modify') return '变更'
+  return '原始'
+}
+
+function changeTypeTag(t?: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (t === 'add') return 'success'
+  if (t === 'cancel') return 'danger'
+  if (t === 'modify') return 'warning'
+  return 'info'
+}
+
+const lineChangeVisible = ref(false)
+const lineChangeLineId = ref('')
+const lineChangeLabel = ref('')
+
+function openLineChange(line: EditableReqLine) {
+  if (!line.id) return
+  const info = itemMap.value.get(line.itemId)
+  lineChangeLineId.value = line.id
+  lineChangeLabel.value = info ? `${info.itemCode} ${info.itemName}` : ''
+  lineChangeVisible.value = true
+}
+
 async function loadOptions() {
-  const [itemRes, supRes, taxRes] = await Promise.all([
-    listItems({ page: 1, pageSize: 200 }),
-    listSuppliers({ page: 1, pageSize: 200 }),
-    listTaxRates(),
+  const [itemRes, supRes, taxRes, orgRes] = await Promise.all([
+    listItems({ page: 1, pageSize: 200 }).catch(() => []),
+    listSuppliers({ page: 1, pageSize: 200 }).catch(() => []),
+    listTaxRates().catch(() => []),
+    listPurOrgOptions().catch(() => ({ users: [], depts: [] })),
   ])
   items.value = unwrapList(itemRes)
   suppliers.value = unwrapList(supRes)
   taxRates.value = unwrapList(taxRes)
+  orgUsers.value = orgRes?.users || []
+  orgDepts.value = orgRes?.depts || []
 }
 
 onMounted(async () => {
+  const qBillNo = typeof route.query.billNo === 'string' ? route.query.billNo : ''
+  if (qBillNo) query.billNo = qBillNo
   await loadOptions()
   await load()
 })
 </script>
 
 <template>
-  <div class="p-4 space-y-3">
+  <div class="space-y-3 p-4">
     <el-card shadow="never">
       <el-form :inline="true" :model="query" class="flex flex-wrap items-center gap-y-2">
         <el-form-item label="申请单号">
@@ -463,7 +651,21 @@ onMounted(async () => {
             v-model="query.billNo"
             clearable
             placeholder="PR 单号"
-            style="width: 160px"
+            style="width: 150px"
+            @keyup.enter="search"
+          />
+        </el-form-item>
+        <el-form-item label="需求部门">
+          <el-select v-model="query.deptId" clearable filterable placeholder="全部部门" style="width: 140px">
+            <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="需求人">
+          <el-input
+            v-model="query.applicantKeyword"
+            clearable
+            placeholder="姓名 / 账号"
+            style="width: 130px"
             @keyup.enter="search"
           />
         </el-form-item>
@@ -477,10 +679,10 @@ onMounted(async () => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="执行状态">
-          <el-select v-model="query.execStatus" clearable placeholder="全部" style="width: 120px">
+        <el-form-item label="采购进度">
+          <el-select v-model="query.execStage" clearable placeholder="全部" style="width: 120px">
             <el-option
-              v-for="opt in EXEC_STATUS_OPTIONS"
+              v-for="opt in REQUISITION_STAGE_OPTIONS"
               :key="opt.value"
               :label="opt.label"
               :value="opt.value"
@@ -497,23 +699,29 @@ onMounted(async () => {
           <el-button type="primary" @click="search">查询</el-button>
           <el-button @click="reset">重置</el-button>
         </el-form-item>
+        <div class="ml-auto">
+          <el-button v-perm="'pur:requisition:add'" type="primary" @click="openCreate">
+            新建采购申请
+          </el-button>
+        </div>
       </el-form>
     </el-card>
 
     <el-card shadow="never">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <el-button v-perm="'pur:requisition:add'" type="primary" @click="openCreate">
-          新建采购申请
-        </el-button>
-        <el-text type="info" size="small">
-          审核后的采购申请可查看候选供应商采购成本（未税/含税）并一键下推生成询价单
-        </el-text>
-      </div>
-
       <el-table v-loading="loading" :data="list" border stripe size="small">
-        <el-table-column prop="billNo" label="申请单号" min-width="155" fixed="left" />
+        <el-table-column prop="billNo" label="申请单号" min-width="155" fixed="left">
+          <template #default="{ row }">
+            <el-link type="primary" @click="openDetail(row, true)">{{ row.billNo }}</el-link>
+          </template>
+        </el-table-column>
         <el-table-column label="申请日期" width="110" align="center">
           <template #default="{ row }">{{ formatDate(row.billDate || row.bizDate) }}</template>
+        </el-table-column>
+        <el-table-column prop="deptName" label="需求部门" width="120" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.deptName || '-' }}</template>
+        </el-table-column>
+        <el-table-column prop="applicantName" label="需求人" width="110" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.applicantName || '-' }}</template>
         </el-table-column>
         <el-table-column label="需求日期" width="110" align="center">
           <template #default="{ row }">{{ formatDate(row.requiredDate) }}</template>
@@ -532,11 +740,31 @@ onMounted(async () => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="执行状态" width="95" align="center">
+        <el-table-column label="采购进度" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="metaOf(EXEC_STATUS_OPTIONS, row.execStatus || 'none').tagType" size="small">
-              {{ metaOf(EXEC_STATUS_OPTIONS, row.execStatus || 'none').label }}
-            </el-tag>
+            <el-tooltip
+              :content="`申请 ${formatQty(row.totalQty)} ／ 剩余可下推 ${formatQty(row.remainQty)} ／ 已入库 ${formatQty(row.receivedQty)}`"
+              placement="top"
+            >
+              <el-tag
+                :type="metaOf(REQUISITION_STAGE_OPTIONS, row.execStage || 'pending_order').tagType"
+                size="small"
+              >
+                {{ metaOf(REQUISITION_STAGE_OPTIONS, row.execStage || 'pending_order').label }}
+              </el-tag>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <el-table-column label="变更" width="90" align="center">
+          <template #default="{ row }">
+            <el-tooltip
+              v-if="row.changed"
+              :content="`最近变更单：${row.lastChangeBillNo || '-'}`"
+              placement="top"
+            >
+              <el-tag type="warning" size="small">已变更</el-tag>
+            </el-tooltip>
+            <span v-else class="text-gray-400">-</span>
           </template>
         </el-table-column>
         <el-table-column label="关闭" width="80" align="center">
@@ -545,12 +773,12 @@ onMounted(async () => {
             <span v-else class="text-gray-400">正常</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="预估未税额" width="125" align="right">
+        <el-table-column v-if="canViewPurPrice" label="预估未税额" width="120" align="right">
           <template #default="{ row }">
             <span class="font-mono">{{ formatMoney(row.estAmount) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="预估含税额" width="125" align="right">
+        <el-table-column v-if="canViewPurPrice" label="预估含税额" width="120" align="right">
           <template #default="{ row }">
             <span class="font-mono font-medium text-blue-600">
               {{ formatMoney(row.estAmountWithTax) }}
@@ -561,14 +789,9 @@ onMounted(async () => {
           <template #default="{ row }">{{ formatDateTime(row.approvedAt || row.auditedAt) }}</template>
         </el-table-column>
         <el-table-column prop="remark" label="用途/备注" min-width="140" show-overflow-tooltip />
-        <el-table-column label="操作" width="310" fixed="right">
+        <el-table-column label="操作" width="430" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click="openDetail(row, true)">
-              查看
-            </el-button>
-            <el-button link type="primary" size="small" @click="openCostPreviewFromRow(row)">
-              成本分析
-            </el-button>
+            <el-button link type="primary" size="small" @click="openDetail(row, true)">详情</el-button>
             <el-button
               v-if="(row.docStatus === 'draft' || row.docStatus === 'rejected') && !row.closed"
               v-perm="'pur:requisition:edit'"
@@ -581,23 +804,33 @@ onMounted(async () => {
             </el-button>
             <el-button
               v-if="(row.docStatus === 'draft' || row.docStatus === 'rejected') && !row.closed"
+              v-perm="'pur:requisition:submit'"
+              link
+              type="primary"
+              size="small"
+              @click="handleSubmit(row)"
+            >
+              提交审批
+            </el-button>
+            <el-button
+              v-if="(row.docStatus === 'draft' || row.docStatus === 'rejected') && !row.closed"
               v-perm="'pur:requisition:audit'"
               link
               type="success"
               size="small"
               @click="handleAudit(row)"
             >
-              审核
+              直审
             </el-button>
             <el-button
-              v-if="row.docStatus === 'approved' && !row.closed"
+              v-if="canPushRequisition(row)"
               v-perm="'pur:requisition:push'"
               link
               type="success"
               size="small"
-              @click="openPushRfq(row)"
+              @click="openPushOrder(row)"
             >
-              下推询价
+              下推订单
             </el-button>
             <el-button
               v-if="row.docStatus === 'approved' && !row.closed && (row.execStatus || 'none') === 'none'"
@@ -610,7 +843,7 @@ onMounted(async () => {
               反审核
             </el-button>
             <el-button
-              v-if="!row.closed && row.docStatus === 'approved'"
+              v-if="canCloseRequisition(row)"
               v-perm="'pur:requisition:close'"
               link
               type="warning"
@@ -619,6 +852,7 @@ onMounted(async () => {
             >
               关闭
             </el-button>
+            <el-button link type="primary" size="small" @click="openTrace(row)">追溯</el-button>
             <el-button
               v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
               v-perm="'pur:requisition:remove'"
@@ -645,22 +879,135 @@ onMounted(async () => {
       </div>
     </el-card>
 
-    <!-- 新建/编辑/详情抽屉 -->
-    <el-drawer
+    <!-- 6 段式采购申请单表单抽屉 -->
+    <DocFormDrawer
       v-model="drawerVisible"
-      :title="
-        readonlyMode
-          ? `采购申请详情 - ${form.billNo}`
-          : isEdit
-            ? `编辑采购申请 - ${form.billNo}`
-            : '新建采购申请'
-      "
-      size="84%"
-      destroy-on-close
+      title="采购申请单"
+      :mode="drawerMode"
+      :loading="drawerLoading"
+      bill-type="pur_requisition"
+      :bill-id="currentDetail?.id || ''"
+      :bill-no="form.billNo"
+      :doc-status="currentDetail?.docStatus || ''"
+      :exec-label="currentDetail ? stageMeta.label : ''"
+      :exec-tag-type="stageMeta.tagType"
+      :change-label="currentDetail?.changed ? `已变更 (${currentDetail.lastChangeBillNo || ''})` : ''"
+      change-tag-type="warning"
+      :closed="Boolean(currentDetail?.closed)"
+      :header-tabs="headerTabs"
+      detail-tab-label="请购明细"
+      :totals="totalBarItems"
+      :audit-doc="currentDetail"
+      size="90%"
     >
-      <el-form :model="form" label-width="95px" :disabled="readonlyMode">
-        <el-row :gutter="16">
-          <el-col :span="6">
+      <!-- 段 1：工具栏动作 -->
+      <template #toolbar>
+        <template v-if="!readonlyMode">
+          <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
+        </template>
+        <template v-else-if="currentDetail">
+          <el-button
+            v-if="(currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected') && !currentDetail.closed"
+            v-perm="'pur:requisition:edit'"
+            size="small"
+            type="primary"
+            plain
+            @click="readonlyMode = false"
+          >
+            编辑
+          </el-button>
+          <el-button
+            v-if="(currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected') && !currentDetail.closed"
+            v-perm="'pur:requisition:submit'"
+            size="small"
+            type="primary"
+            @click="handleSubmit(currentDetail)"
+          >
+            提交审批
+          </el-button>
+          <el-button
+            v-if="(currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected') && !currentDetail.closed"
+            v-perm="'pur:requisition:audit'"
+            size="small"
+            type="success"
+            @click="handleAudit(currentDetail)"
+          >
+            直审
+          </el-button>
+          <el-button
+            v-if="canPushRequisition(currentDetail)"
+            v-perm="'pur:requisition:push'"
+            size="small"
+            type="success"
+            @click="openPushOrder(currentDetail)"
+          >
+            下推订单
+          </el-button>
+          <el-button
+            v-if="currentDetail.docStatus === 'approved' && !currentDetail.closed && (currentDetail.execStatus || 'none') === 'none'"
+            v-perm="'pur:requisition:unaudit'"
+            size="small"
+            type="warning"
+            plain
+            @click="handleUnaudit(currentDetail)"
+          >
+            反审核
+          </el-button>
+          <el-button
+            v-if="canCloseRequisition(currentDetail)"
+            v-perm="'pur:requisition:close'"
+            size="small"
+            type="info"
+            plain
+            @click="handleClose(currentDetail)"
+          >
+            关闭申请
+          </el-button>
+          <el-button
+            v-if="currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected'"
+            v-perm="'pur:requisition:remove'"
+            size="small"
+            type="danger"
+            plain
+            @click="handleDelete(currentDetail)"
+          >
+            删除
+          </el-button>
+        </template>
+      </template>
+
+      <!-- 段 2：表头核心字段 -->
+      <template #header>
+        <el-form :model="form" label-width="86px" size="small" :disabled="readonlyMode">
+          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
+            <el-form-item label="需求人" required>
+              <el-select
+                v-model="form.applicantId"
+                filterable
+                clearable
+                placeholder="选择需求人"
+                style="width: 100%"
+                @change="onApplicantChange"
+              >
+                <el-option
+                  v-for="u in orgUsers"
+                  :key="u.id"
+                  :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
+                  :value="u.id"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="需求部门" required>
+              <el-select
+                v-model="form.deptId"
+                filterable
+                clearable
+                placeholder="选择需求部门"
+                style="width: 100%"
+              >
+                <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
+              </el-select>
+            </el-form-item>
             <el-form-item label="申请日期" required>
               <el-date-picker
                 v-model="form.bizDate"
@@ -669,8 +1016,6 @@ onMounted(async () => {
                 style="width: 100%"
               />
             </el-form-item>
-          </el-col>
-          <el-col :span="6">
             <el-form-item label="需求日期">
               <el-date-picker
                 v-model="form.requiredDate"
@@ -679,43 +1024,57 @@ onMounted(async () => {
                 style="width: 100%"
               />
             </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="用途/备注">
+            <el-form-item label="用途/备注" class="md:col-span-4">
               <el-input v-model="form.remark" placeholder="采购用途、项目号或紧急程度说明" />
             </el-form-item>
-          </el-col>
-        </el-row>
-      </el-form>
-
-      <div class="mb-2 mt-1 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-3">
-          <span class="font-medium text-sm">请购明细</span>
-          <el-button type="success" plain size="small" @click="openCostPreviewFromDrawer">
-            查看候选供应商采购成本（未税/含税）
-          </el-button>
-        </div>
-        <div class="flex items-center gap-4">
-          <div v-if="canViewPurPrice" class="text-xs text-gray-600 flex items-center gap-3">
-            <span>
-              预估未税总额：<b class="font-mono text-gray-900">{{ formatMoney(docTotals.amount) }}</b>
-            </span>
-            <span>
-              税额：<b class="font-mono text-gray-900">{{ formatMoney(docTotals.taxAmount) }}</b>
-            </span>
-            <span>
-              预估含税总额：<b class="font-mono text-blue-600 text-sm">{{ formatMoney(docTotals.amountWithTax) }}</b>
-            </span>
           </div>
+        </el-form>
+      </template>
+
+      <!-- 段 3：表头页签（可折叠） -->
+      <template #header-tab-extra>
+        <el-descriptions :column="3" border size="small">
+          <el-descriptions-item label="来源渠道">
+            <el-tag :type="metaOf(SOURCE_CHANNEL_OPTIONS, currentDetail?.sourceChannel || 'manual').tagType" size="small">
+              {{ metaOf(SOURCE_CHANNEL_OPTIONS, currentDetail?.sourceChannel || 'manual').label }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="剩余可下推量">
+            <span class="tabular-nums">{{ formatQty(currentDetail?.remainQty) }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="累计已到货量">
+            <span class="tabular-nums">{{ formatQty(currentDetail?.receivedQty) }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="currentDetail?.closed" label="关闭原因" :span="3">
+            {{ currentDetail.closeReason || '-' }}
+          </el-descriptions-item>
+        </el-descriptions>
+      </template>
+
+      <!-- 段 4：明细工具栏（含字段筛选） -->
+      <template #detail-toolbar>
+        <div class="flex items-center gap-2">
           <el-button v-if="!readonlyMode" type="primary" plain size="small" @click="addLine">
             + 新增明细行
           </el-button>
+          <span class="text-xs text-gray-500">
+            点击行内「变更状态」徽标可查看上游/下游变更明细
+          </span>
         </div>
-      </div>
+        <DocColumnSelector
+          v-model="lineVisibleKeys"
+          :columns="lineColumns"
+          :presets="linePresets"
+          :active-preset="lineActivePreset"
+          @apply-preset="applyLinePreset"
+          @reset="resetLineColumns"
+        />
+      </template>
 
-      <el-table :data="form.items" border size="small">
+      <!-- 段 4：明细表 -->
+      <el-table :data="form.items" border stripe size="small">
         <el-table-column type="index" label="#" width="45" align="center" />
-        <el-table-column label="物料" min-width="220">
+        <el-table-column label="物料" min-width="210">
           <template #default="{ row }">
             <el-select
               v-if="!readonlyMode"
@@ -735,12 +1094,27 @@ onMounted(async () => {
             <span v-else>{{ row.itemCode }} {{ row.itemName }} {{ row.spec }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="单位" width="65" align="center">
+        <el-table-column v-if="isColVisible('unit')" label="单位" width="65" align="center">
           <template #default="{ row }">
             {{ row.unitName || itemMap.get(row.itemId)?.baseUnitName || '-' }}
           </template>
         </el-table-column>
-        <el-table-column label="需求数量" width="110" align="right">
+        <el-table-column v-if="readonlyMode && isColVisible('changeStatus')" label="变更状态" width="95" align="center">
+          <template #default="{ row }">
+            <el-tag
+              v-if="row.changeStatus && row.changeStatus !== 'none'"
+              :type="changeTypeTag(row.changeStatus)"
+              size="small"
+              class="cursor-pointer"
+              @click="openLineChange(row)"
+            >
+              {{ changeTypeLabel(row.changeStatus) }}
+              <span v-if="(row.changeCount || 0) > 1">({{ row.changeCount }})</span>
+            </el-tag>
+            <span v-else class="text-gray-400">原始</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="需求数量" width="105" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonlyMode"
@@ -748,10 +1122,19 @@ onMounted(async () => {
               size="small"
               @change="recalcLine(row, false)"
             />
-            <span v-else>{{ formatQty(row.qty) }}</span>
+            <span v-else class="tabular-nums font-medium">{{ formatQty(row.qty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="需求日期" width="140">
+        <el-table-column v-if="readonlyMode && isColVisible('progress')" label="已转单 / 已入库 / 可下推" width="170" align="right">
+          <template #default="{ row }">
+            <span class="tabular-nums text-blue-700">{{ formatQty(row.linkedQty) }}</span>
+            <span class="mx-1 text-gray-400">/</span>
+            <span class="tabular-nums text-emerald-700">{{ formatQty(row.executedQty) }}</span>
+            <span class="mx-1 text-gray-400">/</span>
+            <span class="tabular-nums text-amber-700">{{ formatQty(lineRemainQty(row)) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="isColVisible('requiredDate')" label="需求日期" width="135">
           <template #default="{ row }">
             <el-date-picker
               v-if="!readonlyMode"
@@ -759,12 +1142,12 @@ onMounted(async () => {
               type="date"
               value-format="YYYY-MM-DD"
               size="small"
-              style="width: 122px"
+              style="width: 120px"
             />
-            <span v-else>{{ formatDate(row.requiredDate) }}</span>
+            <span v-else class="tabular-nums">{{ formatDate(row.requiredDate) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="意向供应商" min-width="170">
+        <el-table-column v-if="isColVisible('suggestSupplier')" label="意向供应商" min-width="165">
           <template #default="{ row }">
             <el-select
               v-if="!readonlyMode"
@@ -774,6 +1157,7 @@ onMounted(async () => {
               placeholder="可选"
               size="small"
               style="width: 100%"
+              @change="onSuggestSupplierChange(row)"
             >
               <el-option
                 v-for="s in suppliers"
@@ -787,18 +1171,29 @@ onMounted(async () => {
             </span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="预估未税价" width="110" align="right">
+        <el-table-column v-if="canViewPurPrice" label="参考采购价" width="100" align="right">
+          <template #default="{ row }">
+            <span class="font-mono text-gray-400">
+              {{ itemMap.get(row.itemId)?.refPurPrice !== null && itemMap.get(row.itemId)?.refPurPrice !== undefined ? formatPrice(itemMap.get(row.itemId)?.refPurPrice) : '-' }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="canViewPurPrice && isColVisible('estPrice')" label="预估未税价" width="110" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonlyMode"
               v-model="row.estPrice"
               size="small"
+              @input="row.priceSource = 'manual'"
               @change="recalcLine(row, false)"
             />
             <span v-else class="font-mono">{{ formatPrice(row.estPrice) }}</span>
+            <div v-if="row.priceSource" class="mt-0.5 text-[11px] text-gray-400">
+              {{ metaOf(PRICE_SOURCE_OPTIONS, row.priceSource).label }}
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="税率%" width="82" align="right">
+        <el-table-column v-if="isColVisible('taxRate')" label="税率%" width="80" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonlyMode"
@@ -806,10 +1201,10 @@ onMounted(async () => {
               size="small"
               @change="recalcLine(row, false)"
             />
-            <span v-else>{{ row.taxRate }}%</span>
+            <span v-else class="tabular-nums">{{ row.taxRate }}%</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="预估含税价" width="110" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('estPriceWithTax')" label="预估含税价" width="110" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonlyMode"
@@ -820,20 +1215,20 @@ onMounted(async () => {
             <span v-else class="font-mono">{{ formatPrice(row.estPriceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="预估含税额" width="115" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('estAmountWithTax')" label="预估含税额" width="115" align="right">
           <template #default="{ row }">
             <span class="font-mono font-medium text-blue-600">
               {{ formatMoney(row.estAmountWithTax) }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="备注" min-width="110">
+        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="110">
           <template #default="{ row }">
             <el-input v-if="!readonlyMode" v-model="row.remark" size="small" />
             <span v-else>{{ row.remark || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="!readonlyMode" label="操作" width="65" align="center" fixed="right">
+        <el-table-column v-if="!readonlyMode" label="操作" width="60" align="center" fixed="right">
           <template #default="{ $index }">
             <el-button
               link
@@ -842,270 +1237,33 @@ onMounted(async () => {
               :disabled="form.items.length <= 1"
               @click="removeLine($index)"
             >
-              删除
+              删
             </el-button>
           </template>
         </el-table-column>
       </el-table>
+    </DocFormDrawer>
 
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <el-button @click="drawerVisible = false">取消</el-button>
-          <el-button v-if="!readonlyMode" type="primary" :loading="saving" @click="handleSave">
-            保存
-          </el-button>
-        </div>
-      </template>
-    </el-drawer>
-
-    <!-- 候选供应商采购成本分析弹窗（未税/含税三套方案） -->
-    <el-dialog
-      v-model="costDialogVisible"
-      title="候选供应商采购成本分析（未税 / 含税三套方案）"
-      width="86%"
-      top="5vh"
-      destroy-on-close
-    >
-      <div v-loading="costLoading" class="space-y-4 min-h-[220px]">
-        <template v-if="costResult">
-          <!-- 三套成本汇总方案 -->
-          <el-row :gutter="14">
-            <el-col :span="8">
-              <div class="rounded-lg border border-green-200 bg-green-50/70 p-3">
-                <div class="flex items-center justify-between mb-1">
-                  <span class="font-semibold text-green-800">最低价方案</span>
-                  <el-tag type="success" size="small">
-                    覆盖 {{ costResult.lowestPlan?.coveredLines ?? 0 }} / {{ costResult.items?.length ?? 0 }} 行
-                  </el-tag>
-                </div>
-                <div v-if="canViewPurPrice" class="space-y-1 text-xs text-gray-700 mt-2">
-                  <div class="flex justify-between">
-                    <span>未税总额：</span>
-                    <span class="font-mono font-semibold text-sm text-gray-900">
-                      {{ formatMoney(costResult.lowestPlan?.amount) }}
-                    </span>
-                  </div>
-                  <div class="flex justify-between">
-                    <span>税额：</span>
-                    <span class="font-mono">{{ formatMoney(costResult.lowestPlan?.taxAmount) }}</span>
-                  </div>
-                  <div class="flex justify-between border-t border-green-200 pt-1">
-                    <span>含税总额：</span>
-                    <span class="font-mono font-bold text-base text-green-700">
-                      {{ formatMoney(costResult.lowestPlan?.amountWithTax) }}
-                    </span>
-                  </div>
-                </div>
-                <div v-else class="text-xs text-gray-400 mt-2">无采购价格查看权限（***）</div>
-              </div>
-            </el-col>
-            <el-col :span="8">
-              <div class="rounded-lg border border-blue-200 bg-blue-50/70 p-3">
-                <div class="flex items-center justify-between mb-1">
-                  <span class="font-semibold text-blue-800">推荐供应商方案（综合评分最高）</span>
-                  <el-tag type="primary" size="small">
-                    覆盖 {{ costResult.recommendedPlan?.coveredLines ?? 0 }} / {{ costResult.items?.length ?? 0 }} 行
-                  </el-tag>
-                </div>
-                <div v-if="canViewPurPrice" class="space-y-1 text-xs text-gray-700 mt-2">
-                  <div class="flex justify-between">
-                    <span>未税总额：</span>
-                    <span class="font-mono font-semibold text-sm text-gray-900">
-                      {{ formatMoney(costResult.recommendedPlan?.amount) }}
-                    </span>
-                  </div>
-                  <div class="flex justify-between">
-                    <span>税额：</span>
-                    <span class="font-mono">{{ formatMoney(costResult.recommendedPlan?.taxAmount) }}</span>
-                  </div>
-                  <div class="flex justify-between border-t border-blue-200 pt-1">
-                    <span>含税总额：</span>
-                    <span class="font-mono font-bold text-base text-blue-700">
-                      {{ formatMoney(costResult.recommendedPlan?.amountWithTax) }}
-                    </span>
-                  </div>
-                </div>
-                <div v-else class="text-xs text-gray-400 mt-2">无采购价格查看权限（***）</div>
-              </div>
-            </el-col>
-            <el-col :span="8">
-              <div class="rounded-lg border border-amber-200 bg-amber-50/70 p-3">
-                <div class="flex items-center justify-between mb-1">
-                  <span class="font-semibold text-amber-800">历史/参考均价方案</span>
-                  <el-tag type="warning" size="small">
-                    覆盖 {{ costResult.referenceAvgPlan?.coveredLines ?? 0 }} / {{ costResult.items?.length ?? 0 }} 行
-                  </el-tag>
-                </div>
-                <div v-if="canViewPurPrice" class="space-y-1 text-xs text-gray-700 mt-2">
-                  <div class="flex justify-between">
-                    <span>未税总额：</span>
-                    <span class="font-mono font-semibold text-sm text-gray-900">
-                      {{ formatMoney(costResult.referenceAvgPlan?.amount) }}
-                    </span>
-                  </div>
-                  <div class="flex justify-between">
-                    <span>税额：</span>
-                    <span class="font-mono">{{ formatMoney(costResult.referenceAvgPlan?.taxAmount) }}</span>
-                  </div>
-                  <div class="flex justify-between border-t border-amber-200 pt-1">
-                    <span>含税总额：</span>
-                    <span class="font-mono font-bold text-base text-amber-700">
-                      {{ formatMoney(costResult.referenceAvgPlan?.amountWithTax) }}
-                    </span>
-                  </div>
-                </div>
-                <div v-else class="text-xs text-gray-400 mt-2">无采购价格查看权限（***）</div>
-              </div>
-            </el-col>
-          </el-row>
-
-          <!-- 逐物料候选供应商明细 -->
-          <div
-            v-for="item in costResult.items"
-            :key="item.itemId"
-            class="rounded border border-gray-200 overflow-hidden"
-          >
-            <div class="bg-gray-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-gray-200">
-              <div class="text-sm font-medium">
-                {{ item.itemCode }} {{ item.itemName }}
-                <span v-if="item.spec" class="text-gray-500 font-normal">({{ item.spec }})</span>
-              </div>
-              <div class="text-xs text-gray-600 flex items-center gap-4">
-                <span>需求量：<b>{{ formatQty(item.qty) }} {{ item.unitName }}</b></span>
-                <span v-if="canViewPurPrice">
-                  参考采购价：<b class="font-mono">{{ formatPrice(item.refPurPrice) }}</b>
-                </span>
-              </div>
-            </div>
-
-            <el-table
-              v-if="item.candidates && item.candidates.length"
-              :data="item.candidates"
-              size="small"
-              stripe
-            >
-              <el-table-column label="候选供应商" min-width="200">
-                <template #default="{ row }">
-                  <div class="flex items-center gap-1 flex-wrap">
-                    <span class="font-medium">{{ row.supplierCode }} {{ row.supplierName }}</span>
-                    <el-tag :type="gradeTagType(row.grade)" size="small">{{ row.grade || '-' }}级</el-tag>
-                    <el-tag v-if="row.isLowest" type="success" effect="dark" size="small">最低价</el-tag>
-                    <el-tag v-if="row.isRecommended" type="warning" effect="dark" size="small">推荐</el-tag>
-                  </div>
-                </template>
-              </el-table-column>
-              <el-table-column label="价格来源" width="135">
-                <template #default="{ row }">
-                  <el-tag :type="metaOf(PRICE_SOURCE_OPTIONS, row.priceSource).tagType" size="small">
-                    {{ metaOf(PRICE_SOURCE_OPTIONS, row.priceSource).label }}
-                  </el-tag>
-                  <div v-if="row.sourceBillNo" class="text-[11px] text-gray-400">
-                    {{ row.sourceBillNo }}
-                  </div>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice" label="未税单价" width="110" align="right">
-                <template #default="{ row }">
-                  <span class="font-mono">{{ formatPrice(row.price) }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="税率" width="70" align="right">
-                <template #default="{ row }">{{ row.taxRate }}%</template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice" label="含税单价" width="110" align="right">
-                <template #default="{ row }">
-                  <span class="font-mono font-medium text-blue-600">
-                    {{ formatPrice(row.priceWithTax) }}
-                  </span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice" label="未税小计" width="115" align="right">
-                <template #default="{ row }">
-                  <span class="font-mono">{{ formatMoney(row.amount) }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice" label="含税小计" width="115" align="right">
-                <template #default="{ row }">
-                  <span class="font-mono font-semibold text-blue-700">
-                    {{ formatMoney(row.amountWithTax) }}
-                  </span>
-                </template>
-              </el-table-column>
-              <el-table-column label="交期" width="75" align="center">
-                <template #default="{ row }">{{ row.leadTimeDays }} 天</template>
-              </el-table-column>
-              <el-table-column label="综合评分" width="85" align="center">
-                <template #default="{ row }">
-                  <span class="font-mono font-semibold">{{ row.compositeScore }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="报价日期" width="105" align="center">
-                <template #default="{ row }">{{ formatDate(row.quoteDate) }}</template>
-              </el-table-column>
-              <el-table-column v-if="costCanApply" label="操作" width="105" align="center" fixed="right">
-                <template #default="{ row }">
-                  <el-button
-                    link
-                    type="primary"
-                    size="small"
-                    @click="applyCandidateToForm(item.itemId, row)"
-                  >
-                    选为意向
-                  </el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-            <div v-else class="p-4 text-center text-xs text-gray-400">
-              暂无有效候选供应商报价，建议下推询价单向多家供应商询价
-            </div>
-          </div>
-        </template>
-      </div>
-      <template #footer>
-        <el-button @click="costDialogVisible = false">关闭</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- 一键下推询价单弹窗 -->
-    <el-dialog v-model="pushVisible" title="下推生成询价单（RFQ）" width="560px" destroy-on-close>
-      <el-form :model="pushForm" label-width="105px">
+    <!-- 一键下推采购订单弹窗 -->
+    <el-dialog v-model="pushVisible" title="下推生成采购订单" width="500px" destroy-on-close>
+      <el-form :model="pushForm" label-width="95px">
         <el-form-item label="来源申请单">
           <el-input :model-value="pushTargetRow?.billNo" disabled />
         </el-form-item>
-        <el-form-item label="询价标题" required>
-          <el-input v-model="pushForm.title" placeholder="请输入询价单标题" />
-        </el-form-item>
-        <el-form-item label="报价截止日">
-          <el-date-picker
-            v-model="pushForm.deadlineDate"
-            type="date"
-            value-format="YYYY-MM-DD"
-            style="width: 100%"
+        <el-form-item label="需求方信息">
+          <el-input
+            :model-value="`${pushTargetRow?.deptName || '未指定部门'} / ${pushTargetRow?.applicantName || '未指定需求人'}`"
+            disabled
           />
+          <div class="mt-0.5 text-xs text-gray-400">下推生成的采购订单将自动携带需求部门与需求人信息</div>
         </el-form-item>
-        <el-form-item label="候选供应商">
-          <el-select
-            v-model="pushForm.supplierIds"
-            multiple
-            filterable
-            placeholder="建议至少选择 3 家候选供应商进行货比三家"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="s in suppliers"
-              :key="s.id"
-              :label="`${s.supplierCode} ${s.supplierName} (${s.grade || '-'}级)`"
-              :value="s.id"
-            />
+        <el-form-item label="供应商" required>
+          <el-select v-model="pushForm.supplierId" filterable placeholder="选择供应商" style="width: 100%">
+            <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
           </el-select>
-          <el-alert
-            v-if="pushForm.supplierIds.length > 0 && pushForm.supplierIds.length < 3"
-            type="warning"
-            :closable="false"
-            show-icon
-            title="当前已选少于 3 家供应商，货比三家建议至少邀请 3 家候选供应商。"
-            class="mt-2"
-          />
+        </el-form-item>
+        <el-form-item label="预计交期">
+          <el-date-picker v-model="pushForm.expectedDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="pushForm.remark" type="textarea" :rows="2" />
@@ -1113,8 +1271,16 @@ onMounted(async () => {
       </el-form>
       <template #footer>
         <el-button @click="pushVisible = false">取消</el-button>
-        <el-button type="primary" :loading="pushing" @click="handlePushRfq">确认生成询价单</el-button>
+        <el-button type="primary" :loading="pushing" @click="handlePushOrder">确认生成采购订单</el-button>
       </template>
     </el-dialog>
+
+    <DocTraceDrawer v-model="traceVisible" bill-type="pur_requisition" :bill-id="traceBillId" />
+    <LineChangeDrawer
+      v-model="lineChangeVisible"
+      src-type="pur_requisition"
+      :src-line-id="lineChangeLineId"
+      :item-label="lineChangeLabel"
+    />
   </div>
 </template>

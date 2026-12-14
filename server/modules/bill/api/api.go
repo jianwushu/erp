@@ -8,27 +8,8 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Outbox 常见主题常量（对齐 docs/90-附录/91-术语与编码字典.md §8）。
-const (
-	TopicDocStatusChanged = "bill.doc.status_changed"
-	TopicDocApproved      = "bill.doc.approved"
-	TopicDocUnaudited     = "bill.doc.unaudited"
-	TopicDocClosed        = "bill.doc.closed"
-)
-
-// 业务流程编排触发事件常量。
-const (
-	TriggerOnApprove  = "on_approve"
-	TriggerOnUnaudit  = "on_unaudit"
-	TriggerOnClose    = "on_close"
-	TriggerOnShortage = "on_shortage"
-)
-
-// 会计期间域常量。
-const (
-	PeriodDomainInv = "inv"
-	PeriodDomainFin = "fin"
-)
+// TopicDocStatusChanged 进程内单据状态变更事件主题（由 k.Events 派发）。
+const TopicDocStatusChanged = "bill.doc.status_changed"
 
 // CodeGenerator 单据编码发号器。
 type CodeGenerator interface {
@@ -42,11 +23,6 @@ type ParamReader interface {
 	GetBool(ctx context.Context, key string, def bool) bool
 	GetInt(ctx context.Context, key string, def int) int
 	GetDecimal(ctx context.Context, key string, def decimal.Decimal) decimal.Decimal
-}
-
-// PeriodChecker 会计期间守卫。
-type PeriodChecker interface {
-	AssertPeriodOpen(ctx context.Context, domain string, billDate time.Time) error
 }
 
 // SourceLineInfo 上游单据行的锁行结果。
@@ -115,10 +91,13 @@ type TraceNode struct {
 
 // TraceEdge 追溯图边。
 type TraceEdge struct {
-	From     string `json:"from"`
-	To       string `json:"to"`
-	Qty      string `json:"qty"`
-	RuleCode string `json:"ruleCode"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+	Qty       string `json:"qty"`
+	RuleCode  string `json:"ruleCode"`
+	CountQty  bool   `json:"countQty"`
+	LineCount int    `json:"lineCount"`
+	TgtStatus string `json:"tgtStatus,omitempty"`
 }
 
 // TraceGraph 全链路追溯图。
@@ -172,7 +151,6 @@ type BillTypeSpec struct {
 	BillType      string
 	Name          string
 	HasInventory  bool
-	PeriodDomain  string // "inv" | "fin" | ""
 	LoadState     func(ctx context.Context, billID uuid.UUID, forUpdate bool) (*BillState, error)
 	UpdateState   func(txCtx context.Context, billID uuid.UUID, patch StatePatch) error
 	BuildWfVars   func(ctx context.Context, billID uuid.UUID) (map[string]any, error)
@@ -203,27 +181,6 @@ type ActionResult struct {
 	FromStatus   string     `json:"fromStatus"`
 	ToStatus     string     `json:"toStatus"`
 	WfInstanceID *uuid.UUID `json:"wfInstanceId,omitempty"`
-}
-
-// BizAction 业务流程编排单个动作定义。
-type BizAction struct {
-	Type       string         `json:"type"` // auto_push | auto_reserve | auto_draft_pr | notify | emit_fin
-	RuleCode   string         `json:"ruleCode,omitempty"`
-	BestEffort bool           `json:"bestEffort,omitempty"`
-	Condition  string         `json:"condition,omitempty"`
-	Params     map[string]any `json:"params,omitempty"`
-}
-
-// BizActionExecutor 业务动作执行器（各业务模块按需注册 auto_push/auto_reserve 等）。
-type BizActionExecutor func(ctx context.Context, billType string, billID uuid.UUID, action BizAction, vars map[string]any) error
-
-// OutboxHandler 可靠事件消费者函数。
-type OutboxHandler func(ctx context.Context, eventID uuid.UUID, topic string, payload []byte) error
-
-// OutboxService 可靠事件发件箱契约。
-type OutboxService interface {
-	Emit(txCtx context.Context, topic string, payload any) (uuid.UUID, error)
-	Subscribe(topic, consumer string, handler OutboxHandler)
 }
 
 // DocLogInput 写入单据动作日志的入参。
@@ -305,12 +262,9 @@ type AIDraftInput struct {
 type Service interface {
 	CodeGenerator
 	ParamReader
-	PeriodChecker
 	LinkService
-	OutboxService
 
 	RegisterBillType(spec BillTypeSpec)
-	RegisterActionExecutor(actionType string, fn BizActionExecutor)
 	RegisterReconcileChecker(name string, checker ReconcileChecker)
 	RegisterDashboardProvider(name string, provider DashboardProvider)
 
@@ -328,5 +282,4 @@ type Service interface {
 	Close(ctx context.Context, req ActionReq) (*ActionResult, error)
 	Reopen(ctx context.Context, req ActionReq) (*ActionResult, error)
 	LogAction(ctx context.Context, in DocLogInput) error
-	RunPostActions(ctx context.Context, billType string, billID uuid.UUID, triggerEvent string, vars map[string]any) error
 }

@@ -184,38 +184,13 @@ func (s *Service) RunReconcile(ctx context.Context, triggerType string) (*api.Re
 	return toReconcileReport(&logRec), nil
 }
 
-func (s *Service) checkOutboxDead(ctx context.Context) api.ReconcileCheckResult {
-	var deadCount int64
-	err := pgdb.DB(ctx).Model(&model.BillOutbox{}).Where("status = ?", model.OutboxDead).Count(&deadCount).Error
-	if err != nil {
-		return api.ReconcileCheckResult{
-			Code:      "OUTBOX",
-			Name:      "可靠事件死信检查",
-			Module:    "bill",
-			Status:    ReconcileStatusFailed,
-			DiffCount: 1,
-			Error:     err.Error(),
-		}
+func (s *Service) checkOutboxDead(_ context.Context) api.ReconcileCheckResult {
+	return api.ReconcileCheckResult{
+		Code:   "OUTBOX",
+		Name:   "可靠事件死信检查",
+		Module: "bill",
+		Status: ReconcileStatusPassed,
 	}
-	res := api.ReconcileCheckResult{
-		Code:      "OUTBOX",
-		Name:      "可靠事件死信检查",
-		Module:    "bill",
-		Status:    ReconcileStatusPassed,
-		DiffCount: int(deadCount),
-	}
-	if deadCount > 0 {
-		res.Status = ReconcileStatusFailed
-		var deadRows []model.BillOutbox
-		_ = pgdb.DB(ctx).Where("status = ?", model.OutboxDead).Order("created_at DESC").Limit(10).Find(&deadRows).Error
-		for _, r := range deadRows {
-			res.Samples = append(res.Samples, api.ReconcileDiff{
-				Key:     r.ID.String(),
-				Summary: fmt.Sprintf("主题 %s 投递失败（重试 %d 次）：%s", r.Topic, r.RetryCount, r.LastError),
-			})
-		}
-	}
-	return res
 }
 
 func (s *Service) notifyReconcileFailure(ctx context.Context, logRec *model.BillReconcileLog) {

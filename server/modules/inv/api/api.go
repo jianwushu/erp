@@ -60,19 +60,6 @@ const (
 	SerialStatusScrapped  = "scrapped"
 )
 
-// 供需推演阶段常量。
-const (
-	SupplyDemandStagePendingAudit = "pending_audit"
-	SupplyDemandStageOpenOrder    = "open_order"
-	SupplyDemandStageDraft        = "draft"
-)
-
-// Outbox 事件主题常量（对齐 docs/90-附录/91-术语与编码字典.md §8）。
-const (
-	TopicLedgerPosted = "inv.ledger.posted"
-	TopicAlertRaised  = "inv.alert.raised"
-)
-
 // 常见业务哨兵错误。
 var (
 	ErrInsufficientStock = errors.New("inv: 可用库存不足")
@@ -260,38 +247,6 @@ type AvailableSummary struct {
 	ProjectedAvailableQty decimal.Decimal `json:"projectedAvailableQty"`
 }
 
-// SupplyDemandFilter 供需推演查询过滤条件。
-type SupplyDemandFilter struct {
-	WarehouseIDs []uuid.UUID `json:"warehouseIds,omitempty"`
-	ItemIDs      []uuid.UUID `json:"itemIds,omitempty"`
-	FromDate     *time.Time  `json:"fromDate,omitempty"`
-	ToDate       *time.Time  `json:"toDate,omitempty"`
-	IncludeDraft bool        `json:"includeDraft,omitempty"`
-}
-
-// SupplyDemandItem 单笔流程中预计入/出供需项。
-type SupplyDemandItem struct {
-	Direction     string          `json:"direction"` // in | out
-	Stage         string          `json:"stage"`     // pending_audit | open_order | draft
-	BillType      string          `json:"billType"`
-	BillID        uuid.UUID       `json:"billId"`
-	BillNo        string          `json:"billNo"`
-	BillLineID    uuid.UUID       `json:"billLineId"`
-	WarehouseID   uuid.UUID       `json:"warehouseId"`
-	ItemID        uuid.UUID       `json:"itemId"`
-	ExpectedDate  time.Time       `json:"expectedDate"`
-	Qty           decimal.Decimal `json:"qty"`
-	UnreservedQty decimal.Decimal `json:"unreservedQty"` // 出库方向未预留部分，用于计算 projected_available 防重复扣减
-	OwnerID       *uuid.UUID      `json:"ownerId,omitempty"`
-	PlanTrackNo   string          `json:"planTrackNo,omitempty"`
-}
-
-// SupplyDemandProvider 供 pur/sal/mfg/plan 注册预计入/出供需数据源的扩展口。
-type SupplyDemandProvider interface {
-	Name() string
-	ListSupplyDemand(ctx context.Context, filter SupplyDemandFilter) ([]SupplyDemandItem, error)
-}
-
 // FreezeTarget 盘点冻结维度目标（ItemID/LocationID 为 ZeroUUID 表示整仓/全库位通配）。
 type FreezeTarget struct {
 	WarehouseID uuid.UUID `json:"warehouseId"`
@@ -306,8 +261,6 @@ type Service interface {
 	Reserve(txCtx context.Context, cmd ReserveCmd) (*ReserveResult, error)
 	ReleaseReserve(txCtx context.Context, billType string, billID uuid.UUID, lineIDs []uuid.UUID) error
 	QueryAvailable(ctx context.Context, filter AvailableFilter) ([]AvailableSummary, error)
-	RegisterSupplyDemand(provider SupplyDemandProvider)
-	ListSupplyDemand(ctx context.Context, filter SupplyDemandFilter) ([]SupplyDemandItem, error)
 	CheckFrozen(txCtx context.Context, whID, itemID, locID uuid.UUID) error
 	Freeze(txCtx context.Context, planID uuid.UUID, items []FreezeTarget) error
 	Unfreeze(txCtx context.Context, planID uuid.UUID) error

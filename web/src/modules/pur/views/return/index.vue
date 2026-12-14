@@ -1,12 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTable } from '@/kernel/composables/useTable'
-import { DocTraceDrawer, useFieldPerm } from '@/erp-kit'
+import {
+  calcDocPricing,
+  DocColumnSelector,
+  DocFormDrawer,
+  DocTraceDrawer,
+  useColumnConfig,
+  useFieldPerm,
+  type DocBadgeItem,
+  type DocTabItem,
+  type DocTotalItem,
+} from '@/erp-kit'
 import {
   listItems,
   listSuppliers,
   listWarehouses,
+  pickDefaultWarehouse,
   unwrapList,
   type MdmItem,
   type MdmSupplier,
@@ -19,6 +31,7 @@ import {
   DOC_STATUS_OPTIONS,
   formatDate,
   formatMoney,
+  formatPrice,
   formatQty,
   getReturn,
   listReturns,
@@ -29,6 +42,7 @@ import {
   type PurReturn,
 } from '../../api'
 
+const route = useRoute()
 const { canViewPurPrice } = useFieldPerm()
 
 const suppliers = ref<MdmSupplier[]>([])
@@ -41,12 +55,15 @@ const itemMap = computed(() => {
   return m
 })
 
-const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } = useTable<PurReturn>(listReturns, {
-  billNo: '',
-  supplierId: '',
-  warehouseId: '',
-  docStatus: '',
-})
+const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } = useTable<PurReturn>(
+  listReturns,
+  {
+    billNo: '',
+    supplierId: '',
+    warehouseId: '',
+    docStatus: '',
+  },
+)
 
 async function loadRefs() {
   const [supRes, whRes, itemRes] = await Promise.all([
@@ -60,9 +77,43 @@ async function loadRefs() {
 }
 
 onMounted(() => {
+  const qBillNo = typeof route.query.billNo === 'string' ? route.query.billNo : ''
+  if (qBillNo) query.billNo = qBillNo
   loadRefs()
   refresh()
 })
+
+// ==================== 明细列筛选配置 ====================
+
+const {
+  columns: lineColumns,
+  presets: linePresets,
+  visibleKeys: lineVisibleKeys,
+  activePresetKey: lineActivePreset,
+  isVisible: isColVisible,
+  applyPreset: applyLinePreset,
+  resetColumns: resetLineColumns,
+} = useColumnConfig(
+  'pur_return_lines',
+  [
+    { key: 'item', label: '物料编码/名称', group: '核心字段', locked: true },
+    { key: 'qty', label: '退料数量', group: '核心字段', locked: true },
+    { key: 'batchNo', label: '批次号', group: '仓储信息', defaultVisible: true },
+    { key: 'price', label: '单价', group: '价税财务', defaultVisible: true },
+    { key: 'taxRate', label: '税率(%)', group: '价税财务', defaultVisible: true },
+    { key: 'amount', label: '未税金额', group: '价税财务', defaultVisible: true },
+    { key: 'taxAmount', label: '税额', group: '价税财务', defaultVisible: false },
+    { key: 'amountWithTax', label: '含税金额', group: '价税财务', defaultVisible: true },
+    { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+  ],
+  [
+    { key: 'all', label: '全部', keys: '*' },
+    { key: 'compact', label: '精简', keys: ['item', 'qty', 'batchNo', 'amountWithTax'] },
+    { key: 'finance', label: '价税财务', keys: ['item', 'qty', 'price', 'taxRate', 'amount', 'taxAmount', 'amountWithTax'] },
+  ],
+)
+
+// ==================== 6 段式抽屉状态 ====================
 
 interface ReturnFormLine {
   receiptId?: string | null
@@ -80,6 +131,7 @@ interface ReturnFormLine {
 }
 
 const drawerVisible = ref(false)
+const drawerLoading = ref(false)
 const drawerMode = ref<'create' | 'edit' | 'view'>('create')
 const saving = ref(false)
 const editingId = ref('')
@@ -96,6 +148,17 @@ const form = reactive({
   isQualityIssue: false,
   remark: '',
   items: [] as ReturnFormLine[],
+})
+
+const headerTabs: DocTabItem[] = [{ name: 'extra', label: '质量标记与计价备注' }]
+
+const docBadges = computed<DocBadgeItem[]>(() => {
+  if (!currentDoc.value) return []
+  return [
+    currentDoc.value.isQualityIssue
+      ? { label: '质量问题退货', type: 'danger' }
+      : { label: '普通退料', type: 'info' },
+  ]
 })
 
 function emptyLine(): ReturnFormLine {
@@ -118,7 +181,7 @@ function openCreate() {
   Object.assign(form, {
     billDate: todayStr(),
     supplierId: '',
-    warehouseId: warehouses.value[0]?.id || '',
+    warehouseId: pickDefaultWarehouse(warehouses.value)?.id || '',
     currencyCode: 'CNY',
     exchangeRate: '1',
     taxIncluded: true,
@@ -133,41 +196,87 @@ function openCreate() {
 async function openDetail(row: PurReturn, mode: 'edit' | 'view') {
   drawerMode.value = mode
   editingId.value = row.id
-  const detail = await getReturn(row.id)
-  currentDoc.value = detail
-  Object.assign(form, {
-    billDate: formatDate(detail.billDate),
-    supplierId: detail.supplierId,
-    warehouseId: detail.warehouseId,
-    currencyCode: detail.currencyCode || 'CNY',
-    exchangeRate: String(detail.exchangeRate || '1'),
-    taxIncluded: detail.taxIncluded,
-    returnReason: detail.returnReason || '',
-    isQualityIssue: detail.isQualityIssue,
-    remark: detail.remark || '',
-    items: (detail.items || []).map((it) => ({
-      receiptId: it.receiptId,
-      receiptItemId: it.receiptItemId,
-      poId: it.poId,
-      poItemId: it.poItemId,
-      itemId: it.itemId,
-      unitId: it.unitId || '',
-      qty: String(it.qty || '1'),
-      batchNo: it.batchNo || '',
-      price: String(it.price ?? '0'),
-      taxRate: String(it.taxRate ?? '13'),
-      priceWithTax: String(it.priceWithTax ?? '0'),
-      remark: it.remark || '',
-    })),
-  })
-  if (!form.items.length) form.items.push(emptyLine())
   drawerVisible.value = true
+  drawerLoading.value = true
+  try {
+    const detail = await getReturn(row.id)
+    currentDoc.value = detail
+    Object.assign(form, {
+      billDate: formatDate(detail.billDate),
+      supplierId: detail.supplierId,
+      warehouseId: detail.warehouseId,
+      currencyCode: detail.currencyCode || 'CNY',
+      exchangeRate: String(detail.exchangeRate || '1'),
+      taxIncluded: detail.taxIncluded,
+      returnReason: detail.returnReason || '',
+      isQualityIssue: detail.isQualityIssue,
+      remark: detail.remark || '',
+      items: (detail.items || []).map((it) => ({
+        receiptId: it.receiptId,
+        receiptItemId: it.receiptItemId,
+        poId: it.poId,
+        poItemId: it.poItemId,
+        itemId: it.itemId,
+        unitId: it.unitId || '',
+        qty: String(it.qty || '1'),
+        batchNo: it.batchNo || '',
+        price: String(it.price ?? '0'),
+        taxRate: String(it.taxRate ?? '13'),
+        priceWithTax: String(it.priceWithTax ?? '0'),
+        remark: it.remark || '',
+      })),
+    })
+    if (!form.items.length) form.items.push(emptyLine())
+  } finally {
+    drawerLoading.value = false
+  }
+}
+
+async function reloadCurrentIfOpen(id: string) {
+  if (drawerVisible.value && currentDoc.value?.id === id) {
+    await openDetail(currentDoc.value, 'view')
+  }
 }
 
 function onItemChange(line: ReturnFormLine) {
   const info = itemMap.value.get(line.itemId)
   if (info) line.unitId = info.baseUnitId || ''
 }
+
+const localPricing = computed(() => {
+  try {
+    return calcDocPricing({
+      taxIncluded: form.taxIncluded,
+      exchangeRate: form.exchangeRate || '1',
+      lines: form.items.map((l) => ({
+        qty: l.qty || '0',
+        price: l.price || '0',
+        priceWithTax: l.priceWithTax || '0',
+        taxRate: l.taxRate || '0',
+        discountRate: '0',
+      })),
+    })
+  } catch {
+    return null
+  }
+})
+
+const totalQty = computed(() => form.items.reduce((acc, l) => acc + (Number(l.qty) || 0), 0))
+
+const totalBarItems = computed<DocTotalItem[]>(() => {
+  const arr: DocTotalItem[] = [
+    { label: '明细行数', value: form.items.length },
+    { label: '退料总量', value: formatQty(totalQty.value) },
+  ]
+  if (canViewPurPrice.value && localPricing.value) {
+    arr.push(
+      { label: '未税金额', value: `¥${formatMoney(localPricing.value.amount)}` },
+      { label: '税额', value: `¥${formatMoney(localPricing.value.taxAmount)}`, muted: true },
+      { label: '退料价税合计', value: `¥${formatMoney(localPricing.value.amountWithTax)}`, highlight: true },
+    )
+  }
+  return arr
+})
 
 async function handleSave() {
   if (!form.supplierId || !form.warehouseId) {
@@ -225,6 +334,7 @@ async function handleAudit(row: PurReturn) {
   await auditReturn(row.id)
   ElMessage.success('审核出库成功')
   refresh()
+  await reloadCurrentIfOpen(row.id)
 }
 
 async function handleUnaudit(row: PurReturn) {
@@ -232,12 +342,16 @@ async function handleUnaudit(row: PurReturn) {
   await unauditReturn(row.id)
   ElMessage.success('已反审核冲销')
   refresh()
+  await reloadCurrentIfOpen(row.id)
 }
 
 async function handleDelete(row: PurReturn) {
   await ElMessageBox.confirm(`确认删除退料单草稿「${row.billNo}」？`, '删除确认', { type: 'warning' })
   await deleteReturn(row.id)
   ElMessage.success('已删除')
+  if (drawerVisible.value && currentDoc.value?.id === row.id) {
+    drawerVisible.value = false
+  }
   refresh()
 }
 
@@ -254,7 +368,7 @@ function openTrace(row: PurReturn) {
     <el-card shadow="never">
       <el-form :inline="true" :model="query" class="flex flex-wrap items-center gap-y-2">
         <el-form-item label="退料单号">
-          <el-input v-model="query.billNo" placeholder="PRT..." clearable style="width: 170px" />
+          <el-input v-model="query.billNo" placeholder="PRT..." clearable style="width: 170px" @keyup.enter="search" />
         </el-form-item>
         <el-form-item label="供应商">
           <el-select v-model="query.supplierId" placeholder="全部" clearable filterable style="width: 180px">
@@ -313,8 +427,9 @@ function openTrace(row: PurReturn) {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="250" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="openDetail(row, 'view')">详情</el-button>
             <el-button v-if="row.docStatus === 'draft'" v-perm="'pur:return:edit'" link type="primary" @click="openDetail(row, 'edit')">编辑</el-button>
             <el-button v-if="row.docStatus === 'draft'" v-perm="'pur:return:audit'" link type="success" @click="handleAudit(row)">审核出库</el-button>
             <el-button v-if="row.docStatus === 'approved'" v-perm="'pur:return:unaudit'" link type="warning" @click="handleUnaudit(row)">反审核</el-button>
@@ -334,42 +449,134 @@ function openTrace(row: PurReturn) {
       </div>
     </el-card>
 
-    <el-drawer
+    <!-- 6 段式采购退料单表单抽屉 -->
+    <DocFormDrawer
       v-model="drawerVisible"
-      :title="drawerMode === 'create' ? '新建采购退料单' : drawerMode === 'edit' ? '编辑采购退料单' : `采购退料单 ${currentDoc?.billNo || ''}`"
-      size="78%"
-      destroy-on-close
+      title="采购退料单"
+      :mode="drawerMode"
+      :loading="drawerLoading"
+      bill-type="pur_return"
+      :bill-id="currentDoc?.id || ''"
+      :bill-no="currentDoc?.billNo || ''"
+      :doc-status="currentDoc?.docStatus || ''"
+      :badges="docBadges"
+      :header-tabs="headerTabs"
+      detail-tab-label="退料明细"
+      :totals="totalBarItems"
+      :audit-doc="currentDoc"
+      size="86%"
     >
-      <el-form :model="form" label-width="95px" :disabled="drawerMode === 'view'">
-        <div class="grid grid-cols-3 gap-x-4">
-          <el-form-item label="供应商" required>
-            <el-select v-model="form.supplierId" filterable style="width: 100%">
-              <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="退料仓库" required>
-            <el-select v-model="form.warehouseId" filterable style="width: 100%">
-              <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="退料日期">
-            <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-          </el-form-item>
-          <el-form-item label="质量问题退货">
-            <el-switch v-model="form.isQualityIssue" active-text="是" inactive-text="否" />
-          </el-form-item>
-          <el-form-item label="退料原因" class="col-span-2">
-            <el-input v-model="form.returnReason" />
-          </el-form-item>
-        </div>
-      </el-form>
+      <template #toolbar>
+        <template v-if="drawerMode !== 'view'">
+          <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
+        </template>
+        <template v-else-if="currentDoc">
+          <el-button
+            v-if="currentDoc.docStatus === 'draft'"
+            v-perm="'pur:return:edit'"
+            size="small"
+            type="primary"
+            plain
+            @click="drawerMode = 'edit'"
+          >
+            编辑
+          </el-button>
+          <el-button
+            v-if="currentDoc.docStatus === 'draft'"
+            v-perm="'pur:return:audit'"
+            size="small"
+            type="success"
+            @click="handleAudit(currentDoc)"
+          >
+            审核出库
+          </el-button>
+          <el-button
+            v-if="currentDoc.docStatus === 'approved'"
+            v-perm="'pur:return:unaudit'"
+            size="small"
+            type="warning"
+            plain
+            @click="handleUnaudit(currentDoc)"
+          >
+            反审核
+          </el-button>
+          <el-button
+            v-if="currentDoc.docStatus === 'draft'"
+            v-perm="'pur:return:remove'"
+            size="small"
+            type="danger"
+            plain
+            @click="handleDelete(currentDoc)"
+          >
+            删除
+          </el-button>
+        </template>
+      </template>
 
-      <div class="mb-2 mt-4 flex items-center justify-between">
-        <span class="font-medium text-gray-700">退料明细</span>
-        <el-button v-if="drawerMode !== 'view'" size="small" type="primary" plain @click="form.items.push(emptyLine())">+ 添加行</el-button>
-      </div>
-      <el-table :data="form.items" border size="small">
-        <el-table-column type="index" label="#" width="45" />
+      <template #header>
+        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
+          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
+            <el-form-item label="供应商" required>
+              <el-select v-model="form.supplierId" filterable style="width: 100%">
+                <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="退料仓库" required>
+              <el-select v-model="form.warehouseId" filterable style="width: 100%">
+                <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="退料日期">
+              <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+            </el-form-item>
+            <el-form-item label="退料原因">
+              <el-input v-model="form.returnReason" placeholder="退料原因" />
+            </el-form-item>
+          </div>
+        </el-form>
+      </template>
+
+      <template #header-tab-extra>
+        <el-form :model="form" label-width="95px" size="small" :disabled="drawerMode === 'view'">
+          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
+            <el-form-item label="质量问题退货">
+              <el-switch v-model="form.isQualityIssue" active-text="是" inactive-text="否" />
+            </el-form-item>
+            <el-form-item label="计价口径">
+              <el-switch v-model="form.taxIncluded" active-text="含税" inactive-text="未税" />
+            </el-form-item>
+            <el-form-item label="整单备注" class="md:col-span-2">
+              <el-input v-model="form.remark" />
+            </el-form-item>
+          </div>
+        </el-form>
+      </template>
+
+      <template #detail-toolbar>
+        <div class="flex items-center gap-2">
+          <el-button
+            v-if="drawerMode !== 'view'"
+            size="small"
+            type="primary"
+            plain
+            @click="form.items.push(emptyLine())"
+          >
+            + 添加明细行
+          </el-button>
+          <span class="text-xs text-gray-500">审核出库后自动扣减对应仓库存并反写上游入库/订单</span>
+        </div>
+        <DocColumnSelector
+          v-model="lineVisibleKeys"
+          :columns="lineColumns"
+          :presets="linePresets"
+          :active-preset="lineActivePreset"
+          @apply-preset="applyLinePreset"
+          @reset="resetLineColumns"
+        />
+      </template>
+
+      <el-table :data="form.items" border stripe size="small">
+        <el-table-column type="index" label="#" width="45" align="center" />
         <el-table-column label="物料" min-width="200">
           <template #default="{ row }">
             <el-select v-model="row.itemId" filterable :disabled="drawerMode === 'view'" style="width: 100%" @change="onItemChange(row)">
@@ -377,33 +584,57 @@ function openTrace(row: PurReturn) {
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="退料数量" width="100">
-          <template #default="{ row }"><el-input v-model="row.qty" :disabled="drawerMode === 'view'" size="small" /></template>
-        </el-table-column>
-        <el-table-column label="批次号" width="120">
-          <template #default="{ row }"><el-input v-model="row.batchNo" :disabled="drawerMode === 'view'" size="small" /></template>
-        </el-table-column>
-        <el-table-column v-if="canViewPurPrice" :label="form.taxIncluded ? '含税单价' : '未税单价'" width="115">
+        <el-table-column label="退料数量" width="100" align="right">
           <template #default="{ row }">
-            <el-input v-if="form.taxIncluded" v-model="row.priceWithTax" :disabled="drawerMode === 'view'" size="small" />
-            <el-input v-else v-model="row.price" :disabled="drawerMode === 'view'" size="small" />
+            <el-input v-if="drawerMode !== 'view'" v-model="row.qty" size="small" />
+            <span v-else class="tabular-nums font-medium">{{ formatQty(row.qty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="税率%" width="80">
-          <template #default="{ row }"><el-input v-model="row.taxRate" :disabled="drawerMode === 'view'" size="small" /></template>
+        <el-table-column v-if="isColVisible('batchNo')" label="批次号" width="120">
+          <template #default="{ row }">
+            <el-input v-if="drawerMode !== 'view'" v-model="row.batchNo" size="small" />
+            <span v-else>{{ row.batchNo || '-' }}</span>
+          </template>
         </el-table-column>
-        <el-table-column v-if="drawerMode !== 'view'" label="" width="55" align="center">
+        <el-table-column v-if="canViewPurPrice && isColVisible('price')" :label="form.taxIncluded ? '含税单价' : '未税单价'" width="115" align="right">
+          <template #default="{ row, $index }">
+            <template v-if="drawerMode !== 'view'">
+              <el-input v-if="form.taxIncluded" v-model="row.priceWithTax" size="small" />
+              <el-input v-else v-model="row.price" size="small" />
+            </template>
+            <span v-else class="tabular-nums">
+              {{ formatPrice(form.taxIncluded ? (localPricing?.lines[$index]?.priceWithTax ?? row.priceWithTax) : (localPricing?.lines[$index]?.price ?? row.price)) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="isColVisible('taxRate')" label="税率%" width="80" align="right">
+          <template #default="{ row }">
+            <el-input v-if="drawerMode !== 'view'" v-model="row.taxRate" size="small" />
+            <span v-else class="tabular-nums">{{ row.taxRate }}%</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="canViewPurPrice && isColVisible('amount')" label="未税金额" width="105" align="right">
+          <template #default="{ $index }"><span class="tabular-nums">{{ formatMoney(localPricing?.lines[$index]?.amount) }}</span></template>
+        </el-table-column>
+        <el-table-column v-if="canViewPurPrice && isColVisible('taxAmount')" label="税额" width="90" align="right">
+          <template #default="{ $index }"><span class="tabular-nums text-gray-500">{{ formatMoney(localPricing?.lines[$index]?.taxAmount) }}</span></template>
+        </el-table-column>
+        <el-table-column v-if="canViewPurPrice && isColVisible('amountWithTax')" label="含税金额" width="110" align="right">
+          <template #default="{ $index }"><span class="font-medium tabular-nums">{{ formatMoney(localPricing?.lines[$index]?.amountWithTax) }}</span></template>
+        </el-table-column>
+        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="110">
+          <template #default="{ row }">
+            <el-input v-if="drawerMode !== 'view'" v-model="row.remark" size="small" />
+            <span v-else>{{ row.remark || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="drawerMode !== 'view'" label="" width="55" align="center" fixed="right">
           <template #default="{ $index }">
             <el-button link type="danger" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)">删</el-button>
           </template>
         </el-table-column>
       </el-table>
-
-      <template v-if="drawerMode !== 'view'" #footer>
-        <el-button @click="drawerVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="handleSave">保存采购退料单</el-button>
-      </template>
-    </el-drawer>
+    </DocFormDrawer>
 
     <DocTraceDrawer v-model="traceVisible" bill-type="pur_return" :bill-id="traceBillId" />
   </div>

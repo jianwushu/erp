@@ -616,6 +616,38 @@ export interface InvSummaryRow {
 
 // ==================== API 接口 ====================
 
+export interface StockDetailResp {
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitName?: string
+  warehouseId?: string
+  totalOnHand: string | number
+  totalReserved: string | number
+  totalAvailable: string | number
+  totalInTransit: string | number
+  stocks: StockView[]
+  reserves: Array<{
+    id: string
+    reserveType: string
+    billType: string
+    billId: string
+    billNo: string
+    qty: string | number
+    consumedQty: string | number
+    releasedQty: string | number
+    status: string
+  }>
+  ledgers: LedgerView[]
+}
+
+export const getStockDetail = (params: {
+  itemId: string
+  warehouseId?: string
+  ledgerLimit?: number
+}) => request<StockDetailResp>({ url: '/inv/stocks/detail', method: 'GET', params })
+
 // 1. 实时库存与供需推演
 export const listStocks = (params?: {
   warehouseId?: string
@@ -628,25 +660,6 @@ export const listStocks = (params?: {
   page?: number
   pageSize?: number
 }) => request<PageResult<StockView>>({ url: '/inv/stocks', method: 'GET', params })
-
-export const listSupplyDemand = (params: {
-  itemId?: string
-  warehouseId?: string
-  direction?: string
-  includeDraft?: boolean
-}) =>
-  request<SupplyDemandItem[] | PageResult<SupplyDemandItem>>({
-    url: '/inv/supply-demand',
-    method: 'GET',
-    params,
-  })
-
-export const getProjection = (params: {
-  itemId: string
-  warehouseId?: string
-  days?: number
-  includeDraft?: boolean
-}) => request<ProjectionResp>({ url: '/inv/projection', method: 'GET', params })
 
 // 2. 库存流水
 export const listLedgers = (params?: {
@@ -857,46 +870,7 @@ export const getCountDiff = (id: string) =>
 export const auditCountDiff = (id: string) =>
   request<void>({ url: `/inv/count-diffs/${id}/audit`, method: 'POST' })
 
-// 9. 库存预警
-export const listAlertRules = (params?: {
-  alertType?: string
-  warehouseId?: string
-  page?: number
-  pageSize?: number
-}) =>
-  request<InvAlertRule[] | PageResult<InvAlertRule>>({
-    url: '/inv/alert-rules',
-    method: 'GET',
-    params,
-  })
-
-export const createAlertRule = (data: Partial<InvAlertRule>) =>
-  request<InvAlertRule>({ url: '/inv/alert-rules', method: 'POST', data })
-
-export const updateAlertRule = (id: string, data: Partial<InvAlertRule>) =>
-  request<InvAlertRule>({ url: `/inv/alert-rules/${id}`, method: 'PUT', data })
-
-export const deleteAlertRule = (id: string) =>
-  request<void>({ url: `/inv/alert-rules/${id}`, method: 'DELETE' })
-
-export const listAlerts = (params?: {
-  alertType?: string
-  warehouseId?: string
-  status?: string
-  page?: number
-  pageSize?: number
-}) => request<PageResult<InvAlertLog>>({ url: '/inv/alerts', method: 'GET', params })
-
-export const scanAlerts = () =>
-  request<{ created?: number; resolved?: number; message?: string }>({
-    url: '/inv/alerts/scan',
-    method: 'POST',
-  })
-
-export const resolveAlert = (id: string) =>
-  request<void>({ url: `/inv/alerts/${id}/resolve`, method: 'POST' })
-
-// 10. 收发存汇总与月结
+// 9. 收发存汇总
 export const getSummary = (params: {
   year: number
   month: number
@@ -908,6 +882,3 @@ export const getSummary = (params: {
     method: 'GET',
     params,
   })
-
-export const closePeriod = (data: { year: number; month: number }) =>
-  request<void>({ url: '/inv/period-close', method: 'POST', data })

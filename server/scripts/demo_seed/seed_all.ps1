@@ -1,4 +1,4 @@
-﻿# WP-22 Windows PowerShell 一键导入演示租户数据 + 对账校验
+﻿# Windows PowerShell 一键导入演示租户基础资料 + 对账校验
 param(
     [string]$Config = "config/config.yaml",
     [switch]$InitDB
@@ -14,15 +14,15 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "dbinit -mode init failed" }
     }
 
-    Write-Host "==> [2/3] 导入演示租户全模块种子数据 (01~09) 与演示图片..." -ForegroundColor Cyan
+    Write-Host "==> [2/3] 导入演示租户基础资料种子数据 (01~03) 与演示图片..." -ForegroundColor Cyan
     go run ./cmd/dbinit -config $Config -mode demo-seed
     if ($LASTEXITCODE -ne 0) { throw "dbinit -mode demo-seed failed" }
 
-    Write-Host "==> [3/3] 执行全量不变式对账校验 (I1~I10)..." -ForegroundColor Cyan
+    Write-Host "==> [3/3] 执行库存与单据不变式对账校验 (I1~I8)..." -ForegroundColor Cyan
     go run ./cmd/dbinit -config $Config -mode reconcile
     if ($LASTEXITCODE -ne 0) { throw "dbinit -mode reconcile failed" }
 
-    Write-Host "✓ 演示租户导入与零差异对账全部通过！" -ForegroundColor Green
+    Write-Host "✓ 演示租户基础资料导入与零差异对账全部通过！" -ForegroundColor Green
 } finally {
     Pop-Location
 }

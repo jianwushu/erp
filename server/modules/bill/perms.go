@@ -7,16 +7,8 @@ var (
 	PermCodeRuleEdit    = authz.Perm{Code: "bill:code_rule:edit", Name: "编码规则编辑"}
 	PermConvertRuleList = authz.Perm{Code: "bill:convert_rule:list", Name: "转换规则查询"}
 	PermConvertRuleEdit = authz.Perm{Code: "bill:convert_rule:edit", Name: "转换规则编辑"}
-	PermBizFlowList     = authz.Perm{Code: "bill:biz_flow:list", Name: "业务流程编排查询"}
-	PermBizFlowEdit     = authz.Perm{Code: "bill:biz_flow:edit", Name: "业务流程编排编辑"}
 	PermParamList       = authz.Perm{Code: "bill:param:list", Name: "业务参数查询"}
 	PermParamEdit       = authz.Perm{Code: "bill:param:edit", Name: "业务参数编辑"}
-	PermPeriodList      = authz.Perm{Code: "bill:period:list", Name: "会计期间查询"}
-	PermPeriodAdd       = authz.Perm{Code: "bill:period:add", Name: "会计期间初始化"}
-	PermPeriodClose     = authz.Perm{Code: "bill:period:close", Name: "会计期间关账"}
-	PermPeriodReopen    = authz.Perm{Code: "bill:period:reopen", Name: "会计期间反关账"}
-	PermOutboxList      = authz.Perm{Code: "bill:outbox:list", Name: "可靠事件查询"}
-	PermOutboxRetry     = authz.Perm{Code: "bill:outbox:retry", Name: "死信事件重试"}
 	PermDocLogList      = authz.Perm{Code: "bill:doc_log:list", Name: "单据动作日志查询"}
 	PermDashboardView   = authz.Perm{Code: "bill:dashboard:view", Name: "供应链驾驶舱查看"}
 	PermReconcileList   = authz.Perm{Code: "bill:reconcile:list", Name: "每日对账报告查询"}
@@ -39,16 +31,8 @@ func (m *Module) Perms() []authz.Perm {
 		PermCodeRuleEdit,
 		PermConvertRuleList,
 		PermConvertRuleEdit,
-		PermBizFlowList,
-		PermBizFlowEdit,
 		PermParamList,
 		PermParamEdit,
-		PermPeriodList,
-		PermPeriodAdd,
-		PermPeriodClose,
-		PermPeriodReopen,
-		PermOutboxList,
-		PermOutboxRetry,
 		PermDocLogList,
 		PermDashboardView,
 		PermReconcileList,

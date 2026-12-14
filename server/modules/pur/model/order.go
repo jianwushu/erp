@@ -16,6 +16,8 @@ type PurOrder struct {
 	SupplierID                uuid.UUID       `gorm:"column:supplier_id;type:uuid;not null" json:"supplierId"`
 	BuyerID                   *uuid.UUID      `gorm:"column:buyer_id;type:uuid" json:"buyerId,omitempty"`
 	DeptID                    *uuid.UUID      `gorm:"column:dept_id;type:uuid" json:"deptId,omitempty"`
+	RequesterID               *uuid.UUID      `gorm:"column:requester_id;type:uuid" json:"requesterId,omitempty"`
+	RequesterDeptID           *uuid.UUID      `gorm:"column:requester_dept_id;type:uuid" json:"requesterDeptId,omitempty"`
 	WarehouseID               *uuid.UUID      `gorm:"column:warehouse_id;type:uuid" json:"warehouseId,omitempty"`
 	CurrencyCode              string          `gorm:"column:currency_code;size:10;not null;default:'CNY'" json:"currencyCode"`
 	ExchangeRate              decimal.Decimal `gorm:"column:exchange_rate;type:numeric(18,8);not null;default:1" json:"exchangeRate"`
@@ -49,6 +51,7 @@ type PurOrder struct {
 	Version                   int             `gorm:"column:version;not null;default:1" json:"version"`
 	ApprovedBy                *uuid.UUID      `gorm:"column:approved_by;type:uuid" json:"approvedBy,omitempty"`
 	ApprovedAt                *time.Time      `gorm:"column:approved_at" json:"approvedAt,omitempty"`
+	WfInstanceID              *uuid.UUID      `gorm:"column:wf_instance_id;type:uuid" json:"wfInstanceId,omitempty"`
 }
 
 func (PurOrder) TableName() string { return "pur_order" }

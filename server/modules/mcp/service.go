@@ -18,6 +18,7 @@ import (
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/log"
 	"base-admin/pkg/appkit/pgdb"
+	appkitTenant "base-admin/pkg/appkit/tenant"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -284,6 +285,18 @@ func (s *Service) authenticateJWT(ctx context.Context, tokenStr string) (context
 	if err != nil {
 		return ctx, httpx.UnauthorizedKey("appkit.token_expired")
 	}
+	var tid uuid.UUID
+	if id.Extra != nil {
+		if rawTid, ok := id.Extra["tid"].(string); ok && rawTid != "" {
+			if parsed, parseErr := uuid.Parse(rawTid); parseErr == nil {
+				tid = parsed
+			}
+		}
+	}
+	if s.k.HasModule("tenant") && tid == uuid.Nil {
+		return ctx, httpx.UnauthorizedKey("tenant.context_missing")
+	}
+	ctx = appkitTenant.WithID(ctx, tid)
 	ctx = auth.IntoCtx(ctx, id)
 	ctx = log.WithFields(ctx, zap.String("uid", id.UserID.String()), zap.String("usr", id.Username))
 
@@ -310,13 +323,18 @@ func (s *Service) authenticateJWT(ctx context.Context, tokenStr string) (context
 	}), nil
 }
 
+// authenticatePAT 认证外部 PAT（ba_pat_xxx）。
+// /mcp 挂在根路由上，不经过 authedAPI 的租户中间件；而 mcp_token 是租户表，
+// 因此先通过 TenantRunner.Each 在启用租户中按 token_hash 定位令牌所属租户，
+// 再用 TenantRunner.With 进入该租户上下文加载主体、权限并执行后续工具调用。
 func (s *Service) authenticatePAT(ctx context.Context, plain string) (context.Context, error) {
-	var tok McpToken
-	if err := pgdb.DB(ctx).Where("token_hash = ?", hashToken(plain)).First(&tok).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ctx, httpx.UnauthorizedKey("mcp.token_invalid")
-		}
+	hash := hashToken(plain)
+	tok, tenantID, err := s.findPAT(ctx, hash)
+	if err != nil {
 		return ctx, err
+	}
+	if tok == nil {
+		return ctx, httpx.UnauthorizedKey("mcp.token_invalid")
 	}
 	if tok.Status != 1 {
 		return ctx, httpx.UnauthorizedKey("mcp.token_disabled")
@@ -325,6 +343,63 @@ func (s *Service) authenticatePAT(ctx context.Context, plain string) (context.Co
 		return ctx, httpx.UnauthorizedKey("mcp.token_invalid")
 	}
 
+	if tenantID == uuid.Nil {
+		// 未注册 tenant 模块（或单租户直连）时直接以原上下文继续。
+		return s.authenticatePATInTenant(ctx, tok)
+	}
+	runner := s.k.Ext.TenantRunner.Get()
+	var outCtx context.Context
+	err = runner.With(ctx, tenantID, func(tctx context.Context) error {
+		c, execErr := s.authenticatePATInTenant(tctx, tok)
+		if execErr != nil {
+			return execErr
+		}
+		outCtx = c
+		return nil
+	})
+	if err != nil {
+		return ctx, err
+	}
+	return outCtx, nil
+}
+
+// findPAT 跨租户按 token_hash 查找 PAT；token_hash 在租户内唯一。
+// 返回 nil 表示未找到（或所属租户已停用/过期）。
+func (s *Service) findPAT(ctx context.Context, hash string) (*McpToken, uuid.UUID, error) {
+	var (
+		found    *McpToken
+		tenantID uuid.UUID
+	)
+	err := s.k.Ext.TenantRunner.Get().Each(ctx, func(tctx context.Context) error {
+		if found != nil {
+			return nil
+		}
+		var tok McpToken
+		qErr := pgdb.DB(tctx).Where("token_hash = ?", hash).First(&tok).Error
+		if errors.Is(qErr, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if qErr != nil {
+			return qErr
+		}
+		tid, ok := appkitTenant.IDFromCtx(tctx)
+		if !ok {
+			return httpx.Internal("tenant runner missing tenant id in context", nil)
+		}
+		found = &tok
+		tenantID = tid
+		return nil
+	})
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	if found == nil {
+		return nil, uuid.Nil, nil
+	}
+	return found, tenantID, nil
+}
+
+func (s *Service) authenticatePATInTenant(ctx context.Context, tok *McpToken) (context.Context, error) {
 	pLoader := s.k.PrincipalLoader()
 	if pLoader == nil {
 		return ctx, httpx.Internal("principal loader not registered", nil)

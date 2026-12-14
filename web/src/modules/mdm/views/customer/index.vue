@@ -3,7 +3,6 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTable } from '@/kernel/composables/useTable'
 import { ImpExpDialog, useFieldPerm } from '@/erp-kit'
-import Customer360Drawer from './Customer360Drawer.vue'
 import { exportProvider } from '@/modules/impexp/api'
 import {
   createCustomer,
@@ -43,13 +42,6 @@ const drawerVisible = ref(false)
 const drawerTab = ref('basic')
 const saving = ref(false)
 const isEdit = ref(false)
-const view360Visible = ref(false)
-const view360CustomerId = ref('')
-
-function open360(row: MdmCustomer) {
-  view360CustomerId.value = row.id
-  view360Visible.value = true
-}
 
 const form = reactive({
   id: '',
@@ -343,11 +335,8 @@ onMounted(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right" align="center">
+        <el-table-column label="操作" width="140" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button v-perm="'sal:customer360:view'" link type="success" @click="open360(row)">
-              360
-            </el-button>
             <el-button v-perm="'mdm:customer:edit'" link type="primary" @click="openEdit(row)">
               编辑
             </el-button>
@@ -585,12 +574,6 @@ onMounted(() => {
       provider-key="mdm.customer"
       title="导入客户档案"
       @imported="load"
-    />
-
-    <Customer360Drawer
-      v-model="view360Visible"
-      :customer-id="view360CustomerId"
-      @updated="load"
     />
   </div>
 </template>

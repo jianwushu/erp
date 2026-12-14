@@ -9,7 +9,6 @@ import (
 	"base-admin/pkg/appkit/httpx"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 )
 
 // Handler sal 销售管理 HTTP 处理器。
@@ -60,20 +59,6 @@ func bindJSON(c *gin.Context, dst any) bool {
 	return true
 }
 
-// Preview POST /api/v1/sal/preview — 销售任务动态预览（赚多少钱、成本口径、缺口、信用）。
-func (h *Handler) Preview(c *gin.Context) {
-	var req salapi.PreviewReq
-	if !bindJSON(c, &req) {
-		return
-	}
-	resp, err := h.svc.Preview(c.Request.Context(), req)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, resp)
-}
-
 // LookupPrice POST /api/v1/sal/price-lookup — 4 级销售取价与底价查询。
 func (h *Handler) LookupPrice(c *gin.Context) {
 	var req salapi.PriceLookupReq
@@ -103,26 +88,4 @@ func (h *Handler) HistoryPrices(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, list)
-}
-
-// CheckCredit GET /api/v1/sal/credit-check — 客户信用余额与超额检查。
-func (h *Handler) CheckCredit(c *gin.Context) {
-	custID := parseOptionalUUID(c.Query("customerId"))
-	if custID == nil {
-		httpx.Fail(c, httpx.BadRequest("customerId 必填"))
-		return
-	}
-	addAmt := decimal.Zero
-	if raw := strings.TrimSpace(c.Query("addAmount")); raw != "" {
-		if v, err := decimal.NewFromString(raw); err == nil {
-			addAmt = v
-		}
-	}
-	excludeSO := parseOptionalUUID(c.Query("excludeSoId"))
-	resp, err := h.svc.CheckCredit(c.Request.Context(), *custID, addAmt, excludeSO)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, resp)
 }

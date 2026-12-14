@@ -3,6 +3,28 @@ import type { PageResult } from '@/kernel/composables/useTable'
 
 // ==================== 选项与枚举常量 ====================
 
+export interface PurOrgUser {
+  id: string
+  deptId?: string | null
+  deptName?: string
+  username: string
+  nickname: string
+}
+
+export interface PurOrgDept {
+  id: string
+  parentId?: string | null
+  name: string
+}
+
+export interface PurOrgOptions {
+  users: PurOrgUser[]
+  depts: PurOrgDept[]
+}
+
+export const listPurOrgOptions = () =>
+  request<PurOrgOptions>({ url: '/pur/org-options', method: 'GET' })
+
 export type TagType = 'primary' | 'success' | 'warning' | 'danger' | 'info'
 
 export interface OptionMeta {
@@ -23,6 +45,13 @@ export const EXEC_STATUS_OPTIONS: readonly OptionMeta[] = [
   { value: 'none', label: '未执行', tagType: 'info' },
   { value: 'partial', label: '部分执行', tagType: 'warning' },
   { value: 'done', label: '执行完毕', tagType: 'success' },
+]
+
+// 采购申请单的采购进度（面向用户的三态口径，区别于内部 execStatus）
+export const REQUISITION_STAGE_OPTIONS: readonly OptionMeta[] = [
+  { value: 'pending_order', label: '待下单', tagType: 'info' },
+  { value: 'ordered', label: '已转订单', tagType: 'warning' },
+  { value: 'received', label: '已到货', tagType: 'success' },
 ]
 
 export const SOURCE_CHANNEL_OPTIONS: readonly OptionMeta[] = [
@@ -50,11 +79,30 @@ export const QUOTE_STATUS_OPTIONS: readonly OptionMeta[] = [
 ]
 
 export const PRICE_SOURCE_OPTIONS: readonly OptionMeta[] = [
-  { value: 'price_list', label: '有效价目表', tagType: 'success' },
+  { value: 'price_list', label: '供应商价目表', tagType: 'success' },
+  { value: 'general_price_list', label: '通用价目表', tagType: 'primary' },
   { value: 'quote', label: '有效报价', tagType: 'primary' },
   { value: 'last_po', label: '历史订单价', tagType: 'warning' },
   { value: 'ref_price', label: '物料参考价', tagType: 'info' },
   { value: 'manual', label: '手工录入', tagType: 'info' },
+]
+
+export const PRICE_SCOPE_OPTIONS: readonly OptionMeta[] = [
+  { value: 'supplier', label: '供应商价目表', tagType: 'primary' },
+  { value: 'general', label: '通用价目表', tagType: 'success' },
+]
+
+export const PRICE_TYPE_OPTIONS: readonly OptionMeta[] = [
+  { value: 'purchase', label: '采购', tagType: 'primary' },
+  { value: 'outsource', label: '委外', tagType: 'warning' },
+  { value: 'vmi', label: 'VMI', tagType: 'info' },
+]
+
+export const PRICE_LIST_EFF_STATUS_OPTIONS: readonly OptionMeta[] = [
+  { value: 'active', label: '生效中', tagType: 'success' },
+  { value: 'pending_effective', label: '待生效', tagType: 'warning' },
+  { value: 'expired', label: '已到期', tagType: 'info' },
+  { value: 'closed', label: '已截止', tagType: 'danger' },
 ]
 
 export function metaOf(options: readonly OptionMeta[], value?: string): OptionMeta {
@@ -147,20 +195,39 @@ export interface PurPriceListItem {
   taxRate: string | number
   priceWithTax?: string | number | null
   leadTimeDays: number
+  closed?: boolean
+  changeStatus?: string
+  changeBillNo?: string
+  changeSeq?: number
+  changeAt?: string | null
+  changeCount?: number
   remark?: string
 }
 
 export interface PurPriceList {
   id: string
   billNo: string
-  supplierId: string
+  name?: string
+  scope: 'supplier' | 'general' | string
+  supplierId?: string | null
   supplierCode?: string
   supplierName?: string
+  priceType: 'purchase' | 'outsource' | 'vmi' | string
+  isDefault: boolean
   currencyCode: string
   taxIncluded: boolean
   effectiveFrom: string
   effectiveTo?: string | null
   docStatus: string
+  closed: boolean
+  closedAt?: string | null
+  closeReason?: string
+  replacedFromId?: string | null
+  replacedFromBillNo?: string
+  effectiveStatus?: string
+  changed?: boolean
+  lastChangeBillNo?: string
+  lastChangeType?: string
   itemCount?: number
   remark?: string
   items?: PurPriceListItem[]
@@ -168,6 +235,70 @@ export interface PurPriceList {
   createdAt?: string
   approvedAt?: string | null
   auditedAt?: string | null
+}
+
+export interface BestPriceResp {
+  matched: boolean
+  priceSource: string
+  priceScope?: string
+  priceType?: string
+  sourceBillNo?: string
+  price?: string | number | null
+  taxRate: string | number
+  priceWithTax?: string | number | null
+  leadTimeDays: number
+  currencyCode: string
+  refPurPrice?: string | number | null
+}
+
+// ==================== 1.1 采购价目变更单 ====================
+
+export interface PurPriceChangeItem {
+  id?: string
+  lineNo?: number
+  changeType: 'modify' | 'add' | 'cancel' | string
+  priceListItemId?: string | null
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitId?: string
+  unitName?: string
+  minQty: string | number
+  oldPrice?: string | number | null
+  newPrice?: string | number | null
+  oldTaxRate?: string | number
+  newTaxRate: string | number
+  oldPriceWithTax?: string | number | null
+  newPriceWithTax?: string | number | null
+  oldLeadTimeDays?: number
+  newLeadTimeDays: number
+  oldClosed?: boolean
+  newClosed?: boolean
+  remark?: string
+}
+
+export interface PurPriceChange {
+  id: string
+  billNo: string
+  billDate: string
+  priceListId: string
+  priceListBillNo: string
+  priceListName?: string
+  scope: 'supplier' | 'general' | string
+  supplierId?: string | null
+  supplierName?: string
+  priceType: string
+  currencyCode: string
+  taxIncluded: boolean
+  changeSeq: number
+  changeReason: string
+  docStatus: string
+  itemCount?: number
+  remark?: string
+  items?: PurPriceChangeItem[]
+  createdAt?: string
+  approvedAt?: string | null
 }
 
 // ==================== 2. 采购申请单 ====================
@@ -196,6 +327,12 @@ export interface PurRequisitionItem {
   estTaxAmount?: string | number | null
   estAmountWithTax?: string | number | null
   closed?: boolean
+  /** 变更状态：none 原始 / modify 变更 / cancel 取消（取最新已审核变更单） */
+  changeStatus?: string
+  changeBillNo?: string
+  changeSeq?: number
+  changeAt?: string | null
+  changeCount?: number
   remark?: string
 }
 
@@ -212,6 +349,12 @@ export interface PurRequisition {
   sourceChannel?: string
   docStatus: string
   execStatus: string
+  /** 采购进度：pending_order 待下单 / ordered 已转订单 / received 已到货 */
+  execStage?: string
+  /** 剩余可下推量 */
+  remainQty?: string | number
+  /** 已入库量 */
+  receivedQty?: string | number
   closed: boolean
   closeReason?: string
   closedAt?: string | null
@@ -220,6 +363,10 @@ export interface PurRequisition {
   estTaxAmount?: string | number | null
   estAmountWithTax?: string | number | null
   itemCount?: number
+  /** 是否被已审核的采购订单变更单反写过 */
+  changed?: boolean
+  lastChangeBillNo?: string
+  lastChangeType?: string
   remark?: string
   items?: PurRequisitionItem[]
   lines?: PurRequisitionItem[]
@@ -558,8 +705,10 @@ export interface PurCompare {
 
 // ==================== API 接口函数 ====================
 
-// 1. 采购价目表
+// 1. 采购价目表 & 最优取价（已移除反审核，新增手动截止）
 export const listPriceLists = (params?: {
+  scope?: string
+  priceType?: string
   supplierId?: string
   billNo?: string
   docStatus?: string
@@ -581,17 +730,62 @@ export const updatePriceList = (id: string, data: Record<string, any>) =>
 export const deletePriceList = (id: string) =>
   request<void>({ url: `/pur/price-lists/${id}`, method: 'DELETE' })
 
-export const auditPriceList = (id: string) =>
-  request<void>({ url: `/pur/price-lists/${id}/audit`, method: 'POST' })
+export const submitPriceList = (id: string, comment?: string) =>
+  request<PurPriceList>({ url: `/pur/price-lists/${id}/submit`, method: 'POST', data: { comment } })
 
-export const unauditPriceList = (id: string) =>
-  request<void>({ url: `/pur/price-lists/${id}/unaudit`, method: 'POST' })
+export const auditPriceList = (id: string) =>
+  request<PurPriceList>({ url: `/pur/price-lists/${id}/audit`, method: 'POST' })
+
+export const closePriceList = (
+  id: string,
+  data?: { effectiveTo?: string | null; immediate?: boolean; reason?: string },
+) => request<PurPriceList>({ url: `/pur/price-lists/${id}/close`, method: 'POST', data })
+
+export const lookupBestPrice = (params: {
+  supplierId?: string
+  itemId: string
+  qty?: string | number
+  billDate?: string
+  priceType?: string
+}) => request<BestPriceResp>({ url: '/pur/best-price', method: 'GET', params })
+
+// 1.1 采购价目变更单（审核即生效，不支持反审核）
+export const listPriceChanges = (params?: {
+  priceListId?: string
+  priceListBillNo?: string
+  scope?: string
+  docStatus?: string
+  page?: number
+  pageSize?: number
+}) => request<PageResult<PurPriceChange>>({ url: '/pur/price-changes', method: 'GET', params })
+
+export const getPriceChange = (id: string) =>
+  request<PurPriceChange>({ url: `/pur/price-changes/${id}`, method: 'GET' })
+
+export const createPriceChange = (data: Record<string, any>) =>
+  request<PurPriceChange>({ url: '/pur/price-changes', method: 'POST', data })
+
+export const updatePriceChange = (id: string, data: Record<string, any>) =>
+  request<PurPriceChange>({ url: `/pur/price-changes/${id}`, method: 'PUT', data })
+
+export const deletePriceChange = (id: string) =>
+  request<void>({ url: `/pur/price-changes/${id}`, method: 'DELETE' })
+
+export const submitPriceChange = (id: string, comment?: string) =>
+  request<PurPriceChange>({ url: `/pur/price-changes/${id}/submit`, method: 'POST', data: { comment } })
+
+export const auditPriceChange = (id: string) =>
+  request<PurPriceChange>({ url: `/pur/price-changes/${id}/audit`, method: 'POST' })
 
 // 2. 采购申请单
 export const listRequisitions = (params?: {
   billNo?: string
+  deptId?: string
+  applicantId?: string
+  applicantKeyword?: string
   docStatus?: string
   execStatus?: string
+  execStage?: string
   closed?: boolean | ''
   page?: number
   pageSize?: number
@@ -609,6 +803,9 @@ export const updateRequisition = (id: string, data: Record<string, any>) =>
 export const deleteRequisition = (id: string) =>
   request<void>({ url: `/pur/requisitions/${id}`, method: 'DELETE' })
 
+export const submitRequisition = (id: string, comment?: string) =>
+  request<PurRequisition>({ url: `/pur/requisitions/${id}/submit`, method: 'POST', data: { comment } })
+
 export const auditRequisition = (id: string) =>
   request<void>({ url: `/pur/requisitions/${id}/audit`, method: 'POST' })
 
@@ -617,110 +814,6 @@ export const unauditRequisition = (id: string) =>
 
 export const closeRequisition = (id: string, data?: { reason?: string }) =>
   request<void>({ url: `/pur/requisitions/${id}/close`, method: 'POST', data })
-
-export const pushRequisitionToRfq = (
-  id: string,
-  data: {
-    title?: string
-    deadline?: string | null
-    deadlineDate?: string | null
-    supplierIds?: string[]
-    remark?: string
-  },
-) => request<PurRfq>({ url: `/pur/requisitions/${id}/push-rfq`, method: 'POST', data })
-
-// 3. 候选供应商价格聚合
-export const queryPriceCandidates = (data: PriceCandidatesReq) =>
-  request<PriceCandidatesResp>({ url: '/pur/price-candidates', method: 'POST', data })
-
-// 4. 询价单
-export const listRfqs = (params?: {
-  billNo?: string
-  keyword?: string
-  status?: string
-  page?: number
-  pageSize?: number
-}) => request<PageResult<PurRfq>>({ url: '/pur/rfqs', method: 'GET', params })
-
-export const getRfq = (id: string) =>
-  request<PurRfq>({ url: `/pur/rfqs/${id}`, method: 'GET' })
-
-export const createRfq = (data: Record<string, any>) =>
-  request<PurRfq>({ url: '/pur/rfqs', method: 'POST', data })
-
-export const updateRfq = (id: string, data: Record<string, any>) =>
-  request<PurRfq>({ url: `/pur/rfqs/${id}`, method: 'PUT', data })
-
-export const deleteRfq = (id: string) =>
-  request<void>({ url: `/pur/rfqs/${id}`, method: 'DELETE' })
-
-export const sendRfq = (id: string) =>
-  request<void>({ url: `/pur/rfqs/${id}/send`, method: 'POST' })
-
-export const closeRfq = (id: string) =>
-  request<void>({ url: `/pur/rfqs/${id}/close`, method: 'POST' })
-
-// 5. 供应商报价单
-export const listQuotes = (params?: {
-  rfqId?: string
-  supplierId?: string
-  billNo?: string
-  status?: string
-  page?: number
-  pageSize?: number
-}) => request<PageResult<PurQuote>>({ url: '/pur/quotes', method: 'GET', params })
-
-export const getQuote = (id: string) =>
-  request<PurQuote>({ url: `/pur/quotes/${id}`, method: 'GET' })
-
-export const createQuote = (data: Record<string, any>) =>
-  request<PurQuote>({ url: '/pur/quotes', method: 'POST', data })
-
-export const updateQuote = (id: string, data: Record<string, any>) =>
-  request<PurQuote>({ url: `/pur/quotes/${id}`, method: 'PUT', data })
-
-export const deleteQuote = (id: string) =>
-  request<void>({ url: `/pur/quotes/${id}`, method: 'DELETE' })
-
-export const confirmQuote = (id: string) =>
-  request<void>({ url: `/pur/quotes/${id}/confirm`, method: 'POST' })
-
-// 6. 比价定标与矩阵
-export const getCompareMatrix = (rfqId: string) =>
-  request<CompareMatrixResp>({
-    url: '/pur/compares/matrix',
-    method: 'GET',
-    params: { rfqId },
-  })
-
-export const listCompares = (params?: {
-  rfqId?: string
-  billNo?: string
-  docStatus?: string
-  page?: number
-  pageSize?: number
-}) => request<PageResult<PurCompare>>({ url: '/pur/compares', method: 'GET', params })
-
-export const getCompare = (id: string) =>
-  request<PurCompare>({ url: `/pur/compares/${id}`, method: 'GET' })
-
-export const createCompare = (data: Record<string, any>) =>
-  request<PurCompare>({ url: '/pur/compares', method: 'POST', data })
-
-export const updateCompare = (id: string, data: Record<string, any>) =>
-  request<PurCompare>({ url: `/pur/compares/${id}`, method: 'PUT', data })
-
-export const deleteCompare = (id: string) =>
-  request<void>({ url: `/pur/compares/${id}`, method: 'DELETE' })
-
-export const auditCompare = (id: string) =>
-  request<void>({ url: `/pur/compares/${id}/audit`, method: 'POST' })
-
-export const unauditCompare = (id: string) =>
-  request<void>({ url: `/pur/compares/${id}/unaudit`, method: 'POST' })
-
-export const pushCompareToOrders = (id: string) =>
-  request<PurOrder[]>({ url: `/pur/compares/${id}/push-po`, method: 'POST' })
 
 export const pushRequisitionToOrder = (id: string, data: Record<string, any>) =>
   request<PurOrder>({ url: `/pur/requisitions/${id}/push-po`, method: 'POST', data })
@@ -835,7 +928,16 @@ export interface PurOrderItem {
   priceSource?: string
   expectedDate?: string | null
   warehouseId?: string | null
+  srcType?: string
+  srcId?: string | null
+  srcLineId?: string | null
   closed?: boolean
+  /** 变更状态：none 原始 / add 新增 / modify 变更 / cancel 取消（取最新已审核变更单） */
+  changeStatus?: string
+  changeBillNo?: string
+  changeSeq?: number
+  changeAt?: string | null
+  changeCount?: number
   remark?: string
 }
 
@@ -846,6 +948,14 @@ export interface PurOrder {
   supplierId: string
   supplierCode?: string
   supplierName?: string
+  buyerId?: string | null
+  buyerName?: string
+  deptId?: string | null
+  deptName?: string
+  requesterId?: string | null
+  requesterName?: string
+  requesterDeptId?: string | null
+  requesterDeptName?: string
   warehouseId?: string | null
   warehouseName?: string
   currencyCode: string
@@ -854,6 +964,7 @@ export interface PurOrder {
   expectedDate?: string | null
   sourceCompareId?: string | null
   sourcePrId?: string | null
+  sourcePrBillNo?: string
   hasCompare: boolean
   sourceChannel: string
   docStatus: string
@@ -874,6 +985,10 @@ export interface PurOrder {
   actualReturnAmount?: string | number | null
   actualReturnAmountWithTax?: string | number | null
   actualNetSpendWithTax?: string | number | null
+  /** 是否被已审核的变更单反写过 */
+  changed?: boolean
+  lastChangeBillNo?: string
+  lastChangeType?: string
   remark?: string
   items?: PurOrderItem[]
   createdAt?: string
@@ -883,6 +998,10 @@ export interface PurOrder {
 export const listOrders = (params?: {
   billNo?: string
   supplierId?: string
+  requesterId?: string
+  requesterDeptId?: string
+  requesterKeyword?: string
+  buyerId?: string
   docStatus?: string
   execStatus?: string
   closed?: boolean | ''
@@ -901,6 +1020,9 @@ export const updateOrder = (id: string, data: Record<string, any>) =>
 
 export const deleteOrder = (id: string) =>
   request<void>({ url: `/pur/orders/${id}`, method: 'DELETE' })
+
+export const submitOrder = (id: string, comment?: string) =>
+  request<PurOrder>({ url: `/pur/orders/${id}/submit`, method: 'POST', data: { comment } })
 
 export const auditOrder = (id: string) =>
   request<PurOrder>({ url: `/pur/orders/${id}/audit`, method: 'POST' })
@@ -1236,71 +1358,120 @@ export interface SupplierIncidentRecord {
   resolutionNote?: string
 }
 
-export const getSupplierPriceHistory = (
-  supplierId: string,
-  params?: { itemId?: string; from?: string; to?: string },
-) =>
-  request<SupplierPriceHistoryResp>({
-    url: `/pur/suppliers/${supplierId}/price-history`,
-    method: 'GET',
-    params,
-  })
+// ==================== 采购订单变更单 ====================
 
-export const getItemSupplierPriceHistory = (itemId: string, params?: { months?: number }) =>
-  request<SupplierPriceHistoryResp>({
-    url: `/pur/items/${itemId}/price-history`,
-    method: 'GET',
-    params,
-  })
+export interface PurOrderChangeItem {
+  id?: string
+  lineNo?: number
+  changeType: 'modify' | 'add' | string
+  orderItemId?: string | null
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitId: string
+  unitName?: string
+  oldQty?: string | number
+  newQty: string | number
+  executedQty?: string | number
+  oldPrice?: string | number | null
+  newPrice?: string | number | null
+  oldPriceWithTax?: string | number | null
+  newPriceWithTax?: string | number | null
+  oldTaxRate?: string | number
+  newTaxRate?: string | number
+  oldExpectedDate?: string | null
+  newExpectedDate?: string | null
+  oldClosed?: boolean
+  newClosed?: boolean
+  remark?: string
+}
 
-export const getSupplierScore = (supplierId: string) =>
-  request<SupplierScoreResp>({ url: `/pur/suppliers/${supplierId}/score`, method: 'GET' })
+export interface PurOrderChange {
+  id: string
+  billNo: string
+  billDate: string
+  orderId: string
+  orderBillNo: string
+  supplierId: string
+  supplierName?: string
+  changeSeq: number
+  changeReason: string
+  docStatus: string
+  oldTotalQty: string | number
+  newTotalQty: string | number
+  oldAmountWithTax?: string | number | null
+  newAmountWithTax?: string | number | null
+  remark?: string
+  approvedAt?: string | null
+  createdAt?: string
+  items?: PurOrderChangeItem[]
+}
 
-export const recalcSupplierScore = (supplierId: string, periodMonth?: string) =>
-  request<SupplierScoreSnapshot>({
-    url: `/pur/suppliers/${supplierId}/score/recalc`,
-    method: 'POST',
-    params: periodMonth ? { periodMonth } : undefined,
-  })
-
-export const getSupplier360 = (supplierId: string) =>
-  request<Supplier360Summary>({ url: `/pur/suppliers/${supplierId}/360`, method: 'GET' })
-
-export const listSupplierEvals = (params?: {
-  supplierId?: string
-  evalMode?: string
+export const listOrderChanges = (params?: {
+  orderId?: string
+  orderBillNo?: string
   docStatus?: string
   page?: number
   pageSize?: number
-}) => request<PageResult<SupplierEvalRecord>>({ url: '/pur/supplier-evals', method: 'GET', params })
+}) => request<PageResult<PurOrderChange>>({ url: '/pur/order-changes', method: 'GET', params })
 
-export const createSupplierEval = (data: Record<string, any>) =>
-  request<SupplierEvalRecord>({ url: '/pur/supplier-evals', method: 'POST', data })
+export const getOrderChange = (id: string) =>
+  request<PurOrderChange>({ url: `/pur/order-changes/${id}`, method: 'GET' })
 
-export const auditSupplierEval = (id: string) =>
-  request<SupplierEvalRecord>({ url: `/pur/supplier-evals/${id}/audit`, method: 'POST' })
+export const createOrderChange = (data: Record<string, any>) =>
+  request<PurOrderChange>({ url: '/pur/order-changes', method: 'POST', data })
 
-export const deleteSupplierEval = (id: string) =>
-  request<void>({ url: `/pur/supplier-evals/${id}`, method: 'DELETE' })
+export const deleteOrderChange = (id: string) =>
+  request<void>({ url: `/pur/order-changes/${id}`, method: 'DELETE' })
 
-export const listSupplierIncidents = (params?: {
-  supplierId?: string
-  incidentType?: string
-  status?: string
-  page?: number
-  pageSize?: number
-}) =>
-  request<PageResult<SupplierIncidentRecord>>({
-    url: '/pur/supplier-incidents',
-    method: 'GET',
-    params,
-  })
+export const submitOrderChange = (id: string, comment?: string) =>
+  request<PurOrderChange>({ url: `/pur/order-changes/${id}/submit`, method: 'POST', data: { comment } })
 
-export const createSupplierIncident = (data: Record<string, any>) =>
-  request<SupplierIncidentRecord>({ url: '/pur/supplier-incidents', method: 'POST', data })
+export const auditOrderChange = (id: string) =>
+  request<PurOrderChange>({ url: `/pur/order-changes/${id}/audit`, method: 'POST' })
 
-export const updateSupplierIncident = (id: string, data: Record<string, any>) =>
-  request<SupplierIncidentRecord>({ url: `/pur/supplier-incidents/${id}`, method: 'PUT', data })
+// ==================== 上游单据行变更明细（下钻） ====================
 
-export const deleteSupplierIncident = (id: string) =>
-  request<void>({ url: `/pur/supplier-incidents/${id}`, method: 'DELETE' })
+export interface PurLineChange {
+  changeId: string
+  changeBillNo: string
+  changeSeq: number
+  changeType: 'add' | 'modify' | 'cancel' | string
+  changeReason?: string
+  approvedAt?: string | null
+  oldQty: string | number
+  newQty: string | number
+  executedQty: string | number
+  oldPrice?: string | number | null
+  newPrice?: string | number | null
+  oldPriceWithTax?: string | number | null
+  newPriceWithTax?: string | number | null
+  oldTaxRate: string | number
+  newTaxRate: string | number
+  oldExpectedDate?: string
+  newExpectedDate?: string
+  oldClosed: boolean
+  newClosed: boolean
+  minQty?: string | number
+  oldLeadTimeDays?: number
+  newLeadTimeDays?: number
+  remark?: string
+}
+
+/** 查询上游单据行（pur_order 采购订单行 / pur_requisition 采购申请行 / pur_price_list 采购价目表行）的变更明细 */
+export const listLineChanges = (
+  srcType: 'pur_order' | 'pur_requisition' | 'pur_price_list',
+  srcLineId: string,
+) =>
+  srcType === 'pur_price_list'
+    ? request<{ list: PurLineChange[]; total: number }>({
+        url: '/pur/price-lists/line-changes',
+        method: 'GET',
+        params: { srcLineId },
+      })
+    : request<{ list: PurLineChange[]; total: number }>({
+        url: '/pur/line-changes',
+        method: 'GET',
+        params: { srcType, srcLineId },
+      })

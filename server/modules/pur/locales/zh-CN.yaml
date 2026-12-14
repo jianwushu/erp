@@ -1,6 +1,7 @@
 menu:
   root: 采购管理
   priceList: 采购价目表
+  priceChange: 价目变更表
   requisition: 采购申请
   rfq: 询价单
   quote: 供应商报价

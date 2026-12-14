@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTable } from '@/kernel/composables/useTable'
+import { DocTraceDrawer } from '@/erp-kit'
 import { listCustomers, unwrapList, type MdmCustomer } from '@/modules/mdm/api'
 import {
   createShipment,
@@ -121,6 +122,20 @@ async function handleDelete(row: SalShipment) {
   refresh()
 }
 
+const traceVisible = ref(false)
+const traceBillId = ref('')
+function openTrace(row: SalShipment) {
+  traceBillId.value = row.id
+  traceVisible.value = true
+}
+
+const detailVisible = ref(false)
+const currentDetail = ref<SalShipment | null>(null)
+function openDetail(row: SalShipment) {
+  currentDetail.value = row
+  detailVisible.value = true
+}
+
 onMounted(() => {
   loadRefs()
   refresh()
@@ -147,7 +162,11 @@ onMounted(() => {
 
     <el-card shadow="never">
       <el-table v-loading="loading" :data="rows" border stripe>
-        <el-table-column prop="shipmentNo" label="发运单号" width="160" />
+        <el-table-column prop="shipmentNo" label="发运单号" width="160">
+          <template #default="{ row }">
+            <el-link type="primary" @click="openDetail(row)">{{ row.shipmentNo }}</el-link>
+          </template>
+        </el-table-column>
         <el-table-column prop="customerName" label="客户" width="150" show-overflow-tooltip />
         <el-table-column prop="outboundNos" label="关联出库单" min-width="180" show-overflow-tooltip />
         <el-table-column prop="carrier" label="承运商" width="120" />
@@ -161,12 +180,14 @@ onMounted(() => {
         <el-table-column label="发运/签收日" width="115">
           <template #default="{ row }">{{ formatDate(row.deliveredAt || row.shippedAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="260" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
             <el-button v-if="row.shipStatus !== 'delivered'" v-perm="'sal:shipment:edit'" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="row.shipStatus === 'pending'" v-perm="'sal:shipment:deliver'" link type="primary" @click="handleDispatch(row)">发货</el-button>
             <el-button v-if="row.shipStatus === 'shipped'" v-perm="'sal:shipment:deliver'" link type="success" @click="handleDeliver(row)">签收</el-button>
-            <el-button v-if="row.shipStatus !== 'delivered'" v-perm="'sal:shipment:remove'" link type="danger" @click="handleDelete(row)">删除</el-button>
+            <el-button link @click="openTrace(row)">追溯</el-button>
+            <el-button v-if="row.shipStatus === 'pending'" v-perm="'sal:shipment:remove'" link type="danger" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -202,5 +223,35 @@ onMounted(() => {
         <el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="detailVisible" :title="`发运单详情 ${currentDetail?.shipmentNo || ''}`" size="640px" destroy-on-close>
+      <el-descriptions v-if="currentDetail" :column="2" border size="small">
+        <el-descriptions-item label="发运单号">{{ currentDetail.shipmentNo }}</el-descriptions-item>
+        <el-descriptions-item label="物流状态">
+          <el-tag :type="metaOf(SHIP_STATUS_OPTIONS, currentDetail.shipStatus).type" size="small">
+            {{ metaOf(SHIP_STATUS_OPTIONS, currentDetail.shipStatus).label }}
+          </el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="客户">{{ currentDetail.customerName }}</el-descriptions-item>
+        <el-descriptions-item label="运费">{{ formatMoney(currentDetail.freightAmount) }}</el-descriptions-item>
+        <el-descriptions-item label="关联出库单" :span="2">{{ currentDetail.outboundNos || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="承运商">{{ currentDetail.carrier || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="运单号">{{ currentDetail.trackingNo || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="收货人">{{ currentDetail.receiverName || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="联系电话">{{ currentDetail.receiverPhone || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="收货地址" :span="2">{{ currentDetail.shippingAddress || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="发货时间">{{ formatDate(currentDetail.shippedAt) }}</el-descriptions-item>
+        <el-descriptions-item label="签收时间">{{ formatDate(currentDetail.deliveredAt) }}</el-descriptions-item>
+        <el-descriptions-item label="签收回执" :span="2">{{ currentDetail.receiptNote || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="备注" :span="2">{{ currentDetail.remark || '-' }}</el-descriptions-item>
+      </el-descriptions>
+      <template v-if="currentDetail" #footer>
+        <el-button @click="openTrace(currentDetail)">单据追溯</el-button>
+        <el-button v-if="currentDetail.shipStatus === 'pending'" v-perm="'sal:shipment:deliver'" type="primary" @click="detailVisible = false; handleDispatch(currentDetail)">标记发货</el-button>
+        <el-button v-if="currentDetail.shipStatus === 'shipped'" v-perm="'sal:shipment:deliver'" type="success" @click="detailVisible = false; handleDeliver(currentDetail)">确认签收</el-button>
+      </template>
+    </el-drawer>
+
+    <DocTraceDrawer v-model="traceVisible" bill-type="sal_shipment" :bill-id="traceBillId" />
   </div>
 </template>

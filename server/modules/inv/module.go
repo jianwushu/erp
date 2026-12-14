@@ -52,23 +52,10 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	}
 	m.svc.BindKernel(k)
 
-	// 注册内置供需数据源（库内待审出入库单 + 两步调拨在途单）
-	m.svc.RegisterSupplyDemand(service.NewDocsSupplyDemandProvider(m.svc))
-
 	// 注册期初库存单导入导出 Provider
 	invimpexp.Register(m.impexpReg, m.svc, invimpexp.Perms{
 		InitImport: PermInitImport,
 		InitExport: PermInitExport,
-	})
-
-	// 注册每日库存预警定时巡检任务
-	k.Ext.JobRegistry.Add(m.Name(), ext.Job{
-		Key:         "inv.alert.scan",
-		Name:        "库存多维度预警每日巡检",
-		DefaultCron: "0 2 * * *",
-		Run: func(ctx context.Context) error {
-			return m.svc.ScanAlertsAllTenants(ctx)
-		},
 	})
 
 	// WP-21 注册不变式对账检查器、驾驶舱指标提供者与每日凌晨对账任务 inv.reconcile.daily
@@ -202,21 +189,6 @@ func (m *Module) Schema() schema.Requirement {
 				Columns: []string{"id", "diff_id", "line_no", "item_id", "location_id", "batch_id", "stock_status", "direction", "qty", "unit_cost", "amount"},
 				Tenant:  true,
 			},
-			{
-				Name:    "inv_alert_rule",
-				Columns: []string{"id", "rule_name", "alert_type", "warehouse_id", "item_id", "near_expiry_days", "slow_moving_days", "include_in_transit", "enabled"},
-				Tenant:  true,
-			},
-			{
-				Name:    "inv_alert_log",
-				Columns: []string{"id", "alert_type", "warehouse_id", "item_id", "batch_id", "current_qty", "threshold_qty", "status", "message", "first_raised_at", "last_checked_at"},
-				Tenant:  true,
-			},
-			{
-				Name:    "inv_period_balance",
-				Columns: []string{"id", "year", "month", "warehouse_id", "item_id", "begin_qty", "begin_amount", "in_qty", "in_amount", "out_qty", "out_amount", "end_qty", "end_amount", "avg_cost"},
-				Tenant:  true,
-			},
 		},
 	}
 }
@@ -224,10 +196,9 @@ func (m *Module) Schema() schema.Requirement {
 func (m *Module) Routes(r *boot.Router) {
 	g := r.Authed.Group("/inv")
 
-	// 实时库存、供需推演、流水、预留、批次与序列号
+	// 实时库存、流水、预留、批次与序列号
 	g.GET("/stocks", r.Perm(PermStockList), m.h.ListStocks)
-	g.GET("/supply-demand", r.Perm(PermStockList), m.h.ListSupplyDemand)
-	g.GET("/projection", r.Perm(PermProjectionList), m.h.GetProjection)
+	g.GET("/stocks/detail", r.Perm(PermStockList), m.h.GetStockDetail)
 	g.GET("/ledgers", r.Perm(PermLedgerList), m.h.ListLedgers)
 	g.GET("/reserves", r.Perm(PermReserveList), m.h.ListReserves)
 	g.GET("/batches", r.Perm(PermBatchList), m.h.ListBatches)
@@ -284,16 +255,6 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/count-diffs/:id", r.Perm(PermCountList), m.h.GetCountDiff)
 	g.POST("/count-diffs/:id/audit", r.Perm(PermCountAudit), m.h.AuditCountDiff)
 
-	// 库存预警
-	g.GET("/alert-rules", r.Perm(PermAlertList), m.h.ListAlertRules)
-	g.POST("/alert-rules", r.Perm(PermAlertEdit), m.h.CreateAlertRule)
-	g.PUT("/alert-rules/:id", r.Perm(PermAlertEdit), m.h.UpdateAlertRule)
-	g.DELETE("/alert-rules/:id", r.Perm(PermAlertEdit), m.h.DeleteAlertRule)
-	g.GET("/alerts", r.Perm(PermAlertList), m.h.ListAlerts)
-	g.POST("/alerts/scan", r.Perm(PermAlertScan), m.h.ScanAlerts)
-	g.POST("/alerts/:id/resolve", r.Perm(PermAlertResolve), m.h.ResolveAlert)
-
-	// 收发存汇总与库存月结关账
+	// 收发存汇总
 	g.GET("/summary", r.Perm(PermSummaryList), m.h.GetSummary)
-	g.POST("/period-close", r.Perm(PermPeriodClose), m.h.ClosePeriod)
 }

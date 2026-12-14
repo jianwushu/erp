@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTable } from '@/kernel/composables/useTable'
-import { ImpExpDialog, toRfc3339Date, useFieldPerm } from '@/erp-kit'
+import { DocAuditInfo, ImpExpDialog, toRfc3339Date, useFieldPerm } from '@/erp-kit'
 import {
   listItems,
   listWarehouses,
@@ -53,6 +53,7 @@ const drawerVisible = ref(false)
 const saving = ref(false)
 const isEdit = ref(false)
 const readonlyMode = ref(false)
+const currentDetail = ref<InvInitDoc | null>(null)
 
 const todayStr = () => new Date().toISOString().slice(0, 10)
 
@@ -91,6 +92,7 @@ function resetForm() {
 function openCreate() {
   isEdit.value = false
   readonlyMode.value = false
+  currentDetail.value = null
   resetForm()
   drawerVisible.value = true
 }
@@ -99,6 +101,7 @@ async function openDetail(row: InvInitDoc, readonly: boolean) {
   isEdit.value = true
   readonlyMode.value = readonly
   const detail = await getInitDoc(row.id)
+  currentDetail.value = detail
   const rawLines = detail.items || detail.lines || []
   Object.assign(form, {
     id: detail.id,
@@ -450,6 +453,8 @@ onMounted(async () => {
           </el-table-column>
         </el-table>
       </div>
+
+      <DocAuditInfo v-if="readonlyMode && currentDetail" :doc="currentDetail" />
 
       <template #footer>
         <el-button @click="drawerVisible = false">关闭</el-button>

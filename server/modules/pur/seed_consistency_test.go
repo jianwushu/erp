@@ -25,11 +25,10 @@ func TestSeedSQLConsistency(t *testing.T) {
 
 	requiredComponents := []string{
 		"pur/price-list/index",
+		"pur/price-change/index",
 		"pur/requisition/index",
-		"pur/rfq/index",
-		"pur/quote/index",
-		"pur/compare/index",
 		"pur/order/index",
+		"pur/order-change/index",
 		"pur/receipt/index",
 		"pur/return/index",
 	}
@@ -41,8 +40,8 @@ func TestSeedSQLConsistency(t *testing.T) {
 
 	requiredDicts := []string{
 		"pur_price_source",
-		"pur_rfq_status",
-		"pur_quote_status",
+		"pur_price_scope",
+		"pur_price_type",
 	}
 	for _, dict := range requiredDicts {
 		if !strings.Contains(content, "'"+dict+"'") {
@@ -59,8 +58,8 @@ func TestTenantSQLConsistency(t *testing.T) {
 	content := string(raw)
 
 	m := New(nil, nil, nil)
-	if len(m.Schema().Tables) != 20 {
-		t.Fatalf("expected 20 tables in Schema(), got %d", len(m.Schema().Tables))
+	if len(m.Schema().Tables) != 14 {
+		t.Fatalf("expected 14 tables in Schema(), got %d", len(m.Schema().Tables))
 	}
 	for _, tbl := range m.Schema().Tables {
 		if tbl.Tenant && !strings.Contains(content, "tenant_enable('"+tbl.Name+"')") {

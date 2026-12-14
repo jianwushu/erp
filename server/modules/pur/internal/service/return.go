@@ -12,6 +12,7 @@ import (
 	"base-admin/modules/pur/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -151,6 +152,7 @@ type ReturnView struct {
 
 type ReturnDetailResp struct {
 	ReturnView
+	auditmeta.Names
 	Items []ReturnItemView `json:"items"`
 }
 
@@ -261,6 +263,7 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailRes
 
 	resp := &ReturnDetailResp{
 		ReturnView: s.toReturnView(ctx, head),
+		Names:      auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:      make([]ReturnItemView, 0, len(items)),
 	}
 	for _, it := range items {
@@ -815,6 +818,8 @@ func (s *Service) PushReceiptToReturn(ctx context.Context, receiptID uuid.UUID, 
 	})
 }
 
+// AuditReturn 审核采购退料单：L4 仓库权限校验后交由 bill 引擎审核，
+// 出库过账（inv.Post(out)）与反写在 onReturnApprove 中同事务完成。
 func (s *Service) AuditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailResp, error) {
 	var head model.PurReturn
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
@@ -823,100 +828,19 @@ func (s *Service) AuditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailR
 	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
 		return nil, err
 	}
-	if !docstate.CanSubmit(head.DocStatus) {
-		return nil, httpx.BadRequestKey("pur.error.doc_not_auditable")
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
 	}
-	if s.bill != nil {
-		if err := s.bill.AssertPeriodOpen(ctx, billapi.PeriodDomainInv, head.BillDate); err != nil {
-			return nil, err
-		}
-	}
-	var items []model.PurReturnItem
-	if err := pgdb.DB(ctx).Where("return_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
-		return nil, err
-	}
-	if len(items) == 0 {
-		return nil, httpx.BadRequest("采购退料单明细不能为空")
-	}
-
-	now := time.Now()
-	uid := currentUserID(ctx)
-	nextSeq := head.PostSeq + 1
-
-	poIDs := make([]uuid.UUID, 0, len(items))
-	for _, it := range items {
-		if it.PoID != nil && *it.PoID != uuid.Nil {
-			poIDs = append(poIDs, *it.PoID)
-		}
-	}
-
-	if err := s.inTx(ctx, func(txCtx context.Context) error {
-		if err := s.validateOverReturn(txCtx, id, items); err != nil {
-			return err
-		}
-		if s.inv != nil {
-			postLines := make([]invapi.PostLine, 0, len(items))
-			for _, it := range items {
-				postLines = append(postLines, invapi.PostLine{
-					BillLineID:  it.ID,
-					Direction:   invapi.DirectionOut,
-					WarehouseID: it.WarehouseID,
-					LocationID:  it.LocationID,
-					ItemID:      it.ItemID,
-					BatchID:     invapi.ZeroUUID,
-					BatchNo:     it.BatchNo,
-					StockStatus: invapi.StockStatusNormal,
-					Qty:         it.BaseQty,
-					UnitCost:    it.InvUnitCost,
-					Amount:      it.InvAmount,
-					SerialNos:   it.SerialNos,
-					Remark:      it.Remark,
-				})
-			}
-			if _, err := s.inv.Post(txCtx, invapi.PostCmd{
-				BillType: billtype.PurReturn,
-				BillID:   head.ID,
-				BillNo:   head.BillNo,
-				BillDate: head.BillDate,
-				PostSeq:  nextSeq,
-				Lines:    postLines,
-			}); err != nil {
-				return err
-			}
-		}
-
-		if err := pgdb.DB(txCtx).Model(&model.PurReturn{}).Where("id = ?", id).Updates(map[string]any{
-			"doc_status":  docstate.Approved,
-			"post_seq":    nextSeq,
-			"approved_by": uid,
-			"approved_at": now,
-			"version":     gorm.Expr("version + 1"),
-		}).Error; err != nil {
-			return err
-		}
-
-		if s.bill != nil {
-			if err := s.bill.Execute(txCtx, billtype.PurReturn, id, docstate.Approved); err != nil {
-				return err
-			}
-			_, _ = s.bill.Emit(txCtx, billapi.TopicDocApproved, map[string]any{
-				"billType":          billtype.PurReturn,
-				"billId":            head.ID,
-				"billNo":            head.BillNo,
-				"supplierId":        head.SupplierID,
-				"isQualityIssue":    head.IsQualityIssue,
-				"baseAmount":        head.BaseAmount.StringFixed(2),
-				"baseAmountWithTax": head.BaseAmountWithTax.StringFixed(2),
-			})
-		}
-		return s.recalcOrderActuals(txCtx, poIDs)
+	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
+		BillType: billtype.PurReturn,
+		BillID:   id,
 	}); err != nil {
 		return nil, err
 	}
-
 	return s.GetReturn(ctx, id)
 }
 
+// UnauditReturn 反审核采购退料单：冲销出库并回退上游反写。
 func (s *Service) UnauditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailResp, error) {
 	var head model.PurReturn
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
@@ -925,17 +849,97 @@ func (s *Service) UnauditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetai
 	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
 		return nil, err
 	}
-	if !docstate.CanUnaudit(head.DocStatus) {
-		return nil, httpx.BadRequestKey("pur.error.doc_not_unauditable")
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法反审核", nil)
 	}
-	if s.bill != nil {
-		if err := s.bill.AssertPeriodOpen(ctx, billapi.PeriodDomainInv, head.BillDate); err != nil {
-			return nil, err
+	if _, err := s.bill.Unaudit(ctx, billapi.ActionReq{
+		BillType: billtype.PurReturn,
+		BillID:   id,
+	}); err != nil {
+		return nil, err
+	}
+	return s.GetReturn(ctx, id)
+}
+
+// onReturnApprove 采购退料审核生效的同事务业务效果：inv.Post(out) 过账并回算 PO 实际退料金额。
+func (s *Service) onReturnApprove(txCtx context.Context, id uuid.UUID) error {
+	db := pgdb.DB(txCtx)
+	var head model.PurReturn
+	if err := db.Where("id = ?", id).First(&head).Error; err != nil {
+		return err
+	}
+	var items []model.PurReturnItem
+	if err := db.Where("return_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return httpx.BadRequest("采购退料单明细不能为空")
+	}
+	if err := s.validateOverReturn(txCtx, id, items); err != nil {
+		return err
+	}
+	nextSeq := head.PostSeq + 1
+
+	if s.inv != nil {
+		postLines := make([]invapi.PostLine, 0, len(items))
+		for _, it := range items {
+			postLines = append(postLines, invapi.PostLine{
+				BillLineID:  it.ID,
+				Direction:   invapi.DirectionOut,
+				WarehouseID: it.WarehouseID,
+				LocationID:  it.LocationID,
+				ItemID:      it.ItemID,
+				BatchID:     invapi.ZeroUUID,
+				BatchNo:     it.BatchNo,
+				StockStatus: invapi.StockStatusNormal,
+				Qty:         it.BaseQty,
+				UnitCost:    it.InvUnitCost,
+				Amount:      it.InvAmount,
+				SerialNos:   it.SerialNos,
+				Remark:      it.Remark,
+			})
+		}
+		if _, err := s.inv.Post(txCtx, invapi.PostCmd{
+			BillType: billtype.PurReturn,
+			BillID:   head.ID,
+			BillNo:   head.BillNo,
+			BillDate: head.BillDate,
+			PostSeq:  nextSeq,
+			Lines:    postLines,
+		}); err != nil {
+			return err
+		}
+	}
+
+	// 过账序号（单据状态与审核人由 bill 引擎写入）
+	if err := db.Model(&model.PurReturn{}).Where("id = ?", id).
+		Update("post_seq", nextSeq).Error; err != nil {
+		return err
+	}
+
+	poIDs := make([]uuid.UUID, 0, len(items))
+	for _, it := range items {
+		if it.PoID != nil && *it.PoID != uuid.Nil {
+			poIDs = append(poIDs, *it.PoID)
+		}
+	}
+	return s.recalcOrderActuals(txCtx, poIDs)
+}
+
+// onReturnUnaudit 采购退料反审核的同事务业务效果：inv.Reverse 冲销并回算 PO 实际金额。
+func (s *Service) onReturnUnaudit(txCtx context.Context, id uuid.UUID) error {
+	var head model.PurReturn
+	if err := pgdb.DB(txCtx).Where("id = ?", id).First(&head).Error; err != nil {
+		return err
+	}
+	if s.inv != nil && head.PostSeq > 0 {
+		if _, err := s.inv.Reverse(txCtx, billtype.PurReturn, head.ID, head.PostSeq); err != nil {
+			return err
 		}
 	}
 	var items []model.PurReturnItem
-	if err := pgdb.DB(ctx).Where("return_id = ?", id).Find(&items).Error; err != nil {
-		return nil, err
+	if err := pgdb.DB(txCtx).Where("return_id = ?", id).Find(&items).Error; err != nil {
+		return err
 	}
 	poIDs := make([]uuid.UUID, 0, len(items))
 	for _, it := range items {
@@ -943,30 +947,5 @@ func (s *Service) UnauditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetai
 			poIDs = append(poIDs, *it.PoID)
 		}
 	}
-
-	if err := s.inTx(ctx, func(txCtx context.Context) error {
-		if s.inv != nil && head.PostSeq > 0 {
-			if _, err := s.inv.Reverse(txCtx, billtype.PurReturn, head.ID, head.PostSeq); err != nil {
-				return err
-			}
-		}
-		if err := pgdb.DB(txCtx).Model(&model.PurReturn{}).Where("id = ?", id).Updates(map[string]any{
-			"doc_status":  docstate.Draft,
-			"approved_by": nil,
-			"approved_at": nil,
-			"version":     gorm.Expr("version + 1"),
-		}).Error; err != nil {
-			return err
-		}
-		if s.bill != nil {
-			if err := s.bill.Execute(txCtx, billtype.PurReturn, id, docstate.Draft); err != nil {
-				return err
-			}
-		}
-		return s.recalcOrderActuals(txCtx, poIDs)
-	}); err != nil {
-		return nil, err
-	}
-
-	return s.GetReturn(ctx, id)
+	return s.recalcOrderActuals(txCtx, poIDs)
 }

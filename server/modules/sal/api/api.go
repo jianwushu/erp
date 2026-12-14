@@ -221,12 +221,8 @@ type DemandSourceDoc struct {
 	Lines       []DemandSourceLine `json:"lines"`
 }
 
-// Service sal 销售管理对外契约（供 plan/mfg/fin/mcp 等跨模块调用）。
+// Service sal 销售管理对外契约（供 mfg/mcp 等跨模块调用）。
 type Service interface {
-	Preview(ctx context.Context, req PreviewReq) (*PreviewResp, error)
 	LookupPrice(ctx context.Context, req PriceLookupReq) (*PriceLookupResp, error)
-	CheckCredit(ctx context.Context, customerID uuid.UUID, addAmountWithTax decimal.Decimal, excludeSOID *uuid.UUID) (*CreditCheckResp, error)
 	CustomerHistoryPrices(ctx context.Context, customerID, itemID uuid.UUID, limit int) ([]HistoryPriceItem, error)
-	ListDemandSources(ctx context.Context, sourceType string) ([]DemandSourceDoc, error)
-	GetDemandSource(ctx context.Context, sourceType string, sourceID uuid.UUID) (*DemandSourceDoc, error)
 }

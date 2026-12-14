@@ -1,12 +1,33 @@
 package handler
 
 import (
+	"strconv"
 	"strings"
 
 	"base-admin/modules/inv/internal/service"
 	"base-admin/pkg/appkit/httpx"
 	"github.com/gin-gonic/gin"
 )
+
+func (h *Handler) GetStockDetail(c *gin.Context) {
+	itemID, err := parseOptionalUUID(c.Query("itemId"), "itemId")
+	if err != nil || itemID == nil {
+		httpx.Fail(c, httpx.BadRequest("itemId 参数无效或缺失"))
+		return
+	}
+	whID, err := parseOptionalUUID(c.Query("warehouseId"), "warehouseId")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("ledgerLimit", "50"))
+	resp, err := h.svc.GetStockDetail(c.Request.Context(), *itemID, whID, limit)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, resp)
+}
 
 func (h *Handler) ListStocks(c *gin.Context) {
 	whID, err := parseOptionalUUID(c.Query("warehouseId"), "warehouseId")

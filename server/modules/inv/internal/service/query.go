@@ -80,6 +80,23 @@ type SerialTraceResp struct {
 	Traces []model.InvSerialTrace `json:"traces"`
 }
 
+// StockDetailResp 物料实时库存多维明细聚合响应（库存分布 + 生效中预留占用 + 近期出入库流水）。
+type StockDetailResp struct {
+	ItemID         uuid.UUID          `json:"itemId"`
+	ItemCode       string             `json:"itemCode,omitempty"`
+	ItemName       string             `json:"itemName,omitempty"`
+	Spec           string             `json:"spec,omitempty"`
+	UnitName       string             `json:"unitName,omitempty"`
+	WarehouseID    *uuid.UUID         `json:"warehouseId,omitempty"`
+	TotalOnHand    decimal.Decimal    `json:"totalOnHand"`
+	TotalReserved  decimal.Decimal    `json:"totalReserved"`
+	TotalAvailable decimal.Decimal    `json:"totalAvailable"`
+	TotalInTransit decimal.Decimal    `json:"totalInTransit"`
+	Stocks         []StockView        `json:"stocks"`
+	Reserves       []model.InvReserve `json:"reserves"`
+	Ledgers        []LedgerView       `json:"ledgers"`
+}
+
 // --- 查询过滤条件 ---
 
 type StockQuery struct {
@@ -150,6 +167,78 @@ func NormalizePage(page, pageSize int) (int, int) {
 }
 
 // --- Service 只读查询方法 ---
+
+// GetStockDetail 聚合查询指定物料（可选指定仓库）的分仓/分库位/分批次现存明细、生效中预留占用及近期出入库流水。
+func (s *Service) GetStockDetail(ctx context.Context, itemID uuid.UUID, warehouseID *uuid.UUID, ledgerLimit int) (*StockDetailResp, error) {
+	if itemID == uuid.Nil {
+		return nil, httpx.BadRequest("itemId 不能为空")
+	}
+	if ledgerLimit <= 0 || ledgerLimit > 200 {
+		ledgerLimit = 50
+	}
+	stocks, _, err := s.ListStocks(ctx, StockQuery{
+		ItemID:      &itemID,
+		WarehouseID: warehouseID,
+		OnlyNonZero: true,
+		Page:        1,
+		PageSize:    200,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	resDB := pgdb.DB(ctx).Model(&model.InvReserve{}).
+		Where("item_id = ? AND status IN ?", itemID, []string{"active", "partial"})
+	if warehouseID != nil && *warehouseID != uuid.Nil {
+		resDB = resDB.Where("warehouse_id = ?", *warehouseID)
+	}
+	if s.mdm != nil {
+		var scopeErr error
+		resDB, scopeErr = s.mdm.ApplyWarehouseScope(ctx, resDB, "warehouse_id")
+		if scopeErr != nil {
+			return nil, scopeErr
+		}
+	}
+	var reserves []model.InvReserve
+	if err := resDB.Order("created_at DESC").Limit(200).Find(&reserves).Error; err != nil {
+		return nil, err
+	}
+
+	ledgers, _, err := s.ListLedgers(ctx, LedgerQuery{
+		ItemID:      &itemID,
+		WarehouseID: warehouseID,
+		Page:        1,
+		PageSize:    ledgerLimit,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	resp := &StockDetailResp{
+		ItemID:      itemID,
+		WarehouseID: warehouseID,
+		Stocks:      stocks,
+		Reserves:    reserves,
+		Ledgers:     ledgers,
+	}
+	if s.mdm != nil {
+		if infoMap, err := s.mdm.GetItems(ctx, []uuid.UUID{itemID}); err == nil {
+			if info, ok := infoMap[itemID]; ok {
+				resp.ItemCode = info.ItemCode
+				resp.ItemName = info.ItemName
+				resp.Spec = info.Spec
+				resp.UnitName = info.BaseUnitName
+			}
+		}
+	}
+	for _, st := range stocks {
+		resp.TotalOnHand = resp.TotalOnHand.Add(st.OnHandQty)
+		resp.TotalReserved = resp.TotalReserved.Add(st.ReservedQty)
+		resp.TotalAvailable = resp.TotalAvailable.Add(st.AvailableQty)
+		resp.TotalInTransit = resp.TotalInTransit.Add(st.InTransitQty)
+	}
+	return resp, nil
+}
 
 func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, int64, error) {
 	page, pageSize := NormalizePage(q.Page, q.PageSize)
@@ -256,36 +345,6 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 		}
 	}
 
-	// 汇总流程中预计入/出供需量
-	type whItemKey struct {
-		whID   uuid.UUID
-		itemID uuid.UUID
-	}
-	expInMap := make(map[whItemKey]decimal.Decimal)
-	expOutMap := make(map[whItemKey]decimal.Decimal)
-	expOutUnresMap := make(map[whItemKey]decimal.Decimal)
-	if len(rows) > 0 {
-		if sdItems, err := s.ListSupplyDemand(ctx, invapi.SupplyDemandFilter{
-			WarehouseIDs: whIDs,
-			ItemIDs:      itemIDs,
-			IncludeDraft: q.IncludeDraft,
-		}); err == nil {
-			for _, sd := range sdItems {
-				k := whItemKey{whID: sd.WarehouseID, itemID: sd.ItemID}
-				if sd.Direction == invapi.DirectionIn {
-					expInMap[k] = expInMap[k].Add(sd.Qty)
-				} else if sd.Direction == invapi.DirectionOut {
-					expOutMap[k] = expOutMap[k].Add(sd.Qty)
-					unres := sd.UnreservedQty
-					if unres.IsZero() && sd.Qty.IsPositive() {
-						unres = sd.Qty
-					}
-					expOutUnresMap[k] = expOutUnresMap[k].Add(unres)
-				}
-			}
-		}
-	}
-
 	out := make([]StockView, 0, len(rows))
 	for _, r := range rows {
 		avail := decimal.Zero
@@ -294,10 +353,9 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 		}
 		wh := whMap[r.WarehouseID]
 		it := itemMap[r.ItemID]
-		wk := whItemKey{whID: r.WarehouseID, itemID: r.ItemID}
-		expIn := expInMap[wk]
-		expOut := expOutMap[wk]
-		projAvail := avail.Add(expIn).Sub(expOutUnresMap[wk])
+		expIn := decimal.Zero
+		expOut := decimal.Zero
+		projAvail := avail
 
 		ck := CostKey{ScopeID: ResolveCostScopeID(costScope, r.WarehouseID), ItemID: r.ItemID}
 		var avgCostPtr, amtPtr *decimal.Decimal

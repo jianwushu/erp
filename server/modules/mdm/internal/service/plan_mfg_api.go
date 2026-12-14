@@ -12,11 +12,11 @@ import (
 	"gorm.io/gorm"
 )
 
-// ListMrpWarehouses 查询启用且参与 MRP 运算的仓库列表。
-func (s *Service) ListMrpWarehouses(ctx context.Context) ([]mdmapi.WarehouseInfo, error) {
+// ListActiveWarehouses 查询所有启用状态的仓库列表（供生产预扣候选仓等使用）。
+func (s *Service) ListActiveWarehouses(ctx context.Context) ([]mdmapi.WarehouseInfo, error) {
 	var rows []model.Warehouse
 	if err := pgdb.DB(ctx).
-		Where("status = ? AND is_mrp_included = ?", "active", true).
+		Where("status = ?", "active").
 		Order("wh_code ASC, created_at ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
@@ -124,43 +124,4 @@ func (s *Service) ListBomSubstitutes(ctx context.Context, bomItemIDs []uuid.UUID
 		})
 	}
 	return out, nil
-}
-
-// ListActiveBomEdges 返回租户内全部已审核 BOM 的父子物料关系边（供 MRP 计算低层码 LLC）。
-func (s *Service) ListActiveBomEdges(ctx context.Context) ([]mdmapi.BomEdge, error) {
-	var boms []model.Bom
-	if err := pgdb.DB(ctx).
-		Where("doc_status = ?", docstate.Approved).
-		Order("is_default DESC, updated_at DESC").
-		Find(&boms).Error; err != nil {
-		return nil, err
-	}
-	if len(boms) == 0 {
-		return nil, nil
-	}
-	// 每个父物料取主/默认 BOM 的边集合（避免多版本噪音），同时兼顾明确存在的 BOM 边
-	bomParent := make(map[uuid.UUID]uuid.UUID, len(boms))
-	bomIDs := make([]uuid.UUID, 0, len(boms))
-	seenParent := make(map[uuid.UUID]bool, len(boms))
-	for _, b := range boms {
-		if seenParent[b.ParentItemID] {
-			continue
-		}
-		seenParent[b.ParentItemID] = true
-		bomParent[b.ID] = b.ParentItemID
-		bomIDs = append(bomIDs, b.ID)
-	}
-	var items []model.BomItem
-	if err := pgdb.DB(ctx).Where("bom_id IN ?", bomIDs).Find(&items).Error; err != nil {
-		return nil, err
-	}
-	edges := make([]mdmapi.BomEdge, 0, len(items))
-	for _, it := range items {
-		edges = append(edges, mdmapi.BomEdge{
-			BomID:        it.BomID,
-			ParentItemID: bomParent[it.BomID],
-			ChildItemID:  it.ChildItemID,
-		})
-	}
-	return edges, nil
 }

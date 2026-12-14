@@ -96,6 +96,16 @@ export function formatQty(v?: string | number | null): string {
 
 // ==================== 核心类型定义 ====================
 
+export interface SalAuditFields {
+  deptName?: string | null
+  createdByName?: string | null
+  createdAt?: string | null
+  updatedByName?: string | null
+  updatedAt?: string | null
+  approvedByName?: string | null
+  approvedAt?: string | null
+}
+
 export interface PageResult<T> {
   list: T[]
   total: number
@@ -121,7 +131,7 @@ export interface SalPriceListItem {
   remark?: string
 }
 
-export interface SalPriceList {
+export interface SalPriceList extends SalAuditFields {
   id: string
   billNo: string
   name: string
@@ -135,7 +145,6 @@ export interface SalPriceList {
   effectiveTo?: string | null
   docStatus: string
   remark: string
-  createdAt?: string
   items?: SalPriceListItem[]
 }
 
@@ -259,7 +268,7 @@ export interface SalQuotationItem {
   remark?: string
 }
 
-export interface SalQuotation {
+export interface SalQuotation extends SalAuditFields {
   id: string
   billNo: string
   billDate: string
@@ -312,10 +321,11 @@ export interface SalOrderItem {
   belowFloor?: boolean
   expectedDate?: string | null
   warehouseId?: string | null
+  closed?: boolean
   remark?: string
 }
 
-export interface SalOrder {
+export interface SalOrder extends SalAuditFields {
   id: string
   billNo: string
   billDate: string
@@ -385,7 +395,7 @@ export interface SalOutboundItem {
   remark?: string
 }
 
-export interface SalOutbound {
+export interface SalOutbound extends SalAuditFields {
   id: string
   billNo: string
   billDate: string
@@ -452,7 +462,7 @@ export interface SalReturnItem {
   remark?: string
 }
 
-export interface SalReturn {
+export interface SalReturn extends SalAuditFields {
   id: string
   billNo: string
   billDate: string
@@ -567,35 +577,11 @@ const post = <T>(url: string, data?: Record<string, any>) => request<T>({ url, m
 const put = <T>(url: string, data?: Record<string, any>) => request<T>({ url, method: 'PUT', data })
 const del = <T = void>(url: string) => request<T>({ url, method: 'DELETE' })
 
-// 预览 / 取价 / 历史价 / 信用
-export const previewSalesTask = (data: Record<string, any>) => post<SalPreviewResp>('/sal/preview', data)
+// 取价 / 历史价
 export const lookupSalesPrice = (data: { customerId: string; itemId: string; qty?: string; billDate?: string }) =>
   post<SalPriceLookupResp>('/sal/price-lookup', data)
 export const getHistoryPrices = (params: { customerId: string; itemId: string; limit?: number }) =>
   get<SalHistoryPriceItem[]>('/sal/history-prices', params)
-export const checkCustomerCredit = (params: { customerId: string; addAmount?: string; excludeSoId?: string }) =>
-  get<SalCreditCheck>('/sal/credit-check', params)
-
-// 商机
-export const listOpportunities = (params?: Record<string, any>) => get<PageResult<SalOpportunity>>('/sal/opportunities', params)
-export const getOpportunity = (id: string) => get<SalOpportunity>(`/sal/opportunities/${id}`)
-export const createOpportunity = (data: Record<string, any>) => post<SalOpportunity>('/sal/opportunities', data)
-export const updateOpportunity = (id: string, data: Record<string, any>) => put<SalOpportunity>(`/sal/opportunities/${id}`, data)
-export const deleteOpportunity = (id: string) => del(`/sal/opportunities/${id}`)
-export const advanceOpportunityStage = (id: string, data: { stage: string; winProb?: string; lossReason?: string }) =>
-  post<SalOpportunity>(`/sal/opportunities/${id}/stage`, data)
-export const pushOpportunityToQuotation = (id: string) => post<SalQuotation>(`/sal/opportunities/${id}/push-quotation`)
-export const pushOpportunityToOrder = (id: string) => post<SalOrder>(`/sal/opportunities/${id}/push-order`)
-
-// 销售计划
-export const listForecasts = (params?: Record<string, any>) => get<PageResult<SalForecast>>('/sal/forecasts', params)
-export const getForecast = (id: string) => get<SalForecast>(`/sal/forecasts/${id}`)
-export const createForecast = (data: Record<string, any>) => post<SalForecast>('/sal/forecasts', data)
-export const updateForecast = (id: string, data: Record<string, any>) => put<SalForecast>(`/sal/forecasts/${id}`, data)
-export const deleteForecast = (id: string) => del(`/sal/forecasts/${id}`)
-export const auditForecast = (id: string) => post<SalForecast>(`/sal/forecasts/${id}/audit`)
-export const unauditForecast = (id: string) => post<SalForecast>(`/sal/forecasts/${id}/unaudit`)
-export const closeForecast = (id: string, reason = '') => post<SalForecast>(`/sal/forecasts/${id}/close`, { reason })
 
 // 销售价目表
 export const listPriceLists = (params?: Record<string, any>) => get<PageResult<SalPriceList>>('/sal/price-lists', params)
@@ -783,50 +769,70 @@ export interface CustomerIncidentRecord {
   resolutionNote?: string
 }
 
-export const getCustomerPriceHistory = (
-  customerId: string,
-  params?: { itemId?: string; from?: string; to?: string },
-) => get<CustomerPriceHistoryResp>(`/sal/customers/${customerId}/price-history`, params)
+// ==================== 销售订单变更单 ====================
 
-export const getCustomerScore = (customerId: string) =>
-  get<CustomerScoreResp>(`/sal/customers/${customerId}/score`)
+export interface SalOrderChangeItem {
+  id?: string
+  lineNo?: number
+  changeType: 'modify' | 'add' | string
+  orderItemId?: string | null
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitId: string
+  unitName?: string
+  oldQty?: string | number
+  newQty: string | number
+  executedQty?: string | number
+  oldPrice?: string | number | null
+  newPrice?: string | number | null
+  oldPriceWithTax?: string | number | null
+  newPriceWithTax?: string | number | null
+  oldTaxRate?: string | number
+  newTaxRate?: string | number
+  oldExpectedDate?: string | null
+  newExpectedDate?: string | null
+  oldClosed?: boolean
+  newClosed?: boolean
+  remark?: string
+}
 
-export const recalcCustomerScore = (customerId: string, periodMonth?: string) =>
-  post<CustomerScoreSnapshot>(
-    `/sal/customers/${customerId}/score/recalc${periodMonth ? `?periodMonth=${encodeURIComponent(periodMonth)}` : ''}`,
-  )
+export interface SalOrderChange extends SalAuditFields {
+  id: string
+  billNo: string
+  billDate: string
+  orderId: string
+  orderBillNo: string
+  customerId: string
+  customerName?: string
+  changeSeq: number
+  changeReason: string
+  docStatus: string
+  oldTotalQty: string | number
+  newTotalQty: string | number
+  oldAmountWithTax?: string | number | null
+  newAmountWithTax?: string | number | null
+  remark?: string
+  items?: SalOrderChangeItem[]
+}
 
-export const getCustomer360 = (customerId: string) =>
-  get<Customer360Summary>(`/sal/customers/${customerId}/360`)
-
-export const listCustomerEvals = (params?: {
-  customerId?: string
-  evalMode?: string
+export const listOrderChanges = (params?: {
+  orderId?: string
+  orderBillNo?: string
   docStatus?: string
   page?: number
   pageSize?: number
-}) => get<PageResult<CustomerEvalRecord>>('/sal/customer-evals', params)
+}) => get<PageResult<SalOrderChange>>('/sal/order-changes', params)
 
-export const createCustomerEval = (data: Record<string, any>) =>
-  post<CustomerEvalRecord>('/sal/customer-evals', data)
+export const getOrderChange = (id: string) =>
+  get<SalOrderChange>(`/sal/order-changes/${id}`)
 
-export const auditCustomerEval = (id: string) =>
-  post<CustomerEvalRecord>(`/sal/customer-evals/${id}/audit`)
+export const createOrderChange = (data: Record<string, any>) =>
+  post<SalOrderChange>('/sal/order-changes', data)
 
-export const deleteCustomerEval = (id: string) => del<void>(`/sal/customer-evals/${id}`)
+export const deleteOrderChange = (id: string) =>
+  del<void>(`/sal/order-changes/${id}`)
 
-export const listCustomerIncidents = (params?: {
-  customerId?: string
-  incidentType?: string
-  status?: string
-  page?: number
-  pageSize?: number
-}) => get<PageResult<CustomerIncidentRecord>>('/sal/customer-incidents', params)
-
-export const createCustomerIncident = (data: Record<string, any>) =>
-  post<CustomerIncidentRecord>('/sal/customer-incidents', data)
-
-export const updateCustomerIncident = (id: string, data: Record<string, any>) =>
-  put<CustomerIncidentRecord>(`/sal/customer-incidents/${id}`, data)
-
-export const deleteCustomerIncident = (id: string) => del<void>(`/sal/customer-incidents/${id}`)
+export const auditOrderChange = (id: string) =>
+  post<SalOrderChange>(`/sal/order-changes/${id}/audit`)

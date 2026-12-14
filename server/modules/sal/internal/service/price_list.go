@@ -11,6 +11,7 @@ import (
 	"base-admin/modules/sal/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -95,6 +96,8 @@ type PriceListDTO struct {
 	ApprovedBy    *uuid.UUID         `json:"approvedBy,omitempty"`
 	ApprovedAt    *time.Time         `json:"approvedAt,omitempty"`
 	CreatedAt     time.Time          `json:"createdAt"`
+	UpdatedAt     time.Time          `json:"updatedAt"`
+	auditmeta.Names
 	Items         []PriceListItemDTO `json:"items,omitempty"`
 }
 
@@ -141,6 +144,8 @@ func (s *Service) GetPriceList(ctx context.Context, id uuid.UUID) (*PriceListDTO
 		return nil, err
 	}
 	dto := s.toPriceListDTO(ctx, &row, true)
+	dto.UpdatedAt = row.UpdatedAt
+	dto.Names = auditmeta.ResolveNames(ctx, nil, row.CreatedBy, row.UpdatedBy, row.ApprovedBy)
 	mask.Apply(ctx, &dto)
 	return &dto, nil
 }

@@ -11,6 +11,7 @@ import (
 	"base-admin/modules/inv/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -51,6 +52,7 @@ type SaveOtherInReq struct {
 
 type OtherInDetailResp struct {
 	model.InvOtherIn
+	auditmeta.Names
 	WhName string                 `json:"whName,omitempty"`
 	Items  []model.InvOtherInItem `json:"items"`
 }
@@ -80,6 +82,7 @@ type SaveOtherOutReq struct {
 
 type OtherOutDetailResp struct {
 	model.InvOtherOut
+	auditmeta.Names
 	WhName string                  `json:"whName,omitempty"`
 	Items  []model.InvOtherOutItem `json:"items"`
 }
@@ -140,7 +143,11 @@ func (s *Service) GetOtherIn(ctx context.Context, id uuid.UUID) (*OtherInDetailR
 	if err := pgdb.DB(ctx).Where("other_in_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
 		return nil, httpx.Internal("查询其他入库明细失败", err)
 	}
-	resp := &OtherInDetailResp{InvOtherIn: doc, Items: items}
+	resp := &OtherInDetailResp{
+		InvOtherIn: doc,
+		Names:      auditmeta.ResolveNames(ctx, doc.DeptID, doc.CreatedBy, doc.UpdatedBy, doc.ApprovedBy),
+		Items:      items,
+	}
 	if s.mdm != nil {
 		if wh, err := s.mdm.GetWarehouse(ctx, doc.WarehouseID); err == nil && wh != nil {
 			resp.WhName = wh.WhName
@@ -503,7 +510,11 @@ func (s *Service) GetOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutDetai
 	if err := pgdb.DB(ctx).Where("other_out_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
 		return nil, httpx.Internal("查询其他出库明细失败", err)
 	}
-	resp := &OtherOutDetailResp{InvOtherOut: doc, Items: items}
+	resp := &OtherOutDetailResp{
+		InvOtherOut: doc,
+		Names:       auditmeta.ResolveNames(ctx, doc.DeptID, doc.CreatedBy, doc.UpdatedBy, doc.ApprovedBy),
+		Items:       items,
+	}
 	if s.mdm != nil {
 		if wh, err := s.mdm.GetWarehouse(ctx, doc.WarehouseID); err == nil && wh != nil {
 			resp.WhName = wh.WhName

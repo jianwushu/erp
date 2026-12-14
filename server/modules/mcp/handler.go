@@ -15,6 +15,21 @@ type handler struct {
 
 func newHandler(svc *Service) *handler { return &handler{svc: svc} }
 
+// handleMCPMethodNotAllowed 处理 GET /mcp：本服务不提供独立 SSE 推送流，
+// 按 MCP Streamable HTTP 规范返回 405（而非 Gin 默认的 404）。
+func (h *handler) handleMCPMethodNotAllowed(c *gin.Context) {
+	c.Header("Allow", "POST, DELETE")
+	c.JSON(http.StatusMethodNotAllowed, rpcResponse{
+		JSONRPC: "2.0",
+		Error:   &rpcError{Code: -32600, Message: "Method not allowed: use POST /mcp"},
+	})
+}
+
+// handleMCPDelete 处理 DELETE /mcp：无状态实现，直接确认会话终止。
+func (h *handler) handleMCPDelete(c *gin.Context) {
+	c.Status(http.StatusNoContent)
+}
+
 // handleMCP 处理外部 Agent 的 Streamable HTTP MCP 请求（POST /mcp）。
 func (h *handler) handleMCP(c *gin.Context) {
 	rawAuth := c.GetHeader("Authorization")

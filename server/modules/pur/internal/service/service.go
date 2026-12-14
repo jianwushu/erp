@@ -14,6 +14,7 @@ import (
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/pricing"
 	"github.com/google/uuid"
@@ -29,27 +30,30 @@ var (
 
 // Service pur 采购管理核心服务（实现 purapi.Service）。
 type Service struct {
-	mdm                mdmapi.Service
-	bill               billapi.Service
-	inv                invapi.Service
-	tx                 *pgdb.TxManager
-	overrideLowestPerm string
+	mdm  mdmapi.Service
+	bill billapi.Service
+	inv  invapi.Service
+	tx   *pgdb.TxManager
 }
 
 var _ purapi.Service = (*Service)(nil)
 
 // New 创建 pur 核心服务实例。
-func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service, overrideLowestPerm string) *Service {
+func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service) *Service {
 	return &Service{
-		mdm:                mdmSvc,
-		bill:               billSvc,
-		inv:                invSvc,
-		overrideLowestPerm: overrideLowestPerm,
+		mdm:  mdmSvc,
+		bill: billSvc,
+		inv:  invSvc,
 	}
 }
 
 // MDM 返回 mdm 只读服务供同模块 impexp Provider 使用。
 func (s *Service) MDM() mdmapi.Service { return s.mdm }
+
+// ListOrgOptions 返回当前租户启用中的部门与人员列表（供需求部门/需求人/采购员选择）。
+func (s *Service) ListOrgOptions(ctx context.Context) (auditmeta.OrgOptions, error) {
+	return auditmeta.ListOrgOptions(ctx)
+}
 
 // BindKernel 绑定内核事务管理器并向 bill/inv 中台注册提供者。
 func (s *Service) BindKernel(k *boot.Kernel) {
@@ -57,14 +61,17 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 		s.tx = k.Tx
 	}
 	if s.bill != nil {
+		s.bill.RegisterSource(billtype.PurPriceList, &purTraceOnlyProvider{bt: billtype.PurPriceList})
+		s.bill.RegisterSource(billtype.PurPriceChange, &purTraceOnlyProvider{bt: billtype.PurPriceChange})
 		s.bill.RegisterSource(billtype.PurRequisition, &prSourceProvider{})
 		s.bill.RegisterSource(billtype.PurOrder, &poSourceProvider{})
+		s.bill.RegisterSource(billtype.PurOrderChange, &purTraceOnlyProvider{bt: billtype.PurOrderChange})
 		s.bill.RegisterSource(billtype.PurReceipt, &receiptSourceProvider{})
+		s.bill.RegisterSource(billtype.PurReturn, &purTraceOnlyProvider{bt: billtype.PurReturn})
 		s.bill.RegisterReconcileChecker("pur", s)
 		s.bill.RegisterDashboardProvider("pur", s.DashboardMetrics)
-	}
-	if s.inv != nil {
-		s.inv.RegisterSupplyDemand(&poSupplyDemandProvider{})
+		// 注册单据生命周期规格：提交/审核/反审核统一由 bill 引擎驱动（含审批流同步回调）
+		s.registerBillTypes()
 	}
 }
 

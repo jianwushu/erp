@@ -4,9 +4,8 @@ import "base-admin/pkg/appkit/authz"
 
 var (
 	// 核心查询
-	PermStockList      = authz.Perm{Code: "inv:stock:list", Name: "实时库存查询"}
-	PermProjectionList = authz.Perm{Code: "inv:projection:list", Name: "库存供需推演"}
-	PermLedgerList     = authz.Perm{Code: "inv:ledger:list", Name: "库存流水查询"}
+	PermStockList   = authz.Perm{Code: "inv:stock:list", Name: "实时库存查询"}
+	PermLedgerList  = authz.Perm{Code: "inv:ledger:list", Name: "库存流水查询"}
 	PermReserveList    = authz.Perm{Code: "inv:reserve:list", Name: "库存预留查询"}
 	PermBatchList      = authz.Perm{Code: "inv:batch:list", Name: "批次档案查询"}
 	PermSerialList     = authz.Perm{Code: "inv:serial:list", Name: "序列号查询"}
@@ -53,21 +52,13 @@ var (
 	PermCountFreeze = authz.Perm{Code: "inv:count:freeze", Name: "启动盘点与冻结"}
 	PermCountAudit  = authz.Perm{Code: "inv:count:audit", Name: "盘盈盘亏审核"}
 
-	// 库存预警
-	PermAlertList    = authz.Perm{Code: "inv:alert:list", Name: "库存预警查询"}
-	PermAlertEdit    = authz.Perm{Code: "inv:alert:edit", Name: "预警规则配置"}
-	PermAlertScan    = authz.Perm{Code: "inv:alert:scan", Name: "触发预警巡检"}
-	PermAlertResolve = authz.Perm{Code: "inv:alert:resolve", Name: "解除库存预警"}
-
-	// 收发存与月结
+	// 收发存汇总
 	PermSummaryList = authz.Perm{Code: "inv:summary:list", Name: "收发存汇总查询"}
-	PermPeriodClose = authz.Perm{Code: "inv:period:close", Name: "库存月结关账"}
 )
 
 func (m *Module) Perms() []authz.Perm {
 	return []authz.Perm{
 		PermStockList,
-		PermProjectionList,
 		PermLedgerList,
 		PermReserveList,
 		PermBatchList,
@@ -110,12 +101,6 @@ func (m *Module) Perms() []authz.Perm {
 		PermCountFreeze,
 		PermCountAudit,
 
-		PermAlertList,
-		PermAlertEdit,
-		PermAlertScan,
-		PermAlertResolve,
-
 		PermSummaryList,
-		PermPeriodClose,
 	}
 }

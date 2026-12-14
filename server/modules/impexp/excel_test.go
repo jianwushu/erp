@@ -256,6 +256,35 @@ func (p *stubProvider) Export(ctx context.Context, query map[string]any, w api.R
 	return nil
 }
 
+type stubExportColsProvider struct {
+	stubProvider
+	exportCols []api.ColumnDef
+}
+
+func (p *stubExportColsProvider) ExportColumns() []api.ColumnDef {
+	return p.exportCols
+}
+
+func TestExportColumnsOf(t *testing.T) {
+	p1 := &stubProvider{key: "p1"}
+	if got := exportColumnsOf(p1); got != nil {
+		t.Fatalf("expected nil fallback to TemplateColumns, got %+v", got)
+	}
+
+	cols := []api.ColumnDef{
+		{Key: "billNo", Title: "编号"},
+		{Key: "price", Title: "单价", MaskPerm: "erp:field:pur_price"},
+	}
+	p2 := &stubExportColsProvider{
+		stubProvider: stubProvider{key: "p2"},
+		exportCols:   cols,
+	}
+	got := exportColumnsOf(p2)
+	if len(got) != 2 || got[0].Key != "billNo" || got[1].MaskPerm != "erp:field:pur_price" {
+		t.Fatalf("expected custom ExportColumns, got %+v", got)
+	}
+}
+
 func TestListProviders_PermFilter(t *testing.T) {
 	mod := New()
 	mod.RegisterProvider(&stubProvider{

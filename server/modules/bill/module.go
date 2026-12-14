@@ -10,7 +10,6 @@ import (
 	"base-admin/modules/bill/locales"
 	msgapi "base-admin/modules/message/api"
 	"base-admin/pkg/appkit/boot"
-	"base-admin/pkg/appkit/ext"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/schema"
 )
@@ -75,17 +74,6 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	// 新建租户时自动初始化单据中台预置 BOTP 转换规则
 	k.Ext.TenantInitHook.Add(m.Name(), m.svc.InitTenant)
 
-	// 向 scheduler 注册 Outbox 补偿扫描任务（每分钟扫描待重试事件）
-	k.Ext.JobRegistry.Add(m.Name(), ext.Job{
-		Key:         "bill.outbox.dispatch",
-		Name:        "单据中台可靠事件补偿投递",
-		DefaultCron: "*/1 * * * *",
-		Run: func(ctx context.Context) error {
-			m.svc.DispatchAllTenants(ctx)
-			return nil
-		},
-	})
-
 	// WP-20 注册 erp.bill.trace 只读 Tool 与 erp://dicts/all Resource
 	m.registerMCPTools(k)
 	return nil
@@ -127,33 +115,13 @@ func (m *Module) Schema() schema.Requirement {
 				Tenant:  true,
 			},
 			{
-				Name:    "bill_biz_flow",
-				Columns: []string{"id", "bill_type", "trigger_event", "name", "actions", "enabled", "version"},
-				Tenant:  true,
-			},
-			{
 				Name:    "bill_param",
 				Columns: []string{"id", "param_key", "module", "name", "value_type", "param_value", "options", "version"},
 				Tenant:  true,
 			},
 			{
-				Name:    "bill_period",
-				Columns: []string{"id", "year", "month", "inv_status", "fin_status", "inv_closed_at", "fin_closed_at", "version"},
-				Tenant:  true,
-			},
-			{
 				Name:    "bill_doc_log",
 				Columns: []string{"id", "bill_type", "bill_id", "bill_no", "action", "from_status", "to_status", "source_channel", "operator_id", "comment"},
-				Tenant:  true,
-			},
-			{
-				Name:    "bill_outbox",
-				Columns: []string{"id", "topic", "payload", "status", "retry_count", "next_retry_at", "last_error"},
-				Tenant:  true,
-			},
-			{
-				Name:    "bill_outbox_consumed",
-				Columns: []string{"id", "event_id", "consumer", "consumed_at"},
 				Tenant:  true,
 			},
 			{
@@ -183,22 +151,10 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/convert-rules", r.Perm(PermConvertRuleList), m.h.ListConvertRules)
 	g.PUT("/convert-rules", r.Perm(PermConvertRuleEdit), r.OperLog("单据转换规则", httpx.OpUpdate), m.h.UpsertConvertRule)
 
-	g.GET("/biz-flows", r.Perm(PermBizFlowList), m.h.ListBizFlows)
-	g.PUT("/biz-flows", r.Perm(PermBizFlowEdit), r.OperLog("业务流程编排", httpx.OpUpdate), m.h.UpsertBizFlow)
-	g.POST("/biz-flows/apply-template", r.Perm(PermBizFlowEdit), r.OperLog("业务流程编排", httpx.OpUpdate), m.h.ApplyBizFlowTemplate)
-
 	g.GET("/params", r.Perm(PermParamList), m.h.ListParams)
 	g.PUT("/params/:key", r.Perm(PermParamEdit), r.OperLog("业务参数", httpx.OpUpdate), m.h.UpsertParam)
 
-	g.GET("/periods", r.Perm(PermPeriodList), m.h.ListPeriods)
-	g.POST("/periods/init", r.Perm(PermPeriodAdd), r.OperLog("会计期间", httpx.OpCreate), m.h.InitYearPeriods)
-	g.POST("/periods/:id/close", r.Perm(PermPeriodClose), r.OperLog("会计期间关账", httpx.OpUpdate), m.h.ClosePeriod)
-	g.POST("/periods/:id/reopen", r.Perm(PermPeriodReopen), r.OperLog("会计期间反关账", httpx.OpUpdate), m.h.ReopenPeriod)
-
 	g.GET("/doc-logs", r.Perm(PermDocLogList), m.h.ListDocLogs)
-
-	g.GET("/outbox", r.Perm(PermOutboxList), m.h.ListOutbox)
-	g.POST("/outbox/:id/retry", r.Perm(PermOutboxRetry), r.OperLog("可靠事件重试", httpx.OpOther), m.h.RetryOutbox)
 
 	// WP-21 供应链驾驶舱与每日对账
 	g.GET("/dashboard", r.Perm(PermDashboardView), m.h.GetDashboard)

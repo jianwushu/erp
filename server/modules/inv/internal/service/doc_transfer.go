@@ -11,6 +11,7 @@ import (
 	"base-admin/modules/inv/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -48,6 +49,7 @@ type SaveTransferReq struct {
 
 type TransferDetailResp struct {
 	model.InvTransfer
+	auditmeta.Names
 	FromWhName string                  `json:"fromWhName,omitempty"`
 	ToWhName   string                  `json:"toWhName,omitempty"`
 	Items      []model.InvTransferItem `json:"items"`
@@ -120,7 +122,11 @@ func (s *Service) GetTransfer(ctx context.Context, id uuid.UUID) (*TransferDetai
 	if err := pgdb.DB(ctx).Where("transfer_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
 		return nil, httpx.Internal("查询调拨明细失败", err)
 	}
-	resp := &TransferDetailResp{InvTransfer: doc, Items: items}
+	resp := &TransferDetailResp{
+		InvTransfer: doc,
+		Names:       auditmeta.ResolveNames(ctx, nil, doc.CreatedBy, doc.UpdatedBy, doc.ApprovedBy),
+		Items:       items,
+	}
 	if s.mdm != nil {
 		if whMap, err := s.mdm.GetWarehouses(ctx, []uuid.UUID{doc.FromWhID, doc.ToWhID}); err == nil {
 			resp.FromWhName = whMap[doc.FromWhID].WhName

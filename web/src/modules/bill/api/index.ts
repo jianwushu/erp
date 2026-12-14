@@ -46,17 +46,6 @@ export interface BizAction {
   params?: Record<string, any>
 }
 
-export interface BillBizFlow {
-  id?: string
-  billType: string
-  triggerEvent: string
-  name: string
-  actions: BizAction[]
-  enabled: boolean
-  remark: string
-  version: number
-}
-
 export interface BillParam {
   id?: string
   paramKey: string
@@ -67,29 +56,6 @@ export interface BillParam {
   options?: string[]
   remark: string
   version: number
-}
-
-export interface BillPeriod {
-  id: string
-  year: number
-  month: number
-  invStatus: 'open' | 'closed'
-  finStatus: 'open' | 'closed'
-  invClosedAt?: string
-  finClosedAt?: string
-  remark: string
-  version: number
-}
-
-export interface BillOutbox {
-  id: string
-  topic: string
-  payload: Record<string, any>
-  status: 'pending' | 'sent' | 'dead'
-  retryCount: number
-  nextRetryAt: string
-  lastError: string
-  createdAt: string
 }
 
 export interface BillDocLog {
@@ -123,6 +89,9 @@ export interface TraceEdge {
   to: string
   qty: string
   ruleCode: string
+  countQty?: boolean
+  lineCount?: number
+  tgtStatus?: string
 }
 
 export interface TraceGraph {
@@ -154,19 +123,6 @@ export const listConvertRules = (params?: { srcType?: string; tgtType?: string }
 export const upsertConvertRule = (data: Partial<BillConvertRule>) =>
   request<BillConvertRule>({ url: '/bill/convert-rules', method: 'PUT', data })
 
-export const listBizFlows = (billType?: string) =>
-  request<BillBizFlow[]>({
-    url: '/bill/biz-flows',
-    method: 'GET',
-    params: billType ? { billType } : undefined,
-  })
-
-export const upsertBizFlow = (data: Partial<BillBizFlow>) =>
-  request<BillBizFlow>({ url: '/bill/biz-flows', method: 'PUT', data })
-
-export const applyBizFlowTemplate = (template: 'trade' | 'lean_mfg') =>
-  request<BillBizFlow[]>({ url: '/bill/biz-flows/apply-template', method: 'POST', data: { template } })
-
 export const listParams = (module?: string) =>
   request<BillParam[]>({
     url: '/bill/params',
@@ -177,38 +133,12 @@ export const listParams = (module?: string) =>
 export const upsertParam = (key: string, data: { paramValue: string; remark?: string }) =>
   request<BillParam>({ url: `/bill/params/${encodeURIComponent(key)}`, method: 'PUT', data })
 
-export const listPeriods = (year?: number) =>
-  request<BillPeriod[]>({
-    url: '/bill/periods',
-    method: 'GET',
-    params: year ? { year } : undefined,
-  })
-
-export const initYearPeriods = (year: number) =>
-  request<BillPeriod[]>({ url: '/bill/periods/init', method: 'POST', data: { year } })
-
-export const closePeriod = (id: string, domain: 'inv' | 'fin', remark = '') =>
-  request<BillPeriod>({ url: `/bill/periods/${id}/close`, method: 'POST', data: { domain, remark } })
-
-export const reopenPeriod = (id: string, domain: 'inv' | 'fin', remark = '') =>
-  request<BillPeriod>({ url: `/bill/periods/${id}/reopen`, method: 'POST', data: { domain, remark } })
-
 export const listDocLogs = (params: {
   billType?: string
   billId?: string
   page?: number
   pageSize?: number
 }) => request<PageResult<BillDocLog>>({ url: '/bill/doc-logs', method: 'GET', params })
-
-export const listOutbox = (params: {
-  status?: string
-  topic?: string
-  page?: number
-  pageSize?: number
-}) => request<PageResult<BillOutbox>>({ url: '/bill/outbox', method: 'GET', params })
-
-export const retryOutbox = (id: string) =>
-  request<BillOutbox>({ url: `/bill/outbox/${id}/retry`, method: 'POST' })
 
 // WP-21 供应链驾驶舱与每日对账
 export interface ReconcileDiff {

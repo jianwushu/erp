@@ -370,27 +370,6 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		canSeeCost = sc.HasPerm("erp:field:inv_cost")
 	}
 
-	var activeAlertCount int64
-	_ = db.Model(&model.InvAlertLog{}).Where("status = ?", "active").Count(&activeAlertCount).Error
-
-	type alertTypeCount struct {
-		AlertType string `gorm:"column:alert_type" json:"alertType"`
-		Count     int64  `gorm:"column:cnt" json:"count"`
-	}
-	var byType []alertTypeCount
-	_ = db.Model(&model.InvAlertLog{}).
-		Select("alert_type, COUNT(*) AS cnt").
-		Where("status = ?", "active").
-		Group("alert_type").
-		Scan(&byType).Error
-
-	var topAlerts []model.InvAlertLog
-	_ = db.Model(&model.InvAlertLog{}).
-		Where("status = ?", "active").
-		Order("first_raised_at DESC").
-		Limit(5).
-		Find(&topAlerts).Error
-
 	var pendingCount int64
 	for _, tbl := range []string{"inv_init", "inv_other_in", "inv_other_out", "inv_transfer", "inv_count_diff"} {
 		var c int64
@@ -399,13 +378,10 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 	}
 
 	res := map[string]any{
-		"skuCount":         stockStats.SkuCount,
-		"totalQty":         stockStats.TotalQty.StringFixed(2),
-		"costMasked":       !canSeeCost,
-		"activeAlertCount": activeAlertCount,
-		"alertsByType":     byType,
-		"recentAlerts":     topAlerts,
-		"pendingCount":     pendingCount,
+		"skuCount":     stockStats.SkuCount,
+		"totalQty":     stockStats.TotalQty.StringFixed(2),
+		"costMasked":   !canSeeCost,
+		"pendingCount": pendingCount,
 	}
 	if canSeeCost {
 		res["totalValue"] = totalValue.StringFixed(2)

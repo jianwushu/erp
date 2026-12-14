@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
 import { useFieldPerm } from '@/erp-kit'
 import { listWarehouses, unwrapList, type MdmWarehouse } from '@/modules/mdm/api'
 import {
-  closePeriod,
   formatMoney,
   formatQty,
   getSummary,
@@ -17,7 +15,6 @@ const { canViewInvCost } = useFieldPerm()
 const now = new Date()
 const warehouses = ref<MdmWarehouse[]>([])
 const loading = ref(false)
-const closing = ref(false)
 const rows = ref<InvSummaryRow[]>([])
 
 const query = reactive({
@@ -71,23 +68,6 @@ async function loadSummary() {
   }
 }
 
-async function handlePeriodClose() {
-  const periodLabel = `${query.year} 年 ${String(query.month).padStart(2, '0')} 月`
-  await ElMessageBox.confirm(
-    `确认执行 ${periodLabel} 的库存月结关账？系统将校验当期无待审库存单据并生成期末结存快照，关账后当期禁止新增或反审核库存流水。`,
-    '库存月结关账确认',
-    { type: 'warning', confirmButtonText: '确认月结关账' },
-  )
-  closing.value = true
-  try {
-    await closePeriod({ year: query.year, month: query.month })
-    ElMessage.success(`${periodLabel} 库存月结关账完成`)
-    await loadSummary()
-  } finally {
-    closing.value = false
-  }
-}
-
 onMounted(async () => {
   warehouses.value = unwrapList(await listWarehouses())
   await loadSummary()
@@ -129,16 +109,6 @@ onMounted(async () => {
             <el-button type="primary" :loading="loading" @click="loadSummary">查询汇总</el-button>
           </el-form-item>
         </el-form>
-
-        <el-button
-          v-perm="'inv:period:close'"
-          type="danger"
-          plain
-          :loading="closing"
-          @click="handlePeriodClose"
-        >
-          库存月结关账
-        </el-button>
       </div>
     </el-card>
 

@@ -33,11 +33,12 @@ func clampPurMCPPageSize(n int) int {
 func (m *Module) registerMCPTools(k *boot.Kernel) {
 	// 1. 只读：erp.pur.order_list（S1，价格字段 S2 脱敏，分页上限 50）
 	type purOrderListIn struct {
-		Keyword    string `json:"keyword,omitempty" desc:"订单号或备注关键词"`
-		DocStatus  string `json:"docStatus,omitempty" desc:"审批状态：draft/pending/rejected/approved/voided"`
-		ExecStatus string `json:"execStatus,omitempty" desc:"执行状态：none/partial/done"`
-		Page       int    `json:"page,omitempty" desc:"页码，默认 1"`
-		PageSize   int    `json:"pageSize,omitempty" desc:"每页条数，最大 50"`
+		Keyword          string `json:"keyword,omitempty" desc:"订单号或备注关键词"`
+		RequesterKeyword string `json:"requesterKeyword,omitempty" desc:"需求人姓名或账号关键词"`
+		DocStatus        string `json:"docStatus,omitempty" desc:"审批状态：draft/pending/rejected/approved/voided"`
+		ExecStatus       string `json:"execStatus,omitempty" desc:"执行状态：none/partial/done"`
+		Page             int    `json:"page,omitempty" desc:"页码，默认 1"`
+		PageSize         int    `json:"pageSize,omitempty" desc:"每页条数，最大 50"`
 	}
 	k.Ext.AgentTool.Add(m.Name(), ext.NewTool(
 		"erp.pur.order_list",
@@ -51,11 +52,12 @@ func (m *Module) registerMCPTools(k *boot.Kernel) {
 			}
 			ps := clampPurMCPPageSize(in.PageSize)
 			rows, total, err := m.svc.ListOrders(ctx, service.OrderQuery{
-				BillNo:     in.Keyword,
-				DocStatus:  in.DocStatus,
-				ExecStatus: in.ExecStatus,
-				Page:       page,
-				PageSize:   ps,
+				BillNo:           in.Keyword,
+				RequesterKeyword: in.RequesterKeyword,
+				DocStatus:        in.DocStatus,
+				ExecStatus:       in.ExecStatus,
+				Page:             page,
+				PageSize:         ps,
 			})
 			if err != nil {
 				return nil, err
@@ -65,39 +67,7 @@ func (m *Module) registerMCPTools(k *boot.Kernel) {
 		},
 	))
 
-	// 2. 只读：erp.pur.price_compare_hint（S1/S2）
-	type priceCompareHintIn struct {
-		ItemID string `json:"itemId" desc:"物料 UUID（必填）"`
-		Qty    string `json:"qty,omitempty" desc:"参考采购数量，默认 1"`
-	}
-	k.Ext.AgentTool.Add(m.Name(), ext.NewTool(
-		"erp.pur.price_compare_hint",
-		"查询指定物料的候选供应商数量、交期与信誉等级（S2 令牌且具备采购价权限时附带报价区间）",
-		PermCompareList,
-		ext.RiskRead,
-		func(ctx context.Context, in priceCompareHintIn) (any, error) {
-			itemID, err := uuid.Parse(strings.TrimSpace(in.ItemID))
-			if err != nil {
-				return nil, httpx.BadRequest("itemId 必须是合法 UUID")
-			}
-			qty := decimal.NewFromInt(1)
-			if s := strings.TrimSpace(in.Qty); s != "" {
-				if v, err := decimal.NewFromString(s); err == nil && v.IsPositive() {
-					qty = v
-				}
-			}
-			res, err := m.svc.PriceCandidates(ctx, purapi.PriceCandidatesReq{
-				Lines: []purapi.PriceCandidateLineReq{{ItemID: itemID, Qty: qty}},
-			})
-			if err != nil {
-				return nil, err
-			}
-			mask.ApplyMCP(ctx, mcpapi.MaxSensitivity(ctx), res)
-			return res, nil
-		},
-	))
-
-	// 3. 写入草稿：erp.pur.create_requisition_draft（RiskWrite，仅落草稿 + 登记 AI 草稿箱）
+	// 2. 写入草稿：erp.pur.create_requisition_draft（RiskWrite，仅落草稿 + 登记 AI 草稿箱）
 	type prDraftItemIn struct {
 		ItemID       string `json:"itemId" desc:"物料 UUID（可先通过 erp.item.search 获取）"`
 		Qty          string `json:"qty" desc:"采购数量（正数）"`

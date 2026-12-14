@@ -186,39 +186,3 @@ func (m *MfgReceiptItem) BeforeCreate(_ *gorm.DB) error {
 	}
 	return nil
 }
-
-// MfgCostVariance 工单结案成本差异记录（mfg_cost_variance，供财务结转尾差）。
-type MfgCostVariance struct {
-	ID                 uuid.UUID       `gorm:"type:uuid;primaryKey" json:"id"`
-	OrderID            uuid.UUID       `gorm:"type:uuid;not null;index" json:"orderId"`
-	OrderBillNo        string          `gorm:"type:varchar(64);not null;default:''" json:"orderBillNo"`
-	ItemID             uuid.UUID       `gorm:"type:uuid;not null;index" json:"itemId"`
-	PlanQty            decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"planQty"`
-	CompletedQty       decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"completedQty"`
-	EstMaterialCost    decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"estMaterialCost"`
-	EstLaborCost       decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"estLaborCost"`
-	EstOverheadCost    decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"estOverheadCost"`
-	EstTotalCost       decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"estTotalCost"`
-	ActualMaterialCost decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"actualMaterialCost"`
-	ActualLaborCost    decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"actualLaborCost"`
-	ActualOverheadCost decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"actualOverheadCost"`
-	ActualTotalCost    decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"actualTotalCost"`
-	ReceiptCostAmount  decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"receiptCostAmount"`
-	VarianceAmount     decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"varianceAmount"`
-	MaterialVariance   decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"materialVariance"`
-	LaborVariance      decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"laborVariance"`
-	OverheadVariance   decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"overheadVariance"`
-	ClosedBy           *uuid.UUID      `gorm:"type:uuid" json:"closedBy,omitempty"`
-	ClosedAt           time.Time       `json:"closedAt"`
-	Remark             string          `gorm:"type:text;not null;default:''" json:"remark"`
-	CreatedAt          time.Time       `json:"createdAt"`
-}
-
-func (MfgCostVariance) TableName() string { return "mfg_cost_variance" }
-
-func (m *MfgCostVariance) BeforeCreate(_ *gorm.DB) error {
-	if m.ID == uuid.Nil {
-		m.ID = pgdb.NewID()
-	}
-	return nil
-}

@@ -597,7 +597,7 @@ func (s *Service) Export(ctx context.Context, providerKey string, query map[stri
 		return &ExportResponse{Async: true, Job: job, FileName: fileName}, nil
 	}
 
-	xlsxBytes, err := ExportExcel(p.TemplateColumns(), w.rows, permCheck)
+	xlsxBytes, err := ExportExcel(exportColumnsOf(p), w.rows, permCheck)
 	if err != nil {
 		return nil, httpx.InternalKey("impexp.export_failed", err)
 	}
@@ -659,7 +659,7 @@ func (s *Service) runExportAsync(ctx context.Context, jobID uuid.UUID, p api.Pro
 		rows = w.rows
 	}
 
-	xlsxBytes, err := ExportExcel(p.TemplateColumns(), rows, permCheck)
+	xlsxBytes, err := ExportExcel(exportColumnsOf(p), rows, permCheck)
 	if err != nil {
 		now := time.Now()
 		_ = pgdb.DB(ctx).Model(&ImpexpJob{}).Where("id = ?", jobID).Updates(map[string]any{
@@ -736,6 +736,15 @@ func (s *Service) saveTempFile(ctx context.Context, bizID *uuid.UUID, tag, origN
 	}
 	id := meta.ID
 	return &id
+}
+
+func exportColumnsOf(p api.Provider) []api.ColumnDef {
+	if ep, ok := p.(api.ExportColumnProvider); ok {
+		if cols := ep.ExportColumns(); len(cols) > 0 {
+			return cols
+		}
+	}
+	return p.TemplateColumns()
 }
 
 func hasPerm(ctx context.Context, perm authz.Perm) bool {

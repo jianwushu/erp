@@ -182,7 +182,7 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		Count(&openReceiptPOs).Error
 
 	var pendingCount int64
-	for _, tbl := range []string{"pur_requisition", "pur_compare", "pur_price_list", "pur_order", "pur_receipt", "pur_return"} {
+	for _, tbl := range []string{"pur_requisition", "pur_price_list", "pur_price_change", "pur_order", "pur_order_change", "pur_receipt", "pur_return"} {
 		var c int64
 		_ = db.Table(tbl).Where("doc_status = ? AND deleted_at IS NULL", docstate.Pending).Count(&c).Error
 		pendingCount += c

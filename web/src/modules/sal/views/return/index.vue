@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTable } from '@/kernel/composables/useTable'
-import { DocTraceDrawer, useFieldPerm } from '@/erp-kit'
+import { DocAuditInfo, DocTraceDrawer, useFieldPerm } from '@/erp-kit'
 import {
   listCustomers,
   listItems,
@@ -197,6 +197,19 @@ function openTrace(row: SalReturn) {
   traceVisible.value = true
 }
 
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const currentDetail = ref<SalReturn | null>(null)
+async function openDetail(row: SalReturn) {
+  detailVisible.value = true
+  detailLoading.value = true
+  try {
+    currentDetail.value = await getReturn(row.id)
+  } finally {
+    detailLoading.value = false
+  }
+}
+
 onMounted(() => {
   loadRefs()
   refresh()
@@ -228,7 +241,11 @@ onMounted(() => {
 
     <el-card shadow="never">
       <el-table v-loading="loading" :data="rows" border stripe>
-        <el-table-column prop="billNo" label="退货单号" width="160" />
+        <el-table-column prop="billNo" label="退货单号" width="160">
+          <template #default="{ row }">
+            <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
+          </template>
+        </el-table-column>
         <el-table-column prop="customerName" label="客户" min-width="150" show-overflow-tooltip />
         <el-table-column label="退货类型" width="150">
           <template #default="{ row }">
@@ -247,8 +264,9 @@ onMounted(() => {
             <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).type" size="small">{{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="250" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
             <el-button v-if="row.docStatus === 'draft'" v-perm="'sal:return:edit'" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="row.docStatus === 'draft'" v-perm="'sal:return:audit'" link type="success" @click="handleAudit(row)">审核过账</el-button>
             <el-button v-if="row.docStatus === 'approved'" v-perm="'sal:return:unaudit'" link type="warning" @click="handleUnaudit(row)">反审核</el-button>
@@ -315,6 +333,36 @@ onMounted(() => {
         <el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="detailVisible" :title="`销售退货单详情 ${currentDetail?.billNo || ''}`" size="76%" destroy-on-close>
+      <div v-loading="detailLoading" class="space-y-4">
+        <el-descriptions v-if="currentDetail" :column="3" border size="small">
+          <el-descriptions-item label="退货单号">{{ currentDetail.billNo }}</el-descriptions-item>
+          <el-descriptions-item label="客户">{{ currentDetail.customerName }}</el-descriptions-item>
+          <el-descriptions-item label="入库仓">{{ currentDetail.warehouseName }}</el-descriptions-item>
+          <el-descriptions-item label="退货日期">{{ formatDate(currentDetail.billDate) }}</el-descriptions-item>
+          <el-descriptions-item label="退货类型">{{ metaOf(RETURN_TYPE_OPTIONS, currentDetail.returnType).label }}</el-descriptions-item>
+          <el-descriptions-item v-if="canViewSalPrice" label="退货含税额">{{ formatMoney(currentDetail.totalAmountWithTax) }}</el-descriptions-item>
+          <el-descriptions-item label="退货原因" :span="3">{{ currentDetail.returnReason || '-' }}</el-descriptions-item>
+        </el-descriptions>
+
+        <el-table :data="currentDetail?.items || []" border size="small">
+          <el-table-column prop="lineNo" label="#" width="45" />
+          <el-table-column label="物料" min-width="180">
+            <template #default="{ row }">{{ row.itemCode }} {{ row.itemName }}</template>
+          </el-table-column>
+          <el-table-column label="退货数量" width="90" align="right"><template #default="{ row }">{{ formatQty(row.qty) }}</template></el-table-column>
+          <el-table-column v-if="canViewSalPrice" label="含税退货价" width="105" align="right"><template #default="{ row }">{{ formatMoney(row.priceWithTax) }}</template></el-table-column>
+          <el-table-column v-if="canViewSalPrice" label="退货含税额" width="110" align="right"><template #default="{ row }">{{ formatMoney(row.amountWithTax) }}</template></el-table-column>
+          <el-table-column v-if="canViewInvCost" label="冲回成本" width="105" align="right"><template #default="{ row }">{{ formatMoney(row.costAmount) }}</template></el-table-column>
+        </el-table>
+
+        <DocAuditInfo :doc="currentDetail" />
+      </div>
+      <template v-if="currentDetail" #footer>
+        <el-button @click="openTrace(currentDetail)">单据追溯</el-button>
+      </template>
+    </el-drawer>
 
     <DocTraceDrawer v-model="traceVisible" bill-type="sal_return" :bill-id="traceBillId" />
   </div>

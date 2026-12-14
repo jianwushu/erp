@@ -10,7 +10,6 @@ import (
 	invapi "base-admin/modules/inv/api"
 	mdmapi "base-admin/modules/mdm/api"
 	msgapi "base-admin/modules/message/api"
-	mfgapi "base-admin/modules/mfg/api"
 	"base-admin/modules/mfg/model"
 	purapi "base-admin/modules/pur/api"
 	"base-admin/pkg/appkit/httpx"
@@ -729,7 +728,7 @@ func BuildMergedShortageLog(
 
 func (s *Service) resolveMrpWhIDs(ctx context.Context, fallbackWh *uuid.UUID) []uuid.UUID {
 	if s.mdm != nil {
-		if whs, err := s.mdm.ListMrpWarehouses(ctx); err == nil && len(whs) > 0 {
+		if whs, err := s.mdm.ListActiveWarehouses(ctx); err == nil && len(whs) > 0 {
 			ids := make([]uuid.UUID, 0, len(whs))
 			for _, w := range whs {
 				ids = append(ids, w.ID)
@@ -1182,19 +1181,6 @@ func (s *Service) handleShortagesInTx(txCtx context.Context, head model.MfgOrder
 				"updated_at":  now,
 			}).Error
 		}
-	}
-
-	if s.bill != nil {
-		_, _ = s.bill.Emit(txCtx, mfgapi.TopicOrderShortage, map[string]any{
-			"orderId":       head.ID,
-			"orderBillNo":   head.BillNo,
-			"shortageCount": len(items),
-			"actionTaken":   action,
-			"prId":          prID,
-			"prBillNo":      prBillNo,
-			"estAmount":     totalEstExcl.StringFixed(2),
-			"estAmountTax":  totalEstIncl.StringFixed(2),
-		})
 	}
 
 	notify := &shortageNotifyInfo{

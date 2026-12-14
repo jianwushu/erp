@@ -7,11 +7,13 @@ import (
 	"strings"
 	"time"
 
+	billapi "base-admin/modules/bill/api"
 	mdmapi "base-admin/modules/mdm/api"
 	salapi "base-admin/modules/sal/api"
 	"base-admin/modules/sal/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/mask"
 	"base-admin/pkg/erpkit/money"
 	"github.com/google/uuid"
@@ -26,6 +28,7 @@ import (
 type ShipmentFilter struct {
 	Keyword    string
 	CustomerID *uuid.UUID
+	OutboundID *uuid.UUID
 	ShipStatus string
 	Page       int
 	PageSize   int
@@ -72,6 +75,9 @@ func (s *Service) ListShipments(ctx context.Context, f ShipmentFilter) ([]Shipme
 	}
 	if f.CustomerID != nil && *f.CustomerID != uuid.Nil {
 		q = q.Where("customer_id = ?", *f.CustomerID)
+	}
+	if f.OutboundID != nil && *f.OutboundID != uuid.Nil {
+		q = q.Where("outbound_ids ILIKE ?", "%"+f.OutboundID.String()+"%")
 	}
 	if st := strings.TrimSpace(f.ShipStatus); st != "" {
 		q = q.Where("ship_status = ?", st)
@@ -134,6 +140,9 @@ func (s *Service) CreateShipment(ctx context.Context, req SaveShipmentReq) (*Shi
 		if err := pgdb.DB(txCtx).Create(&hdr).Error; err != nil {
 			return err
 		}
+		if err := s.syncShipmentLinks(txCtx, hdr.ID, hdr.ShipStatus, req.OutboundIDs); err != nil {
+			return err
+		}
 		createdID = hdr.ID
 		return nil
 	})
@@ -156,7 +165,7 @@ func (s *Service) UpdateShipment(ctx context.Context, id uuid.UUID, req SaveShip
 			return httpx.BadRequest("已签收的发运记录不可修改")
 		}
 		idsJSON, nos := s.resolveOutboundRefs(txCtx, req.OutboundIDs)
-		return pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
+		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
 			"customer_id":      req.CustomerID,
 			"outbound_ids":     idsJSON,
 			"outbound_nos":     nos,
@@ -168,7 +177,10 @@ func (s *Service) UpdateShipment(ctx context.Context, id uuid.UUID, req SaveShip
 			"freight_amount":   money.RoundAmount(req.FreightAmount),
 			"remark":           strings.TrimSpace(req.Remark),
 			"version":          hdr.Version + 1,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		return s.syncShipmentLinks(txCtx, hdr.ID, hdr.ShipStatus, req.OutboundIDs)
 	})
 	if err != nil {
 		return nil, err
@@ -182,8 +194,13 @@ func (s *Service) DeleteShipment(ctx context.Context, id uuid.UUID) error {
 		if err := pgdb.DB(txCtx).First(&hdr, "id = ?", id).Error; err != nil {
 			return err
 		}
-		if hdr.ShipStatus == salapi.ShipStatusDelivered {
-			return httpx.BadRequest("已签收的发运记录不可删除")
+		if hdr.ShipStatus == salapi.ShipStatusShipped || hdr.ShipStatus == salapi.ShipStatusDelivered {
+			return httpx.BadRequest("已发货或已签收的物流记录需保留历史，禁止删除")
+		}
+		if s.bill != nil {
+			if err := s.bill.UnlinkTarget(txCtx, billtype.SalShipment, id); err != nil {
+				return err
+			}
 		}
 		return pgdb.DB(txCtx).Delete(&hdr).Error
 	})
@@ -230,6 +247,43 @@ func (s *Service) resolveOutboundRefs(ctx context.Context, ids []uuid.UUID) (str
 		nos = append(nos, o.BillNo)
 	}
 	return string(b), strings.Join(nos, ", ")
+}
+
+// syncShipmentLinks 将发运单与关联的销售出库单写入 bill_link（TraceOnly=true），纳入全链路追溯图谱。
+func (s *Service) syncShipmentLinks(txCtx context.Context, shipmentID uuid.UUID, status string, outboundIDs []uuid.UUID) error {
+	if s.bill == nil {
+		return nil
+	}
+	if err := s.bill.UnlinkTarget(txCtx, billtype.SalShipment, shipmentID); err != nil {
+		return err
+	}
+	if len(outboundIDs) == 0 {
+		return nil
+	}
+	links := make([]billapi.LinkInput, 0, len(outboundIDs))
+	seen := make(map[uuid.UUID]struct{}, len(outboundIDs))
+	for _, oid := range outboundIDs {
+		if oid == uuid.Nil {
+			continue
+		}
+		if _, dup := seen[oid]; dup {
+			continue
+		}
+		seen[oid] = struct{}{}
+		links = append(links, billapi.LinkInput{
+			SrcType:   billtype.SalOutbound,
+			SrcID:     oid,
+			SrcLineID: oid,
+			TgtLineID: shipmentID,
+			Qty:       decimal.NewFromInt(1),
+			RuleCode:  "sal_outbound_to_shipment",
+			TraceOnly: true,
+		})
+	}
+	if len(links) == 0 {
+		return nil
+	}
+	return s.bill.Link(txCtx, billtype.SalShipment, shipmentID, status, links)
 }
 
 func (s *Service) toShipmentDTO(ctx context.Context, hdr *model.SalShipment) ShipmentDTO {

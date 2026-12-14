@@ -1,6 +1,7 @@
 menu:
   root: Procurement
   priceList: Price Lists
+  priceChange: Price Changes
   requisition: Purchase Requisitions
   rfq: RFQs
   quote: Supplier Quotes

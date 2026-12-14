@@ -8,21 +8,20 @@ import (
 
 	invapi "base-admin/modules/inv/api"
 	mdmapi "base-admin/modules/mdm/api"
-	mfgapi "base-admin/modules/mfg/api"
 	"base-admin/modules/mfg/model"
 	purapi "base-admin/modules/pur/api"
 	"base-admin/pkg/erpkit/billtype"
-	"base-admin/pkg/erpkit/mask"
+
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
 type stubMfgMDM struct {
 	mdmapi.Service
-	items     map[uuid.UUID]mdmapi.ItemInfo
-	bomSum    *mdmapi.BomSummary
-	exploded  []mdmapi.BomExplodeLine
-	mrpWhs    []mdmapi.WarehouseInfo
+	items    map[uuid.UUID]mdmapi.ItemInfo
+	bomSum   *mdmapi.BomSummary
+	exploded []mdmapi.BomExplodeLine
+	mrpWhs   []mdmapi.WarehouseInfo
 }
 
 func (m *stubMfgMDM) GetItems(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]mdmapi.ItemInfo, error) {
@@ -43,7 +42,7 @@ func (m *stubMfgMDM) GetBomSummary(_ context.Context, _ uuid.UUID) (*mdmapi.BomS
 func (m *stubMfgMDM) ExplodeBom(_ context.Context, _ uuid.UUID, _ decimal.Decimal, _ mdmapi.BomExplodeOpts) ([]mdmapi.BomExplodeLine, error) {
 	return m.exploded, nil
 }
-func (m *stubMfgMDM) ListMrpWarehouses(_ context.Context) ([]mdmapi.WarehouseInfo, error) {
+func (m *stubMfgMDM) ListActiveWarehouses(_ context.Context) ([]mdmapi.WarehouseInfo, error) {
 	return m.mrpWhs, nil
 }
 
@@ -76,97 +75,6 @@ type stubMfgPur struct {
 
 func (p *stubMfgPur) PriceCandidates(_ context.Context, _ purapi.PriceCandidatesReq) (*purapi.PriceCandidatesResp, error) {
 	return p.resp, nil
-}
-
-func TestPreviewCostAndKittingAndMasking(t *testing.T) {
-	fgID := uuid.New()
-	rawA := uuid.New()
-	rawB := uuid.New()
-	bomID := uuid.New()
-	whID := uuid.New()
-
-	priceB := decimal.NewFromInt(20)
-	priceBTax := decimal.NewFromFloat(22.6)
-	amtB := decimal.NewFromInt(120)
-	amtBTax := decimal.NewFromFloat(135.6)
-
-	svc := New(
-		&stubMfgMDM{
-			items: map[uuid.UUID]mdmapi.ItemInfo{
-				fgID: {ID: fgID, ItemCode: "FG-01", ItemName: "整机", LeadTimeDays: 3, StdLaborCost: decimal.NewFromInt(10), StdOverheadCost: decimal.NewFromInt(5)},
-				rawA: {ID: rawA, ItemCode: "RAW-A", ItemName: "外壳", LeadTimeDays: 5, RefPurPrice: decimal.NewFromInt(10)},
-				rawB: {ID: rawB, ItemCode: "RAW-B", ItemName: "主板", LeadTimeDays: 7, RefPurPrice: decimal.NewFromInt(20)},
-			},
-			bomSum: &mdmapi.BomSummary{ID: bomID, BomCode: "BOM-FG01", Version: "V1.0", BaseQty: decimal.NewFromInt(1)},
-			exploded: []mdmapi.BomExplodeLine{
-				{BomItemID: uuid.New(), ChildItemID: rawA, ItemCode: "RAW-A", ItemName: "外壳", NetQty: decimal.NewFromInt(10), IsKey: true},
-				{BomItemID: uuid.New(), ChildItemID: rawB, ItemCode: "RAW-B", ItemName: "主板", NetQty: decimal.NewFromInt(10), IsKey: true},
-			},
-			mrpWhs: []mdmapi.WarehouseInfo{{ID: whID, WhCode: "WH1", IsMrpIncluded: true}},
-		},
-		nil,
-		&stubMfgInv{
-			avail: []invapi.AvailableSummary{
-				{WarehouseID: whID, ItemID: rawA, AvailableQty: decimal.NewFromInt(10)}, // 齐套
-				{WarehouseID: whID, ItemID: rawB, AvailableQty: decimal.NewFromInt(4)},  // 缺 6
-			},
-			avgCosts: map[uuid.UUID]decimal.Decimal{
-				rawA: decimal.NewFromInt(10),
-				rawB: decimal.NewFromInt(20),
-			},
-		},
-		&stubMfgPur{
-			resp: &purapi.PriceCandidatesResp{
-				Items: []purapi.ItemPriceCandidates{{
-					ItemID:       rawB,
-					RecommendIdx: 0,
-					Candidates: []purapi.SupplierPriceCandidate{{
-						SupplierID:    uuid.New(),
-						Price:         &priceB,
-						TaxRate:       decimal.NewFromInt(13),
-						PriceWithTax:  &priceBTax,
-						Amount:        &amtB,
-						AmountWithTax: &amtBTax,
-						LeadTimeDays:  7,
-					}},
-				}},
-				LowestPlan:      purapi.CostPlanTotals{Amount: &amtB, AmountWithTax: &amtBTax},
-				RecommendedPlan: purapi.CostPlanTotals{Amount: &amtB, AmountWithTax: &amtBTax},
-			},
-		},
-		nil,
-	)
-
-	// 1. 计算原始预览结果
-	resp, err := svc.computePreviewRaw(context.Background(), mfgapi.PreviewReq{
-		ItemID:  fgID,
-		PlanQty: decimal.NewFromInt(10),
-	})
-	if err != nil {
-		t.Fatalf("Preview failed: %v", err)
-	}
-	if !resp.KittingRate.Equal(decimal.NewFromInt(50)) {
-		t.Fatalf("expected kittingRate=50, got %s", resp.KittingRate)
-	}
-	if !resp.MaxBuildableQty.Equal(decimal.NewFromInt(4)) {
-		t.Fatalf("expected maxBuildableQty=4, got %s", resp.MaxBuildableQty)
-	}
-	// 材料未税成本 = 10*10 + 4*20 + 6*20 = 300; 人工 100 + 制费 50 = 450; 单位成本 = 45
-	if resp.MaterialCostExclTax == nil || !resp.MaterialCostExclTax.Equal(decimal.NewFromInt(300)) {
-		t.Fatalf("expected materialCostExclTax=300, got %v", resp.MaterialCostExclTax)
-	}
-	if resp.EstUnitCost == nil || !resp.EstUnitCost.Equal(decimal.NewFromInt(45)) {
-		t.Fatalf("expected estUnitCost=45, got %v", resp.EstUnitCost)
-	}
-	if resp.MaxPurLeadDays != 7 || resp.ProdLeadDays != 3 {
-		t.Fatalf("expected lead days 7/3, got %d/%d", resp.MaxPurLeadDays, resp.ProdLeadDays)
-	}
-
-	// 无敏感权限验证脱敏
-	mask.ApplyWithChecker(resp, func(string) bool { return false }, false, mask.S3)
-	if resp.MaterialCostExclTax != nil || resp.EstUnitCost != nil {
-		t.Fatalf("expected cost fields masked to nil for unauthorized user")
-	}
 }
 
 func TestReserveBomLinesPartialAndStrict(t *testing.T) {

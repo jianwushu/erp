@@ -22,9 +22,6 @@ SELECT tenant_enable('inv_count');
 SELECT tenant_enable('inv_count_item');
 SELECT tenant_enable('inv_count_diff');
 SELECT tenant_enable('inv_count_diff_item');
-SELECT tenant_enable('inv_alert_rule');
-SELECT tenant_enable('inv_alert_log');
-SELECT tenant_enable('inv_period_balance');
 
 -- 唯一索引改造为租户内唯一
 DROP INDEX IF EXISTS uk_inv_stock_dim;
@@ -84,11 +81,3 @@ CREATE UNIQUE INDEX uk_inv_count_no
 DROP INDEX IF EXISTS uk_inv_count_diff_bill_no;
 CREATE UNIQUE INDEX uk_inv_count_diff_bill_no
     ON inv_count_diff (tenant_id, bill_no) WHERE deleted_at IS NULL;
-
-DROP INDEX IF EXISTS uk_inv_alert_log_active;
-CREATE UNIQUE INDEX uk_inv_alert_log_active
-    ON inv_alert_log (tenant_id, warehouse_id, item_id, alert_type) WHERE status = 'active';
-
-DROP INDEX IF EXISTS uk_inv_period_balance_dim;
-CREATE UNIQUE INDEX uk_inv_period_balance_dim
-    ON inv_period_balance (tenant_id, year, month, warehouse_id, item_id);

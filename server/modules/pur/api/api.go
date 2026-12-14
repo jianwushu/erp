@@ -10,11 +10,12 @@ import (
 
 // 采购取价来源常量（对齐 docs/90-附录/91-术语与编码字典.md §6）。
 const (
-	PriceSourcePriceList = "price_list"
-	PriceSourceQuote     = "quote"
-	PriceSourceLastPO    = "last_po"
-	PriceSourceRefPrice  = "ref_price"
-	PriceSourceManual    = "manual"
+	PriceSourcePriceList        = "price_list"
+	PriceSourceGeneralPriceList = "general_price_list"
+	PriceSourceQuote            = "quote"
+	PriceSourceLastPO           = "last_po"
+	PriceSourceRefPrice         = "ref_price"
+	PriceSourceManual           = "manual"
 )
 
 // PriceCandidateLineReq 单个物料的候选价查询入参。
@@ -60,10 +61,13 @@ type ItemPriceCandidates struct {
 	Spec         string                   `json:"spec"`
 	UnitName     string                   `json:"unitName"`
 	Qty          decimal.Decimal          `json:"qty"`
-	RefPurPrice  *decimal.Decimal         `json:"refPurPrice,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	RefAmount    *decimal.Decimal         `json:"refAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	RefAmountTax *decimal.Decimal         `json:"refAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	Candidates   []SupplierPriceCandidate `json:"candidates"`
+	RefPurPrice         *decimal.Decimal         `json:"refPurPrice,omitempty" mask:"erp:field:pur_price" sens:"S2"`
+	RefAmount           *decimal.Decimal         `json:"refAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
+	RefAmountTax        *decimal.Decimal         `json:"refAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
+	GeneralBillNo       string                   `json:"generalBillNo,omitempty"`
+	GeneralPrice        *decimal.Decimal         `json:"generalPrice,omitempty" mask:"erp:field:pur_price" sens:"S2"`
+	GeneralPriceWithTax *decimal.Decimal         `json:"generalPriceWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
+	Candidates          []SupplierPriceCandidate `json:"candidates"`
 	LowestIdx    int                      `json:"lowestIdx"`
 	RecommendIdx int                      `json:"recommendIdx"`
 }
@@ -87,6 +91,8 @@ type PriceCandidatesResp struct {
 // BestPriceResult 单条最优取价结果。
 type BestPriceResult struct {
 	PriceSource  string          `json:"priceSource"`
+	PriceScope   string          `json:"priceScope,omitempty"`
+	PriceType    string          `json:"priceType,omitempty"`
 	SourceBillNo string          `json:"sourceBillNo,omitempty"`
 	Price        decimal.Decimal `json:"price"`
 	TaxRate      decimal.Decimal `json:"taxRate"`
@@ -199,6 +205,8 @@ type DraftRequisitionLineReq struct {
 // CreateRequisitionDraftReq 跨模块创建采购申请草稿（供 plan 投放 / mfg 缺料补采调用）。
 type CreateRequisitionDraftReq struct {
 	BillDate      time.Time                 `json:"billDate"`
+	DeptID        *uuid.UUID                `json:"deptId,omitempty"`
+	ApplicantID   *uuid.UUID                `json:"applicantId,omitempty"`
 	RequiredDate  *time.Time                `json:"requiredDate,omitempty"`
 	SourceChannel string                    `json:"sourceChannel,omitempty"`
 	PlanTrackNo   string                    `json:"planTrackNo,omitempty"`
@@ -241,18 +249,14 @@ type RequisitionBrief struct {
 	Closed    bool      `json:"closed"`
 }
 
-// Service pur 对外服务接口（WP-11 取价与候选聚合 + WP-12 采购任务预览 + WP-15/16 跨模块草稿生成）。
+// Service pur 对外服务接口（取价与候选聚合 + 跨模块草稿生成）。
 type Service interface {
 	// PriceCandidates 批量查询一批 (item_id, qty) 的全部有效候选供应商价格及未税/含税汇总方案。
 	PriceCandidates(ctx context.Context, req PriceCandidatesReq) (*PriceCandidatesResp, error)
-	// LookupBestPrice 按优先级（有效价目表 -> 有效报价 -> 历史订单价 -> 物料参考采购价）为指定供应商+物料取价。
+	// LookupBestPrice 按优先级（有效供应商价目表 -> 有效通用价目表 -> 历史订单价）为指定供应商+物料取价（不从基础资料带入参考采购价）。
 	LookupBestPrice(ctx context.Context, supplierID, itemID uuid.UUID, qty decimal.Decimal, billDate time.Time) (*BestPriceResult, error)
-	// Preview 采购任务动态预览（花多少钱、节约/超支、超储与付款节奏，纯读不落库）。
-	Preview(ctx context.Context, req PreviewReq) (*PreviewResp, error)
 	// CreateRequisitionDraft 跨模块生成采购申请单草稿（支持写入 bill_link 及可选自动提交）。
 	CreateRequisitionDraft(ctx context.Context, req CreateRequisitionDraftReq) (*DraftBillResult, error)
-	// CreateRfqDraft 跨模块生成询价单草稿。
-	CreateRfqDraft(ctx context.Context, req CreateRfqDraftReq) (*DraftBillResult, error)
 	// RequisitionBriefs 批量查询仍存在的采购申请单（软删除的不返回），供上游判断关联单据是否失效。
 	RequisitionBriefs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]RequisitionBrief, error)
 }

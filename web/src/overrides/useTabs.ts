@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, markRaw, ref, type Component } from 'vue'
+import { computed, defineComponent, h, markRaw, ref, type Component, type VNode } from 'vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import type { MenuNode } from '@/kernel/stores/auth'
 
@@ -101,7 +101,7 @@ export function getTabCacheName(path: string, version: number): string {
 export function useTabs(userId?: string) {
   const storageKey = `${STORAGE_KEY_PREFIX}:${userId || 'anon'}`
   const tabs = ref<TabItem[]>(loadInitialTabs(storageKey))
-  const wrapperMap = new Map<string, { raw: Component; wrapped: Component }>()
+  const wrapperMap = new Map<string, Component>()
 
   function persist() {
     try {
@@ -118,15 +118,6 @@ export function useTabs(userId?: string) {
       sessionStorage.setItem(storageKey, JSON.stringify(serializable))
     } catch {
       // 忽略无痕模式或存储配额限制
-    }
-  }
-
-  function evictWrappersForPath(path: string, keepVersion?: number) {
-    const prefix = `${path}::`
-    for (const key of Array.from(wrapperMap.keys())) {
-      if (!key.startsWith(prefix)) continue
-      if (keepVersion !== undefined && key === getTabCacheName(path, keepVersion)) continue
-      wrapperMap.delete(key)
     }
   }
 
@@ -158,8 +149,6 @@ export function useTabs(userId?: string) {
         leaf?.component !== 'bill/dashboard/index'
       ) {
         nextTabs.push(t)
-      } else {
-        evictWrappersForPath(t.path)
       }
     }
     if (nextTabs.length !== tabs.value.length) {
@@ -198,7 +187,6 @@ export function useTabs(userId?: string) {
       if (existing.fullPath !== route.fullPath) {
         existing.fullPath = route.fullPath
         existing.version += 1
-        evictWrappersForPath(existing.path, existing.version)
       }
       persist()
       return
@@ -221,7 +209,6 @@ export function useTabs(userId?: string) {
     const target = tabs.value.find((t) => t.path === path)
     if (!target) return
     target.version += 1
-    evictWrappersForPath(path, target.version)
   }
 
   function removeTabs(predicate: (tab: TabItem, idx: number) => boolean, activePath: string): string | null {
@@ -234,7 +221,6 @@ export function useTabs(userId?: string) {
         activeOldIdx = idx
       }
       if (!tab.affix && predicate(tab, idx)) {
-        evictWrappersForPath(tab.path)
         if (tab.path === activePath) {
           activeRemoved = true
         }
@@ -301,21 +287,34 @@ export function useTabs(userId?: string) {
     return getTabCacheName(route.path, tab ? tab.version : 0)
   }
 
-  function getWrappedComponent(rawComp: Component, route: RouteLocationNormalizedLoaded): Component {
+  /**
+   * 为路由组件套一层带 name 的包装组件，供 KeepAlive 的 include 精确匹配。
+   *
+   * 同一个缓存 key（path::version）必须始终返回同一个包装组件类型：
+   * KeepAlive 命中缓存时会把缓存 vnode 的 type/key 与本次渲染的 vnode 比对，
+   * 一旦同 key 下类型变了（重新解析组件、HMR 等），就会在 activate 中走到 unmount，
+   * 抛出 "parentComponent.ctx.deactivate is not a function"。
+   *
+   * 注意：`<router-view v-slot>` 暴露的 `Component` 是**已创建的 VNode**（每次渲染都是新对象），
+   * 不能当成组件类型缓存到 ref 里比较/回写 —— 那样等于在渲染期间修改响应式状态，
+   * 会让 RouterView 反复重渲染，dev 下报
+   * "Maximum recursive updates exceeded in component <RouterView>"。
+   * 因此包装组件类型只按缓存 key 建一次，内部 VNode 由父级渲染时通过 prop 传入。
+   */
+  function getWrappedComponent(route: RouteLocationNormalizedLoaded): Component {
     const cacheName = getRouteCacheKey(route)
     const cached = wrapperMap.get(cacheName)
-    if (cached && cached.raw === rawComp) {
-      return cached.wrapped
-    }
+    if (cached) return cached
     const wrapped = markRaw(
       defineComponent({
         name: cacheName,
-        render() {
-          return h(rawComp)
+        props: { inner: { type: null, required: false } },
+        setup(props: { inner?: VNode }) {
+          return () => (props.inner ? h(props.inner) : null)
         },
       }),
     )
-    wrapperMap.set(cacheName, { raw: rawComp, wrapped })
+    wrapperMap.set(cacheName, wrapped)
     return wrapped
   }
 

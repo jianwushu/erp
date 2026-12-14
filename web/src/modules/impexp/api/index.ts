@@ -146,6 +146,7 @@ export async function exportProvider(
   provider: string,
   query: Record<string, any> = {},
   asyncMode = false,
+  filename?: string,
 ): Promise<{ async: boolean; job?: ImpexpJob }> {
   const data = await http.request<Blob>({
     url: `/impexp/export/${encodeURIComponent(provider)}`,
@@ -164,7 +165,7 @@ export async function exportProvider(
     }
     return { async: true, job: parsed.data?.job }
   }
-  triggerBlobDownload(blob, `${provider}_export.xlsx`)
+  triggerBlobDownload(blob, filename || `${provider}_export.xlsx`)
   return { async: false }
 }
 

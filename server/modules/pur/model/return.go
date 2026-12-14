@@ -35,6 +35,7 @@ type PurReturn struct {
 	Version            int             `gorm:"column:version;not null;default:1" json:"version"`
 	ApprovedBy         *uuid.UUID      `gorm:"column:approved_by;type:uuid" json:"approvedBy,omitempty"`
 	ApprovedAt         *time.Time      `gorm:"column:approved_at" json:"approvedAt,omitempty"`
+	WfInstanceID       *uuid.UUID      `gorm:"column:wf_instance_id;type:uuid" json:"wfInstanceId,omitempty"`
 }
 
 func (PurReturn) TableName() string { return "pur_return" }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import {
@@ -94,14 +94,17 @@ function setTabRef(path: string, el: unknown) {
 }
 
 function scrollToActive() {
-  nextTick(() => {
-    const el = tabEls.get(props.activePath)
-    el?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
-  })
+  const container = scrollContainer.value
+  const el = tabEls.get(props.activePath)
+  if (!container || !el) return
+  // 只滚动标签条自身，避免 scrollIntoView 连带滚动祖先容器
+  const target = el.offsetLeft - Math.max(0, (container.clientWidth - el.clientWidth) / 2)
+  container.scrollTo({ left: Math.max(0, target), behavior: 'smooth' })
 }
 
-watch(() => props.activePath, scrollToActive, { immediate: true })
-watch(() => props.tabs.length, scrollToActive)
+// post 时机：DOM 已更新，ref 可读，无需再嵌一层 nextTick
+watch(() => props.activePath, scrollToActive, { immediate: true, flush: 'post' })
+watch(() => props.tabs.length, scrollToActive, { flush: 'post' })
 
 function onWheelScroll(e: WheelEvent) {
   if (!scrollContainer.value) return

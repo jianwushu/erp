@@ -13,6 +13,7 @@ import (
 	"base-admin/modules/sal/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
@@ -133,6 +134,8 @@ type OutboundDTO struct {
 	ApprovedBy         *uuid.UUID        `json:"approvedBy,omitempty"`
 	ApprovedAt         *time.Time        `json:"approvedAt,omitempty"`
 	CreatedAt          time.Time         `json:"createdAt"`
+	UpdatedAt          time.Time         `json:"updatedAt"`
+	auditmeta.Names
 	Items              []OutboundItemDTO `json:"items,omitempty"`
 }
 
@@ -185,6 +188,8 @@ func (s *Service) GetOutbound(ctx context.Context, id uuid.UUID) (*OutboundDTO, 
 		return nil, err
 	}
 	dto := s.toOutboundDTO(ctx, &row, true)
+	dto.UpdatedAt = row.UpdatedAt
+	dto.Names = auditmeta.ResolveNames(ctx, nil, row.CreatedBy, row.UpdatedBy, row.ApprovedBy)
 	mask.Apply(ctx, &dto)
 	return &dto, nil
 }
@@ -355,11 +360,6 @@ func (s *Service) AuditOutbound(ctx context.Context, id uuid.UUID) (*OutboundDTO
 		if err := s.assertWarehouseAllowed(txCtx, hdr.WarehouseID); err != nil {
 			return err
 		}
-		if s.bill != nil {
-			if err := s.bill.AssertPeriodOpen(txCtx, billapi.PeriodDomainInv, hdr.BillDate); err != nil {
-				return err
-			}
-		}
 
 		nextSeq := hdr.PostSeq + 1
 		postLines := make([]invapi.PostLine, 0, len(hdr.Items))
@@ -470,21 +470,6 @@ func (s *Service) AuditOutbound(ctx context.Context, id uuid.UUID) (*OutboundDTO
 			if err := s.bill.Execute(txCtx, billtype.SalOutbound, id, docstate.Approved); err != nil {
 				return err
 			}
-			// 写入 bill_outbox 通知 fin 生成应收单
-			_, err := s.bill.Emit(txCtx, billapi.TopicDocApproved, map[string]any{
-				"billType":          billtype.SalOutbound,
-				"billId":            hdr.ID.String(),
-				"billNo":            hdr.BillNo,
-				"customerId":        hdr.CustomerID.String(),
-				"billDate":          hdr.BillDate.Format("2006-01-02"),
-				"currencyCode":      hdr.CurrencyCode,
-				"baseAmount":        hdr.BaseAmount.StringFixed(2),
-				"baseAmountWithTax": hdr.BaseAmountWithTax.StringFixed(2),
-				"totalCostAmount":   totalCost.StringFixed(2),
-			})
-			if err != nil {
-				return err
-			}
 		}
 
 		for soID := range soIDs {
@@ -515,9 +500,6 @@ func (s *Service) UnauditOutbound(ctx context.Context, id uuid.UUID) (*OutboundD
 			return httpx.BadRequest("仅已审核销售出库单允许反审核")
 		}
 		if s.bill != nil {
-			if err := s.bill.AssertPeriodOpen(txCtx, billapi.PeriodDomainInv, hdr.BillDate); err != nil {
-				return err
-			}
 			if has, err := s.bill.HasActiveDownstream(txCtx, billtype.SalOutbound, id); err != nil {
 				return err
 			} else if has {

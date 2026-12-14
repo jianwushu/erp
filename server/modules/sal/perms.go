@@ -3,23 +3,6 @@ package sal
 import "base-admin/pkg/appkit/authz"
 
 var (
-	// 商机管理
-	PermOpportunityList   = authz.Perm{Code: "sal:opportunity:list", Name: "商机查询"}
-	PermOpportunityAdd    = authz.Perm{Code: "sal:opportunity:add", Name: "商机新增"}
-	PermOpportunityEdit   = authz.Perm{Code: "sal:opportunity:edit", Name: "商机编辑"}
-	PermOpportunityRemove = authz.Perm{Code: "sal:opportunity:remove", Name: "商机删除"}
-	PermOpportunityStage  = authz.Perm{Code: "sal:opportunity:stage", Name: "商机阶段推进"}
-	PermOpportunityPush   = authz.Perm{Code: "sal:opportunity:push", Name: "商机转化下推"}
-
-	// 销售计划
-	PermForecastList    = authz.Perm{Code: "sal:forecast:list", Name: "销售计划查询"}
-	PermForecastAdd     = authz.Perm{Code: "sal:forecast:add", Name: "销售计划新增"}
-	PermForecastEdit    = authz.Perm{Code: "sal:forecast:edit", Name: "销售计划编辑"}
-	PermForecastRemove  = authz.Perm{Code: "sal:forecast:remove", Name: "销售计划删除"}
-	PermForecastAudit   = authz.Perm{Code: "sal:forecast:audit", Name: "销售计划审核"}
-	PermForecastUnaudit = authz.Perm{Code: "sal:forecast:unaudit", Name: "销售计划反审核"}
-	PermForecastClose   = authz.Perm{Code: "sal:forecast:close", Name: "销售计划关闭"}
-
 	// 销售价目表
 	PermPriceListList    = authz.Perm{Code: "sal:price_list:list", Name: "销售价目表查询"}
 	PermPriceListAdd     = authz.Perm{Code: "sal:price_list:add", Name: "销售价目表新增"}
@@ -52,6 +35,12 @@ var (
 	PermOrderImport  = authz.Perm{Code: "sal:order:import", Name: "销售订单导入"}
 	PermOrderExport  = authz.Perm{Code: "sal:order:export", Name: "销售订单导出"}
 
+	// 销售订单变更单（审核后不支持反审核，仅支持新增反向变更单）
+	PermOrderChangeList   = authz.Perm{Code: "sal:order_change:list", Name: "销售订单变更查询"}
+	PermOrderChangeAdd    = authz.Perm{Code: "sal:order_change:add", Name: "销售订单变更新增"}
+	PermOrderChangeRemove = authz.Perm{Code: "sal:order_change:remove", Name: "销售订单变更删除"}
+	PermOrderChangeAudit  = authz.Perm{Code: "sal:order_change:audit", Name: "销售订单变更审核"}
+
 	// 销售出库
 	PermOutboundList    = authz.Perm{Code: "sal:outbound:list", Name: "销售出库查询"}
 	PermOutboundAdd     = authz.Perm{Code: "sal:outbound:add", Name: "销售出库新增"}
@@ -75,33 +64,16 @@ var (
 	PermReturnRemove  = authz.Perm{Code: "sal:return:remove", Name: "销售退货删除"}
 	PermReturnAudit   = authz.Perm{Code: "sal:return:audit", Name: "销售退货审核"}
 	PermReturnUnaudit = authz.Perm{Code: "sal:return:unaudit", Name: "销售退货反审核"}
-
-	// 客户 360 / 评价 / 异常事件（WP-18）
-	PermCustomer360View        = authz.Perm{Code: "sal:customer360:view", Name: "客户360查看"}
-	PermCustomerScoreRecalc    = authz.Perm{Code: "sal:customer360:recalc", Name: "客户信誉重算"}
-	PermCustomerEvalList       = authz.Perm{Code: "sal:customer_eval:list", Name: "客户评价查询"}
-	PermCustomerEvalAdd        = authz.Perm{Code: "sal:customer_eval:add", Name: "客户评价新增"}
-	PermCustomerEvalEdit       = authz.Perm{Code: "sal:customer_eval:edit", Name: "客户评价编辑"}
-	PermCustomerEvalRemove     = authz.Perm{Code: "sal:customer_eval:remove", Name: "客户评价删除"}
-	PermCustomerEvalAudit      = authz.Perm{Code: "sal:customer_eval:audit", Name: "客户评价审核"}
-	PermCustomerIncidentList   = authz.Perm{Code: "sal:customer_incident:list", Name: "客户异常查询"}
-	PermCustomerIncidentAdd    = authz.Perm{Code: "sal:customer_incident:add", Name: "客户异常新增"}
-	PermCustomerIncidentEdit   = authz.Perm{Code: "sal:customer_incident:edit", Name: "客户异常编辑"}
-	PermCustomerIncidentRemove = authz.Perm{Code: "sal:customer_incident:remove", Name: "客户异常删除"}
 )
 
 func (m *Module) Perms() []authz.Perm {
 	return []authz.Perm{
-		PermOpportunityList, PermOpportunityAdd, PermOpportunityEdit, PermOpportunityRemove, PermOpportunityStage, PermOpportunityPush,
-		PermForecastList, PermForecastAdd, PermForecastEdit, PermForecastRemove, PermForecastAudit, PermForecastUnaudit, PermForecastClose,
 		PermPriceListList, PermPriceListAdd, PermPriceListEdit, PermPriceListRemove, PermPriceListAudit, PermPriceListUnaudit, PermPriceListImport, PermPriceListExport,
 		PermQuotationList, PermQuotationAdd, PermQuotationEdit, PermQuotationRemove, PermQuotationAudit, PermQuotationUnaudit, PermQuotationClose, PermQuotationPush,
 		PermOrderList, PermOrderAdd, PermOrderEdit, PermOrderRemove, PermOrderAudit, PermOrderUnaudit, PermOrderClose, PermOrderPush, PermOrderImport, PermOrderExport,
+		PermOrderChangeList, PermOrderChangeAdd, PermOrderChangeRemove, PermOrderChangeAudit,
 		PermOutboundList, PermOutboundAdd, PermOutboundEdit, PermOutboundRemove, PermOutboundAudit, PermOutboundUnaudit, PermOutboundPush,
 		PermShipmentList, PermShipmentAdd, PermShipmentEdit, PermShipmentRemove, PermShipmentDeliver,
 		PermReturnList, PermReturnAdd, PermReturnEdit, PermReturnRemove, PermReturnAudit, PermReturnUnaudit,
-		PermCustomer360View, PermCustomerScoreRecalc,
-		PermCustomerEvalList, PermCustomerEvalAdd, PermCustomerEvalEdit, PermCustomerEvalRemove, PermCustomerEvalAudit,
-		PermCustomerIncidentList, PermCustomerIncidentAdd, PermCustomerIncidentEdit, PermCustomerIncidentRemove,
 	}
 }

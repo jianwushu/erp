@@ -11,14 +11,17 @@
             <el-option label="已完工" value="finished" />
             <el-option label="已结案" value="closed" />
           </el-select>
-          <el-input v-model="query.planTrackNo" placeholder="MTO 跟踪号" clearable style="width: 160px" @keyup.enter="load" />
           <el-button type="primary" @click="load">查询</el-button>
         </div>
         <el-button v-perm="'mfg:order:add'" type="primary" @click="openCreate">新建生产订单</el-button>
       </div>
 
       <el-table :data="list" v-loading="loading" border stripe>
-        <el-table-column prop="billNo" label="生产单号" width="160" />
+        <el-table-column prop="billNo" label="生产单号" width="160">
+          <template #default="{ row }">
+            <el-link type="primary" @click="openDetail(row.id)">{{ row.billNo }}</el-link>
+          </template>
+        </el-table-column>
         <el-table-column label="产成品" min-width="180">
           <template #default="{ row }">{{ row.itemCode }} {{ row.itemName }}</template>
         </el-table-column>
@@ -45,12 +48,21 @@
             <el-tag :type="mfgStatusTag(row.mfgStatus)" size="small">{{ mfgStatusLabel(row.mfgStatus) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="planTrackNo" label="MTO跟踪号" width="140" />
-        <el-table-column label="操作" width="340" fixed="right">
+        <el-table-column label="操作" width="380" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openDetail(row.id)">详情</el-button>
             <el-button v-if="row.docStatus === 'draft'" v-perm="'mfg:order:audit'" link type="success" size="small" @click="handleAudit(row.id)">
               审核
+            </el-button>
+            <el-button
+              v-if="row.docStatus === 'approved' && !row.closed && row.mfgStatus !== 'finished' && row.mfgStatus !== 'closed'"
+              v-perm="'mfg:order_change:add'"
+              link
+              type="warning"
+              size="small"
+              @click="goOrderChange(row.id)"
+            >
+              发起变更
             </el-button>
             <el-button
               v-if="row.docStatus === 'approved' && row.mfgStatus === 'planned'"
@@ -111,6 +123,7 @@
             >
               结案
             </el-button>
+            <el-button link type="primary" size="small" @click="openTrace(row.id)">追溯</el-button>
             <el-button
               v-if="(row.docStatus === 'draft' || row.docStatus === 'rejected') && !row.closed"
               v-perm="'mfg:order:remove'"
@@ -136,49 +149,27 @@
       </div>
     </el-card>
 
-    <!-- 新建生产订单 + 实时任务成本与齐套预览 -->
-    <el-dialog v-model="createVisible" title="新建生产订单（实时齐套与成本预览）" width="760px">
-      <el-row :gutter="16">
-        <el-col :span="13">
-          <el-form :model="form" label-width="100px">
-            <el-form-item label="产成品" required>
-              <el-select v-model="form.itemId" filterable style="width: 100%" placeholder="选择成品" @change="triggerPreview">
-                <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} - ${it.itemName}`" :value="it.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="计划产量" required>
-              <el-input-number v-model="form.planQty" :min="1" style="width: 100%" @change="triggerPreview" />
-            </el-form-item>
-            <el-form-item label="计划开工日">
-              <el-date-picker v-model="form.planStartDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-            </el-form-item>
-            <el-form-item label="计划完工日">
-              <el-date-picker v-model="form.planEndDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" @change="triggerPreview" />
-            </el-form-item>
-            <el-form-item label="MTO跟踪号">
-              <el-input v-model="form.planTrackNo" placeholder="可选，如 TRK-SO202612120001" />
-            </el-form-item>
-            <el-form-item label="备注">
-              <el-input v-model="form.remark" type="textarea" :rows="2" />
-            </el-form-item>
-          </el-form>
-        </el-col>
-        <el-col :span="11">
-          <el-card shadow="never" class="bg-gray-50" v-loading="previewLoading">
-            <div class="font-semibold text-sm mb-2">生产任务实时预览</div>
-            <div v-if="preview" class="space-y-2 text-xs">
-              <div>BOM 版本：<b>{{ preview.bomCode || '无' }} {{ preview.bomVersion }}</b></div>
-              <div>齐套率：<b class="text-blue-600">{{ preview.kittingRate }}%</b>（最大可开工 <b>{{ preview.maxBuildableQty }}</b> 套）</div>
-              <div>原料成本（未税 / 含税）：<b>¥{{ preview.materialCostExclTax ?? '—' }}</b> / <b>¥{{ preview.materialCostInclTax ?? '—' }}</b></div>
-              <div>人工 + 制费：¥{{ preview.estLaborCost ?? '—' }} + ¥{{ preview.estOverheadCost ?? '—' }}</div>
-              <div>预计单位成本：<b class="text-orange-600">¥{{ preview.estUnitCost ?? '—' }}</b></div>
-              <div>预计可交货日：<b>{{ preview.estDeliveryDate }}</b>（采购{{ preview.maxPurLeadDays }}天 + 生产{{ preview.prodLeadDays }}天）</div>
-              <el-alert v-for="(al, i) in preview.alerts" :key="i" :type="al.level === 'error' ? 'error' : 'warning'" :title="al.message" :closable="false" />
-            </div>
-            <div v-else class="text-gray-400 text-xs">选择产成品与计划产量后自动测算 BOM 齐套与成本</div>
-          </el-card>
-        </el-col>
-      </el-row>
+    <!-- 新建生产订单 -->
+    <el-dialog v-model="createVisible" title="新建生产订单" width="540px">
+      <el-form :model="form" label-width="100px">
+        <el-form-item label="产成品" required>
+          <el-select v-model="form.itemId" filterable style="width: 100%" placeholder="选择成品">
+            <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} - ${it.itemName}`" :value="it.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="计划产量" required>
+          <el-input-number v-model="form.planQty" :min="1" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="计划开工日">
+          <el-date-picker v-model="form.planStartDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="计划完工日">
+          <el-date-picker v-model="form.planEndDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="form.remark" type="textarea" :rows="2" />
+        </el-form-item>
+      </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="handleCreate">创建草稿</el-button>
@@ -196,7 +187,7 @@
           <el-descriptions-item label="预计材料成本">¥{{ detail.estMaterialCost ?? '—' }}</el-descriptions-item>
           <el-descriptions-item label="预计总成本">¥{{ detail.estTotalCost ?? '—' }}</el-descriptions-item>
           <el-descriptions-item label="预计单位成本">¥{{ detail.estUnitCost ?? '—' }}</el-descriptions-item>
-          <el-descriptions-item label="MTO 跟踪号">{{ detail.planTrackNo || 'MTS公共' }}</el-descriptions-item>
+          <el-descriptions-item label="计划 / 已完工">{{ detail.planQty }} / {{ detail.completedQty }}</el-descriptions-item>
         </el-descriptions>
 
         <div class="font-semibold text-sm">工单用料明细（BOM 预扣、缺口与补料方式）</div>
@@ -261,6 +252,7 @@
         <div class="text-xs text-gray-500">
           实际可用 = 仓库当前自由可用现货（不含在途）；在途预计入 = 采购/在制预计入库，审单前可据此判断是否需要补采或排产。缺口量 = 应领量 − 已预扣，只有「再预扣」扣到库存或领料后才会减少；关联采购申请/下级生产订单只是安排补料（采购申请为草稿，到货才算补齐）；关联单据被删除或作废后可在「补料」中再次发起。
         </div>
+        <DocAuditInfo :doc="detail" />
       </div>
     </el-drawer>
 
@@ -349,12 +341,16 @@
         </el-table-column>
       </el-table>
     </el-dialog>
+
+    <DocTraceDrawer v-model="traceVisible" bill-type="mfg_order" :bill-id="traceBillId" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { DocAuditInfo, DocTraceDrawer } from '@/erp-kit'
 import {
   applyMfgSubstitute,
   auditMfgOrder,
@@ -364,36 +360,42 @@ import {
   getMfgOrder,
   listMfgOrders,
   listMfgSubstitutes,
-  previewMfgOrder,
   releaseMfgOrder,
   reReserveMfgOrder,
   createSubOrderFromShortage,
   pushPickFromOrder,
+  searchItems,
   triggerShortagePr,
   type MfgOrderBomView,
   type MfgOrderDetailResp,
   type MfgOrderView,
-  type MfgPreviewResp,
   type SubstituteCandidate,
 } from '../../api'
-import { searchItems } from '@/modules/plan/api'
+
+const router = useRouter()
+const traceVisible = ref(false)
+const traceBillId = ref('')
+const openTrace = (id: string) => {
+  traceBillId.value = id
+  traceVisible.value = true
+}
+const goOrderChange = (id: string) => {
+  router.push({ path: '/mfg/order-change', query: { orderId: id } })
+}
 
 const loading = ref(false)
 const saving = ref(false)
 const list = ref<MfgOrderView[]>([])
 const total = ref(0)
 const items = ref<any[]>([])
-const query = reactive({ billNo: '', mfgStatus: '', planTrackNo: '', page: 1, pageSize: 20 })
+const query = reactive({ billNo: '', mfgStatus: '', page: 1, pageSize: 20 })
 
 const createVisible = ref(false)
-const previewLoading = ref(false)
-const preview = ref<MfgPreviewResp | null>(null)
 const form = reactive({
   itemId: '',
   planQty: 10,
   planStartDate: new Date().toISOString().slice(0, 10),
   planEndDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-  planTrackNo: '',
   remark: '',
 })
 
@@ -456,22 +458,7 @@ const openCreate = async () => {
     const res = await searchItems('')
     items.value = res.list || []
   }
-  preview.value = null
   createVisible.value = true
-}
-
-const triggerPreview = async () => {
-  if (!form.itemId || form.planQty <= 0) return
-  previewLoading.value = true
-  try {
-    preview.value = await previewMfgOrder({
-      itemId: form.itemId,
-      planQty: String(form.planQty),
-      planEndDate: form.planEndDate ? new Date(form.planEndDate).toISOString() : undefined,
-    })
-  } finally {
-    previewLoading.value = false
-  }
 }
 
 const handleCreate = async () => {
@@ -484,7 +471,6 @@ const handleCreate = async () => {
       planQty: String(form.planQty),
       planStartDate: form.planStartDate ? new Date(form.planStartDate).toISOString() : undefined,
       planEndDate: form.planEndDate ? new Date(form.planEndDate).toISOString() : undefined,
-      planTrackNo: form.planTrackNo,
       remark: form.remark,
     })
     ElMessage.success('生产订单已创建')

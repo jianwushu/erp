@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	billapi "base-admin/modules/bill/api"
@@ -347,9 +346,6 @@ type Service struct {
 	tx        *pgdb.TxManager
 	ext       *ext.Registry
 	logger    *zap.Logger
-
-	mu        sync.RWMutex
-	providers []invapi.SupplyDemandProvider
 }
 
 var _ invapi.Service = (*Service)(nil)
@@ -387,13 +383,6 @@ func (s *Service) Post(txCtx context.Context, cmd invapi.PostCmd) ([]invapi.Ledg
 	}
 	if cmd.BillDate.IsZero() {
 		cmd.BillDate = time.Now()
-	}
-
-	// 1. 期间开放校验
-	if s.bill != nil {
-		if err := s.bill.AssertPeriodOpen(txCtx, billapi.PeriodDomainInv, cmd.BillDate); err != nil {
-			return nil, err
-		}
 	}
 
 	// 校验明细基本字段并收集唯一仓库/物料 ID
@@ -677,22 +666,6 @@ func (s *Service) Post(txCtx context.Context, cmd invapi.PostCmd) ([]invapi.Ledg
 		return nil, httpx.Internal("写入库存流水失败", err)
 	}
 
-	// 写入可靠事件 Outbox（同事务）
-	if s.bill != nil {
-		evt := invapi.LedgerPostedEvent{
-			BillType:   cmd.BillType,
-			BillID:     cmd.BillID,
-			BillNo:     cmd.BillNo,
-			PostSeq:    cmd.PostSeq,
-			IsReversal: false,
-			PostedAt:   now,
-			Ledgers:    results,
-		}
-		if _, err := s.bill.Emit(txCtx, invapi.TopicLedgerPosted, evt); err != nil {
-			return nil, httpx.Internal("写入库存过账事件失败", err)
-		}
-	}
-
 	return results, nil
 }
 
@@ -735,13 +708,7 @@ func (s *Service) Reverse(txCtx context.Context, billType string, billID uuid.UU
 		return nil, httpx.Conflict("该单据存在部分已冲销流水，状态异常")
 	}
 
-	// 3. 期间开放校验（冲销发生于当前时间）
 	now := time.Now()
-	if s.bill != nil {
-		if err := s.bill.AssertPeriodOpen(txCtx, billapi.PeriodDomainInv, now); err != nil {
-			return nil, err
-		}
-	}
 
 	// 4. 仓库权限校验 + 冻结校验 + 收集锁键
 	whIDSet := make(map[uuid.UUID]struct{})
@@ -904,21 +871,6 @@ func (s *Service) Reverse(txCtx context.Context, billType string, billID uuid.UU
 	}
 	if err := db.Create(&reversals).Error; err != nil {
 		return nil, httpx.Internal("写入冲销流水失败", err)
-	}
-
-	if s.bill != nil {
-		evt := invapi.LedgerPostedEvent{
-			BillType:   billType,
-			BillID:     billID,
-			BillNo:     originals[0].BillNo,
-			PostSeq:    postSeq,
-			IsReversal: true,
-			PostedAt:   now,
-			Ledgers:    results,
-		}
-		if _, err := s.bill.Emit(txCtx, invapi.TopicLedgerPosted, evt); err != nil {
-			return nil, httpx.Internal("写入冲销事件失败", err)
-		}
 	}
 
 	return results, nil
@@ -1245,36 +1197,9 @@ func (s *Service) QueryAvailable(ctx context.Context, filter invapi.AvailableFil
 		}
 	}
 
-	// 可选聚合流程中预计入/出供需量
-	expectedOutUnreserved := make(map[aggKey]decimal.Decimal)
-	if filter.IncludeSupplyDemand {
-		sdItems, err := s.ListSupplyDemand(ctx, invapi.SupplyDemandFilter{
-			WarehouseIDs: filter.WarehouseIDs,
-			ItemIDs:      filter.ItemIDs,
-			IncludeDraft: filter.IncludeDraft,
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, sd := range sdItems {
-			cur := getOrCreate(sd.WarehouseID, sd.ItemID)
-			k := aggKey{whID: sd.WarehouseID, itemID: sd.ItemID}
-			if sd.Direction == invapi.DirectionIn {
-				cur.ExpectedInQty = cur.ExpectedInQty.Add(sd.Qty)
-			} else if sd.Direction == invapi.DirectionOut {
-				cur.ExpectedOutQty = cur.ExpectedOutQty.Add(sd.Qty)
-				unres := sd.UnreservedQty
-				if unres.IsZero() && sd.Qty.IsPositive() {
-					unres = sd.Qty
-				}
-				expectedOutUnreserved[k] = expectedOutUnreserved[k].Add(unres)
-			}
-		}
-	}
-
 	out := make([]invapi.AvailableSummary, 0, len(aggMap))
-	for k, cur := range aggMap {
-		cur.ProjectedAvailableQty = cur.AvailableQty.Add(cur.ExpectedInQty).Sub(expectedOutUnreserved[k])
+	for _, cur := range aggMap {
+		cur.ProjectedAvailableQty = cur.AvailableQty
 		out = append(out, *cur)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -1284,51 +1209,6 @@ func (s *Service) QueryAvailable(ctx context.Context, filter invapi.AvailableFil
 		return strings.Compare(out[i].ItemID.String(), out[j].ItemID.String()) < 0
 	})
 	return out, nil
-}
-
-// RegisterSupplyDemand 注册外部模块的供需推演数据源（线程安全）。
-func (s *Service) RegisterSupplyDemand(provider invapi.SupplyDemandProvider) {
-	if provider == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i, existing := range s.providers {
-		if existing.Name() == provider.Name() {
-			s.providers[i] = provider
-			return
-		}
-	}
-	s.providers = append(s.providers, provider)
-}
-
-// ListSupplyDemand 汇总所有已注册供需提供者的流程中预计入/出明细。
-func (s *Service) ListSupplyDemand(ctx context.Context, filter invapi.SupplyDemandFilter) ([]invapi.SupplyDemandItem, error) {
-	s.mu.RLock()
-	providers := append([]invapi.SupplyDemandProvider(nil), s.providers...)
-	s.mu.RUnlock()
-
-	var all []invapi.SupplyDemandItem
-	for _, p := range providers {
-		items, err := p.ListSupplyDemand(ctx, filter)
-		if err != nil {
-			return nil, fmt.Errorf("inv: supply demand provider %s failed: %w", p.Name(), err)
-		}
-		for _, it := range items {
-			if !filter.IncludeDraft && it.Stage == invapi.SupplyDemandStageDraft {
-				continue
-			}
-			all = append(all, it)
-		}
-	}
-
-	sort.Slice(all, func(i, j int) bool {
-		if !all[i].ExpectedDate.Equal(all[j].ExpectedDate) {
-			return all[i].ExpectedDate.Before(all[j].ExpectedDate)
-		}
-		return all[i].BillNo < all[j].BillNo
-	})
-	return all, nil
 }
 
 // CheckFrozen 校验目标维度是否处于盘点冻结状态。

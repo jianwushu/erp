@@ -3,7 +3,6 @@ package handler
 import (
 	"strconv"
 
-	mfgapi "base-admin/modules/mfg/api"
 	"base-admin/modules/mfg/internal/service"
 	"base-admin/pkg/appkit/httpx"
 	"github.com/gin-gonic/gin"
@@ -35,20 +34,6 @@ func parsePage(c *gin.Context) (int, int) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("pageSize", "20"))
 	return page, pageSize
-}
-
-func (h *Handler) Preview(c *gin.Context) {
-	var req mfgapi.PreviewReq
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.Fail(c, httpx.BadRequest(err.Error()))
-		return
-	}
-	resp, err := h.svc.Preview(c.Request.Context(), req)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, resp)
 }
 
 func (h *Handler) ListOrders(c *gin.Context) {
