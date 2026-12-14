@@ -73,6 +73,4 @@ func (m *Module) Routes(r *boot.Router) {
 	g.POST("/import/:provider/preview", m.h.previewImport)
 	g.POST("/import/:provider/commit", r.OperLog("数据导入", httpx.OpCreate), m.h.commitImport)
 	g.POST("/export/:provider", r.OperLog("数据导出", httpx.OpExport), m.h.exportData)
-	g.GET("/jobs", r.Perm(PermJobList), m.h.listJobs)
-	g.GET("/jobs/:id", r.Perm(PermJobList), m.h.getJob)
 }

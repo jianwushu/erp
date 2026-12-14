@@ -247,7 +247,7 @@ async function handleDelete(row: SalOrder) {
 
 async function handleExport() {
   await exportProvider('sal.order', { docStatus: query.docStatus || '' })
-  ElMessage.success('已触发导出任务，请在导入导出中心下载')
+  ElMessage.success('导出任务已提交，完成后可在「附件管理」下载')
 }
 
 const traceVisible = ref(false)

@@ -182,7 +182,7 @@ async function handleDelete(row: SalPriceList) {
 
 async function handleExport() {
   await exportProvider('sal.price_list', { docStatus: query.docStatus || '' })
-  ElMessage.success('已触发导出任务，请在导入导出中心下载')
+  ElMessage.success('导出任务已提交，完成后可在「附件管理」下载')
 }
 
 const detailVisible = ref(false)

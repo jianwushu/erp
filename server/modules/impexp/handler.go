@@ -171,37 +171,6 @@ func (h *handler) exportData(c *gin.Context) {
 	writeXLSXStream(c, res.FileName, res.Data, jobID)
 }
 
-func (h *handler) listJobs(c *gin.Context) {
-	var q httpx.PageQuery
-	_ = c.ShouldBindQuery(&q)
-	res, err := h.svc.ListJobs(
-		c.Request.Context(),
-		q,
-		strings.TrimSpace(c.Query("jobType")),
-		strings.TrimSpace(c.Query("providerKey")),
-		strings.TrimSpace(c.Query("status")),
-	)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, res)
-}
-
-func (h *handler) getJob(c *gin.Context) {
-	id, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		httpx.Fail(c, httpx.BadRequestKey("appkit.invalid_id"))
-		return
-	}
-	job, err := h.svc.GetJob(c.Request.Context(), id)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, job)
-}
-
 func readUploadedExcel(c *gin.Context) ([]byte, string, error) {
 	fh, err := c.FormFile("file")
 	if err != nil || fh == nil {

@@ -1,5 +1,4 @@
 import { http, request, type ApiResponse } from '@/kernel/http'
-import type { PageResult } from '@/kernel/composables/useTable'
 
 export interface ColumnDef {
   key: string
@@ -71,12 +70,6 @@ export interface CommitResponse {
 
 export const listProviders = () =>
   request<ProviderInfo[]>({ url: '/impexp/providers', method: 'GET' })
-
-export const listJobs = (params: Record<string, any>) =>
-  request<PageResult<ImpexpJob>>({ url: '/impexp/jobs', method: 'GET', params })
-
-export const getJob = (id: string) =>
-  request<ImpexpJob>({ url: `/impexp/jobs/${id}`, method: 'GET' })
 
 export async function downloadTemplate(provider: string, fallbackName?: string): Promise<void> {
   const resp = await http.request<Blob>({

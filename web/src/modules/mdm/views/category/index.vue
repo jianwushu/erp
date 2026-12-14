@@ -155,7 +155,7 @@ async function handleExport() {
   exporting.value = true
   try {
     const res = await exportProvider('mdm.category', { keyword: keyword.value || undefined })
-    if (res.async) ElMessage.info('导出任务已提交，请前往导入导出中心下载')
+    if (res.async) ElMessage.info('导出任务已提交，完成后可在「附件管理」下载')
   } finally {
     exporting.value = false
   }

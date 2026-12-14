@@ -1,9 +1,8 @@
 -- impexp 模块菜单、权限与字典种子（可重复执行，UUID 段：00000000-0000-7000-8000-0000000009xx）
 
-INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
-VALUES
-  ('00000000-0000-7000-8000-000000000900', '01900000-0000-7000-8000-000000000100', 'impexp', 'M', '导入导出', 'impexp.menu', '/impexp/jobs', 'impexp/jobs', 'impexp:job:list', 'UploadFilled', 12, true, 1)
-ON CONFLICT (id) DO NOTHING;
+-- 已下线「导入导出」独立页面：导入导出改为各业务页面内的工具入口，后续并入 core 作为工具
+DELETE FROM sys_role_menu WHERE menu_id = '00000000-0000-7000-8000-000000000900';
+DELETE FROM sys_menu WHERE id = '00000000-0000-7000-8000-000000000900';
 
 INSERT INTO sys_dict_type (id, name, code, status, remark)
 VALUES

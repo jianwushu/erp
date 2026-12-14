@@ -674,7 +674,7 @@ async function handleExport(target?: PurPriceList) {
     const filename = target?.billNo ? `采购价目表_${target.billNo}.xlsx` : '采购价目表.xlsx'
     const res = await exportProvider('pur.price_list', payload, false, filename)
     if (res.async) {
-      ElMessage.info('导出任务已提交，请前往导入导出中心下载')
+      ElMessage.info('导出任务已提交，完成后可在「附件管理」下载')
     } else {
       ElMessage.success('导出成功')
     }
