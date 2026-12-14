@@ -166,17 +166,20 @@ func (s *Service) ListPriceChanges(ctx context.Context, q PriceChangeQuery) ([]P
 		}
 	}
 
+	supplierIDs := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		if r.SupplierID != nil && *r.SupplierID != uuid.Nil {
+			supplierIDs = append(supplierIDs, *r.SupplierID)
+		}
+	}
+	supMap := s.prefetchSuppliers(ctx, supplierIDs)
+
 	out := make([]PriceChangeView, 0, len(rows))
-	supCache := make(map[uuid.UUID]string)
 	for _, r := range rows {
 		supName := ""
 		if r.SupplierID != nil && *r.SupplierID != uuid.Nil {
-			supName = supCache[*r.SupplierID]
-			if supName == "" && s.mdm != nil {
-				if p, err := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeSupplier, *r.SupplierID); err == nil && p != nil {
-					supName = p.Name
-					supCache[*r.SupplierID] = supName
-				}
+			if p, ok := supMap[*r.SupplierID]; ok {
+				supName = p.Name
 			}
 		}
 		out = append(out, PriceChangeView{

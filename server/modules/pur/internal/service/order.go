@@ -70,9 +70,7 @@ type SaveOrderReq struct {
 	CurrencyCode    string          `json:"currencyCode"`
 	ExchangeRate    decimal.Decimal `json:"exchangeRate"`
 	TaxIncluded     *bool           `json:"taxIncluded"`
-	PaymentTermID   *uuid.UUID      `json:"paymentTermId"`
 	ExpectedDate    *time.Time      `json:"expectedDate"`
-	SourceCompareID *uuid.UUID      `json:"sourceCompareId"`
 	SourcePrID      *uuid.UUID      `json:"sourcePrId"`
 	SourceChannel   string          `json:"sourceChannel"`
 	ExtraFee        decimal.Decimal `json:"extraFee"`
@@ -139,12 +137,9 @@ type OrderView struct {
 	CurrencyCode               string           `json:"currencyCode"`
 	ExchangeRate               decimal.Decimal  `json:"exchangeRate"`
 	TaxIncluded                bool             `json:"taxIncluded"`
-	PaymentTermID              *uuid.UUID       `json:"paymentTermId,omitempty"`
 	ExpectedDate               *time.Time       `json:"expectedDate,omitempty"`
-	SourceCompareID            *uuid.UUID       `json:"sourceCompareId,omitempty"`
 	SourcePrID                 *uuid.UUID       `json:"sourcePrId,omitempty"`
 	SourcePrBillNo             string           `json:"sourcePrBillNo,omitempty"`
-	HasCompare                 bool             `json:"hasCompare"`
 	SourceChannel              string           `json:"sourceChannel"`
 	DocStatus                  string           `json:"docStatus"`
 	ExecStatus                 string           `json:"execStatus"`
@@ -158,7 +153,6 @@ type OrderView struct {
 	BaseAmountWithTax          *decimal.Decimal `json:"baseAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	ExtraFee                   *decimal.Decimal `json:"extraFee,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	EstAmountWithTax           *decimal.Decimal `json:"estAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	EstSaving                  *decimal.Decimal `json:"estSaving,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	ActualReceiptAmount        *decimal.Decimal `json:"actualReceiptAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	ActualReceiptAmountWithTax *decimal.Decimal `json:"actualReceiptAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	ActualReturnAmount         *decimal.Decimal `json:"actualReturnAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
@@ -238,7 +232,7 @@ func (s *Service) resolveBaseQty(ctx context.Context, itemID, unitID uuid.UUID, 
 	return converted
 }
 
-func (s *Service) toOrderView(ctx context.Context, r model.PurOrder) OrderView {
+func (s *Service) toOrderView(r model.PurOrder, supMap map[uuid.UUID]mdmapi.PartnerInfo, whMap map[uuid.UUID]mdmapi.WarehouseInfo) OrderView {
 	netSpend := money.RoundAmount(r.ActualReceiptAmountWithTx.Sub(r.ActualReturnAmountWithTx))
 	v := OrderView{
 		ID:                         r.ID,
@@ -253,11 +247,8 @@ func (s *Service) toOrderView(ctx context.Context, r model.PurOrder) OrderView {
 		CurrencyCode:               r.CurrencyCode,
 		ExchangeRate:               r.ExchangeRate,
 		TaxIncluded:                r.TaxIncluded,
-		PaymentTermID:              r.PaymentTermID,
 		ExpectedDate:               r.ExpectedDate,
-		SourceCompareID:            r.SourceCompareID,
 		SourcePrID:                 r.SourcePrID,
-		HasCompare:                 r.HasCompare,
 		SourceChannel:              r.SourceChannel,
 		DocStatus:                  r.DocStatus,
 		ExecStatus:                 r.ExecStatus,
@@ -271,7 +262,6 @@ func (s *Service) toOrderView(ctx context.Context, r model.PurOrder) OrderView {
 		BaseAmountWithTax:          decPtr(r.BaseAmountWithTax),
 		ExtraFee:                   decPtr(r.ExtraFee),
 		EstAmountWithTax:           decPtr(r.EstAmountWithTax),
-		EstSaving:                  decPtr(r.EstSaving),
 		ActualReceiptAmount:        decPtr(r.ActualReceiptAmount),
 		ActualReceiptAmountWithTax: decPtr(r.ActualReceiptAmountWithTx),
 		ActualReturnAmount:         decPtr(r.ActualReturnAmount),
@@ -283,15 +273,13 @@ func (s *Service) toOrderView(ctx context.Context, r model.PurOrder) OrderView {
 		CreatedAt:                  r.CreatedAt,
 		UpdatedAt:                  r.UpdatedAt,
 	}
-	if s.mdm != nil {
-		if sup, err := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeSupplier, r.SupplierID); err == nil && sup != nil {
-			v.SupplierCode = sup.Code
-			v.SupplierName = sup.Name
-		}
-		if r.WarehouseID != nil && *r.WarehouseID != uuid.Nil {
-			if wh, err := s.mdm.GetWarehouse(ctx, *r.WarehouseID); err == nil && wh != nil {
-				v.WarehouseName = wh.WhName
-			}
+	if sup, ok := supMap[r.SupplierID]; ok {
+		v.SupplierCode = sup.Code
+		v.SupplierName = sup.Name
+	}
+	if r.WarehouseID != nil && *r.WarehouseID != uuid.Nil {
+		if wh, ok := whMap[*r.WarehouseID]; ok {
+			v.WarehouseName = wh.WhName
 		}
 	}
 	return v
@@ -350,8 +338,14 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 	userIDs := make([]uuid.UUID, 0, len(rows)*2)
 	deptIDs := make([]uuid.UUID, 0, len(rows))
 	prIDs := make([]uuid.UUID, 0)
+	supplierIDs := make([]uuid.UUID, 0, len(rows))
+	whIDs := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		orderIDs = append(orderIDs, r.ID)
+		supplierIDs = append(supplierIDs, r.SupplierID)
+		if r.WarehouseID != nil && *r.WarehouseID != uuid.Nil {
+			whIDs = append(whIDs, *r.WarehouseID)
+		}
 		if r.RequesterID != nil {
 			userIDs = append(userIDs, *r.RequesterID)
 		}
@@ -367,13 +361,15 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 	}
 	userMap, deptMap := auditmeta.ResolveUserDeptMaps(ctx, userIDs, deptIDs)
 	prBillMap := loadPrBillNoMap(ctx, prIDs)
+	supMap := s.prefetchSuppliers(ctx, supplierIDs)
+	whMap := s.prefetchWarehouses(ctx, whIDs)
 	flags, err := loadOrderChangeFlags(ctx, orderIDs)
 	if err != nil {
 		return nil, 0, err
 	}
 	out := make([]OrderView, 0, len(rows))
 	for _, r := range rows {
-		v := s.toOrderView(ctx, r)
+		v := s.toOrderView(r, supMap, whMap)
 		if r.BuyerID != nil {
 			if u, ok := userMap[*r.BuyerID]; ok {
 				v.BuyerName = u.DisplayName()
@@ -430,8 +426,12 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp,
 		return nil, err
 	}
 
+	var whIDs []uuid.UUID
+	if head.WarehouseID != nil && *head.WarehouseID != uuid.Nil {
+		whIDs = append(whIDs, *head.WarehouseID)
+	}
 	resp := &OrderDetailResp{
-		OrderView: s.toOrderView(ctx, head),
+		OrderView: s.toOrderView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), s.prefetchWarehouses(ctx, whIDs)),
 		Names:     auditmeta.ResolveNames(ctx, head.DeptID, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:     make([]OrderItemView, 0, len(items)),
 	}
@@ -680,11 +680,8 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDeta
 		CurrencyCode:    currencyCode,
 		ExchangeRate:    exchangeRate,
 		TaxIncluded:     taxIncluded,
-		PaymentTermID:   req.PaymentTermID,
 		ExpectedDate:    req.ExpectedDate,
-		SourceCompareID: req.SourceCompareID,
 		SourcePrID:      req.SourcePrID,
-		HasCompare:      req.SourceCompareID != nil && *req.SourceCompareID != uuid.Nil,
 		SourceChannel:   ch,
 		DocStatus:       docstate.Draft,
 		ExecStatus:      docstate.ExecNone,
@@ -808,7 +805,6 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 			"currency_code":         currencyCode,
 			"exchange_rate":         exchangeRate,
 			"tax_included":          taxIncluded,
-			"payment_term_id":       req.PaymentTermID,
 			"expected_date":         req.ExpectedDate,
 			"extra_fee":             extraFee,
 			"total_qty":             totalQty,
@@ -916,10 +912,7 @@ func (s *Service) onOrderApprove(txCtx context.Context, id uuid.UUID) error {
 		return err
 	}
 	estAmountWithTax := money.RoundAmount(head.BaseAmountWithTax.Add(head.ExtraFee))
-	return pgdb.DB(txCtx).Model(&model.PurOrder{}).Where("id = ?", id).Updates(map[string]any{
-		"est_amount_with_tax": estAmountWithTax,
-		"est_saving":          decimal.Zero,
-	}).Error
+	return pgdb.DB(txCtx).Model(&model.PurOrder{}).Where("id = ?", id).Update("est_amount_with_tax", estAmountWithTax).Error
 }
 
 // beforeOrderUnaudit 反审核前的业务守卫：兜底检查是否已有入库单直接关联。

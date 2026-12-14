@@ -129,11 +129,8 @@ CREATE TABLE IF NOT EXISTS pur_order (
   currency_code                  VARCHAR(10)   NOT NULL DEFAULT 'CNY',
   exchange_rate                  NUMERIC(18,8) NOT NULL DEFAULT 1,
   tax_included                   BOOLEAN       NOT NULL DEFAULT TRUE,
-  payment_term_id                UUID,
   expected_date                  DATE,
-  source_compare_id              UUID,
   source_pr_id                   UUID,
-  has_compare                    BOOLEAN       NOT NULL DEFAULT FALSE,
   source_channel                 VARCHAR(16)   NOT NULL DEFAULT 'manual',
   doc_status                     VARCHAR(16)   NOT NULL DEFAULT 'draft',
   exec_status                    VARCHAR(16)   NOT NULL DEFAULT 'none',
@@ -149,7 +146,6 @@ CREATE TABLE IF NOT EXISTS pur_order (
   base_amount_with_tax           NUMERIC(20,2) NOT NULL DEFAULT 0,
   extra_fee                      NUMERIC(20,2) NOT NULL DEFAULT 0,
   est_amount_with_tax            NUMERIC(20,2) NOT NULL DEFAULT 0,
-  est_saving                     NUMERIC(20,2) NOT NULL DEFAULT 0,
   actual_receipt_amount          NUMERIC(20,2) NOT NULL DEFAULT 0,
   actual_receipt_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0,
   actual_return_amount           NUMERIC(20,2) NOT NULL DEFAULT 0,
@@ -170,8 +166,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_pur_order_bill_no ON pur_order (bill_no) WH
 CREATE INDEX IF NOT EXISTS ix_pur_order_supplier ON pur_order (supplier_id, doc_status, bill_date) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_pur_order_exec ON pur_order (doc_status, exec_status, closed) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_pur_order_requester ON pur_order (requester_id, requester_dept_id) WHERE deleted_at IS NULL;
--- 渚涙瘮浠峰畾鏍囧崟鈥滃凡涓嬫帹璁㈠崟鈥濇爣璇嗕笌閲嶅涓嬫帹瀹堝崼鍙嶆煡
-CREATE INDEX IF NOT EXISTS ix_pur_order_source_compare ON pur_order (source_compare_id) WHERE deleted_at IS NULL AND source_compare_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS pur_order_item (
   id                   UUID PRIMARY KEY,

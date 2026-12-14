@@ -162,6 +162,30 @@ func (s *Service) validateSupplierActive(ctx context.Context, supplierID uuid.UU
 	return p, nil
 }
 
+// prefetchSuppliers 批量预取供应商摘要；查询失败时返回空 map，保持列表视图字段留空不阻断查询。
+func (s *Service) prefetchSuppliers(ctx context.Context, ids []uuid.UUID) map[uuid.UUID]mdmapi.PartnerInfo {
+	if s.mdm == nil || len(ids) == 0 {
+		return map[uuid.UUID]mdmapi.PartnerInfo{}
+	}
+	m, err := s.mdm.GetPartners(ctx, mdmapi.PartnerTypeSupplier, ids)
+	if err != nil || m == nil {
+		return map[uuid.UUID]mdmapi.PartnerInfo{}
+	}
+	return m
+}
+
+// prefetchWarehouses 批量预取仓库信息；查询失败时返回空 map，保持列表视图字段留空不阻断查询。
+func (s *Service) prefetchWarehouses(ctx context.Context, ids []uuid.UUID) map[uuid.UUID]mdmapi.WarehouseInfo {
+	if s.mdm == nil || len(ids) == 0 {
+		return map[uuid.UUID]mdmapi.WarehouseInfo{}
+	}
+	m, err := s.mdm.GetWarehouses(ctx, ids)
+	if err != nil || m == nil {
+		return map[uuid.UUID]mdmapi.WarehouseInfo{}
+	}
+	return m
+}
+
 func (s *Service) resolveTaxRate(ctx context.Context, taxRateID *uuid.UUID, fallback decimal.Decimal) decimal.Decimal {
 	if taxRateID != nil && *taxRateID != uuid.Nil && s.mdm != nil {
 		if tr, err := s.mdm.GetTaxRate(ctx, *taxRateID); err == nil && tr != nil {

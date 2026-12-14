@@ -274,6 +274,7 @@ type Service interface {
 	GetItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ItemInfo, error)
 	GetItemByCode(ctx context.Context, code string) (*ItemInfo, error)
 	GetPartner(ctx context.Context, partnerType string, id uuid.UUID) (*PartnerInfo, error)
+	GetPartners(ctx context.Context, partnerType string, ids []uuid.UUID) (map[uuid.UUID]PartnerInfo, error)
 	GetWarehouse(ctx context.Context, id uuid.UUID) (*WarehouseInfo, error)
 	GetWarehouses(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]WarehouseInfo, error)
 	ListActiveWarehouses(ctx context.Context) ([]WarehouseInfo, error)

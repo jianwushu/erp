@@ -37,6 +37,15 @@ func (m *stubMDM) GetItemByCode(_ context.Context, _ string) (*mdmapi.ItemInfo, 
 func (m *stubMDM) GetPartner(_ context.Context, _ string, id uuid.UUID) (*mdmapi.PartnerInfo, error) {
 	return m.partners[id], nil
 }
+func (m *stubMDM) GetPartners(_ context.Context, _ string, ids []uuid.UUID) (map[uuid.UUID]mdmapi.PartnerInfo, error) {
+	out := make(map[uuid.UUID]mdmapi.PartnerInfo, len(ids))
+	for _, id := range ids {
+		if p, ok := m.partners[id]; ok && p != nil {
+			out[id] = *p
+		}
+	}
+	return out, nil
+}
 func (m *stubMDM) UpdatePartnerScore(_ context.Context, _ string, id uuid.UUID, score decimal.Decimal, grade string) error {
 	if p, ok := m.partners[id]; ok && p != nil {
 		p.CreditScore = score

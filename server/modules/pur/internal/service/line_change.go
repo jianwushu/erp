@@ -297,18 +297,46 @@ type changeFlag struct {
 	ChangeAt *time.Time
 }
 
+// latestChangeFlag 按「行 → 单据」映射聚合单据最新一条变更记录，生成单据级变更标记。
+func latestChangeFlag(lineToDoc map[uuid.UUID]uuid.UUID, changes map[uuid.UUID][]lineChangeRecord) map[uuid.UUID]changeFlag {
+	out := make(map[uuid.UUID]changeFlag)
+	if len(lineToDoc) == 0 || len(changes) == 0 {
+		return out
+	}
+	latest := make(map[uuid.UUID]lineChangeRecord)
+	for lineID, recs := range changes {
+		docID, ok := lineToDoc[lineID]
+		if !ok || len(recs) == 0 {
+			continue
+		}
+		rec := recs[0]
+		cur, exists := latest[docID]
+		if !exists || rec.ChangeSeq > cur.ChangeSeq || (rec.ChangeSeq == cur.ChangeSeq && rec.LineNo > cur.LineNo) {
+			latest[docID] = rec
+		}
+	}
+	for docID, rec := range latest {
+		out[docID] = changeFlag{
+			Status:   rec.ChangeType,
+			BillNo:   rec.ChangeBillNo,
+			Seq:      rec.ChangeSeq,
+			ChangeAt: rec.ApprovedAt,
+		}
+	}
+	return out
+}
+
 // loadOrderChangeFlags 批量加载采购订单的变更标记（取该订单最新一条已审核变更）。
 func loadOrderChangeFlags(ctx context.Context, orderIDs []uuid.UUID) (map[uuid.UUID]changeFlag, error) {
-	out := make(map[uuid.UUID]changeFlag, len(orderIDs))
 	if len(orderIDs) == 0 {
-		return out, nil
+		return map[uuid.UUID]changeFlag{}, nil
 	}
 	var items []model.PurOrderItem
 	if err := pgdb.DB(ctx).Select("id, order_id").Where("order_id IN ?", orderIDs).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	if len(items) == 0 {
-		return out, nil
+		return map[uuid.UUID]changeFlag{}, nil
 	}
 	lineToOrder := make(map[uuid.UUID]uuid.UUID, len(items))
 	lineIDs := make([]uuid.UUID, 0, len(items))
@@ -320,41 +348,20 @@ func loadOrderChangeFlags(ctx context.Context, orderIDs []uuid.UUID) (map[uuid.U
 	if err != nil {
 		return nil, err
 	}
-	latest := make(map[uuid.UUID]lineChangeRecord, len(orderIDs))
-	for lineID, recs := range changes {
-		orderID, ok := lineToOrder[lineID]
-		if !ok || len(recs) == 0 {
-			continue
-		}
-		rec := recs[0]
-		cur, exists := latest[orderID]
-		if !exists || rec.ChangeSeq > cur.ChangeSeq || (rec.ChangeSeq == cur.ChangeSeq && rec.LineNo > cur.LineNo) {
-			latest[orderID] = rec
-		}
-	}
-	for orderID, rec := range latest {
-		out[orderID] = changeFlag{
-			Status:   rec.ChangeType,
-			BillNo:   rec.ChangeBillNo,
-			Seq:      rec.ChangeSeq,
-			ChangeAt: rec.ApprovedAt,
-		}
-	}
-	return out, nil
+	return latestChangeFlag(lineToOrder, changes), nil
 }
 
 // loadRequisitionChangeFlags 批量加载采购申请单的变更标记（经下推订单行的变更反推）。
 func loadRequisitionChangeFlags(ctx context.Context, prIDs []uuid.UUID) (map[uuid.UUID]changeFlag, error) {
-	out := make(map[uuid.UUID]changeFlag, len(prIDs))
 	if len(prIDs) == 0 {
-		return out, nil
+		return map[uuid.UUID]changeFlag{}, nil
 	}
 	var items []model.PurRequisitionItem
 	if err := pgdb.DB(ctx).Select("id, requisition_id").Where("requisition_id IN ?", prIDs).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	if len(items) == 0 {
-		return out, nil
+		return map[uuid.UUID]changeFlag{}, nil
 	}
 	lineToPR := make(map[uuid.UUID]uuid.UUID, len(items))
 	lineIDs := make([]uuid.UUID, 0, len(items))
@@ -366,27 +373,7 @@ func loadRequisitionChangeFlags(ctx context.Context, prIDs []uuid.UUID) (map[uui
 	if err != nil {
 		return nil, err
 	}
-	latest := make(map[uuid.UUID]lineChangeRecord, len(prIDs))
-	for lineID, recs := range changes {
-		prID, ok := lineToPR[lineID]
-		if !ok || len(recs) == 0 {
-			continue
-		}
-		rec := recs[0]
-		cur, exists := latest[prID]
-		if !exists || rec.ChangeSeq > cur.ChangeSeq || (rec.ChangeSeq == cur.ChangeSeq && rec.LineNo > cur.LineNo) {
-			latest[prID] = rec
-		}
-	}
-	for prID, rec := range latest {
-		out[prID] = changeFlag{
-			Status:   rec.ChangeType,
-			BillNo:   rec.ChangeBillNo,
-			Seq:      rec.ChangeSeq,
-			ChangeAt: rec.ApprovedAt,
-		}
-	}
-	return out, nil
+	return latestChangeFlag(lineToPR, changes), nil
 }
 
 // ListLineChanges 下钻查询某上游单据行的全部已审核变更明细。

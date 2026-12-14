@@ -128,15 +128,17 @@ func (s *Service) ListOrderChanges(ctx context.Context, q OrderChangeQuery) ([]O
 	if err := db.Order("created_at DESC").Offset((page - 1) * size).Limit(size).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
-	out := make([]OrderChangeView, 0, len(rows))
-	supCache := make(map[uuid.UUID]string)
+	supplierIDs := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
-		supName := supCache[r.SupplierID]
-		if supName == "" && s.mdm != nil {
-			if p, err := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeSupplier, r.SupplierID); err == nil && p != nil {
-				supName = p.Name
-				supCache[r.SupplierID] = supName
-			}
+		supplierIDs = append(supplierIDs, r.SupplierID)
+	}
+	supMap := s.prefetchSuppliers(ctx, supplierIDs)
+
+	out := make([]OrderChangeView, 0, len(rows))
+	for _, r := range rows {
+		supName := ""
+		if p, ok := supMap[r.SupplierID]; ok {
+			supName = p.Name
 		}
 		out = append(out, OrderChangeView{
 			ID:               r.ID,

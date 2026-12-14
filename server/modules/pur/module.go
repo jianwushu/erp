@@ -99,7 +99,7 @@ func (m *Module) Schema() schema.Requirement {
 			},
 			{
 				Name:    "pur_order",
-				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "buyer_id", "dept_id", "requester_id", "requester_dept_id", "warehouse_id", "currency_code", "exchange_rate", "tax_included", "payment_term_id", "expected_date", "source_compare_id", "source_pr_id", "has_compare", "source_channel", "doc_status", "exec_status", "closed", "closed_by", "closed_at", "close_reason", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "extra_fee", "est_amount_with_tax", "est_saving", "actual_receipt_amount", "actual_receipt_amount_with_tax", "actual_return_amount", "actual_return_amount_with_tax", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
+				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "buyer_id", "dept_id", "requester_id", "requester_dept_id", "warehouse_id", "currency_code", "exchange_rate", "tax_included", "expected_date", "source_pr_id", "source_channel", "doc_status", "exec_status", "closed", "closed_by", "closed_at", "close_reason", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "extra_fee", "est_amount_with_tax", "actual_receipt_amount", "actual_receipt_amount_with_tax", "actual_return_amount", "actual_return_amount_with_tax", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
 				Tenant:  true,
 			},
 			{

@@ -101,89 +101,6 @@ type BestPriceResult struct {
 	CurrencyCode string          `json:"currencyCode"`
 }
 
-// PreviewLineReq 采购任务动态预览单行入参。
-type PreviewLineReq struct {
-	ItemID       uuid.UUID       `json:"itemId"`
-	UnitID       uuid.UUID       `json:"unitId"`
-	Qty          decimal.Decimal `json:"qty"`
-	Price        decimal.Decimal `json:"price"`
-	TaxRate      decimal.Decimal `json:"taxRate"`
-	PriceWithTax decimal.Decimal `json:"priceWithTax"`
-	DiscountRate decimal.Decimal `json:"discountRate"`
-	PriceSource  string          `json:"priceSource,omitempty"`
-	WarehouseID  *uuid.UUID      `json:"warehouseId,omitempty"`
-}
-
-// PreviewReq 采购任务动态预览入参（POST /api/v1/pur/preview，纯读无落库）。
-type PreviewReq struct {
-	SupplierID    *uuid.UUID       `json:"supplierId,omitempty"`
-	WarehouseID   *uuid.UUID       `json:"warehouseId,omitempty"`
-	BillDate      *time.Time       `json:"billDate,omitempty"`
-	CurrencyCode  string           `json:"currencyCode,omitempty"`
-	ExchangeRate  decimal.Decimal  `json:"exchangeRate"`
-	TaxIncluded   bool             `json:"taxIncluded"`
-	ExtraFee      decimal.Decimal  `json:"extraFee"`
-	PaymentTermID *uuid.UUID       `json:"paymentTermId,omitempty"`
-	HasCompare    bool             `json:"hasCompare"`
-	Lines         []PreviewLineReq `json:"lines"`
-}
-
-// PreviewAlert 预览诊断预警条目（与前端 TaskPreviewPanel 对齐）。
-type PreviewAlert struct {
-	Level   string `json:"level"` // info | warning | error
-	Message string `json:"message"`
-}
-
-// PaymentScheduleItem 预计付款计划条目。
-type PaymentScheduleItem struct {
-	Stage   string           `json:"stage"`
-	DueDate string           `json:"dueDate"`
-	Ratio   decimal.Decimal  `json:"ratio"`
-	Amount  *decimal.Decimal `json:"amount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-}
-
-// PreviewLineResp 单行采购预览诊断明细。
-type PreviewLineResp struct {
-	LineNo           int              `json:"lineNo"`
-	ItemID           uuid.UUID        `json:"itemId"`
-	ItemCode         string           `json:"itemCode,omitempty"`
-	ItemName         string           `json:"itemName,omitempty"`
-	Spec             string           `json:"spec,omitempty"`
-	UnitName         string           `json:"unitName,omitempty"`
-	Qty              decimal.Decimal  `json:"qty"`
-	BaseQty          decimal.Decimal  `json:"baseQty"`
-	Price            *decimal.Decimal `json:"price,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	TaxRate          decimal.Decimal  `json:"taxRate"`
-	PriceWithTax     *decimal.Decimal `json:"priceWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	Amount           *decimal.Decimal `json:"amount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	TaxAmount        *decimal.Decimal `json:"taxAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	AmountWithTax    *decimal.Decimal `json:"amountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	BaseAmount       *decimal.Decimal `json:"baseAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	BaseAmountTax    *decimal.Decimal `json:"baseAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	PriceSource      string           `json:"priceSource"`
-	AvgPrice90d      *decimal.Decimal `json:"avgPrice90d,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	LowestQuotePrice *decimal.Decimal `json:"lowestQuotePrice,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	PriceDiffPct     *decimal.Decimal `json:"priceDiffPct,omitempty"`
-	CurrentAvailable decimal.Decimal  `json:"currentAvailable"`
-	InTransitQty     decimal.Decimal  `json:"inTransitQty"`
-	ProjectedStock   decimal.Decimal  `json:"projectedStock"`
-	MaxStock         decimal.Decimal  `json:"maxStock"`
-	OverStock        bool             `json:"overStock"`
-}
-
-// PreviewResp 采购任务动态预览响应（与 docs/15 §2.1 及 TaskPreviewPanel.vue 字段对齐）。
-type PreviewResp struct {
-	TotalAmount     *decimal.Decimal      `json:"totalAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	TotalTax        *decimal.Decimal      `json:"totalTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	TotalWithTax    *decimal.Decimal      `json:"totalWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	ExtraFee        *decimal.Decimal      `json:"extraFee,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	SavingVsAvg     *decimal.Decimal      `json:"savingVsAvg,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	GapVsLowest     *decimal.Decimal      `json:"gapVsLowest,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	Lines           []PreviewLineResp     `json:"lines"`
-	PaymentSchedule []PaymentScheduleItem `json:"paymentSchedule,omitempty"`
-	Alerts          []PreviewAlert        `json:"alerts,omitempty"`
-}
-
 // DraftRequisitionLineReq 跨模块创建采购申请草稿的单行入参。
 type DraftRequisitionLineReq struct {
 	ItemID              uuid.UUID       `json:"itemId"`
@@ -215,24 +132,6 @@ type CreateRequisitionDraftReq struct {
 	Lines         []DraftRequisitionLineReq `json:"lines"`
 }
 
-// DraftRfqLineReq 跨模块创建询价单草稿的单行入参。
-type DraftRfqLineReq struct {
-	ItemID       uuid.UUID       `json:"itemId"`
-	UnitID       uuid.UUID       `json:"unitId"`
-	Qty          decimal.Decimal `json:"qty"`
-	RequiredDate *time.Time      `json:"requiredDate,omitempty"`
-	Remark       string          `json:"remark,omitempty"`
-}
-
-// CreateRfqDraftReq 跨模块创建询价单草稿（供 plan 计划订单/齐套缺料投放调用）。
-type CreateRfqDraftReq struct {
-	BillDate    time.Time         `json:"billDate"`
-	Title       string            `json:"title"`
-	Deadline    *time.Time        `json:"deadline,omitempty"`
-	SupplierIDs []uuid.UUID       `json:"supplierIds,omitempty"`
-	Remark      string            `json:"remark,omitempty"`
-	Lines       []DraftRfqLineReq `json:"lines"`
-}
 
 // DraftBillResult 跨模块创建草稿单据结果。
 type DraftBillResult struct {

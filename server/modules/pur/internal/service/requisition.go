@@ -147,18 +147,6 @@ type CloseRequisitionReq struct {
 	Reason string `json:"reason"`
 }
 
-type PushToRFQLineReq struct {
-	PrLineID uuid.UUID       `json:"prLineId" binding:"required"`
-	Qty      decimal.Decimal `json:"qty"`
-}
-
-type PushToRFQReq struct {
-	Title       string             `json:"title"`
-	Deadline    *time.Time         `json:"deadline"`
-	SupplierIDs []uuid.UUID        `json:"supplierIds"`
-	Lines       []PushToRFQLineReq `json:"lines"`
-	Remark      string             `json:"remark"`
-}
 
 func toRequisitionView(r model.PurRequisition) RequisitionView {
 	return RequisitionView{

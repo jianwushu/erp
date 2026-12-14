@@ -219,47 +219,14 @@ func (s *Service) updatePurState(billType string) func(context.Context, uuid.UUI
 		var target any
 		switch billType {
 		case billtype.PurRequisition:
-			// 仅采购申请与采购订单具备关闭字段
-			if patch.Closed != nil {
-				upd["closed"] = *patch.Closed
-			}
-			if patch.ClosedAt != nil {
-				upd["closed_at"] = *patch.ClosedAt
-			}
-			if patch.ClosedBy != nil {
-				upd["closed_by"] = *patch.ClosedBy
-			}
-			if patch.CloseReason != nil {
-				upd["close_reason"] = *patch.CloseReason
-			}
+			// 仅采购申请、采购订单与价目表具备关闭字段
+			applyClosePatch(upd, patch)
 			target = &model.PurRequisition{}
 		case billtype.PurOrder:
-			if patch.Closed != nil {
-				upd["closed"] = *patch.Closed
-			}
-			if patch.ClosedAt != nil {
-				upd["closed_at"] = *patch.ClosedAt
-			}
-			if patch.ClosedBy != nil {
-				upd["closed_by"] = *patch.ClosedBy
-			}
-			if patch.CloseReason != nil {
-				upd["close_reason"] = *patch.CloseReason
-			}
+			applyClosePatch(upd, patch)
 			target = &model.PurOrder{}
 		case billtype.PurPriceList:
-			if patch.Closed != nil {
-				upd["closed"] = *patch.Closed
-			}
-			if patch.ClosedAt != nil {
-				upd["closed_at"] = *patch.ClosedAt
-			}
-			if patch.ClosedBy != nil {
-				upd["closed_by"] = *patch.ClosedBy
-			}
-			if patch.CloseReason != nil {
-				upd["close_reason"] = *patch.CloseReason
-			}
+			applyClosePatch(upd, patch)
 			target = &model.PurPriceList{}
 		case billtype.PurPriceChange:
 			target = &model.PurPriceChange{}
@@ -274,6 +241,22 @@ func (s *Service) updatePurState(billType string) func(context.Context, uuid.UUI
 		}
 		upd["version"] = gorm.Expr("version + 1")
 		return pgdb.DB(txCtx).Model(target).Where("id = ?", id).Updates(upd).Error
+	}
+}
+
+// applyClosePatch 将单据状态补丁中的关闭相关字段追加到更新列表。
+func applyClosePatch(upd map[string]any, patch billapi.StatePatch) {
+	if patch.Closed != nil {
+		upd["closed"] = *patch.Closed
+	}
+	if patch.ClosedAt != nil {
+		upd["closed_at"] = *patch.ClosedAt
+	}
+	if patch.ClosedBy != nil {
+		upd["closed_by"] = *patch.ClosedBy
+	}
+	if patch.CloseReason != nil {
+		upd["close_reason"] = *patch.CloseReason
 	}
 }
 
@@ -349,7 +332,6 @@ func (s *Service) buildOrderWfVars(ctx context.Context, id uuid.UUID) (map[strin
 		"currencyCode":       m.CurrencyCode,
 		"totalAmountWithTax": estWithTax.String(),
 		"amountWithTax":      m.TotalAmountWithTax.String(),
-		"hasCompare":         m.HasCompare,
 		"sourceChannel":      m.SourceChannel,
 	}
 	if m.DeptID != nil {
@@ -363,9 +345,6 @@ func (s *Service) buildOrderWfVars(ctx context.Context, id uuid.UUID) (map[strin
 	}
 	if m.RequesterDeptID != nil {
 		vars["requesterDeptId"] = m.RequesterDeptID.String()
-	}
-	if m.SourceCompareID != nil {
-		vars["sourceCompareId"] = m.SourceCompareID.String()
 	}
 	return vars, nil
 }

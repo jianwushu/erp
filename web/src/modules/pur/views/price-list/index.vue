@@ -412,7 +412,7 @@ function applyDetailToForm(d: PurPriceList) {
   form.replacedFromId = d.replacedFromId || ''
   form.replacedFromBillNo = d.replacedFromBillNo || ''
   form.remark = d.remark || ''
-  const rawItems: PurPriceListItem[] = d.items || d.lines || []
+  const rawItems: PurPriceListItem[] = d.items || []
   form.items = rawItems.map((it) => ({
     id: it.id,
     itemId: it.itemId,
@@ -484,7 +484,7 @@ async function openReplace(row: PurPriceList) {
     form.replacedFromId = d.id
     form.replacedFromBillNo = d.billNo
     form.remark = `替换旧价目表 ${d.billNo}`
-    const rawItems = (d.items || d.lines || []).filter((it) => !it.closed)
+    const rawItems = (d.items || []).filter((it) => !it.closed)
     form.items = rawItems.map((it) => ({
       itemId: it.itemId,
       unitId: it.unitId || '',

@@ -12,7 +12,7 @@
 - **候选供应商价格聚合（`pur/api.Service` & `GET /pur/best-price`）**：对外提供 `PriceCandidates`（未税/含税成本方案+通用价目表参考）与 `LookupBestPrice`（优先级：有效供应商价目表 → 有效通用价目表 → 历史采购订单价；**不再从基础资料 `mdm_item.ref_pur_price` 自动带入报价**，`ref_pur_price` 仅作只读参考）。
 
 ## WP-12：采购执行、任务预览与供需集成
-- **采购订单（`pur_order` / `_item`）**：支持多单位换算、多币种汇率、含税/未税切换、运费杂费、强制比价门槛守卫（`pur.compare.enforce`）、关闭/反关闭、提交固化预估快照（`est_amount_with_tax` / `est_saving`）与预估 vs 实际执行偏差对比；已审核未关闭订单自动注册为 `inv.SupplyDemandProvider` 预计入库供应。
+- **采购订单（`pur_order` / `_item`）**：支持多单位换算、多币种汇率、含税/未税切换、运费杂费、强制比价门槛守卫（`pur.compare.enforce`）、关闭/反关闭、提交固化预估快照（`est_amount_with_tax`）与预估 vs 实际执行偏差对比；已审核未关闭订单自动注册为 `inv.SupplyDemandProvider` 预计入库供应。
 - **采购入库单（`pur_receipt` / `_item`）**：支持按 PO 分批下推与超收容差校验（`pur.receipt.over_tolerance`）、L4 仓库权限守卫、批次/效期/序列号录入；审核同事务调用 `inv.Post(in)`（按 `pur.tax.deductible` 决定未税/含税入账成本）、经 `bill_link` 反写 PO `executed_qty`/`exec_status` 与实际入库金额、记录准时交货标记，并通过 `bill_outbox` 发布 `bill.doc.approved` 事件；反审核自动调用 `inv.Reverse` 冲销。
 - **采购退料单（`pur_return` / `_item`）**：关联原入库行校验可退量、L4 仓库权限守卫、质量退货标记；审核同事务调用 `inv.Post(out)` 按原入库成本冲减并反写入库单与订单退料量。
 - **采购任务动态预览（`POST /api/v1/pur/preview`）**：纯读零落库、单次 `IN` 批量查询，动态计算总未税/税额/含税总花费、相对近 90 天均价节约/超支、距最低报价差距、到货后超储诊断、比价门槛提示与预计付款节奏，前端 `TaskPreviewPanel` 300ms 防抖实时联动。
@@ -46,9 +46,6 @@
 1. 建表：`server/modules/pur/sql/schema.sql`
 2. 菜单/权限/字典：`server/modules/pur/sql/seed.sql`（可重复执行）
 3. 启用租户隔离（如启用 `tenant` 模块）：`server/modules/pur/sql/tenant.sql`
-4. **既有库升级审批流**：`server/modules/pur/sql/wf_approval.sql`（补 `wf_instance_id` 字段与待审索引，可重复执行；全新库已含在 `schema.sql` 中，无需执行）
-5. **既有库升级需求方信息**：`server/modules/pur/sql/requester_info.sql`（为 `pur_order` 补 `requester_id`、`requester_dept_id` 及索引，可重复执行；全新库已含在 `schema.sql` 中，无需执行）
-6. **既有库升级价目表与价目变更单**：`server/modules/pur/sql/price_list_upgrade.sql`（扩展 `pur_price_list` / `pur_price_list_item`，新建 `pur_price_change` / `pur_price_change_item` 及清理 `pur:price_list:unaudit` 权限菜单，可重复执行；全新库已含在 `schema.sql` 中，无需执行）
 
 ## 业务参数（`bill_param`）
 

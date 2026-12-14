@@ -377,7 +377,7 @@ async function openDetail(row: PurRequisition, readonly: boolean) {
   try {
     const detail = await getRequisition(row.id)
     currentDetail.value = detail as any
-    const rawLines = detail.items || detail.lines || []
+    const rawLines = detail.items || []
     Object.assign(form, {
       id: detail.id,
       billNo: detail.billNo,
@@ -786,7 +786,7 @@ onMounted(async () => {
           </template>
         </el-table-column>
         <el-table-column label="审核时间" width="155">
-          <template #default="{ row }">{{ formatDateTime(row.approvedAt || row.auditedAt) }}</template>
+          <template #default="{ row }">{{ formatDateTime(row.approvedAt) }}</template>
         </el-table-column>
         <el-table-column prop="remark" label="用途/备注" min-width="140" show-overflow-tooltip />
         <el-table-column label="操作" width="430" fixed="right">

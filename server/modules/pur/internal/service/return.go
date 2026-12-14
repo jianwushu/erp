@@ -156,7 +156,7 @@ type ReturnDetailResp struct {
 	Items []ReturnItemView `json:"items"`
 }
 
-func (s *Service) toReturnView(ctx context.Context, r model.PurReturn) ReturnView {
+func (s *Service) toReturnView(r model.PurReturn, supMap map[uuid.UUID]mdmapi.PartnerInfo, whMap map[uuid.UUID]mdmapi.WarehouseInfo) ReturnView {
 	v := ReturnView{
 		ID:                 r.ID,
 		BillNo:             r.BillNo,
@@ -185,14 +185,12 @@ func (s *Service) toReturnView(ctx context.Context, r model.PurReturn) ReturnVie
 		CreatedAt:          r.CreatedAt,
 		UpdatedAt:          r.UpdatedAt,
 	}
-	if s.mdm != nil {
-		if sup, err := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeSupplier, r.SupplierID); err == nil && sup != nil {
-			v.SupplierCode = sup.Code
-			v.SupplierName = sup.Name
-		}
-		if wh, err := s.mdm.GetWarehouse(ctx, r.WarehouseID); err == nil && wh != nil {
-			v.WarehouseName = wh.WhName
-		}
+	if sup, ok := supMap[r.SupplierID]; ok {
+		v.SupplierCode = sup.Code
+		v.SupplierName = sup.Name
+	}
+	if wh, ok := whMap[r.WarehouseID]; ok {
+		v.WarehouseName = wh.WhName
 	}
 	return v
 }
@@ -231,9 +229,17 @@ func (s *Service) ListReturns(ctx context.Context, q ReturnQuery) ([]ReturnView,
 	if err := db.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
+	supplierIDs := make([]uuid.UUID, 0, len(rows))
+	whIDs := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		supplierIDs = append(supplierIDs, r.SupplierID)
+		whIDs = append(whIDs, r.WarehouseID)
+	}
+	supMap := s.prefetchSuppliers(ctx, supplierIDs)
+	whMap := s.prefetchWarehouses(ctx, whIDs)
 	out := make([]ReturnView, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, s.toReturnView(ctx, r))
+		out = append(out, s.toReturnView(r, supMap, whMap))
 	}
 	mask.Apply(ctx, &out)
 	return out, total, nil
@@ -262,7 +268,7 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailRes
 	}
 
 	resp := &ReturnDetailResp{
-		ReturnView: s.toReturnView(ctx, head),
+		ReturnView: s.toReturnView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), s.prefetchWarehouses(ctx, []uuid.UUID{head.WarehouseID})),
 		Names:      auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:      make([]ReturnItemView, 0, len(items)),
 	}

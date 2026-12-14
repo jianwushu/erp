@@ -921,10 +921,14 @@ func (s *Service) ListPriceLists(ctx context.Context, q PriceListQuery) ([]Price
 
 	ids := make([]uuid.UUID, 0, len(rows))
 	replacedIDs := make([]uuid.UUID, 0)
+	supplierIDs := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 		if r.ReplacedFromID != nil && *r.ReplacedFromID != uuid.Nil {
 			replacedIDs = append(replacedIDs, *r.ReplacedFromID)
+		}
+		if r.SupplierID != nil && *r.SupplierID != uuid.Nil {
+			supplierIDs = append(supplierIDs, *r.SupplierID)
 		}
 	}
 	replacedMap := loadPriceListBillNoMap(ctx, replacedIDs)
@@ -933,8 +937,8 @@ func (s *Service) ListPriceLists(ctx context.Context, q PriceListQuery) ([]Price
 	if err != nil {
 		return nil, 0, err
 	}
+	supMap := s.prefetchSuppliers(ctx, supplierIDs)
 
-	supCache := make(map[uuid.UUID]*mdmapi.PartnerInfo)
 	out := make([]PriceListView, 0, len(rows))
 	for _, r := range rows {
 		v := PriceListView{
@@ -950,13 +954,8 @@ func (s *Service) ListPriceLists(ctx context.Context, q PriceListQuery) ([]Price
 			v.LastChangeBillNo = f.BillNo
 			v.LastChangeType = f.Status
 		}
-		if r.SupplierID != nil && *r.SupplierID != uuid.Nil && s.mdm != nil {
-			sup, cached := supCache[*r.SupplierID]
-			if !cached {
-				sup, _ = s.mdm.GetPartner(ctx, mdmapi.PartnerTypeSupplier, *r.SupplierID)
-				supCache[*r.SupplierID] = sup
-			}
-			if sup != nil {
+		if r.SupplierID != nil && *r.SupplierID != uuid.Nil {
+			if sup, ok := supMap[*r.SupplierID]; ok {
 				v.SupplierCode = sup.Code
 				v.SupplierName = sup.Name
 			}

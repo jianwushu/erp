@@ -380,7 +380,7 @@ async function onSelectPriceList(plId: string, existingChanges?: PurPriceChangeI
     }
   }
 
-  const plLines = (pl.items || pl.lines || []).filter((it) => !it.closed)
+  const plLines = (pl.items || []).filter((it) => !it.closed)
   const merged: EditableChangeLine[] = plLines.map((it) => {
     const itMeta = itemMap.value.get(it.itemId)
     const savedCh = it.id ? existingByLineId.get(it.id) : undefined

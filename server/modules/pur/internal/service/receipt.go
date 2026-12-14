@@ -173,7 +173,7 @@ func (s *Service) checkWarehousePerm(ctx context.Context, whID uuid.UUID) error 
 	return nil
 }
 
-func (s *Service) toReceiptView(ctx context.Context, r model.PurReceipt) ReceiptView {
+func (s *Service) toReceiptView(r model.PurReceipt, supMap map[uuid.UUID]mdmapi.PartnerInfo, whMap map[uuid.UUID]mdmapi.WarehouseInfo) ReceiptView {
 	v := ReceiptView{
 		ID:                 r.ID,
 		BillNo:             r.BillNo,
@@ -201,14 +201,12 @@ func (s *Service) toReceiptView(ctx context.Context, r model.PurReceipt) Receipt
 		CreatedAt:          r.CreatedAt,
 		UpdatedAt:          r.UpdatedAt,
 	}
-	if s.mdm != nil {
-		if sup, err := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeSupplier, r.SupplierID); err == nil && sup != nil {
-			v.SupplierCode = sup.Code
-			v.SupplierName = sup.Name
-		}
-		if wh, err := s.mdm.GetWarehouse(ctx, r.WarehouseID); err == nil && wh != nil {
-			v.WarehouseName = wh.WhName
-		}
+	if sup, ok := supMap[r.SupplierID]; ok {
+		v.SupplierCode = sup.Code
+		v.SupplierName = sup.Name
+	}
+	if wh, ok := whMap[r.WarehouseID]; ok {
+		v.WarehouseName = wh.WhName
 	}
 	return v
 }
@@ -247,9 +245,17 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 	if err := db.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
+	supplierIDs := make([]uuid.UUID, 0, len(rows))
+	whIDs := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		supplierIDs = append(supplierIDs, r.SupplierID)
+		whIDs = append(whIDs, r.WarehouseID)
+	}
+	supMap := s.prefetchSuppliers(ctx, supplierIDs)
+	whMap := s.prefetchWarehouses(ctx, whIDs)
 	out := make([]ReceiptView, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, s.toReceiptView(ctx, r))
+		out = append(out, s.toReceiptView(r, supMap, whMap))
 	}
 	mask.Apply(ctx, &out)
 	return out, total, nil
@@ -278,7 +284,7 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 	}
 
 	resp := &ReceiptDetailResp{
-		ReceiptView: s.toReceiptView(ctx, head),
+		ReceiptView: s.toReceiptView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), s.prefetchWarehouses(ctx, []uuid.UUID{head.WarehouseID})),
 		Names:       auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:       make([]ReceiptItemView, 0, len(items)),
 	}

@@ -689,21 +689,8 @@ func (s *Service) GetPartner(ctx context.Context, partnerType string, id uuid.UU
 			}
 			return nil, err
 		}
-		return &mdmapi.PartnerInfo{
-			PartnerType:      mdmapi.PartnerTypeSupplier,
-			ID:               sup.ID,
-			Code:             sup.SupplierCode,
-			Name:             sup.SupplierName,
-			ShortName:        sup.ShortName,
-			Grade:            sup.Grade,
-			CreditScore:      sup.CreditScore,
-			Status:           sup.Status,
-			DefaultTaxRateID: sup.DefaultTaxRateID,
-			CurrencyCode:     sup.CurrencyCode,
-			PaymentTermID:    sup.PaymentTermID,
-			OwnerID:          sup.OwnerID,
-			DeptID:           sup.DeptID,
-		}, nil
+		info := supplierPartnerInfo(sup)
+		return &info, nil
 	case mdmapi.PartnerTypeCustomer:
 		var cust model.Customer
 		if err := pgdb.DB(ctx).Where("id = ?", id).First(&cust).Error; err != nil {
@@ -712,26 +699,91 @@ func (s *Service) GetPartner(ctx context.Context, partnerType string, id uuid.UU
 			}
 			return nil, err
 		}
-		return &mdmapi.PartnerInfo{
-			PartnerType:      mdmapi.PartnerTypeCustomer,
-			ID:               cust.ID,
-			Code:             cust.CustomerCode,
-			Name:             cust.CustomerName,
-			ShortName:        cust.ShortName,
-			Grade:            cust.Grade,
-			CreditScore:      cust.CreditScore,
-			Status:           cust.Status,
-			DefaultTaxRateID: cust.DefaultTaxRateID,
-			CurrencyCode:     cust.CurrencyCode,
-			PaymentTermID:    cust.PaymentTermID,
-			CreditLimit:      cust.CreditLimit,
-			CreditDays:       cust.CreditDays,
-			PriceLevel:       cust.PriceLevel,
-			OwnerID:          cust.SalesmanID,
-			DeptID:           cust.DeptID,
-		}, nil
+		info := customerPartnerInfo(cust)
+		return &info, nil
 	default:
 		return nil, httpx.BadRequestKey("mdm.err.invalidPartnerType")
+	}
+}
+
+// GetPartners 批量查询供应商/客户摘要（空入参或去重后为空时直接返回空 map，单次 IN 查询）。
+func (s *Service) GetPartners(ctx context.Context, partnerType string, ids []uuid.UUID) (map[uuid.UUID]mdmapi.PartnerInfo, error) {
+	out := make(map[uuid.UUID]mdmapi.PartnerInfo, len(ids))
+	idList := make([]uuid.UUID, 0, len(ids))
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		idList = append(idList, id)
+	}
+	if len(idList) == 0 {
+		return out, nil
+	}
+	switch strings.TrimSpace(partnerType) {
+	case mdmapi.PartnerTypeSupplier:
+		var list []model.Supplier
+		if err := pgdb.DB(ctx).Where("id IN ?", idList).Find(&list).Error; err != nil {
+			return nil, err
+		}
+		for _, sup := range list {
+			out[sup.ID] = supplierPartnerInfo(sup)
+		}
+		return out, nil
+	case mdmapi.PartnerTypeCustomer:
+		var list []model.Customer
+		if err := pgdb.DB(ctx).Where("id IN ?", idList).Find(&list).Error; err != nil {
+			return nil, err
+		}
+		for _, cust := range list {
+			out[cust.ID] = customerPartnerInfo(cust)
+		}
+		return out, nil
+	default:
+		return nil, httpx.BadRequestKey("mdm.err.invalidPartnerType")
+	}
+}
+
+func supplierPartnerInfo(sup model.Supplier) mdmapi.PartnerInfo {
+	return mdmapi.PartnerInfo{
+		PartnerType:      mdmapi.PartnerTypeSupplier,
+		ID:               sup.ID,
+		Code:             sup.SupplierCode,
+		Name:             sup.SupplierName,
+		ShortName:        sup.ShortName,
+		Grade:            sup.Grade,
+		CreditScore:      sup.CreditScore,
+		Status:           sup.Status,
+		DefaultTaxRateID: sup.DefaultTaxRateID,
+		CurrencyCode:     sup.CurrencyCode,
+		PaymentTermID:    sup.PaymentTermID,
+		OwnerID:          sup.OwnerID,
+		DeptID:           sup.DeptID,
+	}
+}
+
+func customerPartnerInfo(cust model.Customer) mdmapi.PartnerInfo {
+	return mdmapi.PartnerInfo{
+		PartnerType:      mdmapi.PartnerTypeCustomer,
+		ID:               cust.ID,
+		Code:             cust.CustomerCode,
+		Name:             cust.CustomerName,
+		ShortName:        cust.ShortName,
+		Grade:            cust.Grade,
+		CreditScore:      cust.CreditScore,
+		Status:           cust.Status,
+		DefaultTaxRateID: cust.DefaultTaxRateID,
+		CurrencyCode:     cust.CurrencyCode,
+		PaymentTermID:    cust.PaymentTermID,
+		CreditLimit:      cust.CreditLimit,
+		CreditDays:       cust.CreditDays,
+		PriceLevel:       cust.PriceLevel,
+		OwnerID:          cust.SalesmanID,
+		DeptID:           cust.DeptID,
 	}
 }
 
