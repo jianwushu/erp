@@ -3,10 +3,12 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Check, Refresh, Search } from '@element-plus/icons-vue'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
 import {
   deleteInbox,
@@ -25,6 +27,21 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   listInbox,
   { category: '', level: '', isRead: '' },
 )
+
+const listColumnDefs: ColumnDef[] = [
+  { key: 'isRead', label: t('message.inbox.readStatus') },
+  { key: 'category', label: t('message.inbox.category') },
+  { key: 'level', label: t('message.inbox.level') },
+  { key: 'title', label: t('message.inbox.title'), locked: true },
+  { key: 'content', label: t('message.inbox.content') },
+  { key: 'createdAt', label: t('common.createdAt') },
+]
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('message.inbox.list', listColumnDefs)
 
 const detailVisible = ref(false)
 const detailRow = ref<InboxMessage | null>(null)
@@ -80,9 +97,19 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card shadow="never">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-      <el-form inline @submit.prevent="search">
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :loading="loading"
+    :columns="listColumnDefs"
+    :total="total"
+    @refresh="load"
+    @page-change="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="search">
         <el-form-item :label="t('message.inbox.category')">
           <el-select v-model="query.category" :placeholder="t('common.all')" clearable style="width: 130px">
             <el-option v-for="d in categoryDict" :key="d.value" :label="resolveDictLabel(d)" :value="d.value" />
@@ -100,35 +127,37 @@ onMounted(load)
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit">{{ t('common.search') }}</el-button>
-          <el-button @click="reset">{{ t('common.reset') }}</el-button>
+          <el-button type="primary" :icon="Search" native-type="submit">{{ t('common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('common.reset') }}</el-button>
         </el-form-item>
       </el-form>
+    </template>
 
-      <el-button type="primary" plain @click="onMarkAllRead">
+    <template #toolbar>
+      <el-button type="primary" plain :icon="Check" @click="onMarkAllRead">
         {{ t('message.inbox.markAllRead') }}
       </el-button>
-    </div>
+    </template>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column :label="t('message.inbox.readStatus')" width="84">
+    <el-table :data="list" v-loading="loading" height="100%" border stripe>
+      <el-table-column v-if="isColVisible('isRead')" :label="t('message.inbox.readStatus')" width="84">
         <template #default="{ row }">
           <el-tag size="small" :type="row.isRead ? 'info' : 'danger'">
             {{ row.isRead ? t('message.inbox.read') : t('message.inbox.unread') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('message.inbox.category')" width="110">
+      <el-table-column v-if="isColVisible('category')" :label="t('message.inbox.category')" width="110">
         <template #default="{ row }">
           <DictTag code="msg_category" :value="row.category" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('message.inbox.level')" width="96">
+      <el-table-column v-if="isColVisible('level')" :label="t('message.inbox.level')" width="96">
         <template #default="{ row }">
           <DictTag code="msg_level" :value="row.level" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('message.inbox.title')" min-width="220">
+      <el-table-column v-if="isColVisible('title')" :label="t('message.inbox.title')" min-width="220" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link
             type="primary"
@@ -140,55 +169,49 @@ onMounted(load)
           </el-link>
         </template>
       </el-table-column>
-      <el-table-column :label="t('message.inbox.content')" min-width="240" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('content')" :label="t('message.inbox.content')" min-width="240" show-overflow-tooltip>
         <template #default="{ row }">{{ row.content || '-' }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.createdAt')" width="175">
+      <el-table-column v-if="isColVisible('createdAt')" :label="t('common.createdAt')" width="175">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.actions')" width="210" fixed="right">
+      <el-table-column :label="t('common.actions')" width="200" fixed="right">
         <template #default="{ row }">
-          <el-button v-if="row.actionUrl" link type="primary" @click="onJump(row)">
-            {{ t('message.inbox.jump') }}
-          </el-button>
-          <el-button v-if="!row.isRead" link type="primary" @click="onMarkRead(row)">
-            {{ t('message.inbox.markRead') }}
-          </el-button>
-          <el-button link type="danger" @click="onDelete(row)">
-            {{ t('common.delete') }}
-          </el-button>
+          <div class="erp-row-actions">
+            <el-button v-if="row.actionUrl" link type="primary" @click="onJump(row)">
+              {{ t('message.inbox.jump') }}
+            </el-button>
+            <el-button v-if="!row.isRead" link type="primary" @click="onMarkRead(row)">
+              {{ t('message.inbox.markRead') }}
+            </el-button>
+            <el-button link type="danger" @click="onDelete(row)">
+              {{ t('common.delete') }}
+            </el-button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
 
-    <div class="flex justify-end mt-4">
-      <el-pagination
-        v-model:current-page="page"
-        v-model:page-size="pageSize"
-        :total="total"
-        layout="total, prev, pager, next"
-        @change="load"
-      />
-    </div>
-  </el-card>
-
-  <el-dialog v-model="detailVisible" :title="t('message.inbox.detail')" width="560px" append-to-body>
-    <template v-if="detailRow">
-      <h3 class="text-base font-semibold text-slate-800">{{ detailRow.title }}</h3>
-      <div class="flex items-center gap-2 mt-2">
-        <DictTag code="msg_category" :value="detailRow.category" />
-        <DictTag code="msg_level" :value="detailRow.level" />
-        <span class="text-xs text-slate-400">{{ formatDateTime(detailRow.createdAt) }}</span>
-      </div>
-      <div class="mt-3 text-sm text-slate-700 leading-6 whitespace-pre-wrap">
-        {{ detailRow.content || t('message.inbox.noContent') }}
-      </div>
+    <template #extra>
+      <el-dialog v-model="detailVisible" :title="t('message.inbox.detail')" width="560px" append-to-body>
+        <template v-if="detailRow">
+          <h3 class="text-base font-semibold text-slate-800">{{ detailRow.title }}</h3>
+          <div class="flex items-center gap-2 mt-2">
+            <DictTag code="msg_category" :value="detailRow.category" />
+            <DictTag code="msg_level" :value="detailRow.level" />
+            <span class="text-xs text-slate-400">{{ formatDateTime(detailRow.createdAt) }}</span>
+          </div>
+          <div class="mt-3 text-sm text-slate-700 leading-6 whitespace-pre-wrap">
+            {{ detailRow.content || t('message.inbox.noContent') }}
+          </div>
+        </template>
+        <template #footer>
+          <el-button v-if="detailRow?.actionUrl" type="primary" @click="onJump(detailRow)">
+            {{ t('message.inbox.jump') }}
+          </el-button>
+          <el-button @click="detailVisible = false">{{ t('common.cancel') }}</el-button>
+        </template>
+      </el-dialog>
     </template>
-    <template #footer>
-      <el-button v-if="detailRow?.actionUrl" type="primary" @click="onJump(detailRow)">
-        {{ t('message.inbox.jump') }}
-      </el-button>
-      <el-button @click="detailVisible = false">{{ t('common.cancel') }}</el-button>
-    </template>
-  </el-dialog>
+  </ListPageLayout>
 </template>

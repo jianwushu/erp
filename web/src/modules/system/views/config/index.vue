@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { createConfig, deleteConfig, listConfigs, updateConfig, type SysConfig } from '../../api/config'
 
 const { t } = useI18n()
@@ -14,6 +16,20 @@ const saving = ref(false)
 
 const form = reactive({ name: '', key: '', value: '', remark: '' })
 
+const listColumnDefs: ColumnDef[] = [
+  { key: 'name', label: t('system.config.name'), locked: true },
+  { key: 'key', label: t('system.config.key') },
+  { key: 'value', label: t('system.config.value') },
+  { key: 'isBuiltin', label: t('system.config.builtin') },
+  { key: 'remark', label: t('common.remark') },
+]
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('system.config.list', listColumnDefs)
+
 async function load() {
   loading.value = true
   try {
@@ -21,6 +37,11 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+function reset() {
+  keyword.value = ''
+  load()
 }
 
 function openDialog(row?: SysConfig) {
@@ -60,44 +81,62 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card shadow="never">
-    <div class="flex items-center justify-between mb-4">
-      <div class="flex gap-2">
-        <el-input v-model="keyword" :placeholder="t('system.config.keywordPlaceholder')" clearable style="width: 240px" @keyup.enter="load" />
-        <el-button type="primary" @click="load">{{ t('common.search') }}</el-button>
-      </div>
-      <el-button v-perm="'system:config:add'" type="primary" @click="openDialog()">{{ t('system.config.addConfig') }}</el-button>
-    </div>
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    :loading="loading"
+    :columns="listColumnDefs"
+    @refresh="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="load">
+        <el-form-item :label="t('system.config.name')">
+          <el-input v-model="keyword" :placeholder="t('system.config.keywordPlaceholder')" clearable style="width: 240px" @keyup.enter="load" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" native-type="submit">{{ t('common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('common.reset') }}</el-button>
+        </el-form-item>
+      </el-form>
+    </template>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="name" :label="t('system.config.name')" width="180" />
-      <el-table-column prop="key" :label="t('system.config.key')" width="220" />
-      <el-table-column prop="value" :label="t('system.config.value')" width="180" />
-      <el-table-column :label="t('system.config.builtin')" width="90">
+    <template #toolbar>
+      <el-button v-perm="'system:config:add'" type="primary" :icon="Plus" @click="openDialog()">{{ t('system.config.addConfig') }}</el-button>
+    </template>
+
+    <el-table :data="list" v-loading="loading" height="100%" border stripe>
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.config.name')" min-width="180" show-overflow-tooltip />
+      <el-table-column v-if="isColVisible('key')" prop="key" :label="t('system.config.key')" min-width="200" show-overflow-tooltip />
+      <el-table-column v-if="isColVisible('value')" prop="value" :label="t('system.config.value')" min-width="180" show-overflow-tooltip />
+      <el-table-column v-if="isColVisible('isBuiltin')" :label="t('system.config.builtin')" width="100">
         <template #default="{ row }">
           <el-tag size="small" :type="row.isBuiltin ? 'warning' : 'info'">{{ row.isBuiltin ? t('common.yes') : t('common.no') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="remark" :label="t('common.remark')" />
-      <el-table-column :label="t('common.actions')" width="140" fixed="right">
+      <el-table-column v-if="isColVisible('remark')" prop="remark" :label="t('common.remark')" min-width="200" show-overflow-tooltip />
+      <el-table-column :label="t('common.actions')" width="130" fixed="right">
         <template #default="{ row }">
-          <el-button v-perm="'system:config:edit'" link type="primary" @click="openDialog(row)">{{ t('common.edit') }}</el-button>
-          <el-button v-if="!row.isBuiltin" v-perm="'system:config:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>
+          <div class="erp-row-actions">
+            <el-button v-perm="'system:config:edit'" link type="primary" @click="openDialog(row)">{{ t('common.edit') }}</el-button>
+            <el-button v-if="!row.isBuiltin" v-perm="'system:config:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
-  </el-card>
 
-  <el-dialog v-model="dialogVisible" :title="editingId ? t('system.config.editConfig') : t('system.config.addConfig')" width="500px">
-    <el-form :model="form" label-width="100px">
-      <el-form-item :label="t('system.config.name')" required><el-input v-model="form.name" /></el-form-item>
-      <el-form-item :label="t('system.config.key')" required><el-input v-model="form.key" :disabled="!!editingId" /></el-form-item>
-      <el-form-item :label="t('system.config.value')" required><el-input v-model="form.value" /></el-form-item>
-      <el-form-item :label="t('common.remark')"><el-input v-model="form.remark" type="textarea" /></el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="saving" @click="submit">{{ t('common.save') }}</el-button>
+    <template #extra>
+      <el-dialog v-model="dialogVisible" :title="editingId ? t('system.config.editConfig') : t('system.config.addConfig')" width="500px">
+        <el-form :model="form" label-width="100px">
+          <el-form-item :label="t('system.config.name')" required><el-input v-model="form.name" /></el-form-item>
+          <el-form-item :label="t('system.config.key')" required><el-input v-model="form.key" :disabled="!!editingId" /></el-form-item>
+          <el-form-item :label="t('system.config.value')" required><el-input v-model="form.value" /></el-form-item>
+          <el-form-item :label="t('common.remark')"><el-input v-model="form.remark" type="textarea" /></el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="saving" @click="submit">{{ t('common.save') }}</el-button>
+        </template>
+      </el-dialog>
     </template>
-  </el-dialog>
+  </ListPageLayout>
 </template>

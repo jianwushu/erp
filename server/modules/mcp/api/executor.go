@@ -23,6 +23,7 @@ type ContextMeta struct {
 	TokenID        uuid.UUID
 	TokenName      string
 	MaxSensitivity string
+	AllowedPerms   []string
 }
 
 type metaCtxKey struct{}
@@ -80,6 +81,24 @@ func TokenName(ctx context.Context) string {
 		return m.TokenName
 	}
 	return ""
+}
+
+// AllowsPerm 校验当前 MCP 令牌是否允许使用指定权限码（当令牌未配置 allowedPerms 白名单时视为全部允许；
+// 非 MCP 上下文返回 true，仍需调用方配合 authz.Scope.HasPerm 校验）。
+func AllowsPerm(ctx context.Context, permCode string) bool {
+	if permCode == "" {
+		return true
+	}
+	m, ok := MetaFromCtx(ctx)
+	if !ok || len(m.AllowedPerms) == 0 {
+		return true
+	}
+	for _, p := range m.AllowedPerms {
+		if p == "*" || p == permCode {
+			return true
+		}
+	}
+	return false
 }
 
 // ToolInfo 描述对当前调用者可见的 MCP 工具元数据。

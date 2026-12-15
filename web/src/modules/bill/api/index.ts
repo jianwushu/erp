@@ -79,8 +79,14 @@ export interface TraceNode {
   billId: string
   billNo: string
   docStatus: string
+  execStatus?: string
+  closed?: boolean
   billDate: string
   amountWithTax: string
+  totalQty?: string
+  completedQty?: string
+  remark?: string
+  extra?: Record<string, string>
   isCenter: boolean
 }
 

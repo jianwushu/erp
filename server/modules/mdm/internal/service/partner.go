@@ -36,8 +36,8 @@ type PartnerAddressResp struct {
 	PartnerType string    `json:"partnerType"`
 	PartnerID   uuid.UUID `json:"partnerId"`
 	Label       string    `json:"label"`
-	Address     string    `json:"address"`
-	Receiver    string    `json:"receiver"`
+	Address     string    `json:"address" sens:"S3"`
+	Receiver    string    `json:"receiver" sens:"S3"`
 	Phone       string    `json:"phone" mask:"erp:field:partner_contact" sens:"S3"`
 	IsDefault   bool      `json:"isDefault"`
 }

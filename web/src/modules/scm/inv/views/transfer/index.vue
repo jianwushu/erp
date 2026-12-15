@@ -1,0 +1,685 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { hasPerm } from '@/kernel/directives/perm'
+import { useTable } from '@/kernel/composables/useTable'
+import {
+  DocAuditInfo,
+  ListPageLayout,
+  toRfc3339Date,
+  useActionColWidth,
+  useColumnConfig,
+  useFieldPerm,
+  type ActionLabelInput,
+  type ColumnDef,
+} from '@/erp-kit'
+import {
+  getItem,
+  listItems,
+  listWarehouses,
+  unwrapList,
+  type MdmItem,
+  type MdmWarehouse,
+} from '@/modules/mdm/api'
+import BatchSerialInput from '../../../components/BatchSerialInput.vue'
+import {
+  auditTransfer,
+  createTransfer,
+  deleteTransfer,
+  DOC_STATUS_OPTIONS,
+  formatDate,
+  formatMoney,
+  formatQty,
+  getTransfer,
+  listTransfers,
+  metaOf,
+  receiveTransfer,
+  toNumber,
+  TRANSFER_EXEC_OPTIONS,
+  TRANSFER_MODE_OPTIONS,
+  unauditTransfer,
+  updateTransfer,
+  type InvTransferDoc,
+  type InvTransferLine,
+} from '../../api'
+
+const { canViewInvCost } = useFieldPerm()
+
+const warehouses = ref<MdmWarehouse[]>([])
+const items = ref<MdmItem[]>([])
+
+const whMap = computed(() => {
+  const m = new Map<string, string>()
+  for (const w of warehouses.value) m.set(w.id, w.whName)
+  return m
+})
+
+const itemMap = computed(() => {
+  const m = new Map<string, MdmItem>()
+  for (const it of items.value) m.set(it.id, it)
+  return m
+})
+
+function itemTrackMode(row: InvTransferLine): string {
+  return itemMap.value.get(row.itemId)?.trackMode || ''
+}
+
+function toSerialList(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map((x) => String(x).trim()).filter(Boolean)
+  if (typeof raw === 'string') return raw.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean)
+  return []
+}
+
+/** 保存前校验批次/序列号录入完整性，避免等到审核过账才被后端拒绝 */
+function validateTracking(lines: InvTransferLine[]): string | null {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    const mode = itemTrackMode(line)
+    const qty = toNumber(line.qty)
+    const serials = toSerialList(line.serialNos)
+    if (mode === 'batch' && !String(line.batchNo || '').trim()) {
+      return `第 ${i + 1} 行物料为批次管理，请填写批次号`
+    }
+    if (mode === 'serial') {
+      if (!serials.length) return `第 ${i + 1} 行物料为序列号管理，请录入序列号`
+      if (!Number.isInteger(qty) || serials.length !== qty) {
+        return `第 ${i + 1} 行序列号数量（${serials.length}）与数量（${qty}）不一致`
+      }
+    } else if (serials.length && serials.length !== qty) {
+      return `第 ${i + 1} 行序列号数量（${serials.length}）与数量（${qty}）不一致`
+    }
+  }
+  return null
+}
+
+const { loading, list, total, page, pageSize, query, load, search, reset } = useTable<
+  InvTransferDoc,
+  {
+    fromWarehouseId: string
+    toWarehouseId: string
+    transferMode: string
+    billNo: string
+    docStatus: string
+  }
+>(listTransfers, {
+  fromWarehouseId: '',
+  toWarehouseId: '',
+  transferMode: '',
+  billNo: '',
+  docStatus: '',
+})
+
+const drawerVisible = ref(false)
+const saving = ref(false)
+const isEdit = ref(false)
+const readonlyMode = ref(false)
+const currentDetail = ref<InvTransferDoc | null>(null)
+
+const todayStr = () => new Date().toISOString().slice(0, 10)
+
+const form = reactive({
+  id: '',
+  billNo: '',
+  transferMode: 'one_step' as 'one_step' | 'two_step',
+  fromWarehouseId: '',
+  toWarehouseId: '',
+  bizDate: todayStr(),
+  remark: '',
+  items: [] as InvTransferLine[],
+})
+
+function emptyLine(): InvTransferLine {
+  return { itemId: '', batchNo: '', serialNos: [], qty: '1', remark: '' }
+}
+
+function openCreate() {
+  isEdit.value = false
+  readonlyMode.value = false
+  currentDetail.value = null
+  Object.assign(form, {
+    id: '',
+    billNo: '',
+    transferMode: 'one_step',
+    fromWarehouseId: warehouses.value[0]?.id || '',
+    toWarehouseId: warehouses.value[1]?.id || '',
+    bizDate: todayStr(),
+    remark: '',
+    items: [emptyLine()],
+  })
+  drawerVisible.value = true
+}
+
+async function openDetail(row: InvTransferDoc, readonly: boolean) {
+  isEdit.value = true
+  readonlyMode.value = readonly
+  const detail = await getTransfer(row.id)
+  currentDetail.value = detail
+  const rawLines = detail.items || detail.lines || []
+  Object.assign(form, {
+    id: detail.id,
+    billNo: detail.billNo,
+    transferMode: detail.transferMode === 'two_step' ? 'two_step' : 'one_step',
+    fromWarehouseId: detail.fromWhId || detail.fromWarehouseId || '',
+    toWarehouseId: detail.toWhId || detail.toWarehouseId || '',
+    bizDate: formatDate(detail.billDate || detail.bizDate) === '-' ? todayStr() : formatDate(detail.billDate || detail.bizDate),
+    remark: detail.remark || '',
+    items: rawLines.map((l) => ({ ...l, serialNos: toSerialList(l.serialNos), qty: String(l.qty ?? '0') })),
+  })
+  if (!form.items.length && !readonly) form.items.push(emptyLine())
+  await ensureItemMeta(form.items.map((l) => l.itemId))
+  drawerVisible.value = true
+}
+
+/** 补齐不在当前物料分页窗口内的明细物料，保证批次/序列号追踪方式可判定 */
+async function ensureItemMeta(ids: string[]) {
+  const missing = [...new Set(ids)].filter((id) => id && !itemMap.value.has(id))
+  if (!missing.length) return
+  const fetched = await Promise.all(missing.map((id) => getItem(id).catch(() => null)))
+  const extra = fetched.filter((x): x is MdmItem => Boolean(x))
+  if (extra.length) items.value = [...items.value, ...extra]
+}
+
+async function handleSave() {
+  if (!form.fromWarehouseId || !form.toWarehouseId) {
+    ElMessage.warning('请选择调出仓库与调入仓库')
+    return
+  }
+  if (form.fromWarehouseId === form.toWarehouseId) {
+    ElMessage.warning('调出仓库与调入仓库不能相同')
+    return
+  }
+  const validItems = form.items.filter((l) => l.itemId && toNumber(l.qty) > 0)
+  if (!validItems.length) {
+    ElMessage.warning('请至少录入一条有效调拨明细')
+    return
+  }
+  const trackErr = validateTracking(validItems)
+  if (trackErr) {
+    ElMessage.warning(trackErr)
+    return
+  }
+  saving.value = true
+  try {
+    const payload = {
+      transferMode: form.transferMode,
+      fromWhId: form.fromWarehouseId,
+      toWhId: form.toWarehouseId,
+      billDate: toRfc3339Date(form.bizDate) || toRfc3339Date(todayStr())!,
+      remark: form.remark,
+      items: validItems.map((l) => ({
+        itemId: l.itemId,
+        batchNo: l.batchNo || '',
+        serialNos: toSerialList(l.serialNos),
+        qty: String(l.qty),
+        remark: l.remark || '',
+      })),
+    }
+    if (isEdit.value) {
+      await updateTransfer(form.id, payload)
+      ElMessage.success('调拨单已更新')
+    } else {
+      await createTransfer(payload)
+      ElMessage.success('调拨单已创建')
+    }
+    drawerVisible.value = false
+    await load()
+  } finally {
+    saving.value = false
+  }
+}
+
+async function handleAudit(row: InvTransferDoc) {
+  const tip =
+    row.transferMode === 'two_step'
+      ? `确认审核两步调拨单「${row.billNo}」？将从调出仓出库并转入在途。`
+      : `确认审核一步调拨单「${row.billNo}」？将同事务完成调出与调入。`
+  await ElMessageBox.confirm(tip, '审核确认', { type: 'warning' })
+  await auditTransfer(row.id)
+  ElMessage.success('审核过账成功')
+  await load()
+}
+
+async function handleReceive(row: InvTransferDoc) {
+  await ElMessageBox.confirm(`确认接收在途调拨单「${row.billNo}」并入调入仓库？`, '调入确认', {
+    type: 'warning',
+  })
+  await receiveTransfer(row.id)
+  ElMessage.success('调入确认成功')
+  await load()
+}
+
+async function handleUnaudit(row: InvTransferDoc) {
+  await ElMessageBox.confirm(`确认反审核调拨单「${row.billNo}」？`, '反审核确认', {
+    type: 'warning',
+  })
+  await unauditTransfer(row.id)
+  ElMessage.success('反审核成功')
+  await load()
+}
+
+async function handleDelete(row: InvTransferDoc) {
+  await ElMessageBox.confirm(`确认删除调拨单「${row.billNo}」？`, '删除确认', { type: 'warning' })
+  await deleteTransfer(row.id)
+  ElMessage.success('已删除')
+  await load()
+}
+
+async function loadOptions() {
+  const [whRes, itemRes] = await Promise.all([
+    listWarehouses(),
+    listItems({ page: 1, pageSize: 500 }),
+  ])
+  warehouses.value = unwrapList(whRes)
+  items.value = unwrapList(itemRes)
+}
+
+onMounted(async () => {
+  await loadOptions()
+  await load()
+})
+
+// ==================== 列显隐配置 ====================
+
+const allListColumns: ColumnDef[] = [
+  { key: 'billNo', label: '单据编号', locked: true },
+  { key: 'transferMode', label: '调拨模式' },
+  { key: 'warehouses', label: '调出仓 → 调入仓' },
+  { key: 'bizDate', label: '业务日期' },
+  { key: 'docStatus', label: '单据状态' },
+  { key: 'execStatus', label: '在途/接收' },
+  { key: 'totalQty', label: '总数量' },
+  { key: 'totalAmount', label: '调拨金额' },
+]
+
+const listColumnDefs = computed<ColumnDef[]>(() =>
+  allListColumns.filter((c) => {
+    if (c.key === 'totalAmount' && !canViewInvCost.value) return false
+    return true
+  }),
+)
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isListColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('inv.transfer.list', allListColumns)
+
+// ==================== 行操作排版 ====================
+
+type RowActionKey = 'edit' | 'audit' | 'receive' | 'unaudit' | 'delete'
+interface RowActionItem {
+  key: RowActionKey
+  label: string
+  type?: 'primary' | 'success' | 'warning' | 'danger' | 'info'
+  danger?: boolean
+  divided?: boolean
+}
+
+function getRowActions(row: InvTransferDoc): { inline: RowActionItem[]; more: RowActionItem[] } {
+  const candidates: RowActionItem[] = []
+  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('inv:transfer:edit')) {
+    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+  }
+  if ((row.docStatus === 'draft' || row.docStatus === 'pending') && hasPerm('inv:transfer:audit')) {
+    candidates.push({ key: 'audit', label: '审核', type: 'success' })
+  }
+  if (
+    row.transferMode === 'two_step' &&
+    row.docStatus === 'approved' &&
+    (row.inStatus || row.execStatus) !== 'received' &&
+    (row.inStatus || row.execStatus) !== 'done' &&
+    hasPerm('inv:transfer:receive')
+  ) {
+    candidates.push({ key: 'receive', label: '调入确认', type: 'primary' })
+  }
+  if (row.docStatus === 'approved' && hasPerm('inv:transfer:unaudit')) {
+    candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
+  }
+  if (row.docStatus === 'draft' && hasPerm('inv:transfer:remove')) {
+    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+  }
+  if (candidates.length <= 2) {
+    return { inline: candidates, more: [] }
+  }
+  return { inline: candidates.slice(0, 1), more: candidates.slice(1) }
+}
+
+function triggerRowAction(row: InvTransferDoc, key: RowActionKey) {
+  if (key === 'edit') void openDetail(row, false)
+  else if (key === 'audit') void handleAudit(row)
+  else if (key === 'receive') void handleReceive(row)
+  else if (key === 'unaudit') void handleUnaudit(row)
+  else if (key === 'delete') void handleDelete(row)
+}
+
+const actionColWidth = useActionColWidth(list, (row) => {
+  const { inline, more } = getRowActions(row)
+  const labels: ActionLabelInput[] = ['查看', ...inline.map((a) => a.label)]
+  if (more.length) labels.push({ label: '更多', hasDropdown: true })
+  return labels
+})
+</script>
+
+<template>
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :loading="loading"
+    :columns="listColumnDefs"
+    :total="total"
+    @refresh="load"
+    @page-change="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" :model="query" @submit.prevent="search">
+        <el-form-item label="调出仓">
+          <el-select
+            v-model="query.fromWarehouseId"
+            clearable
+            filterable
+            placeholder="全部"
+            style="width: 155px"
+          >
+            <el-option
+              v-for="w in warehouses"
+              :key="w.id"
+              :label="`${w.whCode} ${w.whName}`"
+              :value="w.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="调入仓">
+          <el-select
+            v-model="query.toWarehouseId"
+            clearable
+            filterable
+            placeholder="全部"
+            style="width: 155px"
+          >
+            <el-option
+              v-for="w in warehouses"
+              :key="w.id"
+              :label="`${w.whCode} ${w.whName}`"
+              :value="w.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="调拨模式">
+          <el-select v-model="query.transferMode" clearable placeholder="全部" style="width: 135px">
+            <el-option
+              v-for="opt in TRANSFER_MODE_OPTIONS"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="单号">
+          <el-input
+            v-model="query.billNo"
+            clearable
+            placeholder="单号关键字"
+            style="width: 145px"
+            @keyup.enter="search"
+          />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="query.docStatus" clearable placeholder="全部" style="width: 115px">
+            <el-option
+              v-for="opt in DOC_STATUS_OPTIONS"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
+          <el-button :icon="Refresh" @click="reset">重置</el-button>
+        </el-form-item>
+      </el-form>
+    </template>
+
+    <template #toolbar>
+      <el-button v-perm="'inv:transfer:add'" type="primary" :icon="Plus" @click="openCreate">
+        新增库存调拨单
+      </el-button>
+    </template>
+
+    <el-table v-loading="loading" :data="list" height="100%" border stripe>
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="单据编号" min-width="165" fixed="left" show-overflow-tooltip>
+        <template #default="{ row }">
+          <el-link type="primary" @click="openDetail(row, true)">{{ row.billNo }}</el-link>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('transferMode')" label="调拨模式" width="120" align="center">
+        <template #default="{ row }">
+          <el-tag :type="metaOf(TRANSFER_MODE_OPTIONS, row.transferMode).tagType" size="small">
+            {{ metaOf(TRANSFER_MODE_OPTIONS, row.transferMode).label }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('warehouses')" label="调出仓 → 调入仓" min-width="220" show-overflow-tooltip>
+        <template #default="{ row }">
+          <span>{{ row.fromWhName || whMap.get(row.fromWhId || row.fromWarehouseId || '') || row.fromWhId || row.fromWarehouseId }}</span>
+          <span class="mx-1.5 text-gray-400">→</span>
+          <span class="font-medium">{{ row.toWhName || whMap.get(row.toWhId || row.toWarehouseId || '') || row.toWhId || row.toWarehouseId }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('bizDate')" label="业务日期" width="115" align="center">
+        <template #default="{ row }">{{ formatDate(row.billDate || row.bizDate) }}</template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('docStatus')" label="单据状态" width="95" align="center">
+        <template #default="{ row }">
+          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
+            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('execStatus')" label="在途/接收" width="100" align="center">
+        <template #default="{ row }">
+          <el-tag
+            v-if="row.inStatus || row.execStatus"
+            :type="metaOf(TRANSFER_EXEC_OPTIONS, row.inStatus || row.execStatus).tagType"
+            size="small"
+          >
+            {{ metaOf(TRANSFER_EXEC_OPTIONS, row.inStatus || row.execStatus).label }}
+          </el-tag>
+          <span v-else class="text-gray-400">-</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('totalQty')" label="总数量" width="100" align="right">
+        <template #default="{ row }">
+          <span class="tabular-nums font-medium">{{ formatQty(row.totalQty) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" label="调拨金额" width="120" align="right">
+        <template #default="{ row }">
+          <span class="tabular-nums">{{ formatMoney(row.totalAmount) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" :width="actionColWidth" fixed="right" align="center">
+        <template #default="{ row }">
+          <div class="erp-row-actions">
+            <el-button link type="primary" @click="openDetail(row, true)">查看</el-button>
+            <el-button
+              v-for="act in getRowActions(row).inline"
+              :key="act.key"
+              link
+              :type="act.type"
+              @click="triggerRowAction(row, act.key)"
+            >
+              {{ act.label }}
+            </el-button>
+            <el-dropdown
+              v-if="getRowActions(row).more.length"
+              trigger="click"
+              @command="(cmd: RowActionKey) => triggerRowAction(row, cmd)"
+            >
+              <el-button link type="primary">
+                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-for="act in getRowActions(row).more"
+                    :key="act.key"
+                    :command="act.key"
+                    :divided="act.divided"
+                    :style="act.danger ? { color: 'var(--el-color-danger)' } : undefined"
+                  >
+                    {{ act.label }}
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <template #extra>
+
+    <el-drawer
+      v-model="drawerVisible"
+      :title="readonlyMode ? `调拨单详情 ${form.billNo}` : isEdit ? `编辑调拨单 ${form.billNo}` : '新增库存调拨单'"
+      size="820px"
+    >
+      <el-form :model="form" label-width="90px" :disabled="readonlyMode" class="space-y-2">
+        <el-form-item label="调拨模式" required>
+          <el-radio-group v-model="form.transferMode">
+            <el-radio-button value="one_step">一步调拨（审核即双边过账）</el-radio-button>
+            <el-radio-button value="two_step">两步在途调拨（先调出在途，再调入确认）</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
+          <el-form-item label="调出仓库" required>
+            <el-select v-model="form.fromWarehouseId" filterable placeholder="选择调出仓" class="w-full">
+              <el-option
+                v-for="w in warehouses"
+                :key="w.id"
+                :label="`${w.whCode} ${w.whName}`"
+                :value="w.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="调入仓库" required>
+            <el-select v-model="form.toWarehouseId" filterable placeholder="选择调入仓" class="w-full">
+              <el-option
+                v-for="w in warehouses"
+                :key="w.id"
+                :label="`${w.whCode} ${w.whName}`"
+                :value="w.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="业务日期" required>
+            <el-date-picker
+              v-model="form.bizDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              class="!w-full"
+            />
+          </el-form-item>
+        </div>
+        <el-form-item label="备注">
+          <el-input v-model="form.remark" placeholder="可选备注" />
+        </el-form-item>
+      </el-form>
+
+      <div class="mt-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-medium text-gray-700">调拨明细</span>
+          <el-button
+            v-if="!readonlyMode"
+            type="primary"
+            link
+            size="small"
+            @click="form.items.push(emptyLine())"
+          >
+            + 添加明细行
+          </el-button>
+        </div>
+        <el-table :data="form.items" border size="small">
+          <el-table-column label="物料" min-width="220">
+            <template #default="{ row }">
+              <el-select
+                v-model="row.itemId"
+                filterable
+                :disabled="readonlyMode"
+                placeholder="选择物料"
+                size="small"
+                class="w-full"
+              >
+                <el-option
+                  v-for="it in items"
+                  :key="it.id"
+                  :label="`${it.itemCode} ${it.itemName}`"
+                  :value="it.id"
+                />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column label="批次号" width="180">
+            <template #default="{ row }">
+              <BatchSerialInput
+                field="batch"
+                v-model="row.batchNo"
+                :item-id="row.itemId"
+                :warehouse-id="form.fromWarehouseId"
+                :track-mode="itemTrackMode(row)"
+                :qty="row.qty"
+                direction="out"
+                :disabled="readonlyMode"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="序列号" min-width="240">
+            <template #default="{ row }">
+              <BatchSerialInput
+                field="serial"
+                v-model="row.serialNos"
+                :item-id="row.itemId"
+                :warehouse-id="form.fromWarehouseId"
+                :track-mode="itemTrackMode(row)"
+                :qty="row.qty"
+                direction="out"
+                :disabled="readonlyMode"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="调拨数量" width="110">
+            <template #default="{ row }">
+              <el-input v-model="row.qty" :disabled="readonlyMode" size="small" />
+            </template>
+          </el-table-column>
+          <el-table-column label="备注" min-width="130">
+            <template #default="{ row }">
+              <el-input v-model="row.remark" :disabled="readonlyMode" size="small" />
+            </template>
+          </el-table-column>
+          <el-table-column v-if="!readonlyMode" label="操作" width="60" align="center">
+            <template #default="{ $index }">
+              <el-button link type="danger" size="small" @click="form.items.splice($index, 1)">
+                删
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <DocAuditInfo v-if="readonlyMode && currentDetail" :doc="currentDetail" />
+
+      <template #footer>
+        <el-button @click="drawerVisible = false">关闭</el-button>
+        <el-button v-if="!readonlyMode" type="primary" :loading="saving" @click="handleSave">
+          保存草稿
+        </el-button>
+      </template>
+    </el-drawer>
+    </template>
+  </ListPageLayout>
+</template>

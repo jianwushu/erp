@@ -2,10 +2,12 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
 import {
   createChannel,
@@ -25,6 +27,21 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   listChannels,
   { keyword: '', channelType: '' },
 )
+
+const listColumnDefs: ColumnDef[] = [
+  { key: 'name', label: t('message.channel.name'), locked: true },
+  { key: 'channelType', label: t('message.channel.channelType') },
+  { key: 'minLevel', label: t('message.channel.minLevel') },
+  { key: 'categories', label: t('message.channel.categories') },
+  { key: 'status', label: t('common.status') },
+  { key: 'createdAt', label: t('common.createdAt') },
+]
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('message.channel.list', listColumnDefs)
 
 const dialogVisible = ref(false)
 const editingId = ref('')
@@ -113,11 +130,21 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card shadow="never">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-      <el-form inline @submit.prevent="search">
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :loading="loading"
+    :columns="listColumnDefs"
+    :total="total"
+    @refresh="load"
+    @page-change="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="search">
         <el-form-item :label="t('message.channel.name')">
-          <el-input v-model="query.keyword" :placeholder="t('message.channel.namePlaceholder')" clearable />
+          <el-input v-model="query.keyword" :placeholder="t('message.channel.namePlaceholder')" clearable style="width: 200px" @keyup.enter="search" />
         </el-form-item>
         <el-form-item :label="t('message.channel.channelType')">
           <el-select v-model="query.channelType" :placeholder="t('common.all')" clearable style="width: 140px">
@@ -125,29 +152,31 @@ onMounted(load)
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit">{{ t('common.search') }}</el-button>
-          <el-button @click="reset">{{ t('common.reset') }}</el-button>
+          <el-button type="primary" :icon="Search" native-type="submit">{{ t('common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('common.reset') }}</el-button>
         </el-form-item>
       </el-form>
+    </template>
 
-      <el-button v-perm="'message:channel:manage'" type="primary" @click="openDialog()">
+    <template #toolbar>
+      <el-button v-perm="'message:channel:manage'" type="primary" :icon="Plus" @click="openDialog()">
         {{ t('message.channel.add') }}
       </el-button>
-    </div>
+    </template>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="name" :label="t('message.channel.name')" min-width="160" />
-      <el-table-column :label="t('message.channel.channelType')" width="120">
+    <el-table :data="list" v-loading="loading" height="100%" border stripe>
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('message.channel.name')" min-width="180" show-overflow-tooltip />
+      <el-table-column v-if="isColVisible('channelType')" :label="t('message.channel.channelType')" width="120">
         <template #default="{ row }">
           <DictTag code="msg_channel_type" :value="row.channelType" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('message.channel.minLevel')" width="120">
+      <el-table-column v-if="isColVisible('minLevel')" :label="t('message.channel.minLevel')" width="120">
         <template #default="{ row }">
           <DictTag code="msg_level" :value="row.minLevel" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('message.channel.categories')" min-width="180">
+      <el-table-column v-if="isColVisible('categories')" :label="t('message.channel.categories')" min-width="200">
         <template #default="{ row }">
           <span v-if="!row.categories || row.categories.length === 0" class="text-xs text-slate-400">
             {{ t('message.channel.allCategories') }}
@@ -157,129 +186,123 @@ onMounted(load)
           </div>
         </template>
       </el-table-column>
-      <el-table-column :label="t('common.status')" width="96">
+      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="96">
         <template #default="{ row }">
           <el-tag size="small" :type="row.status === 1 ? 'success' : 'info'">
             {{ row.status === 1 ? t('message.channel.enabled') : t('message.channel.disabled') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('common.createdAt')" width="175">
+      <el-table-column v-if="isColVisible('createdAt')" :label="t('common.createdAt')" width="175">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.actions')" width="220" fixed="right">
+      <el-table-column :label="t('common.actions')" width="210" fixed="right">
         <template #default="{ row }">
-          <el-button
-            v-perm="'message:channel:manage'"
-            link
-            type="success"
-            :loading="testingId === row.id"
-            @click="onTest(row)"
-          >
-            {{ t('message.channel.sendTest') }}
-          </el-button>
-          <el-button v-perm="'message:channel:manage'" link type="primary" @click="openDialog(row)">
-            {{ t('common.edit') }}
-          </el-button>
-          <el-button v-perm="'message:channel:manage'" link type="danger" @click="onDelete(row)">
-            {{ t('common.delete') }}
-          </el-button>
+          <div class="erp-row-actions">
+            <el-button
+              v-perm="'message:channel:manage'"
+              link
+              type="success"
+              :loading="testingId === row.id"
+              @click="onTest(row)"
+            >
+              {{ t('message.channel.sendTest') }}
+            </el-button>
+            <el-button v-perm="'message:channel:manage'" link type="primary" @click="openDialog(row)">
+              {{ t('common.edit') }}
+            </el-button>
+            <el-button v-perm="'message:channel:manage'" link type="danger" @click="onDelete(row)">
+              {{ t('common.delete') }}
+            </el-button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
 
-    <div class="flex justify-end mt-4">
-      <el-pagination
-        v-model:current-page="page"
-        v-model:page-size="pageSize"
-        :total="total"
-        layout="total, prev, pager, next"
-        @change="load"
-      />
-    </div>
-  </el-card>
+    <template #extra>
+      <el-dialog
+        v-model="dialogVisible"
+        :title="editingId ? t('message.channel.edit') : t('message.channel.add')"
+        width="580px"
+      >
+        <el-form :model="form" label-width="110px">
+          <el-form-item :label="t('message.channel.name')" required>
+            <el-input v-model="form.name" />
+          </el-form-item>
+          <el-form-item :label="t('message.channel.channelType')" required>
+            <el-select v-model="form.channelType" class="w-full">
+              <el-option v-for="d in channelTypeDict" :key="d.value" :label="resolveDictLabel(d)" :value="d.value" />
+            </el-select>
+          </el-form-item>
 
-  <el-dialog
-    v-model="dialogVisible"
-    :title="editingId ? t('message.channel.edit') : t('message.channel.add')"
-    width="580px"
-  >
-    <el-form :model="form" label-width="110px">
-      <el-form-item :label="t('message.channel.name')" required>
-        <el-input v-model="form.name" />
-      </el-form-item>
-      <el-form-item :label="t('message.channel.channelType')" required>
-        <el-select v-model="form.channelType" class="w-full">
-          <el-option v-for="d in channelTypeDict" :key="d.value" :label="resolveDictLabel(d)" :value="d.value" />
-        </el-select>
-      </el-form-item>
+          <template v-if="form.channelType !== 'smtp'">
+            <el-form-item :label="t('message.channel.webhookUrl')" required>
+              <el-input v-model="form.webhookUrl" placeholder="https://..." />
+            </el-form-item>
+            <el-form-item v-if="form.channelType === 'dingtalk'" :label="t('message.channel.secret')">
+              <el-input
+                v-model="form.secret"
+                type="password"
+                show-password
+                :placeholder="t('message.channel.secretPlaceholder')"
+              />
+            </el-form-item>
+          </template>
 
-      <template v-if="form.channelType !== 'smtp'">
-        <el-form-item :label="t('message.channel.webhookUrl')" required>
-          <el-input v-model="form.webhookUrl" placeholder="https://..." />
-        </el-form-item>
-        <el-form-item v-if="form.channelType === 'dingtalk'" :label="t('message.channel.secret')">
-          <el-input
-            v-model="form.secret"
-            type="password"
-            show-password
-            :placeholder="t('message.channel.secretPlaceholder')"
-          />
-        </el-form-item>
-      </template>
+          <template v-else>
+            <el-form-item :label="t('message.channel.smtpHost')" required>
+              <el-input v-model="form.smtpHost" placeholder="smtp.example.com" />
+            </el-form-item>
+            <el-form-item :label="t('message.channel.smtpPort')">
+              <el-input-number v-model="form.smtpPort" :min="1" :max="65535" />
+            </el-form-item>
+            <el-form-item :label="t('message.channel.smtpUser')">
+              <el-input v-model="form.smtpUser" />
+            </el-form-item>
+            <el-form-item :label="t('message.channel.smtpPass')">
+              <el-input
+                v-model="form.smtpPass"
+                type="password"
+                show-password
+                :placeholder="t('message.channel.smtpPassPlaceholder')"
+              />
+            </el-form-item>
+            <el-form-item :label="t('message.channel.smtpFrom')">
+              <el-input v-model="form.smtpFrom" />
+            </el-form-item>
+          </template>
 
-      <template v-else>
-        <el-form-item :label="t('message.channel.smtpHost')" required>
-          <el-input v-model="form.smtpHost" placeholder="smtp.example.com" />
-        </el-form-item>
-        <el-form-item :label="t('message.channel.smtpPort')">
-          <el-input-number v-model="form.smtpPort" :min="1" :max="65535" />
-        </el-form-item>
-        <el-form-item :label="t('message.channel.smtpUser')">
-          <el-input v-model="form.smtpUser" />
-        </el-form-item>
-        <el-form-item :label="t('message.channel.smtpPass')">
-          <el-input
-            v-model="form.smtpPass"
-            type="password"
-            show-password
-            :placeholder="t('message.channel.smtpPassPlaceholder')"
-          />
-        </el-form-item>
-        <el-form-item :label="t('message.channel.smtpFrom')">
-          <el-input v-model="form.smtpFrom" />
-        </el-form-item>
-      </template>
-
-      <el-form-item :label="t('message.channel.minLevel')">
-        <el-select v-model="form.minLevel" class="w-full">
-          <el-option v-for="d in levelDict" :key="d.value" :label="resolveDictLabel(d)" :value="d.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('message.channel.categories')">
-        <el-select
-          v-model="form.categories"
-          multiple
-          clearable
-          class="w-full"
-          :placeholder="t('message.channel.categoriesPlaceholder')"
-        >
-          <el-option v-for="d in categoryDict" :key="d.value" :label="resolveDictLabel(d)" :value="d.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('common.status')">
-        <el-radio-group v-model="form.status">
-          <el-radio :value="1">{{ t('message.channel.enabled') }}</el-radio>
-          <el-radio :value="0">{{ t('message.channel.disabled') }}</el-radio>
-        </el-radio-group>
-      </el-form-item>
-      <el-form-item :label="t('message.channel.remark')">
-        <el-input v-model="form.remark" type="textarea" :rows="2" />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="saving" @click="submit">{{ t('common.save') }}</el-button>
+          <el-form-item :label="t('message.channel.minLevel')">
+            <el-select v-model="form.minLevel" class="w-full">
+              <el-option v-for="d in levelDict" :key="d.value" :label="resolveDictLabel(d)" :value="d.value" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="t('message.channel.categories')">
+            <el-select
+              v-model="form.categories"
+              multiple
+              clearable
+              class="w-full"
+              :placeholder="t('message.channel.categoriesPlaceholder')"
+            >
+              <el-option v-for="d in categoryDict" :key="d.value" :label="resolveDictLabel(d)" :value="d.value" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="t('common.status')">
+            <el-radio-group v-model="form.status">
+              <el-radio :value="1">{{ t('message.channel.enabled') }}</el-radio>
+              <el-radio :value="0">{{ t('message.channel.disabled') }}</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item :label="t('message.channel.remark')">
+            <el-input v-model="form.remark" type="textarea" :rows="2" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="saving" @click="submit">{{ t('common.save') }}</el-button>
+        </template>
+      </el-dialog>
     </template>
-  </el-dialog>
+  </ListPageLayout>
 </template>

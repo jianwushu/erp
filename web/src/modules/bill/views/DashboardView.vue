@@ -260,10 +260,6 @@ onMounted(load)
                 <span class="font-semibold tabular-nums">{{ mfgMod.wipOrderCount ?? 0 }}</span>
               </div>
               <div class="flex justify-between">
-                <span class="text-slate-500">平均齐套率</span>
-                <span class="font-semibold text-blue-600 tabular-nums">{{ mfgMod.avgKittingPct ?? '0.00' }}%</span>
-              </div>
-              <div class="flex justify-between">
                 <span class="text-slate-500">未处理缺料项</span>
                 <span
                   class="font-semibold tabular-nums"

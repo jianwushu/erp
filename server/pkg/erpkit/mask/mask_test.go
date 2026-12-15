@@ -108,3 +108,41 @@ func TestMaskMCPS2AllowsS2WithPermButNeverS3(t *testing.T) {
 		t.Fatalf("S3 must NEVER be returned via MCP even with perm")
 	}
 }
+
+func TestHasFieldPermWebVsMCP(t *testing.T) {
+	sc := &authz.Scope{
+		Permissions: map[string]struct{}{
+			PermPurPrice:       {},
+			PermPartnerContact: {},
+		},
+	}
+	webCtx := authz.IntoCtx(context.Background(), sc)
+	if !HasFieldPerm(webCtx, PermPurPrice, S2) {
+		t.Fatalf("web context with perm should allow S2 field")
+	}
+	if HasFieldPerm(webCtx, PermInvCost, S2) {
+		t.Fatalf("web context without perm should deny S2 field")
+	}
+	if !HasFieldPerm(webCtx, PermPartnerContact, S3) {
+		t.Fatalf("web context with perm should allow S3 field")
+	}
+
+	mcpS1Ctx := WithMCP(webCtx, S1)
+	if HasFieldPerm(mcpS1Ctx, PermPurPrice, S2) {
+		t.Fatalf("MCP S1 must block S2 field even with user perm")
+	}
+	if !HasFieldPerm(mcpS1Ctx, PermPurPrice, S1) {
+		t.Fatalf("MCP S1 should allow S1 field with user perm")
+	}
+
+	mcpS2Ctx := WithMCP(webCtx, S3) // 自动封顶 S2
+	if !HasFieldPerm(mcpS2Ctx, PermPurPrice, S2) {
+		t.Fatalf("MCP S2 with perm should allow S2 field")
+	}
+	if HasFieldPerm(mcpS2Ctx, PermInvCost, S2) {
+		t.Fatalf("MCP S2 without perm should deny S2 field")
+	}
+	if HasFieldPerm(mcpS2Ctx, PermPartnerContact, S3) {
+		t.Fatalf("MCP must NEVER allow S3 field even when WithMCP passes S3")
+	}
+}

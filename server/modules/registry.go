@@ -5,14 +5,11 @@ import (
 	"base-admin/modules/core"
 	"base-admin/modules/file"
 	"base-admin/modules/impexp"
-	"base-admin/modules/inv"
 	"base-admin/modules/mcp"
 	"base-admin/modules/mdm"
 	"base-admin/modules/message"
-	"base-admin/modules/mfg"
 	"base-admin/modules/notice"
-	"base-admin/modules/pur"
-	"base-admin/modules/sal"
+	"base-admin/modules/scm"
 	"base-admin/modules/scheduler"
 	"base-admin/modules/tenant"
 	"base-admin/modules/workflow"
@@ -27,10 +24,7 @@ func All() []boot.Module {
 	msgMod := message.New()
 	billMod := bill.New(msgMod.Sender())
 	mdmMod := mdm.New(impexpMod.Registry())
-	invMod := inv.New(mdmMod.API(), billMod.API(), impexpMod.Registry())
-	purMod := pur.New(mdmMod.API(), billMod.API(), invMod.API(), impexpMod.Registry())
-	salMod := sal.New(mdmMod.API(), billMod.API(), invMod.API(), purMod.API(), impexpMod.Registry())
-	mfgMod := mfg.New(mdmMod.API(), billMod.API(), invMod.API(), purMod.API(), msgMod.Sender(), impexpMod.Registry())
+	scmMod := scm.New(mdmMod.API(), billMod.API(), msgMod.Sender(), impexpMod.Registry())
 
 	return []boot.Module{
 		core.New(),
@@ -44,10 +38,7 @@ func All() []boot.Module {
 		impexpMod,
 		billMod,
 		mdmMod,
-		invMod,
-		purMod,
-		salMod,
-		mfgMod,
+		scmMod,
 		// 后续可选模块：
 		// monitor.New(),
 	}

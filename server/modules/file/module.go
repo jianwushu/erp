@@ -73,6 +73,7 @@ func (m *Module) Setup(k *boot.Kernel) error {
 			})
 		},
 	})
+	m.registerMCPTools(k)
 
 	return nil
 }

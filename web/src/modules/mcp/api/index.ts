@@ -30,6 +30,7 @@ export interface CreateTokenPayload {
   allowWrite: boolean
   maxSensitivity?: 'S0' | 'S1' | 'S2'
   allowedTools: string[]
+  allowedPerms?: string[]
   expiresDays: number
   remark: string
 }
@@ -44,6 +45,7 @@ export interface UpdateTokenPayload {
   allowWrite: boolean
   maxSensitivity?: 'S0' | 'S1' | 'S2'
   allowedTools: string[]
+  allowedPerms?: string[]
   expiresDays?: number
   remark: string
 }

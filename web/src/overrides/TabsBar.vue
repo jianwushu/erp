@@ -165,7 +165,7 @@ onBeforeUnmount(() => {
     <div
       ref="scrollContainer"
       class="tabs-scroll flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto py-1"
-      @wheel.prevent="onWheelScroll"
+      @wheel.passive="onWheelScroll"
     >
       <div
         v-for="tab in tabs"
@@ -336,6 +336,8 @@ onBeforeUnmount(() => {
 .tabs-scroll {
   scrollbar-width: none;
   -ms-overflow-style: none;
+  overscroll-behavior: contain;
+  touch-action: pan-x;
 }
 .tabs-scroll::-webkit-scrollbar {
   display: none;

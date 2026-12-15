@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Search, Refresh, Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
+import { ListPageLayout, useColumnConfig } from '@/erp-kit'
 import { useTable } from '@/kernel/composables/useTable'
 import { formatDateTime } from '@/utils/time'
 import {
@@ -20,6 +22,16 @@ const { t } = useI18n()
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable(listDelegates, {
   status: '',
 })
+
+const { columns, visibleKeys, isVisible, resetColumns } = useColumnConfig('workflow.delegate.list', [
+  { key: 'delegateeName', label: t('workflow.delegate.delegatee'), locked: true },
+  { key: 'bizType', label: t('workflow.delegate.bizType') },
+  { key: 'startAt', label: t('workflow.delegate.startAt') },
+  { key: 'endAt', label: t('workflow.delegate.endAt') },
+  { key: 'status', label: t('common.status') },
+  { key: 'remark', label: t('workflow.delegate.remark') },
+  { key: 'createdAt', label: t('common.createdAt') },
+])
 
 const dialogVisible = ref(false)
 const editingId = ref('')
@@ -126,9 +138,19 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card shadow="never">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-      <el-form inline @submit.prevent="search">
+  <ListPageLayout
+    :loading="loading"
+    :columns="columns"
+    v-model:visible-keys="visibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :total="total"
+    @reset-columns="resetColumns"
+    @refresh="load"
+    @page-change="load"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="search">
         <el-form-item :label="t('common.status')">
           <el-select v-model="query.status" :placeholder="t('common.all')" clearable style="width: 130px">
             <el-option :label="t('common.enabled')" :value="1" />
@@ -136,138 +158,151 @@ onMounted(load)
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit">{{ t('common.search') }}</el-button>
-          <el-button @click="reset">{{ t('common.reset') }}</el-button>
+          <el-button type="primary" :icon="Search" native-type="submit">{{ t('common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('common.reset') }}</el-button>
         </el-form-item>
       </el-form>
-      <el-button v-perm="'workflow:delegate:manage'" type="primary" @click="openDialog()">
+    </template>
+
+    <template #toolbar>
+      <el-button v-perm="'workflow:delegate:manage'" type="primary" :icon="Plus" @click="openDialog()">
         {{ t('workflow.delegate.add') }}
       </el-button>
-    </div>
+    </template>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="delegateeName" :label="t('workflow.delegate.delegatee')" width="150" />
-      <el-table-column :label="t('workflow.delegate.bizType')" width="180">
+    <el-table :data="list" v-loading="loading" border stripe height="100%">
+      <el-table-column
+        prop="delegateeName"
+        :label="t('workflow.delegate.delegatee')"
+        min-width="140"
+        show-overflow-tooltip
+      />
+      <el-table-column
+        v-if="isVisible('bizType')"
+        :label="t('workflow.delegate.bizType')"
+        min-width="160"
+        show-overflow-tooltip
+      >
         <template #default="{ row }">
           {{ row.bizType || t('workflow.delegate.allBizTypes') }}
         </template>
       </el-table-column>
-      <el-table-column :label="t('workflow.delegate.startAt')" width="180">
+      <el-table-column v-if="isVisible('startAt')" :label="t('workflow.delegate.startAt')" width="175">
         <template #default="{ row }">{{ formatDateTime(row.startAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('workflow.delegate.endAt')" width="180">
+      <el-table-column v-if="isVisible('endAt')" :label="t('workflow.delegate.endAt')" width="175">
         <template #default="{ row }">{{ formatDateTime(row.endAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.status')" width="95">
+      <el-table-column v-if="isVisible('status')" :label="t('common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag size="small" :type="row.status === 1 ? 'success' : 'info'">
             {{ row.status === 1 ? t('common.enabled') : t('common.disabled') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="remark" :label="t('workflow.delegate.remark')" min-width="160" show-overflow-tooltip />
-      <el-table-column :label="t('common.createdAt')" width="180">
+      <el-table-column
+        v-if="isVisible('remark')"
+        prop="remark"
+        :label="t('workflow.delegate.remark')"
+        min-width="180"
+        show-overflow-tooltip
+      />
+      <el-table-column v-if="isVisible('createdAt')" :label="t('common.createdAt')" width="175">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.actions')" width="190" fixed="right">
+      <el-table-column :label="t('common.actions')" width="180" fixed="right">
         <template #default="{ row }">
-          <el-button v-perm="'workflow:delegate:manage'" link type="primary" @click="openDialog(row)">
-            {{ t('common.edit') }}
-          </el-button>
-          <el-button
-            v-perm="'workflow:delegate:manage'"
-            link
-            :type="row.status === 1 ? 'warning' : 'success'"
-            @click="toggleStatus(row)"
-          >
-            {{ row.status === 1 ? t('common.disabled') : t('common.enabled') }}
-          </el-button>
-          <el-button v-perm="'workflow:delegate:manage'" link type="danger" @click="onDelete(row)">
-            {{ t('common.delete') }}
-          </el-button>
+          <div class="erp-row-actions">
+            <el-button v-perm="'workflow:delegate:manage'" link type="primary" @click="openDialog(row)">
+              {{ t('common.edit') }}
+            </el-button>
+            <el-button
+              v-perm="'workflow:delegate:manage'"
+              link
+              :type="row.status === 1 ? 'warning' : 'success'"
+              @click="toggleStatus(row)"
+            >
+              {{ row.status === 1 ? t('common.disabled') : t('common.enabled') }}
+            </el-button>
+            <el-button v-perm="'workflow:delegate:manage'" link type="danger" @click="onDelete(row)">
+              {{ t('common.delete') }}
+            </el-button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
 
-    <div class="flex justify-end mt-4">
-      <el-pagination
-        v-model:current-page="page"
-        v-model:page-size="pageSize"
-        :total="total"
-        layout="total, prev, pager, next"
-        @current-change="load"
-      />
-    </div>
-  </el-card>
+    <template #extra>
+      <el-dialog
+        v-model="dialogVisible"
+        :title="editingId ? t('workflow.delegate.edit') : t('workflow.delegate.add')"
+        width="520px"
+        destroy-on-close
+      >
+        <el-form label-width="96px">
+          <el-form-item :label="t('workflow.delegate.delegatee')" required>
+            <el-select
+              v-model="form.delegateeId"
+              filterable
+              :placeholder="t('workflow.delegate.selectDelegatee')"
+              class="w-full"
+            >
+              <el-option
+                v-for="u in userOptions"
+                :key="u.id"
+                :label="u.nickname ? `${u.nickname} (${u.username})` : u.username"
+                :value="u.id"
+              />
+            </el-select>
+          </el-form-item>
 
-  <el-dialog
-    v-model="dialogVisible"
-    :title="editingId ? t('workflow.delegate.edit') : t('workflow.delegate.add')"
-    width="520px"
-    destroy-on-close
-  >
-    <el-form label-width="96px">
-      <el-form-item :label="t('workflow.delegate.delegatee')" required>
-        <el-select
-          v-model="form.delegateeId"
-          filterable
-          :placeholder="t('workflow.delegate.selectDelegatee')"
-          class="w-full"
-        >
-          <el-option
-            v-for="u in userOptions"
-            :key="u.id"
-            :label="u.nickname ? `${u.nickname} (${u.username})` : u.username"
-            :value="u.id"
-          />
-        </el-select>
-      </el-form-item>
+          <el-form-item :label="t('workflow.delegate.bizType')">
+            <el-select
+              v-model="form.bizType"
+              clearable
+              filterable
+              allow-create
+              default-first-option
+              :placeholder="t('workflow.delegate.bizTypePlaceholder')"
+              class="w-full"
+            >
+              <el-option
+                v-for="d in defOptions"
+                :key="d.code"
+                :label="`${d.name} (${d.code})`"
+                :value="d.code"
+              />
+            </el-select>
+          </el-form-item>
 
-      <el-form-item :label="t('workflow.delegate.bizType')">
-        <el-select
-          v-model="form.bizType"
-          clearable
-          filterable
-          allow-create
-          default-first-option
-          :placeholder="t('workflow.delegate.bizTypePlaceholder')"
-          class="w-full"
-        >
-          <el-option
-            v-for="d in defOptions"
-            :key="d.code"
-            :label="`${d.name} (${d.code})`"
-            :value="d.code"
-          />
-        </el-select>
-      </el-form-item>
+          <el-form-item :label="t('workflow.delegate.effectiveRange')" required>
+            <el-date-picker
+              v-model="form.timeRange"
+              type="datetimerange"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              :start-placeholder="t('workflow.delegate.startAt')"
+              :end-placeholder="t('workflow.delegate.endAt')"
+              class="w-full"
+            />
+          </el-form-item>
 
-      <el-form-item :label="t('workflow.delegate.effectiveRange')" required>
-        <el-date-picker
-          v-model="form.timeRange"
-          type="datetimerange"
-          value-format="YYYY-MM-DD HH:mm:ss"
-          :start-placeholder="t('workflow.delegate.startAt')"
-          :end-placeholder="t('workflow.delegate.endAt')"
-          class="w-full"
-        />
-      </el-form-item>
+          <el-form-item :label="t('common.status')">
+            <el-radio-group v-model="form.status">
+              <el-radio :value="1">{{ t('common.enabled') }}</el-radio>
+              <el-radio :value="0">{{ t('common.disabled') }}</el-radio>
+            </el-radio-group>
+          </el-form-item>
 
-      <el-form-item :label="t('common.status')">
-        <el-radio-group v-model="form.status">
-          <el-radio :value="1">{{ t('common.enabled') }}</el-radio>
-          <el-radio :value="0">{{ t('common.disabled') }}</el-radio>
-        </el-radio-group>
-      </el-form-item>
+          <el-form-item :label="t('workflow.delegate.remark')">
+            <el-input v-model="form.remark" type="textarea" :rows="2" />
+          </el-form-item>
+        </el-form>
 
-      <el-form-item :label="t('workflow.delegate.remark')">
-        <el-input v-model="form.remark" type="textarea" :rows="2" />
-      </el-form-item>
-    </el-form>
-
-    <template #footer>
-      <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="saving" @click="submit">{{ t('common.save') }}</el-button>
+        <template #footer>
+          <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="saving" @click="submit">{{ t('common.save') }}</el-button>
+        </template>
+      </el-dialog>
     </template>
-  </el-dialog>
+  </ListPageLayout>
 </template>

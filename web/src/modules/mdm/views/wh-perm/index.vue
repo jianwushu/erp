@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Check, Refresh, Search } from '@element-plus/icons-vue'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { listRoles, type SysRole } from '@/modules/system/api/role'
 import {
   getRoleWarehouse,
@@ -74,57 +76,111 @@ async function handleSave() {
   }
 }
 
+const roleKeyword = ref('')
+
+const filteredRoles = computed(() => {
+  const kw = roleKeyword.value.trim().toLowerCase()
+  if (!kw) return roles.value
+  return roles.value.filter(
+    (r) => r.name.toLowerCase().includes(kw) || r.code.toLowerCase().includes(kw),
+  )
+})
+
+const listColumnDefs: ColumnDef[] = [
+  { key: 'name', label: '角色名称', locked: true },
+  { key: 'code', label: '角色编码' },
+]
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isListColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('mdm.wh_perm.list', listColumnDefs)
+
+function resetRoleSearch() {
+  roleKeyword.value = ''
+}
+
 onMounted(init)
 </script>
 
 <template>
-  <div class="p-4">
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      <!-- 左侧：角色列表 -->
-      <el-card shadow="never" class="lg:col-span-4">
-        <template #header>
-          <div class="flex items-center justify-between">
-            <span class="font-medium">系统角色</span>
-            <el-button size="small" @click="init">刷新</el-button>
-          </div>
-        </template>
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    :loading="loadingRoles"
+    :columns="listColumnDefs"
+    @refresh="init"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="init">
+        <el-form-item label="角色">
+          <el-input
+            v-model="roleKeyword"
+            placeholder="角色名称 / 编码"
+            clearable
+            style="width: 220px"
+            @keyup.enter="init"
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" @click="init">查询</el-button>
+          <el-button :icon="Refresh" @click="resetRoleSearch">重置</el-button>
+        </el-form-item>
+      </el-form>
+    </template>
 
+    <template #toolbar>
+      <el-button
+        v-perm="'mdm:wh_perm:edit'"
+        type="primary"
+        :icon="Check"
+        :disabled="!selectedRole"
+        :loading="saving"
+        @click="handleSave"
+      >
+        保存权限
+      </el-button>
+      <span v-if="selectedRole" class="ml-2 text-xs text-gray-500">
+        当前角色：{{ selectedRole.name }} ({{ selectedRole.code }})
+      </span>
+    </template>
+
+    <div class="grid h-full grid-cols-1 gap-4 lg:grid-cols-12">
+      <!-- 左侧：角色列表 -->
+      <div class="h-full min-h-0 lg:col-span-4">
         <el-table
           v-loading="loadingRoles"
-          :data="roles"
+          :data="filteredRoles"
+          height="100%"
           row-key="id"
           highlight-current-row
           border
-          size="small"
+          stripe
           @current-change="(row: SysRole | null) => row && selectRole(row)"
         >
-          <el-table-column prop="name" label="角色名称" min-width="130" />
-          <el-table-column prop="code" label="角色编码" width="120" />
+          <el-table-column
+            v-if="isListColVisible('name')"
+            prop="name"
+            label="角色名称"
+            min-width="130"
+            show-overflow-tooltip
+          />
+          <el-table-column
+            v-if="isListColVisible('code')"
+            prop="code"
+            label="角色编码"
+            min-width="110"
+            show-overflow-tooltip
+          />
         </el-table>
-      </el-card>
+      </div>
 
       <!-- 右侧：仓库权限配置 -->
-      <el-card shadow="never" class="lg:col-span-8">
-        <template #header>
-          <div class="flex items-center justify-between">
-            <div>
-              <span class="font-medium">仓库数据权限（L4）</span>
-              <span v-if="selectedRole" class="ml-2 text-xs text-gray-500">
-                当前角色：{{ selectedRole.name }} ({{ selectedRole.code }})
-              </span>
-            </div>
-            <el-button
-              v-perm="'mdm:wh_perm:edit'"
-              type="primary"
-              size="small"
-              :disabled="!selectedRole"
-              :loading="saving"
-              @click="handleSave"
-            >
-              保存权限
-            </el-button>
-          </div>
-        </template>
+      <div class="flex h-full min-h-0 flex-col overflow-y-auto rounded border border-gray-200 p-4 lg:col-span-8">
+        <div class="mb-3 border-b border-gray-100 pb-2 text-sm font-medium text-gray-800">
+          仓库数据权限（L4）
+        </div>
 
         <el-empty v-if="!selectedRole" description="请选择左侧角色" :image-size="60" />
 
@@ -145,10 +201,8 @@ onMounted(init)
                 指定可访问仓库（已选 {{ checkedWarehouseIds.length }} / {{ warehouses.length }}）
               </span>
               <div class="flex items-center gap-2">
-                <el-button link type="primary" size="small" @click="selectAllWarehouses">
-                  全选
-                </el-button>
-                <el-button link type="info" size="small" @click="clearSelection">清空</el-button>
+                <el-button link type="primary" @click="selectAllWarehouses">全选</el-button>
+                <el-button link type="info" @click="clearSelection">清空</el-button>
               </div>
             </div>
 
@@ -173,7 +227,7 @@ onMounted(init)
             </el-checkbox-group>
           </div>
         </div>
-      </el-card>
+      </div>
     </div>
-  </div>
+  </ListPageLayout>
 </template>

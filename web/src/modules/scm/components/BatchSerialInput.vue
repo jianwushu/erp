@@ -1,0 +1,222 @@
+<script setup lang="ts">
+/**
+ * 批次号 / 序列号统一录入单元格（SCM 各出入库明细表复用）。
+ *
+ * 设计要点：
+ * 1. 录入控件「始终可见」：只要明细行有物料，就渲染可输入控件，不再因为物料追踪方式
+ *    （trackMode）未取到而静默隐藏，避免出现「该列无法填充」的死角；
+ * 2. 选项为增强而非必须：在库批次/在库序列号下拉依赖 inv 查询权限，取不到时
+ *    自动退化为纯手工输入（allow-create），不影响录单；
+ * 3. 序列号录入实时校验「数量 N / 已录 M」，过账前即可发现不匹配。
+ */
+import { computed, ref } from 'vue'
+import { listBatches, listSerials, listStocks } from '../inv/api'
+
+interface BatchOption {
+  batchNo: string
+  label: string
+}
+
+const props = withDefaults(
+  defineProps<{
+    /** batch=批次号，serial=序列号 */
+    field?: 'batch' | 'serial'
+    itemId?: string
+    warehouseId?: string
+    /** none | batch | serial；为空表示尚未取到物料追踪方式，此时仍渲染输入控件 */
+    trackMode?: string
+    qty?: string | number
+    /** out=出库类（只推荐在库序列号），in=入库类 */
+    direction?: 'in' | 'out'
+    disabled?: boolean
+  }>(),
+  {
+    field: 'batch',
+    itemId: '',
+    warehouseId: '',
+    trackMode: '',
+    qty: '0',
+    direction: 'in',
+    disabled: false,
+  },
+)
+
+// 批次号为字符串、序列号为字符串数组，统一用一个 v-model 承载，避免各表单重复拆分
+const model = defineModel<any>({ default: '' })
+
+const toArray = (raw: unknown): string[] => {
+  if (Array.isArray(raw)) return raw.map((x) => String(x).trim()).filter(Boolean)
+  if (typeof raw === 'string') {
+    return raw
+      .split(/[,，;；\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  }
+  return []
+}
+
+const batchValue = computed({
+  get: () => (typeof model.value === 'string' ? model.value : toArray(model.value).join(',')),
+  set: (v: string) => {
+    model.value = v
+  },
+})
+
+const serialValue = computed({
+  get: () => toArray(model.value),
+  set: (v: string[]) => {
+    model.value = v
+  },
+})
+
+const batchOptions = ref<BatchOption[]>([])
+const serialOptions = ref<string[]>([])
+const cache = new Map<string, { batch: BatchOption[]; serial: string[] }>()
+const inflight = new Set<string>()
+
+const optionKey = computed(
+  () => `${props.itemId}|${props.warehouseId}|${props.direction}|${props.trackMode}`,
+)
+
+const applyCache = (entry: { batch: BatchOption[]; serial: string[] }) => {
+  batchOptions.value = entry.batch
+  serialOptions.value = entry.serial
+}
+
+async function loadOptions(force = false) {
+  if (!props.itemId) return
+  const key = optionKey.value
+  const hit = cache.get(key)
+  if (hit && !force) {
+    applyCache(hit)
+    return
+  }
+  if (inflight.has(key)) return
+  inflight.add(key)
+  try {
+    const needSerial = props.trackMode !== 'batch' && props.trackMode !== 'none'
+    const [stockRes, batchRes, serialRes] = await Promise.all([
+      listStocks({
+        warehouseId: props.warehouseId || undefined,
+        itemId: props.itemId,
+        stockStatus: 'normal',
+        onlyNonZero: true,
+        pageSize: 100,
+      }).catch(() => ({ list: [] as Array<Record<string, unknown>> })),
+      listBatches({ itemId: props.itemId, pageSize: 100 }).catch(
+        () => ({ list: [] as Array<Record<string, unknown>> }),
+      ),
+      needSerial
+        ? listSerials({
+            warehouseId: props.warehouseId || undefined,
+            itemId: props.itemId,
+            status: props.direction === 'out' ? 'in_stock' : undefined,
+            pageSize: 200,
+          }).catch(() => ({ list: [] as Array<Record<string, unknown>> }))
+        : Promise.resolve({ list: [] as Array<Record<string, unknown>> }),
+    ])
+
+    const byBatch = new Map<string, { onHand: number; avail: number; exp?: string }>()
+    for (const s of (stockRes as { list?: Array<Record<string, unknown>> }).list || []) {
+      const bno = String(s.batchNo || '').trim()
+      const onHand = Number(s.onHandQty || 0)
+      if (!bno || onHand <= 0) continue
+      const prev = byBatch.get(bno) || { onHand: 0, avail: 0, exp: undefined as string | undefined }
+      prev.onHand += onHand
+      prev.avail += Math.max(0, Number(s.availableQty || 0))
+      if (!prev.exp && s.expiryDate) prev.exp = String(s.expiryDate)
+      byBatch.set(bno, prev)
+    }
+    const opts: BatchOption[] = []
+    for (const [bno, info] of byBatch.entries()) {
+      const expTxt = info.exp ? ` · 效期${info.exp.slice(0, 10)}` : ''
+      opts.push({
+        batchNo: bno,
+        label: `${bno}（现存 ${info.onHand} / 可用 ${info.avail}${expTxt}）`,
+      })
+    }
+    for (const b of (batchRes as { list?: Array<Record<string, unknown>> }).list || []) {
+      const bno = String(b.batchNo || '').trim()
+      if (!bno || byBatch.has(bno)) continue
+      const expTxt = b.expiryDate ? ` · 效期${String(b.expiryDate).slice(0, 10)}` : ''
+      opts.push({ batchNo: bno, label: `${bno}（批次档案${expTxt}）` })
+    }
+    const sns = ((serialRes as { list?: Array<Record<string, unknown>> }).list || [])
+      .map((s) => String(s.serialNo || '').trim())
+      .filter(Boolean)
+    const entry = { batch: opts, serial: sns }
+    cache.set(key, entry)
+    applyCache(entry)
+  } finally {
+    inflight.delete(key)
+  }
+}
+
+const qtyNum = computed(() => Number(props.qty || 0))
+const serialCount = computed(() => serialValue.value.length)
+const serialMismatch = computed(
+  () =>
+    props.trackMode === 'serial' &&
+    (qtyNum.value <= 0 || !Number.isInteger(qtyNum.value) || serialCount.value !== qtyNum.value),
+)
+
+/** 只有明确是批次管理物料时才提示「无序列号」，物料追踪方式未知时仍渲染输入控件 */
+const serialEditable = computed(() => props.trackMode !== 'batch' && props.trackMode !== 'none')
+const trackHint = computed(() =>
+  props.trackMode === 'batch' ? '批次管理物料（无序列号）' : '非序列号管理物料',
+)
+const batchPlaceholder = computed(() =>
+  props.trackMode === 'batch' ? '批次管理必填（可下拉选择或输入）' : '批次号（可选）',
+)
+const serialPlaceholder = computed(() =>
+  props.direction === 'out' ? '选择在库序列号或扫码录入' : '输入序列号后回车（支持逗号批量粘贴）',
+)
+</script>
+
+<template>
+  <!-- 只读态 -->
+  <template v-if="disabled">
+    <span v-if="field === 'batch'" class="text-xs">{{ batchValue || '-' }}</span>
+    <span v-else class="text-xs">{{ serialValue.join(', ') || '-' }}</span>
+  </template>
+
+  <!-- 批次号 -->
+  <el-select
+    v-else-if="field === 'batch'"
+    v-model="batchValue"
+    size="small"
+    filterable
+    allow-create
+    default-first-option
+    clearable
+    :placeholder="batchPlaceholder"
+    style="width: 100%"
+    @focus="loadOptions()"
+  >
+    <el-option v-for="opt in batchOptions" :key="opt.batchNo" :label="opt.label" :value="opt.batchNo" />
+  </el-select>
+
+  <!-- 序列号 -->
+  <template v-else>
+    <el-select
+      v-if="serialEditable"
+      v-model="serialValue"
+      size="small"
+      multiple
+      filterable
+      allow-create
+      default-first-option
+      collapse-tags
+      collapse-tags-tooltip
+      :placeholder="serialPlaceholder"
+      style="width: 100%"
+      @focus="loadOptions()"
+    >
+      <el-option v-for="sn in serialOptions" :key="sn" :label="sn" :value="sn" />
+    </el-select>
+    <span v-else class="text-xs text-gray-400">{{ trackHint }}</span>
+    <div v-if="serialEditable && serialMismatch" class="mt-0.5 text-xs text-orange-500">
+      应录 {{ qtyNum }} 个，已录 {{ serialCount }} 个
+    </div>
+  </template>
+</template>

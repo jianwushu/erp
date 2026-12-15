@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import {
   createPaymentTerm,
   deletePaymentTerm,
@@ -139,39 +141,95 @@ function formatStages(stages?: PaymentStage[]) {
   return stages.map((s) => `${s.name} ${s.ratio}% (+${s.days}天)`).join(' / ')
 }
 
+const listColumnDefs: ColumnDef[] = [
+  { key: 'termCode', label: '编码', locked: true },
+  { key: 'termName', label: '名称' },
+  { key: 'creditDays', label: '账期（天）' },
+  { key: 'stages', label: '分期规则' },
+  { key: 'remark', label: '备注' },
+]
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isListColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('mdm.payment_term.list', listColumnDefs)
+
+function resetSearch() {
+  keyword.value = ''
+}
+
 onMounted(load)
 </script>
 
 <template>
-  <div class="p-4">
-    <el-card shadow="never">
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    :loading="loading"
+    :columns="listColumnDefs"
+    @refresh="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="load">
+        <el-form-item label="关键词">
           <el-input
             v-model="keyword"
-            placeholder="搜索编码 / 名称"
+            placeholder="编码 / 名称"
             clearable
-            style="width: 240px"
+            style="width: 220px"
+            @keyup.enter="load"
           />
-          <el-button @click="load">刷新</el-button>
-        </div>
-        <el-button v-perm="'mdm:payment_term:add'" type="primary" @click="openCreate">
-          新增结算条件
-        </el-button>
-      </div>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" @click="load">查询</el-button>
+          <el-button :icon="Refresh" @click="resetSearch">重置</el-button>
+        </el-form-item>
+      </el-form>
+    </template>
 
-      <el-table v-loading="loading" :data="filtered" border stripe size="small">
-        <el-table-column prop="termCode" label="编码" width="140" />
-        <el-table-column prop="termName" label="名称" width="180" />
-        <el-table-column prop="creditDays" label="账期（天）" width="110" align="center" />
-        <el-table-column label="分期规则" min-width="260" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span class="text-xs text-gray-600">{{ formatStages(row.stages) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="remark" label="备注" min-width="160" show-overflow-tooltip />
-        <el-table-column label="操作" width="140" fixed="right" align="center">
-          <template #default="{ row }">
+    <template #toolbar>
+      <el-button v-perm="'mdm:payment_term:add'" type="primary" :icon="Plus" @click="openCreate">
+        新增结算条件
+      </el-button>
+    </template>
+
+    <el-table v-loading="loading" :data="filtered" height="100%" border stripe>
+      <el-table-column v-if="isListColVisible('termCode')" prop="termCode" label="编码" width="140" />
+      <el-table-column
+        v-if="isListColVisible('termName')"
+        prop="termName"
+        label="名称"
+        min-width="180"
+        show-overflow-tooltip
+      />
+      <el-table-column
+        v-if="isListColVisible('creditDays')"
+        prop="creditDays"
+        label="账期（天）"
+        width="110"
+        align="center"
+      />
+      <el-table-column
+        v-if="isListColVisible('stages')"
+        label="分期规则"
+        min-width="260"
+        show-overflow-tooltip
+      >
+        <template #default="{ row }">
+          <span class="text-xs text-gray-600">{{ formatStages(row.stages) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isListColVisible('remark')"
+        prop="remark"
+        label="备注"
+        min-width="160"
+        show-overflow-tooltip
+      />
+      <el-table-column label="操作" width="120" fixed="right">
+        <template #default="{ row }">
+          <div class="erp-row-actions">
             <el-button v-perm="'mdm:payment_term:edit'" link type="primary" @click="openEdit(row)">
               编辑
             </el-button>
@@ -183,16 +241,17 @@ onMounted(load)
             >
               删除
             </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
 
-    <el-dialog
-      v-model="dialogVisible"
-      :title="isEdit ? '编辑结算条件' : '新增结算条件'"
-      width="680px"
-    >
+    <template #extra>
+      <el-dialog
+        v-model="dialogVisible"
+        :title="isEdit ? '编辑结算条件' : '新增结算条件'"
+        width="680px"
+      >
       <el-form label-width="90px" size="small">
         <div class="grid grid-cols-2 gap-3">
           <el-form-item label="编码" required>
@@ -264,6 +323,7 @@ onMounted(load)
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
-    </el-dialog>
-  </div>
+      </el-dialog>
+    </template>
+  </ListPageLayout>
 </template>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { clearDictCache } from '@/kernel/composables/useDict'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import {
   createDictData, createDictType, deleteDictData, deleteDictType,
   listDictData, listDictTypes, updateDictData, updateDictType,
@@ -36,6 +38,31 @@ const dataForm = reactive({
   remark: '',
 })
 
+const typeColumnDefs: ColumnDef[] = [
+  { key: 'name', label: t('system.dict.name'), locked: true },
+  { key: 'code', label: t('system.dict.code') },
+]
+
+const {
+  visibleKeys: typeVisibleKeys,
+  isVisible: isTypeColVisible,
+  resetColumns: resetTypeColumns,
+} = useColumnConfig('system.dict_type.list', typeColumnDefs)
+
+const dataColumnDefs: ColumnDef[] = [
+  { key: 'label', label: t('system.dict.label'), locked: true },
+  { key: 'value', label: t('system.dict.value') },
+  { key: 'tagType', label: t('system.dict.tagType') },
+  { key: 'sort', label: t('common.sort') },
+  { key: 'status', label: t('common.status') },
+]
+
+const {
+  visibleKeys: dataVisibleKeys,
+  isVisible: isDataColVisible,
+  resetColumns: resetDataColumns,
+} = useColumnConfig('system.dict_data.list', dataColumnDefs)
+
 async function loadTypes() {
   loadingTypes.value = true
   try {
@@ -55,6 +82,12 @@ async function selectType(code: string) {
     items.value = (await listDictData(code)) || []
   } finally {
     loadingData.value = false
+  }
+}
+
+function reloadData() {
+  if (selectedCode.value) {
+    selectType(selectedCode.value)
   }
 }
 
@@ -162,92 +195,153 @@ onMounted(loadTypes)
 </script>
 
 <template>
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-    <el-card shadow="never" class="lg:col-span-5">
-      <template #header>
-        <div class="flex items-center justify-between">
-          <span class="font-medium">{{ t('system.dict.dictType') }}</span>
-          <el-button v-perm="'system:dict:add'" type="primary" size="small" @click="openTypeDlg()">{{ t('system.dict.addType') }}</el-button>
-        </div>
-      </template>
-      <el-table :data="types" v-loading="loadingTypes" highlight-current-row border @current-change="(r: SysDictType) => r && selectType(r.code)">
-        <el-table-column prop="name" :label="t('system.dict.name')" />
-        <el-table-column prop="code" :label="t('system.dict.code')" />
-        <el-table-column :label="t('common.actions')" width="120">
-          <template #default="{ row }">
-            <el-button v-perm="'system:dict:edit'" link type="primary" @click.stop="openTypeDlg(row)">{{ t('common.edit') }}</el-button>
-            <el-button v-perm="'system:dict:remove'" link type="danger" @click.stop="onDeleteType(row)">{{ t('common.delete') }}</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
+  <div class="dict-split-page">
+    <div class="dict-split-pane">
+      <ListPageLayout
+        v-model:visible-keys="typeVisibleKeys"
+        :loading="loadingTypes"
+        :columns="typeColumnDefs"
+        @refresh="loadTypes"
+        @reset-columns="resetTypeColumns"
+      >
+        <template #header>
+          <div class="flex items-center justify-between">
+            <span class="font-medium text-slate-700">{{ t('system.dict.dictType') }}</span>
+          </div>
+        </template>
 
-    <el-card shadow="never" class="lg:col-span-7">
-      <template #header>
-        <div class="flex items-center justify-between">
-          <span class="font-medium">{{ t('system.dict.dictData') }} <el-tag v-if="selectedCode" size="small" class="ml-2">{{ selectedCode }}</el-tag></span>
-          <el-button v-perm="'system:dict:add'" type="primary" size="small" :disabled="!selectedCode" @click="openDataDlg()">{{ t('system.dict.addData') }}</el-button>
-        </div>
-      </template>
-      <el-table :data="items" v-loading="loadingData" border stripe>
-        <el-table-column prop="label" :label="t('system.dict.label')" />
-        <el-table-column prop="value" :label="t('system.dict.value')" />
-        <el-table-column prop="tagType" :label="t('system.dict.tagType')" width="100">
-          <template #default="{ row }">
-            <el-tag v-if="row.tagType" :type="row.tagType" size="small">{{ row.tagType }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="sort" :label="t('common.sort')" width="70" />
-        <el-table-column :label="t('common.status')" width="90">
-          <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
-        </el-table-column>
-        <el-table-column :label="t('common.actions')" width="120">
-          <template #default="{ row }">
-            <el-button v-perm="'system:dict:edit'" link type="primary" @click="openDataDlg(row)">{{ t('common.edit') }}</el-button>
-            <el-button v-perm="'system:dict:remove'" link type="danger" @click="onDeleteData(row)">{{ t('common.delete') }}</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
+        <template #toolbar>
+          <el-button v-perm="'system:dict:add'" type="primary" :icon="Plus" @click="openTypeDlg()">{{ t('system.dict.addType') }}</el-button>
+        </template>
+
+        <el-table
+          :data="types"
+          v-loading="loadingTypes"
+          height="100%"
+          highlight-current-row
+          border
+          @current-change="(r: SysDictType) => r && selectType(r.code)"
+        >
+          <el-table-column v-if="isTypeColVisible('name')" prop="name" :label="t('system.dict.name')" min-width="140" show-overflow-tooltip />
+          <el-table-column v-if="isTypeColVisible('code')" prop="code" :label="t('system.dict.code')" min-width="160" show-overflow-tooltip />
+          <el-table-column :label="t('common.actions')" width="120" fixed="right">
+            <template #default="{ row }">
+              <div class="erp-row-actions">
+                <el-button v-perm="'system:dict:edit'" link type="primary" @click.stop="openTypeDlg(row)">{{ t('common.edit') }}</el-button>
+                <el-button v-perm="'system:dict:remove'" link type="danger" @click.stop="onDeleteType(row)">{{ t('common.delete') }}</el-button>
+              </div>
+            </template>
+          </el-table-column>
+        </el-table>
+      </ListPageLayout>
+    </div>
+
+    <div class="dict-split-pane">
+      <ListPageLayout
+        v-model:visible-keys="dataVisibleKeys"
+        :loading="loadingData"
+        :columns="dataColumnDefs"
+        @refresh="reloadData"
+        @reset-columns="resetDataColumns"
+      >
+        <template #header>
+          <div class="flex items-center">
+            <span class="font-medium text-slate-700">{{ t('system.dict.dictData') }}</span>
+            <el-tag v-if="selectedCode" size="small" class="ml-2">{{ selectedCode }}</el-tag>
+          </div>
+        </template>
+
+        <template #toolbar>
+          <el-button v-perm="'system:dict:add'" type="primary" :icon="Plus" :disabled="!selectedCode" @click="openDataDlg()">{{ t('system.dict.addData') }}</el-button>
+        </template>
+
+        <el-table :data="items" v-loading="loadingData" height="100%" border stripe>
+          <el-table-column v-if="isDataColVisible('label')" prop="label" :label="t('system.dict.label')" min-width="150" show-overflow-tooltip />
+          <el-table-column v-if="isDataColVisible('value')" prop="value" :label="t('system.dict.value')" min-width="130" show-overflow-tooltip />
+          <el-table-column v-if="isDataColVisible('tagType')" prop="tagType" :label="t('system.dict.tagType')" width="100">
+            <template #default="{ row }">
+              <el-tag v-if="row.tagType" :type="row.tagType" size="small">{{ row.tagType }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="isDataColVisible('sort')" prop="sort" :label="t('common.sort')" width="75" />
+          <el-table-column v-if="isDataColVisible('status')" :label="t('common.status')" width="95">
+            <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
+          </el-table-column>
+          <el-table-column :label="t('common.actions')" width="120" fixed="right">
+            <template #default="{ row }">
+              <div class="erp-row-actions">
+                <el-button v-perm="'system:dict:edit'" link type="primary" @click="openDataDlg(row)">{{ t('common.edit') }}</el-button>
+                <el-button v-perm="'system:dict:remove'" link type="danger" @click="onDeleteData(row)">{{ t('common.delete') }}</el-button>
+              </div>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <template #extra>
+          <el-dialog v-model="typeDlg" :title="editingTypeId ? t('system.dict.editType') : t('system.dict.createType')" width="480px">
+            <el-form :model="typeForm" label-width="100px">
+              <el-form-item :label="t('system.dict.name')" required><el-input v-model="typeForm.name" /></el-form-item>
+              <el-form-item :label="t('system.dict.code')" required><el-input v-model="typeForm.code" /></el-form-item>
+              <el-form-item :label="t('common.remark')"><el-input v-model="typeForm.remark" type="textarea" /></el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="typeDlg = false">{{ t('common.cancel') }}</el-button>
+              <el-button type="primary" :loading="savingType" @click="submitType">{{ t('common.save') }}</el-button>
+            </template>
+          </el-dialog>
+
+          <el-dialog v-model="dataDlg" :title="editingDataId ? t('system.dict.editData') : t('system.dict.createData')" width="480px">
+            <el-form :model="dataForm" label-width="110px">
+              <el-form-item :label="t('system.dict.label')" required><el-input v-model="dataForm.label" /></el-form-item>
+              <el-form-item :label="t('system.dict.labelEn')"><el-input v-model="dataForm.labelEn" :placeholder="t('system.dict.labelEnPlaceholder')" /></el-form-item>
+              <el-form-item :label="t('system.dict.value')" required><el-input v-model="dataForm.value" /></el-form-item>
+              <el-form-item :label="t('system.dict.tagStyle')">
+                <el-select v-model="dataForm.tagType" clearable class="w-full">
+                  <el-option label="primary" value="primary" />
+                  <el-option label="success" value="success" />
+                  <el-option label="info" value="info" />
+                  <el-option label="warning" value="warning" />
+                  <el-option label="danger" value="danger" />
+                </el-select>
+              </el-form-item>
+              <el-form-item :label="t('common.sort')"><el-input-number v-model="dataForm.sort" :min="0" /></el-form-item>
+              <el-form-item :label="t('common.status')">
+                <el-radio-group v-model="dataForm.status">
+                  <el-radio :value="1">{{ t('common.enabled') }}</el-radio>
+                  <el-radio :value="0">{{ t('common.disabled') }}</el-radio>
+                </el-radio-group>
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="dataDlg = false">{{ t('common.cancel') }}</el-button>
+              <el-button type="primary" :loading="savingData" @click="submitData">{{ t('common.save') }}</el-button>
+            </template>
+          </el-dialog>
+        </template>
+      </ListPageLayout>
+    </div>
   </div>
-
-  <el-dialog v-model="typeDlg" :title="editingTypeId ? t('system.dict.editType') : t('system.dict.createType')" width="480px">
-    <el-form :model="typeForm" label-width="100px">
-      <el-form-item :label="t('system.dict.name')" required><el-input v-model="typeForm.name" /></el-form-item>
-      <el-form-item :label="t('system.dict.code')" required><el-input v-model="typeForm.code" /></el-form-item>
-      <el-form-item :label="t('common.remark')"><el-input v-model="typeForm.remark" type="textarea" /></el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="typeDlg = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="savingType" @click="submitType">{{ t('common.save') }}</el-button>
-    </template>
-  </el-dialog>
-
-  <el-dialog v-model="dataDlg" :title="editingDataId ? t('system.dict.editData') : t('system.dict.createData')" width="480px">
-    <el-form :model="dataForm" label-width="110px">
-      <el-form-item :label="t('system.dict.label')" required><el-input v-model="dataForm.label" /></el-form-item>
-      <el-form-item :label="t('system.dict.labelEn')"><el-input v-model="dataForm.labelEn" :placeholder="t('system.dict.labelEnPlaceholder')" /></el-form-item>
-      <el-form-item :label="t('system.dict.value')" required><el-input v-model="dataForm.value" /></el-form-item>
-      <el-form-item :label="t('system.dict.tagStyle')">
-        <el-select v-model="dataForm.tagType" clearable class="w-full">
-          <el-option label="primary" value="primary" />
-          <el-option label="success" value="success" />
-          <el-option label="info" value="info" />
-          <el-option label="warning" value="warning" />
-          <el-option label="danger" value="danger" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('common.sort')"><el-input-number v-model="dataForm.sort" :min="0" /></el-form-item>
-      <el-form-item :label="t('common.status')">
-        <el-radio-group v-model="dataForm.status">
-          <el-radio :value="1">{{ t('common.enabled') }}</el-radio>
-          <el-radio :value="0">{{ t('common.disabled') }}</el-radio>
-        </el-radio-group>
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="dataDlg = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="savingData" @click="submitData">{{ t('common.save') }}</el-button>
-    </template>
-  </el-dialog>
 </template>
+
+<style scoped>
+.dict-split-page {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 12px;
+  height: 100%;
+  min-height: 460px;
+}
+
+.dict-split-pane {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+@media (max-width: 1024px) {
+  .dict-split-page {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+}
+</style>

@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
-import { ImageGallery, ImpExpDialog, useFieldPerm } from '@/erp-kit'
+import {
+  ImageGallery,
+  ImpExpDialog,
+  ListPageLayout,
+  useColumnConfig,
+  useFieldPerm,
+  type ColumnDef,
+} from '@/erp-kit'
 import type { GalleryItem } from '@/erp-kit/ImageGallery.vue'
 import { exportProvider } from '@/modules/impexp/api'
 import {
@@ -370,6 +378,36 @@ async function handleExport() {
   }
 }
 
+const allListColumnDefs: ColumnDef[] = [
+  { key: 'itemCode', label: '物料编码', locked: true },
+  { key: 'itemName', label: '物料名称' },
+  { key: 'spec', label: '规格型号' },
+  { key: 'category', label: '分类' },
+  { key: 'itemType', label: '属性' },
+  { key: 'supplyType', label: '补货' },
+  { key: 'baseUnit', label: '单位' },
+  { key: 'trackMode', label: '追踪' },
+  { key: 'refPurPrice', label: '参考采购价' },
+  { key: 'refSalPrice', label: '参考销售价' },
+  { key: 'stdCost', label: '标准成本' },
+  { key: 'status', label: '状态' },
+]
+
+const listColumns = computed(() =>
+  allListColumnDefs.filter((c) => {
+    if (c.key === 'refPurPrice') return canViewPurPrice.value
+    if (c.key === 'refSalPrice') return canViewSalPrice.value
+    if (c.key === 'stdCost') return canViewInvCost.value
+    return true
+  }),
+)
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isListColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('mdm.item.list', allListColumnDefs)
+
 onMounted(() => {
   loadOptions()
   load()
@@ -377,35 +415,41 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="p-4">
-    <el-card shadow="never">
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2">
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :loading="loading"
+    :columns="listColumns"
+    :total="total"
+    @refresh="load"
+    @page-change="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" :model="query" @submit.prevent="search">
+        <el-form-item label="关键词">
           <el-input
             v-model="query.keyword"
             placeholder="编码 / 名称 / 规格 / 条码"
             clearable
-            size="small"
             style="width: 220px"
             @keyup.enter="search"
           />
+        </el-form-item>
+        <el-form-item label="物料分类">
           <el-tree-select
             v-model="query.categoryId"
             :data="categoryTree"
             :props="{ value: 'id', label: 'catName', children: 'children' }"
             check-strictly
             clearable
-            placeholder="物料分类"
-            size="small"
+            placeholder="全部"
             style="width: 150px"
           />
-          <el-select
-            v-model="query.itemType"
-            placeholder="物料属性"
-            clearable
-            size="small"
-            style="width: 110px"
-          >
+        </el-form-item>
+        <el-form-item label="物料属性">
+          <el-select v-model="query.itemType" placeholder="全部" clearable style="width: 115px">
             <el-option
               v-for="opt in ITEM_TYPE_OPTIONS"
               :key="opt.value"
@@ -413,13 +457,9 @@ onMounted(() => {
               :value="opt.value"
             />
           </el-select>
-          <el-select
-            v-model="query.supplyType"
-            placeholder="补货方式"
-            clearable
-            size="small"
-            style="width: 100px"
-          >
+        </el-form-item>
+        <el-form-item label="补货方式">
+          <el-select v-model="query.supplyType" placeholder="全部" clearable style="width: 105px">
             <el-option
               v-for="opt in SUPPLY_TYPE_OPTIONS"
               :key="opt.value"
@@ -427,130 +467,156 @@ onMounted(() => {
               :value="opt.value"
             />
           </el-select>
-          <el-select
-            v-model="query.status"
-            placeholder="状态"
-            clearable
-            size="small"
-            style="width: 90px"
-          >
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="query.status" placeholder="全部" clearable style="width: 95px">
             <el-option label="启用" value="active" />
             <el-option label="停用" value="disabled" />
           </el-select>
-          <el-button type="primary" size="small" @click="search">查询</el-button>
-          <el-button size="small" @click="reset">重置</el-button>
-        </div>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
+          <el-button :icon="Refresh" @click="reset">重置</el-button>
+        </el-form-item>
+      </el-form>
+    </template>
 
-        <div class="flex items-center gap-2">
-          <el-button v-perm="'mdm:item:add'" type="primary" size="small" @click="openCreate">
-            新增物料
-          </el-button>
-          <el-button v-perm="'mdm:item:import'" size="small" @click="importVisible = true">
-            导入
-          </el-button>
-          <el-button
-            v-perm="'mdm:item:export'"
+    <template #toolbar>
+      <el-button v-perm="'mdm:item:add'" type="primary" :icon="Plus" @click="openCreate">
+        新增物料
+      </el-button>
+      <el-button v-perm="'mdm:item:import'" :icon="Upload" @click="importVisible = true">
+        导入
+      </el-button>
+      <el-button
+        v-perm="'mdm:item:export'"
+        :icon="Download"
+        :loading="exporting"
+        @click="handleExport"
+      >
+        导出
+      </el-button>
+    </template>
+
+    <el-table v-loading="loading" :data="list" height="100%" border stripe>
+      <el-table-column
+        v-if="isListColVisible('itemCode')"
+        prop="itemCode"
+        label="物料编码"
+        width="135"
+        fixed="left"
+      />
+      <el-table-column
+        v-if="isListColVisible('itemName')"
+        prop="itemName"
+        label="物料名称"
+        min-width="170"
+        show-overflow-tooltip
+      />
+      <el-table-column
+        v-if="isListColVisible('spec')"
+        prop="spec"
+        label="规格型号"
+        min-width="130"
+        show-overflow-tooltip
+      >
+        <template #default="{ row }">
+          {{ [row.spec, row.model].filter(Boolean).join(' / ') || '-' }}
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isListColVisible('category')"
+        label="分类"
+        min-width="110"
+        show-overflow-tooltip
+      >
+        <template #default="{ row }">
+          {{ row.categoryName || (row.categoryId ? categoryNameMap.get(row.categoryId) : '-') || '-' }}
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('itemType')" label="属性" width="85" align="center">
+        <template #default="{ row }">
+          <el-tag size="small" type="info">{{ labelOf(ITEM_TYPE_OPTIONS, row.itemType) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('supplyType')" label="补货" width="75" align="center">
+        <template #default="{ row }">
+          {{ labelOf(SUPPLY_TYPE_OPTIONS, row.supplyType) }}
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('baseUnit')" label="单位" width="75" align="center">
+        <template #default="{ row }">
+          {{ row.baseUnitName || unitNameMap.get(row.baseUnitId) || '-' }}
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('trackMode')" label="追踪" width="85" align="center">
+        <template #default="{ row }">
+          {{ labelOf(TRACK_MODE_OPTIONS, row.trackMode) }}
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="canViewPurPrice && isListColVisible('refPurPrice')"
+        label="参考采购价"
+        width="105"
+        align="right"
+      >
+        <template #default="{ row }">
+          <span class="tabular-nums">{{ row.refPurPrice ?? '-' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="canViewSalPrice && isListColVisible('refSalPrice')"
+        label="参考销售价"
+        width="105"
+        align="right"
+      >
+        <template #default="{ row }">
+          <span class="tabular-nums">{{ row.refSalPrice ?? '-' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="canViewInvCost && isListColVisible('stdCost')"
+        label="标准成本"
+        width="100"
+        align="right"
+      >
+        <template #default="{ row }">
+          <span class="tabular-nums">{{ row.stdCost ?? '-' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('status')" label="状态" width="80" align="center">
+        <template #default="{ row }">
+          <el-tag
+            :type="row.status === 'active' ? 'success' : 'info'"
             size="small"
-            :loading="exporting"
-            @click="handleExport"
+            class="cursor-pointer"
+            @click="handleToggleStatus(row)"
           >
-            导出
-          </el-button>
-        </div>
-      </div>
-
-      <el-table v-loading="loading" :data="list" border stripe size="small">
-        <el-table-column prop="itemCode" label="物料编码" width="135" fixed="left" />
-        <el-table-column prop="itemName" label="物料名称" min-width="170" show-overflow-tooltip />
-        <el-table-column prop="spec" label="规格型号" min-width="130" show-overflow-tooltip>
-          <template #default="{ row }">
-            {{ [row.spec, row.model].filter(Boolean).join(' / ') || '-' }}
-          </template>
-        </el-table-column>
-        <el-table-column label="分类" width="110" show-overflow-tooltip>
-          <template #default="{ row }">
-            {{ row.categoryName || (row.categoryId ? categoryNameMap.get(row.categoryId) : '-') || '-' }}
-          </template>
-        </el-table-column>
-        <el-table-column label="属性" width="85" align="center">
-          <template #default="{ row }">
-            <el-tag size="small" type="info">{{ labelOf(ITEM_TYPE_OPTIONS, row.itemType) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="补货" width="75" align="center">
-          <template #default="{ row }">
-            {{ labelOf(SUPPLY_TYPE_OPTIONS, row.supplyType) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="单位" width="75" align="center">
-          <template #default="{ row }">
-            {{ row.baseUnitName || unitNameMap.get(row.baseUnitId) || '-' }}
-          </template>
-        </el-table-column>
-        <el-table-column label="追踪" width="85" align="center">
-          <template #default="{ row }">
-            {{ labelOf(TRACK_MODE_OPTIONS, row.trackMode) }}
-          </template>
-        </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="参考采购价" width="105" align="right">
-          <template #default="{ row }">
-            <span class="tabular-nums">{{ row.refPurPrice ?? '-' }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column v-if="canViewSalPrice" label="参考销售价" width="105" align="right">
-          <template #default="{ row }">
-            <span class="tabular-nums">{{ row.refSalPrice ?? '-' }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="标准成本" width="100" align="right">
-          <template #default="{ row }">
-            <span class="tabular-nums">{{ row.stdCost ?? '-' }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="80" align="center">
-          <template #default="{ row }">
-            <el-tag
-              :type="row.status === 'active' ? 'success' : 'info'"
-              size="small"
-              class="cursor-pointer"
-              @click="handleToggleStatus(row)"
-            >
-              {{ row.status === 'active' ? '启用' : '停用' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="130" fixed="right" align="center">
-          <template #default="{ row }">
+            {{ row.status === 'active' ? '启用' : '停用' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="120" fixed="right">
+        <template #default="{ row }">
+          <div class="erp-row-actions">
             <el-button v-perm="'mdm:item:edit'" link type="primary" @click="openEdit(row)">
               编辑
             </el-button>
             <el-button v-perm="'mdm:item:remove'" link type="danger" @click="handleDelete(row)">
               删除
             </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
 
-      <div class="mt-4 flex justify-end">
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="pageSize"
-          :total="total"
-          :page-sizes="[20, 50, 100]"
-          layout="total, sizes, prev, pager, next"
-          size="small"
-          @current-change="load"
-          @size-change="load"
-        />
-      </div>
-    </el-card>
-
-    <el-drawer
-      v-model="drawerVisible"
-      :title="isEdit ? `编辑物料：${form.itemCode}` : '新增物料'"
-      size="820px"
-      destroy-on-close
-    >
+    <template #extra>
+      <el-drawer
+        v-model="drawerVisible"
+        :title="isEdit ? `编辑物料：${form.itemCode}` : '新增物料'"
+        size="820px"
+        destroy-on-close
+      >
       <el-tabs v-model="drawerTab">
         <el-tab-pane label="基本属性" name="basic">
           <el-form label-width="100px" size="small">
@@ -812,11 +878,12 @@ onMounted(() => {
       </template>
     </el-drawer>
 
-    <ImpExpDialog
-      v-model="importVisible"
-      provider-key="mdm.item"
-      title="导入物料档案"
-      @imported="load"
-    />
-  </div>
+      <ImpExpDialog
+        v-model="importVisible"
+        provider-key="mdm.item"
+        title="导入物料档案"
+        @imported="load"
+      />
+    </template>
+  </ListPageLayout>
 </template>

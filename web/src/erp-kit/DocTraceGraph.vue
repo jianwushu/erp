@@ -1,7 +1,28 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { traceBill, type TraceEdge, type TraceGraph, type TraceNode } from '@/modules/bill/api'
+import { ElMessage } from 'element-plus'
+import {
+  Aim,
+  Check,
+  CopyDocument,
+  FullScreen,
+  Minus,
+  Plus,
+  Refresh,
+  TopRight,
+} from '@element-plus/icons-vue'
+import { traceBill, type TraceGraph, type TraceNode } from '@/modules/bill/api'
+import {
+  aggregateEdges,
+  buildMindmapLayout,
+  collectNodePath,
+  computeDefaultCollapsedKeys,
+  type AggregatedEdge,
+  type MindmapEdgeLayout,
+  type MindmapNodeLayout,
+  type TraceViewMode,
+} from './traceMindmap'
 
 const router = useRouter()
 
@@ -26,22 +47,35 @@ const emit = defineEmits<{
 const loading = ref(false)
 const graph = ref<TraceGraph>({ nodes: [], edges: [] })
 
-async function loadTrace() {
-  if (!props.billType || !props.billId) {
-    graph.value = { nodes: [], edges: [] }
-    return
-  }
-  loading.value = true
-  try {
-    graph.value = await traceBill(props.billType, props.billId, props.maxHops)
-  } finally {
-    loading.value = false
-  }
-}
+// 视图模式：默认聚焦当前单据上下游主链路，可一键切换全链路全景
+const viewMode = ref<TraceViewMode>('focus')
+const collapsedKeys = ref<Set<string>>(new Set())
 
-watch(() => [props.billType, props.billId], loadTrace, { immediate: true })
+// 选中状态与悬停状态：默认选中当前单据；点击节点选中路径（带流转动画），点击跳转按钮才跳转
+const selectedNodeKey = ref<string | null>(null)
+const hoveredNodeKey = ref<string | null>(null)
 
-defineExpose({ reload: loadTrace })
+// 复制单号成功态
+const copiedKey = ref<string | null>(null)
+let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+// 鼠标长驻留明细浮卡状态
+const dwellNodeKey = ref<string | null>(null)
+const dwellPos = ref<{ x: number; y: number }>({ x: 0, y: 0 })
+let dwellShowTimer: ReturnType<typeof setTimeout> | null = null
+let dwellHideTimer: ReturnType<typeof setTimeout> | null = null
+
+// 画布平移与缩放状态
+const viewportRef = ref<HTMLElement | null>(null)
+const scale = ref(1)
+const translateX = ref(0)
+const translateY = ref(0)
+const isDragging = ref(false)
+let dragStartX = 0
+let dragStartY = 0
+let dragOriginX = 0
+let dragOriginY = 0
+let didDragMove = false
 
 const BILL_ROUTE_MAP: Record<string, string> = {
   pur_price_list: '/pur/price-list',
@@ -52,6 +86,7 @@ const BILL_ROUTE_MAP: Record<string, string> = {
   pur_receipt: '/pur/receipt',
   pur_return: '/pur/return',
   sal_quotation: '/sal/quotation',
+  sal_price_list: '/sal/price-list',
   sal_order: '/sal/order',
   sal_order_change: '/sal/order-change',
   sal_outbound: '/sal/outbound',
@@ -67,57 +102,101 @@ const BILL_ROUTE_MAP: Record<string, string> = {
   fin_ar: '/fin/ar',
 }
 
-// 业务单据天然阶段权重（用于同拓扑层内排序及兜底排序）
-const STAGE_WEIGHT: Record<string, number> = {
-  plan_demand: 5,
-  plan_order: 10,
-  pur_price_list: 15,
-  pur_price_change: 18,
-  pur_requisition: 20,
-  pur_rfq: 25,
-  pur_quote: 28,
-  pur_compare: 30,
-  pur_order: 40,
-  pur_order_change: 45,
-  pur_receipt: 50,
-  pur_return: 60,
-  sal_opportunity: 10,
-  sal_quotation: 20,
-  sal_order: 30,
-  sal_order_change: 35,
-  sal_outbound: 40,
-  sal_shipment: 50,
-  sal_return: 60,
-  mfg_order: 30,
-  mfg_order_change: 35,
-  mfg_pick: 40,
-  mfg_return: 45,
-  mfg_receipt: 50,
-  fin_ap: 70,
-  fin_ar: 70,
-}
-
 const STATUS_LABEL_MAP: Record<string, string> = {
   draft: '草稿',
   pending: '审批中',
   approved: '已审核',
   rejected: '已驳回',
   voided: '已作废',
-  shipped: '已发货/在途',
+  shipped: '已发货',
+  delivered: '已签收',
+  cancelled: '已取消',
+  closed: '已关闭',
+}
+
+const EXEC_STATUS_LABEL_MAP: Record<string, string> = {
+  none: '未执行',
+  partial: '部分执行',
+  done: '已执行',
+  closed: '已关闭',
+  pending: '待发运',
+  shipped: '已发货',
   delivered: '已签收',
   cancelled: '已取消',
 }
 
+const MFG_STATUS_LABEL_MAP: Record<string, string> = {
+  planned: '计划中',
+  released: '已下达',
+  in_progress: '生产中',
+  completed: '已完工',
+  closed: '已关闭',
+}
+
+interface DomainTheme {
+  accentBg: string
+  badgeBg: string
+  badgeText: string
+}
+
+function getDomainTheme(billType: string): DomainTheme {
+  if (billType.startsWith('mfg_')) {
+    return { accentBg: 'bg-indigo-500', badgeBg: 'bg-indigo-50', badgeText: 'text-indigo-700' }
+  }
+  if (billType.startsWith('pur_')) {
+    return { accentBg: 'bg-sky-500', badgeBg: 'bg-sky-50', badgeText: 'text-sky-700' }
+  }
+  if (billType.startsWith('sal_')) {
+    return { accentBg: 'bg-emerald-500', badgeBg: 'bg-emerald-50', badgeText: 'text-emerald-700' }
+  }
+  if (billType.startsWith('inv_')) {
+    return { accentBg: 'bg-teal-500', badgeBg: 'bg-teal-50', badgeText: 'text-teal-700' }
+  }
+  if (billType.startsWith('plan_')) {
+    return { accentBg: 'bg-violet-500', badgeBg: 'bg-violet-50', badgeText: 'text-violet-700' }
+  }
+  if (billType.startsWith('fin_')) {
+    return { accentBg: 'bg-amber-500', badgeBg: 'bg-amber-50', badgeText: 'text-amber-700' }
+  }
+  return { accentBg: 'bg-slate-400', badgeBg: 'bg-slate-100', badgeText: 'text-slate-700' }
+}
+
 function statusLabel(s?: string) {
-  if (!s) return '-'
+  if (!s) return ''
   return STATUS_LABEL_MAP[s] || s
 }
 
 function statusTagType(s?: string): 'success' | 'warning' | 'danger' | 'info' {
   if (s === 'approved' || s === 'delivered') return 'success'
   if (s === 'pending' || s === 'shipped') return 'warning'
-  if (s === 'rejected' || s === 'cancelled') return 'danger'
+  if (s === 'rejected' || s === 'cancelled' || s === 'voided') return 'danger'
   return 'info'
+}
+
+interface ExecBadgeInfo {
+  label: string
+  className: string
+}
+
+function getExecBadge(node: TraceNode): ExecBadgeInfo | null {
+  if (node.closed) {
+    return { label: '已关闭', className: 'border-slate-300 bg-slate-100 text-slate-600' }
+  }
+  const s = node.execStatus
+  if (!s) return null
+  // 发运单 docStatus 已是 shipStatus，避免重复显示两个相同状态
+  if (node.billType === 'sal_shipment' && s === node.docStatus) return null
+  const label = EXEC_STATUS_LABEL_MAP[s] || s
+  if (s === 'done' || s === 'delivered') {
+    return { label, className: 'border-emerald-200 bg-emerald-50 text-emerald-700' }
+  }
+  if (s === 'partial' || s === 'shipped') {
+    return { label, className: 'border-amber-200 bg-amber-50 text-amber-700' }
+  }
+  if (s === 'cancelled') {
+    return { label, className: 'border-rose-200 bg-rose-50 text-rose-700' }
+  }
+  return { label, className: 'border-slate-200 bg-slate-50 text-slate-500' }
 }
 
 function formatQty(val?: string | number) {
@@ -126,169 +205,324 @@ function formatQty(val?: string | number) {
   return Number.isInteger(n) ? String(n) : n.toFixed(4).replace(/\.?0+$/, '')
 }
 
+function hasPositiveNumber(val?: string) {
+  if (!val) return false
+  const n = Number(val)
+  return !Number.isNaN(n) && n > 0
+}
+
+function canNavigateNode(node: TraceNode): boolean {
+  return Boolean(BILL_ROUTE_MAP[node.billType] && !node.isCenter)
+}
+
+const layout = computed(() =>
+  buildMindmapLayout(graph.value, viewMode.value, collapsedKeys.value),
+)
+
 const nodeMap = computed(() => {
   const m = new Map<string, TraceNode>()
   for (const n of graph.value.nodes) m.set(n.key, n)
   return m
 })
 
-// 按源节点分组出边、按目标节点分组入边
-const outgoingMap = computed(() => {
-  const m = new Map<string, TraceEdge[]>()
-  for (const e of graph.value.edges) {
-    if (!m.has(e.from)) m.set(e.from, [])
-    m.get(e.from)!.push(e)
-  }
-  return m
+const allAggregatedEdges = computed(() => aggregateEdges(graph.value.edges))
+
+// 选中节点路径（驱动流转动画）
+const selectedPath = computed(() => {
+  if (!selectedNodeKey.value) return null
+  return collectNodePath(selectedNodeKey.value, allAggregatedEdges.value)
 })
 
-const incomingMap = computed(() => {
-  const m = new Map<string, TraceEdge[]>()
-  for (const e of graph.value.edges) {
-    if (!m.has(e.to)) m.set(e.to, [])
-    m.get(e.to)!.push(e)
-  }
-  return m
+// 当前视觉高亮路径（优先选中路径；未选中时跟随悬停）
+const activePath = computed(() => {
+  if (selectedPath.value) return selectedPath.value
+  if (hoveredNodeKey.value) return collectNodePath(hoveredNodeKey.value, allAggregatedEdges.value)
+  return null
 })
 
-// 计算 DAG 拓扑层级（确保明确展示上游 -> 下游流转顺序）
-interface StageGroup {
-  level: number
-  title: string
-  nodes: TraceNode[]
-}
-
-const stages = computed<StageGroup[]>(() => {
-  const nodes = graph.value.nodes
-  if (!nodes.length) return []
-
-  const inDegree = new Map<string, number>()
-  const adj = new Map<string, string[]>()
-  for (const n of nodes) {
-    inDegree.set(n.key, 0)
-    adj.set(n.key, [])
-  }
-
-  for (const e of graph.value.edges) {
-    if (!inDegree.has(e.from) || !inDegree.has(e.to) || e.from === e.to) continue
-    adj.get(e.from)!.push(e.to)
-    inDegree.set(e.to, (inDegree.get(e.to) || 0) + 1)
-  }
-
-  // Kahn 拓扑分层（取最长路径层级，保证同阶段对齐）
-  const levelMap = new Map<string, number>()
-  const queue: string[] = []
-  for (const [k, deg] of inDegree.entries()) {
-    if (deg === 0) {
-      levelMap.set(k, 0)
-      queue.push(k)
-    }
-  }
-
-  let visitedCount = 0
-  while (queue.length > 0) {
-    const cur = queue.shift()!
-    visitedCount++
-    const curLv = levelMap.get(cur) || 0
-    for (const next of adj.get(cur) || []) {
-      const nextLv = Math.max(levelMap.get(next) || 0, curLv + 1)
-      levelMap.set(next, nextLv)
-      const rem = (inDegree.get(next) || 1) - 1
-      inDegree.set(next, rem)
-      if (rem === 0) queue.push(next)
-    }
-  }
-
-  // 若存在环路兜底按业务阶段权重分配
-  if (visitedCount < nodes.length) {
-    for (const n of nodes) {
-      if (!levelMap.has(n.key)) {
-        levelMap.set(n.key, Math.floor((STAGE_WEIGHT[n.billType] || 50) / 10))
-      }
-    }
-  }
-
-  const bucket = new Map<number, TraceNode[]>()
-  for (const n of nodes) {
-    const lv = levelMap.get(n.key) || 0
-    if (!bucket.has(lv)) bucket.set(lv, [])
-    bucket.get(lv)!.push(n)
-  }
-
-  const sortedLevels = Array.from(bucket.keys()).sort((a, b) => a - b)
-  return sortedLevels.map((lv, idx) => {
-    const list = bucket.get(lv)!.sort((a, b) => {
-      const wa = STAGE_WEIGHT[a.billType] || 50
-      const wb = STAGE_WEIGHT[b.billType] || 50
-      if (wa !== wb) return wa - wb
-      return (a.billNo || a.key).localeCompare(b.billNo || b.key)
-    })
-    const typeNames = Array.from(new Set(list.map((n) => n.billTypeName || n.billType)))
-    return {
-      level: idx + 1,
-      title: typeNames.join(' / '),
-      nodes: list,
-    }
-  })
+// 鼠标长驻留浮卡的数据
+const dwellNode = computed(() => {
+  if (!dwellNodeKey.value) return null
+  return nodeMap.value.get(dwellNodeKey.value) || null
 })
 
-// 节点拆分/合并分析
-interface SplitBranch {
-  targetKey: string
-  targetBillNo: string
-  targetTypeName: string
-  targetStatus: string
-  qty: number
-  ratioPct: number
-  countQty: boolean
+interface DwellLinkRow {
+  peerKey: string
+  peerBillNo: string
+  peerTypeName: string
+  qty: string
   lineCount: number
+  ratioPct: number
+  showRatio: boolean
+  traceOnly: boolean
 }
 
-function getSplitBranches(nodeKey: string): SplitBranch[] {
-  const edges = outgoingMap.value.get(nodeKey) || []
-  if (!edges.length) return []
+const dwellUpstream = computed<DwellLinkRow[]>(() => {
+  if (!dwellNodeKey.value) return []
+  return allAggregatedEdges.value
+    .filter((e) => e.to === dwellNodeKey.value)
+    .map((e: AggregatedEdge) => {
+      const peer = nodeMap.value.get(e.from)
+      return {
+        peerKey: e.from,
+        peerBillNo: peer?.billNo || peer?.billId?.slice(0, 8) || e.from,
+        peerTypeName: peer?.billTypeName || peer?.billType || '',
+        qty: formatQty(e.displayQty),
+        lineCount: e.lineCount,
+        ratioPct: e.ratioPct,
+        showRatio: false,
+        traceOnly: e.traceOnly,
+      }
+    })
+})
 
-  const activeTotal = edges
-    .filter((e) => e.countQty !== false)
-    .reduce((sum, e) => sum + (Number(e.qty) || 0), 0)
+const dwellDownstream = computed<DwellLinkRow[]>(() => {
+  if (!dwellNodeKey.value) return []
+  return allAggregatedEdges.value
+    .filter((e) => e.from === dwellNodeKey.value)
+    .map((e: AggregatedEdge) => {
+      const peer = nodeMap.value.get(e.to)
+      return {
+        peerKey: e.to,
+        peerBillNo: peer?.billNo || peer?.billId?.slice(0, 8) || e.to,
+        peerTypeName: peer?.billTypeName || peer?.billType || '',
+        qty: formatQty(e.displayQty),
+        lineCount: e.lineCount,
+        ratioPct: e.ratioPct,
+        showRatio: !e.traceOnly && e.parentActiveOutCount > 1 && e.ratioPct > 0,
+        traceOnly: e.traceOnly,
+      }
+    })
+})
 
-  return edges.map((e) => {
-    const tgt = nodeMap.value.get(e.to)
-    const qtyNum = Number(e.qty) || 0
-    const isActive = e.countQty !== false
-    const ratioPct = isActive && activeTotal > 0 ? Math.round((qtyNum / activeTotal) * 1000) / 10 : 0
-    return {
-      targetKey: e.to,
-      targetBillNo: tgt?.billNo || tgt?.billId?.slice(0, 8) || e.to,
-      targetTypeName: tgt?.billTypeName || tgt?.billType || '',
-      targetStatus: tgt?.docStatus || e.tgtStatus || '',
-      qty: qtyNum,
-      ratioPct,
-      countQty: isActive,
-      lineCount: e.lineCount || 1,
-    }
-  })
-}
+const dwellExtraEntries = computed(() => {
+  const extra = dwellNode.value?.extra
+  if (!extra) return []
+  return Object.entries(extra)
+    .filter(([, v]) => Boolean(v))
+    .map(([k, v]) => ({
+      label: k === 'mfgStatus' ? '生产状态' : k,
+      value: k === 'mfgStatus' ? MFG_STATUS_LABEL_MAP[v] || v : v,
+    }))
+})
 
-function activeOutgoingCount(nodeKey: string): number {
-  const edges = outgoingMap.value.get(nodeKey) || []
-  return new Set(edges.filter((e) => e.countQty !== false).map((e) => e.to)).size
-}
+// 按深度汇总当前视图的业务阶段链
+const stageBreadcrumbs = computed(() => {
+  const byDepth = new Map<number, string[]>()
+  for (const item of layout.value.nodes) {
+    const label = item.node.billTypeName || item.node.billType
+    if (!byDepth.has(item.depth)) byDepth.set(item.depth, [])
+    const arr = byDepth.get(item.depth)!
+    if (!arr.includes(label)) arr.push(label)
+  }
+  return Array.from(byDepth.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([depth, labels]) => ({
+      depth,
+      label:
+        labels.length <= 2
+          ? labels.join(' / ')
+          : `${labels.slice(0, 2).join(' / ')} +${labels.length - 2}`,
+    }))
+})
 
-function activeIncomingCount(nodeKey: string): number {
-  const edges = incomingMap.value.get(nodeKey) || []
-  return new Set(edges.filter((e) => e.countQty !== false).map((e) => e.from)).size
-}
-
-const splitNodeCount = computed(() =>
-  graph.value.nodes.filter((n) => activeOutgoingCount(n.key) > 1).length,
+const hasHiddenBranches = computed(
+  () => layout.value.totalNodeCount > layout.value.modeNodeCount,
 )
 
-const mergeNodeCount = computed(() =>
-  graph.value.nodes.filter((n) => activeIncomingCount(n.key) > 1).length,
+const hasCollapsibleNodes = computed(() =>
+  layout.value.nodes.some((n) => n.treeChildKeys.length > 0),
 )
 
-function handleNodeClick(node: TraceNode) {
+async function loadTrace() {
+  if (!props.billType || !props.billId) {
+    graph.value = { nodes: [], edges: [] }
+    selectedNodeKey.value = null
+    return
+  }
+  loading.value = true
+  try {
+    graph.value = await traceBill(props.billType, props.billId, props.maxHops)
+    viewMode.value = 'focus'
+    collapsedKeys.value = new Set()
+    const center = graph.value.nodes.find((n) => n.isCenter) || graph.value.nodes[0]
+    selectedNodeKey.value = center?.key || null
+    clearDwell()
+    await nextTick()
+    fitView()
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(() => [props.billType, props.billId], loadTrace, { immediate: true })
+
+function switchMode(mode: TraceViewMode) {
+  if (viewMode.value === mode) return
+  viewMode.value = mode
+  clearDwell()
+  if (mode === 'full') {
+    collapsedKeys.value = computeDefaultCollapsedKeys(graph.value, 8)
+  } else {
+    collapsedKeys.value = new Set()
+  }
+  nextTick(() => fitView())
+}
+
+function expandFromHiddenBranch(nodeKey: string) {
+  viewMode.value = 'full'
+  clearDwell()
+  const nextCollapsed = computeDefaultCollapsedKeys(graph.value, 8)
+  nextCollapsed.delete(nodeKey)
+  collapsedKeys.value = nextCollapsed
+  selectedNodeKey.value = nodeKey
+  nextTick(() => focusOnNode(nodeKey))
+}
+
+function toggleCollapse(key: string) {
+  clearDwell()
+  const next = new Set(collapsedKeys.value)
+  if (next.has(key)) {
+    next.delete(key)
+  } else {
+    next.add(key)
+  }
+  collapsedKeys.value = next
+}
+
+function expandAll() {
+  clearDwell()
+  collapsedKeys.value = new Set()
+  nextTick(() => fitView())
+}
+
+function collapseNonCenterBranches() {
+  clearDwell()
+  collapsedKeys.value = computeDefaultCollapsedKeys(graph.value, 0)
+  nextTick(() => fitView())
+}
+
+function fitView() {
+  clearDwell()
+  const el = viewportRef.value
+  const { width, height } = layout.value
+  if (!el || width <= 0 || height <= 0) {
+    scale.value = 1
+    translateX.value = 0
+    translateY.value = 0
+    return
+  }
+  const rect = el.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+
+  const pad = 24
+  const scaleX = (rect.width - pad * 2) / width
+  const scaleY = (rect.height - pad * 2) / height
+  const nextScale = Math.max(0.48, Math.min(1, Math.min(scaleX, scaleY)))
+  scale.value = Math.round(nextScale * 100) / 100
+  translateX.value = Math.round((rect.width - width * scale.value) / 2)
+  translateY.value = Math.round((rect.height - height * scale.value) / 2)
+}
+
+function focusOnNode(targetKey?: string | null) {
+  clearDwell()
+  const el = viewportRef.value
+  const key = targetKey || layout.value.centerNodeKey
+  if (!el || !key) return
+  const item = layout.value.nodes.find((n) => n.key === key)
+  if (!item) return
+  selectedNodeKey.value = key
+  const rect = el.getBoundingClientRect()
+  const cx = item.x + item.width / 2
+  const cy = item.y + item.height / 2
+  if (scale.value < 0.85) scale.value = 0.95
+  translateX.value = Math.round(rect.width / 2 - cx * scale.value)
+  translateY.value = Math.round(rect.height / 2 - cy * scale.value)
+}
+
+function zoomBy(delta: number) {
+  clearDwell()
+  const el = viewportRef.value
+  const prevScale = scale.value
+  const nextScale = Math.max(0.35, Math.min(1.6, Math.round((prevScale + delta) * 100) / 100))
+  if (nextScale === prevScale) return
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    const cx = rect.width / 2
+    const cy = rect.height / 2
+    const ratio = nextScale / prevScale
+    translateX.value = Math.round(cx - (cx - translateX.value) * ratio)
+    translateY.value = Math.round(cy - (cy - translateY.value) * ratio)
+  }
+  scale.value = nextScale
+}
+
+function handleWheel(e: WheelEvent) {
+  e.preventDefault()
+  clearDwell()
+  const el = viewportRef.value
+  const prevScale = scale.value
+  const factor = e.deltaY < 0 ? 0.1 : -0.1
+  const nextScale = Math.max(0.35, Math.min(1.6, Math.round((prevScale + factor) * 100) / 100))
+  if (nextScale === prevScale) return
+
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    const mx = e.clientX - rect.left
+    const my = e.clientY - rect.top
+    const ratio = nextScale / prevScale
+    translateX.value = Math.round(mx - (mx - translateX.value) * ratio)
+    translateY.value = Math.round(my - (my - translateY.value) * ratio)
+  }
+  scale.value = nextScale
+}
+
+function handleMouseDown(e: MouseEvent) {
+  if (e.button !== 0) return
+  isDragging.value = true
+  didDragMove = false
+  dragStartX = e.clientX
+  dragStartY = e.clientY
+  dragOriginX = translateX.value
+  dragOriginY = translateY.value
+  window.addEventListener('mousemove', handleWindowMouseMove)
+  window.addEventListener('mouseup', handleWindowMouseUp)
+}
+
+function handleWindowMouseMove(e: MouseEvent) {
+  if (!isDragging.value) return
+  const dx = e.clientX - dragStartX
+  const dy = e.clientY - dragStartY
+  if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+    didDragMove = true
+    clearDwell()
+  }
+  translateX.value = dragOriginX + dx
+  translateY.value = dragOriginY + dy
+}
+
+function handleWindowMouseUp() {
+  isDragging.value = false
+  window.removeEventListener('mousemove', handleWindowMouseMove)
+  window.removeEventListener('mouseup', handleWindowMouseUp)
+}
+
+function handleCanvasClick() {
+  if (didDragMove) return
+  // 点击画布空白处取消路径锁定，恢复全局视角
+  selectedNodeKey.value = null
+  clearDwell()
+}
+
+// 节点点击：只选中并高亮流转路径（带流转动画），不再直接跳转
+function handleNodeSelect(item: MindmapNodeLayout) {
+  if (didDragMove) return
+  selectedNodeKey.value = item.key
+}
+
+// 显式点击跳转按钮才导航至对应单据页面
+function navigateToNode(node: TraceNode) {
+  clearDwell()
   emit('navigate', node)
   const path = BILL_ROUTE_MAP[node.billType]
   if (path && !node.isCenter) {
@@ -296,28 +530,248 @@ function handleNodeClick(node: TraceNode) {
   }
 }
 
-function jumpByKey(key: string) {
-  const node = nodeMap.value.get(key)
-  if (node) handleNodeClick(node)
+// 单号一键复制
+async function copyBillNo(node: TraceNode) {
+  const text = node.billNo || node.billId
+  if (!text) return
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    copiedKey.value = node.key
+    if (copiedTimer) clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      copiedKey.value = null
+    }, 1500)
+    ElMessage.success(`已复制单号：${text}`)
+  } catch {
+    ElMessage.error('复制失败，请手动选择复制')
+  }
 }
+
+// 鼠标长驻留浮卡控制
+function clearDwellTimers() {
+  if (dwellShowTimer) {
+    clearTimeout(dwellShowTimer)
+    dwellShowTimer = null
+  }
+  if (dwellHideTimer) {
+    clearTimeout(dwellHideTimer)
+    dwellHideTimer = null
+  }
+}
+
+function clearDwell() {
+  clearDwellTimers()
+  dwellNodeKey.value = null
+}
+
+function computeDwellPosition(item: MindmapNodeLayout) {
+  const el = viewportRef.value
+  if (!el) return { x: 16, y: 16 }
+  const rect = el.getBoundingClientRect()
+  const popW = 316
+  const popH = 270
+  const nodeLeft = translateX.value + item.x * scale.value
+  const nodeTop = translateY.value + item.y * scale.value
+  const nodeRight = nodeLeft + item.width * scale.value
+  const nodeBottom = nodeTop + item.height * scale.value
+
+  // 优先放在节点正下方，空间不足放上方，再不足放右侧
+  let x = nodeLeft
+  let y = nodeBottom + 10
+  if (y + popH > rect.height - 10) {
+    const aboveY = nodeTop - popH - 10
+    if (aboveY >= 10) {
+      y = aboveY
+    } else {
+      y = Math.max(10, Math.min(rect.height - popH - 10, nodeTop))
+      x = nodeRight + 12 + popW <= rect.width - 10 ? nodeRight + 12 : Math.max(10, nodeLeft - popW - 12)
+    }
+  }
+  x = Math.max(10, Math.min(rect.width - popW - 10, x))
+  return { x: Math.round(x), y: Math.round(y) }
+}
+
+function handleNodeMouseEnter(item: MindmapNodeLayout) {
+  hoveredNodeKey.value = item.key
+  if (dwellHideTimer) {
+    clearTimeout(dwellHideTimer)
+    dwellHideTimer = null
+  }
+  if (dwellNodeKey.value === item.key) return
+  if (dwellShowTimer) clearTimeout(dwellShowTimer)
+  dwellShowTimer = setTimeout(() => {
+    if (isDragging.value) return
+    dwellPos.value = computeDwellPosition(item)
+    dwellNodeKey.value = item.key
+  }, 450)
+}
+
+function handleNodeMouseLeave() {
+  hoveredNodeKey.value = null
+  if (dwellShowTimer) {
+    clearTimeout(dwellShowTimer)
+    dwellShowTimer = null
+  }
+  dwellHideTimer = setTimeout(() => {
+    dwellNodeKey.value = null
+  }, 180)
+}
+
+function handlePopoverMouseEnter() {
+  if (dwellHideTimer) {
+    clearTimeout(dwellHideTimer)
+    dwellHideTimer = null
+  }
+}
+
+function handlePopoverMouseLeave() {
+  dwellHideTimer = setTimeout(() => {
+    dwellNodeKey.value = null
+  }, 160)
+}
+
+onBeforeUnmount(() => {
+  clearDwellTimers()
+  if (copiedTimer) clearTimeout(copiedTimer)
+  window.removeEventListener('mousemove', handleWindowMouseMove)
+  window.removeEventListener('mouseup', handleWindowMouseUp)
+})
+
+function isEdgeOnSelectedPath(e: MindmapEdgeLayout): boolean {
+  return Boolean(selectedPath.value?.edges.has(e.id))
+}
+
+function isEdgeHighlighted(e: MindmapEdgeLayout): boolean {
+  if (activePath.value) return activePath.value.edges.has(e.id)
+  return viewMode.value === 'full' ? e.onCenterPath : true
+}
+
+function isEdgeDimmed(e: MindmapEdgeLayout): boolean {
+  if (activePath.value) return !activePath.value.edges.has(e.id)
+  return false
+}
+
+function isNodeDimmed(n: MindmapNodeLayout): boolean {
+  if (activePath.value) return !activePath.value.nodes.has(n.key)
+  return false
+}
+
+function edgeStrokeColor(e: MindmapEdgeLayout): string {
+  if (isEdgeOnSelectedPath(e)) {
+    return e.edge.traceOnly ? '#6366f1' : e.isCrossEdge ? '#0284c7' : '#2563eb'
+  }
+  if (isEdgeHighlighted(e)) {
+    if (e.edge.traceOnly) return '#64748b'
+    return e.isCrossEdge ? '#0ea5e9' : '#3b82f6'
+  }
+  return e.edge.traceOnly ? '#cbd5e1' : '#94a3b8'
+}
+
+function edgeLabelText(e: MindmapEdgeLayout): string {
+  const qty = formatQty(e.edge.displayQty)
+  if (e.edge.traceOnly) {
+    return e.edge.displayQty > 0 ? `关联 ${qty}` : '关联'
+  }
+  if (e.edge.parentActiveOutCount > 1 && e.edge.ratioPct > 0) {
+    return `${qty} · ${e.edge.ratioPct}%`
+  }
+  return qty
+}
+
+function edgeTooltip(e: MindmapEdgeLayout): string {
+  const parts: string[] = []
+  parts.push(`流转数量：${formatQty(e.edge.displayQty)}（${e.edge.lineCount} 行）`)
+  if (e.edge.traceOnly) {
+    parts.push('关系类型：仅追溯关联（不占用上游数量）')
+  } else if (e.edge.parentActiveOutCount > 1) {
+    parts.push(`拆单占比：${e.edge.ratioPct}%`)
+  } else {
+    parts.push('关系类型：占量流转')
+  }
+  if (e.isCrossEdge) {
+    parts.push('多单合并汇入')
+  }
+  return parts.join(' | ')
+}
+
+defineExpose({ reload: loadTrace, fitView })
 </script>
 
 <template>
-  <div v-loading="loading" class="space-y-3">
-    <!-- 顶部统计概览 -->
-    <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-gray-100 bg-gray-50 px-3 py-2 text-xs">
-      <div class="flex flex-wrap items-center gap-3 text-gray-600">
-        <span>流转阶段：<b class="text-gray-900">{{ stages.length }}</b> 步</span>
-        <span>关联单据：<b class="text-gray-900">{{ graph.nodes.length }}</b> 张</span>
-        <span>流转关系：<b class="text-gray-900">{{ graph.edges.length }}</b> 条</span>
-        <el-tag v-if="splitNodeCount > 0" type="warning" size="small" effect="plain">
-          含 {{ splitNodeCount }} 处拆单流转
+  <div v-loading="loading" class="flex flex-col gap-2.5" :class="embedded ? '' : 'h-full'">
+    <!-- 顶部控制栏：视图切换 + 统计 + 缩放/展开控制 -->
+    <div
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/80 px-3 py-2 text-xs"
+    >
+      <div class="flex flex-wrap items-center gap-2.5">
+        <el-segmented
+          :model-value="viewMode"
+          size="small"
+          :options="[
+            { label: '当前主链路', value: 'focus' },
+            { label: `全链路全景 (${layout.totalNodeCount})`, value: 'full' },
+          ]"
+          @change="(v: string | number) => switchMode(v as TraceViewMode)"
+        />
+        <span class="hidden text-slate-500 sm:inline">
+          展示 <b class="text-slate-800">{{ layout.nodes.length }}</b>
+          <template v-if="layout.nodes.length !== layout.totalNodeCount">
+            / {{ layout.totalNodeCount }}
+          </template>
+          张单据 · <b class="text-slate-800">{{ layout.edges.length }}</b> 条流转
+        </span>
+        <el-tag v-if="layout.splitNodeCount > 0" type="warning" size="small" effect="plain">
+          拆单 {{ layout.splitNodeCount }}
         </el-tag>
-        <el-tag v-if="mergeNodeCount > 0" type="primary" size="small" effect="plain">
-          含 {{ mergeNodeCount }} 处合单流转
+        <el-tag v-if="layout.mergeNodeCount > 0" type="primary" size="small" effect="plain">
+          合单 {{ layout.mergeNodeCount }}
         </el-tag>
       </div>
-      <el-button size="small" @click="loadTrace">刷新</el-button>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <template v-if="viewMode === 'full' && hasCollapsibleNodes">
+          <el-button size="small" plain @click="expandAll">全部展开</el-button>
+          <el-button size="small" plain @click="collapseNonCenterBranches">聚焦主路径</el-button>
+        </template>
+        <el-button-group size="small">
+          <el-button :icon="Minus" title="缩小" @click="zoomBy(-0.15)" />
+          <el-button title="点击适应画布" @click="fitView">
+            {{ Math.round(scale * 100) }}%
+          </el-button>
+          <el-button :icon="Plus" title="放大" @click="zoomBy(0.15)" />
+        </el-button-group>
+        <el-button size="small" :icon="FullScreen" title="适应画布" @click="fitView" />
+        <el-button size="small" :icon="Aim" title="定位当前单据" @click="focusOnNode()" />
+        <el-button size="small" :icon="Refresh" title="刷新" @click="loadTrace" />
+      </div>
+    </div>
+
+    <!-- 阶段递进脉络条 -->
+    <div
+      v-if="stageBreadcrumbs.length > 0"
+      class="flex flex-wrap items-center gap-1.5 rounded-md border border-slate-100 bg-white px-3 py-1.5 text-xs text-slate-600"
+    >
+      <span class="font-medium text-slate-400">流转阶段：</span>
+      <template v-for="(step, idx) in stageBreadcrumbs" :key="step.depth">
+        <span class="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+          {{ step.label }}
+        </span>
+        <span v-if="idx < stageBreadcrumbs.length - 1" class="text-slate-300">→</span>
+      </template>
+      <span v-if="hasHiddenBranches && viewMode === 'focus'" class="ml-auto text-[11px] text-slate-400">
+        已自动隐藏无关兄弟分支，可切至「全链路全景」查看完整树
+      </span>
     </div>
 
     <el-empty
@@ -326,115 +780,538 @@ function jumpByKey(key: string) {
       :image-size="embedded ? 60 : 80"
     />
 
-    <!-- 按拓扑阶段顺序展示：明确订单流转顺序 + 拆分情况 -->
-    <div v-else class="space-y-2">
-      <div v-for="(stage, sIdx) in stages" :key="stage.level">
-        <!-- 阶段标题 -->
-        <div class="mb-1.5 flex items-center gap-2">
-          <span
-            class="inline-flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-[11px] font-bold text-white"
-          >
-            {{ stage.level }}
-          </span>
-          <span class="text-xs font-semibold text-gray-700">第 {{ stage.level }} 阶段 · {{ stage.title }}</span>
-          <span class="text-xs text-gray-400">({{ stage.nodes.length }} 张单据)</span>
+    <!-- 横向脑图交互画布 -->
+    <div
+      v-else
+      ref="viewportRef"
+      class="trace-mindmap-viewport relative overflow-hidden rounded-lg border border-slate-200 select-none"
+      :class="[
+        embedded ? 'h-[450px]' : 'min-h-[520px] flex-1',
+        isDragging ? 'cursor-grabbing' : 'cursor-grab',
+      ]"
+      @mousedown="handleMouseDown"
+      @wheel="handleWheel"
+      @click="handleCanvasClick"
+    >
+      <!-- 可平移/缩放的脑图世界层 -->
+      <div
+        class="origin-top-left will-change-transform"
+        :style="{
+          width: `${layout.width}px`,
+          height: `${layout.height}px`,
+          transform: `translate(${translateX}px, ${translateY}px) scale(${scale})`,
+        }"
+      >
+        <!-- SVG 贝塞尔曲线与流转动画层 -->
+        <svg
+          class="pointer-events-none absolute inset-0"
+          :width="layout.width"
+          :height="layout.height"
+        >
+          <defs>
+            <marker
+              id="trace-arrow-blue"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb" />
+            </marker>
+            <marker
+              id="trace-arrow-indigo"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6366f1" />
+            </marker>
+            <marker
+              id="trace-arrow-sky"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0284c7" />
+            </marker>
+            <marker
+              id="trace-arrow-slate"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#94a3b8" />
+            </marker>
+          </defs>
+
+          <g v-for="e in layout.edges" :key="e.id" :opacity="isEdgeDimmed(e) ? 0.2 : 1" class="transition-opacity duration-200">
+            <!-- 选中路径的柔和底层光晕 -->
+            <path
+              v-if="isEdgeOnSelectedPath(e)"
+              :d="e.path"
+              fill="none"
+              :stroke="e.edge.traceOnly ? '#a5b4fc' : '#93c5fd'"
+              stroke-width="6"
+              stroke-linecap="round"
+              opacity="0.35"
+            />
+
+            <!-- 主连线 -->
+            <path
+              :d="e.path"
+              fill="none"
+              :stroke="edgeStrokeColor(e)"
+              :stroke-width="isEdgeOnSelectedPath(e) ? 2.2 : isEdgeHighlighted(e) ? 1.8 : 1.4"
+              :stroke-dasharray="e.edge.traceOnly ? '5 4' : e.isCrossEdge ? '7 3' : undefined"
+              :marker-end="
+                isEdgeOnSelectedPath(e)
+                  ? e.edge.traceOnly
+                    ? 'url(#trace-arrow-indigo)'
+                    : e.isCrossEdge
+                      ? 'url(#trace-arrow-sky)'
+                      : 'url(#trace-arrow-blue)'
+                  : isEdgeHighlighted(e)
+                    ? e.edge.traceOnly
+                      ? 'url(#trace-arrow-slate)'
+                      : e.isCrossEdge
+                        ? 'url(#trace-arrow-sky)'
+                        : 'url(#trace-arrow-blue)'
+                    : 'url(#trace-arrow-slate)'
+              "
+            />
+
+            <!-- 选中路径的动态流转光束动画（沿上游→下游流动） -->
+            <path
+              v-if="isEdgeOnSelectedPath(e)"
+              :d="e.path"
+              fill="none"
+              :stroke="e.edge.traceOnly ? '#eef2ff' : '#dbeafe'"
+              stroke-width="2.4"
+              stroke-linecap="round"
+              class="trace-edge-flow-beam"
+            />
+          </g>
+        </svg>
+
+        <!-- 连线中点数量/关系胶囊标签 -->
+        <div
+          v-for="e in layout.edges"
+          :key="`lbl-${e.id}`"
+          :title="edgeTooltip(e)"
+          class="absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border px-2 py-0.5 text-[11px] leading-none font-medium tabular-nums shadow-xs transition-all duration-150"
+          :class="[
+            isEdgeOnSelectedPath(e)
+              ? e.edge.traceOnly
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                : 'border-blue-400 bg-blue-50 text-blue-700'
+              : e.edge.traceOnly
+                ? 'border-dashed border-slate-300 bg-white/95 text-slate-500'
+                : e.edge.parentActiveOutCount > 1
+                  ? 'border-amber-200 bg-amber-50/95 text-amber-700'
+                  : 'border-blue-200 bg-white/95 text-blue-700',
+            isEdgeDimmed(e) ? 'opacity-20' : 'opacity-100',
+          ]"
+          :style="{ left: `${e.labelX}px`, top: `${e.labelY}px` }"
+        >
+          {{ edgeLabelText(e) }}
         </div>
 
-        <!-- 阶段内单据卡片 -->
+        <!-- 脑图单据节点卡片 -->
         <div
-          class="grid gap-2.5 pl-3 border-l-2 border-blue-100 ml-2.5 pb-2"
-          :class="stage.nodes.length > 1 && !embedded ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'"
+          v-for="item in layout.nodes"
+          :key="item.key"
+          class="group absolute z-20 flex flex-col justify-between rounded-lg border bg-white px-3 py-2 transition-all duration-150 cursor-pointer"
+          :class="[
+            selectedNodeKey === item.key
+              ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/30 shadow-md'
+              : item.node.isCenter
+                ? 'border-blue-400 bg-blue-50/30 shadow-sm hover:border-blue-500'
+                : 'border-slate-200 shadow-xs hover:border-blue-400 hover:shadow-md',
+            isNodeDimmed(item) ? 'opacity-30' : 'opacity-100',
+          ]"
+          :style="{
+            left: `${item.x}px`,
+            top: `${item.y}px`,
+            width: `${item.width}px`,
+            height: `${item.height}px`,
+          }"
+          @mouseenter="handleNodeMouseEnter(item)"
+          @mouseleave="handleNodeMouseLeave"
+          @click.stop="handleNodeSelect(item)"
         >
-          <div
-            v-for="node in stage.nodes"
-            :key="node.key"
-            class="rounded-lg border p-3 transition"
+          <!-- 左侧业务域色条 -->
+          <span
+            class="absolute top-1.5 bottom-1.5 left-0 w-1 rounded-r"
             :class="
-              node.isCenter
-                ? 'border-blue-500 bg-blue-50/60 shadow-sm'
-                : 'cursor-pointer border-gray-200 bg-white hover:border-blue-400'
+              selectedNodeKey === item.key || item.node.isCenter
+                ? 'bg-blue-600'
+                : getDomainTheme(item.node.billType).accentBg
             "
-            @click="handleNodeClick(node)"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <el-tag size="small" :type="node.isCenter ? 'primary' : 'info'">
-                  {{ node.billTypeName || node.billType }}
-                </el-tag>
-                <span class="font-mono text-sm font-semibold text-gray-900">
-                  {{ node.billNo || node.billId.slice(0, 8) }}
-                </span>
-                <el-tag v-if="node.isCenter" size="small" effect="dark" type="primary">当前单据</el-tag>
-                <el-tag v-if="activeOutgoingCount(node.key) > 1" size="small" type="warning">
-                  拆分为 {{ activeOutgoingCount(node.key) }} 单
-                </el-tag>
-                <el-tag v-if="activeIncomingCount(node.key) > 1" size="small" type="primary" effect="plain">
-                  由 {{ activeIncomingCount(node.key) }} 单合并
-                </el-tag>
-              </div>
-              <el-tag v-if="node.docStatus" size="small" :type="statusTagType(node.docStatus)">
-                {{ statusLabel(node.docStatus) }}
-              </el-tag>
-            </div>
+          />
 
-            <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
-              <span>业务日期：{{ node.billDate || '-' }}</span>
-              <span v-if="node.amountWithTax" class="tabular-nums font-medium text-gray-700">
-                含税金额：¥{{ node.amountWithTax }}
+          <!-- 顶行：单据类型 + 当前标记 + 审核状态 + 执行状态 -->
+          <div class="flex items-center justify-between gap-1 pl-1">
+            <div class="flex min-w-0 items-center gap-1">
+              <span
+                class="truncate rounded px-1.5 py-0.5 text-[11px] leading-none font-medium"
+                :class="[
+                  getDomainTheme(item.node.billType).badgeBg,
+                  getDomainTheme(item.node.billType).badgeText,
+                ]"
+              >
+                {{ item.node.billTypeName || item.node.billType }}
+              </span>
+              <span
+                v-if="item.node.isCenter"
+                class="shrink-0 rounded bg-blue-600 px-1 py-0.5 text-[10px] leading-none font-medium text-white"
+              >
+                当前
               </span>
             </div>
 
-            <!-- 下游流向与拆分明细 -->
-            <div v-if="getSplitBranches(node.key).length" class="mt-2.5 space-y-1.5 border-t border-gray-100 pt-2">
-              <div class="text-[11px] font-medium text-gray-500">
-                {{ activeOutgoingCount(node.key) > 1 ? '下游拆单分配：' : '流向下游单据：' }}
-              </div>
-              <div
-                v-for="br in getSplitBranches(node.key)"
-                :key="br.targetKey + String(br.countQty)"
-                class="rounded bg-gray-50 px-2 py-1.5 text-xs"
-                @click.stop="jumpByKey(br.targetKey)"
+            <div class="flex shrink-0 items-center gap-1">
+              <el-tag
+                v-if="item.node.docStatus"
+                size="small"
+                :type="statusTagType(item.node.docStatus)"
+                class="!h-[18px] !px-1.5 !text-[10px]"
               >
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex min-w-0 items-center gap-1.5">
-                    <span class="text-gray-400">↳</span>
-                    <span class="truncate text-gray-500">{{ br.targetTypeName }}</span>
-                    <span class="font-mono font-medium text-blue-700 hover:underline">
-                      {{ br.targetBillNo }}
-                    </span>
-                    <el-tag v-if="!br.countQty" size="small" type="info" effect="plain">
-                      仅追溯(已取消/不占量)
-                    </el-tag>
-                  </div>
-                  <div class="shrink-0 tabular-nums text-gray-700">
-                    <span class="font-semibold">{{ formatQty(br.qty) }}</span>
-                    <span v-if="br.countQty && activeOutgoingCount(node.key) > 1" class="ml-1 text-amber-600">
-                      ({{ br.ratioPct }}%)
-                    </span>
-                    <span class="ml-1 text-gray-400">· {{ br.lineCount }}行</span>
-                  </div>
-                </div>
-                <!-- 拆单占比进度条 -->
-                <div
-                  v-if="br.countQty && activeOutgoingCount(node.key) > 1"
-                  class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200"
+                {{ statusLabel(item.node.docStatus) }}
+              </el-tag>
+              <span
+                v-if="getExecBadge(item.node)"
+                class="rounded border px-1.5 py-0.5 text-[10px] leading-none font-medium"
+                :class="getExecBadge(item.node)!.className"
+              >
+                {{ getExecBadge(item.node)!.label }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 中行：单据号 + 复制按钮 + 跳转按钮 -->
+          <div class="flex items-center justify-between gap-1 pl-1">
+            <span
+              class="truncate font-mono text-[13px] font-semibold tracking-tight"
+              :class="
+                selectedNodeKey === item.key || item.node.isCenter
+                  ? 'text-blue-800'
+                  : 'text-slate-900'
+              "
+              :title="item.node.billNo || item.node.billId"
+            >
+              {{ item.node.billNo || item.node.billId.slice(0, 8) }}
+            </span>
+
+            <div class="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                class="flex h-5 w-5 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-blue-600"
+                :class="copiedKey === item.key ? '!text-emerald-600' : ''"
+                title="复制单号"
+                @mousedown.stop
+                @click.stop="copyBillNo(item.node)"
+              >
+                <el-icon :size="12">
+                  <Check v-if="copiedKey === item.key" />
+                  <CopyDocument v-else />
+                </el-icon>
+              </button>
+              <button
+                v-if="canNavigateNode(item.node)"
+                type="button"
+                class="flex h-5 w-5 items-center justify-center rounded text-slate-400 transition hover:bg-blue-50 hover:text-blue-600"
+                :class="selectedNodeKey === item.key ? 'bg-blue-100/70 text-blue-600' : ''"
+                title="跳转到该单据"
+                @mousedown.stop
+                @click.stop="navigateToNode(item.node)"
+              >
+                <el-icon :size="13"><TopRight /></el-icon>
+              </button>
+            </div>
+          </div>
+
+          <!-- 底行：业务日期 + 拆/合单标记 + 金额 / 隐藏分支快捷展开 -->
+          <div class="flex items-center justify-between gap-1.5 pl-1 text-[11px] text-slate-400">
+            <div class="flex min-w-0 items-center gap-1.5">
+              <span class="truncate tabular-nums">{{ item.node.billDate || '-' }}</span>
+              <span
+                v-if="item.activeOutCount > 1"
+                class="shrink-0 rounded bg-amber-50 px-1 py-0.5 text-[10px] leading-none font-medium text-amber-700"
+              >
+                拆{{ item.activeOutCount }}单
+              </span>
+              <span
+                v-if="item.activeInCount > 1"
+                class="shrink-0 rounded bg-sky-50 px-1 py-0.5 text-[10px] leading-none font-medium text-sky-700"
+              >
+                合单
+              </span>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-1.5">
+              <span
+                v-if="hasPositiveNumber(item.node.amountWithTax)"
+                class="font-medium tabular-nums text-slate-600"
+              >
+                ¥{{ item.node.amountWithTax }}
+              </span>
+              <button
+                v-if="item.hiddenBranchCount > 0"
+                type="button"
+                class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 transition hover:bg-blue-100 hover:text-blue-700"
+                :title="`还有 ${item.hiddenBranchCount} 个其他下游分支，点击切至全链路展开`"
+                @mousedown.stop
+                @click.stop="expandFromHiddenBranch(item.key)"
+              >
+                +{{ item.hiddenBranchCount }}分支
+              </button>
+            </div>
+          </div>
+
+          <!-- 右边缘脑图展开/折叠圆钮 -->
+          <button
+            v-if="item.treeChildKeys.length > 0"
+            type="button"
+            class="absolute top-1/2 -right-3 z-30 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-full border px-1 text-[10px] font-bold shadow-xs transition"
+            :class="
+              item.collapsed
+                ? 'border-blue-500 bg-blue-600 text-white hover:bg-blue-700'
+                : 'border-slate-300 bg-white text-slate-500 hover:border-blue-400 hover:text-blue-600'
+            "
+            :title="
+              item.collapsed
+                ? `展开下游 ${item.hiddenDescendantCount} 张单据`
+                : '折叠下游分支'
+            "
+            @mousedown.stop
+            @click.stop="toggleCollapse(item.key)"
+          >
+            {{ item.collapsed ? `+${item.hiddenDescendantCount}` : '−' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- 鼠标长驻留单据明细浮卡 -->
+      <transition name="el-fade-in-linear">
+        <div
+          v-if="dwellNode"
+          class="absolute z-40 w-[316px] rounded-xl border border-slate-200 bg-white/98 p-3.5 text-xs shadow-xl backdrop-blur-xs select-text"
+          :style="{ left: `${dwellPos.x}px`, top: `${dwellPos.y}px` }"
+          @mouseenter="handlePopoverMouseEnter"
+          @mouseleave="handlePopoverMouseLeave"
+          @mousedown.stop
+          @click.stop
+        >
+          <!-- 标题与状态 -->
+          <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="rounded px-1.5 py-0.5 text-[11px] font-medium"
+                  :class="[
+                    getDomainTheme(dwellNode.billType).badgeBg,
+                    getDomainTheme(dwellNode.billType).badgeText,
+                  ]"
                 >
-                  <div
-                    class="h-full rounded-full bg-amber-500 transition-all"
-                    :style="{ width: `${Math.min(100, br.ratioPct)}%` }"
-                  />
+                  {{ dwellNode.billTypeName || dwellNode.billType }}
+                </span>
+                <span
+                  v-if="dwellNode.isCenter"
+                  class="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-medium text-white"
+                >
+                  当前单据
+                </span>
+              </div>
+              <div class="mt-1 flex items-center gap-1.5">
+                <span class="font-mono text-sm font-bold text-slate-900">
+                  {{ dwellNode.billNo || dwellNode.billId.slice(0, 8) }}
+                </span>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 transition hover:bg-blue-50 hover:text-blue-600"
+                  @click="copyBillNo(dwellNode)"
+                >
+                  <el-icon :size="11">
+                    <Check v-if="copiedKey === dwellNode.key" />
+                    <CopyDocument v-else />
+                  </el-icon>
+                  {{ copiedKey === dwellNode.key ? '已复制' : '复制' }}
+                </button>
+              </div>
+            </div>
+
+            <div class="flex shrink-0 flex-col items-end gap-1">
+              <el-tag
+                v-if="dwellNode.docStatus"
+                size="small"
+                :type="statusTagType(dwellNode.docStatus)"
+                class="!h-[18px] !px-1.5 !text-[10px]"
+              >
+                审核：{{ statusLabel(dwellNode.docStatus) }}
+              </el-tag>
+              <span
+                v-if="getExecBadge(dwellNode)"
+                class="rounded border px-1.5 py-0.5 text-[10px] leading-none font-medium"
+                :class="getExecBadge(dwellNode)!.className"
+              >
+                执行：{{ getExecBadge(dwellNode)!.label }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 关键业务指标 -->
+          <div class="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+            <div class="flex items-center justify-between">
+              <span class="text-slate-400">业务日期</span>
+              <span class="font-medium tabular-nums text-slate-700">{{ dwellNode.billDate || '-' }}</span>
+            </div>
+            <div v-if="hasPositiveNumber(dwellNode.amountWithTax)" class="flex items-center justify-between">
+              <span class="text-slate-400">含税金额</span>
+              <span class="font-semibold tabular-nums text-slate-800">¥{{ dwellNode.amountWithTax }}</span>
+            </div>
+            <div v-if="hasPositiveNumber(dwellNode.totalQty)" class="flex items-center justify-between">
+              <span class="text-slate-400">单据数量</span>
+              <span class="font-medium tabular-nums text-slate-700">{{ formatQty(dwellNode.totalQty) }}</span>
+            </div>
+            <div v-if="hasPositiveNumber(dwellNode.completedQty)" class="flex items-center justify-between">
+              <span class="text-slate-400">已完工量</span>
+              <span class="font-medium tabular-nums text-emerald-700">{{ formatQty(dwellNode.completedQty) }}</span>
+            </div>
+            <div
+              v-for="item in dwellExtraEntries"
+              :key="item.label"
+              class="flex items-center justify-between"
+            >
+              <span class="text-slate-400">{{ item.label }}</span>
+              <span class="font-medium text-slate-700">{{ item.value }}</span>
+            </div>
+          </div>
+
+          <!-- 上下游流转关系明细 -->
+          <div
+            v-if="dwellUpstream.length > 0 || dwellDownstream.length > 0"
+            class="mt-2.5 space-y-2 border-t border-slate-100 pt-2 text-[11px]"
+          >
+            <div v-if="dwellUpstream.length > 0">
+              <div class="mb-1 font-medium text-slate-400">上游来源 ({{ dwellUpstream.length }})</div>
+              <div class="max-h-20 space-y-1 overflow-y-auto pr-0.5">
+                <div
+                  v-for="row in dwellUpstream"
+                  :key="row.peerKey"
+                  class="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1"
+                >
+                  <div class="flex min-w-0 items-center gap-1">
+                    <span class="shrink-0 text-slate-400">{{ row.peerTypeName }}</span>
+                    <span class="truncate font-mono font-medium text-slate-700">{{ row.peerBillNo }}</span>
+                  </div>
+                  <span class="shrink-0 tabular-nums text-slate-500">
+                    {{ row.traceOnly ? '关联 ' : '' }}{{ row.qty }} · {{ row.lineCount }}行
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="dwellDownstream.length > 0">
+              <div class="mb-1 font-medium text-slate-400">下游去向 ({{ dwellDownstream.length }})</div>
+              <div class="max-h-24 space-y-1 overflow-y-auto pr-0.5">
+                <div
+                  v-for="row in dwellDownstream"
+                  :key="row.peerKey"
+                  class="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1"
+                >
+                  <div class="flex min-w-0 items-center gap-1">
+                    <span class="shrink-0 text-slate-400">{{ row.peerTypeName }}</span>
+                    <span class="truncate font-mono font-medium text-slate-700">{{ row.peerBillNo }}</span>
+                  </div>
+                  <span class="shrink-0 tabular-nums text-slate-600">
+                    {{ row.traceOnly ? '关联 ' : '' }}{{ row.qty }}
+                    <span v-if="row.showRatio" class="text-amber-600">({{ row.ratioPct }}%)</span>
+                    · {{ row.lineCount }}行
+                  </span>
                 </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- 阶段间流转方向箭头 -->
-        <div v-if="sIdx < stages.length - 1" class="my-1 ml-2 flex items-center gap-1 text-xs text-blue-400">
-          <span>↓</span>
-          <span class="text-[11px] text-gray-400">流转至下一阶段</span>
+          <!-- 备注 -->
+          <div
+            v-if="dwellNode.remark"
+            class="mt-2 rounded bg-slate-50 px-2 py-1 text-[11px] text-slate-500"
+          >
+            <span class="text-slate-400">备注：</span>{{ dwellNode.remark }}
+          </div>
+
+          <!-- 底部操作 -->
+          <div class="mt-2.5 flex items-center justify-end gap-2 border-t border-slate-100 pt-2">
+            <el-button
+              size="small"
+              plain
+              @click="selectedNodeKey = dwellNode.key"
+            >
+              高亮流转路径
+            </el-button>
+            <el-button
+              v-if="canNavigateNode(dwellNode)"
+              size="small"
+              type="primary"
+              :icon="TopRight"
+              @click="navigateToNode(dwellNode)"
+            >
+              打开单据
+            </el-button>
+          </div>
         </div>
+      </transition>
+
+      <!-- 左下角简洁图例与交互提示 -->
+      <div
+        class="pointer-events-none absolute bottom-2.5 left-3 flex flex-wrap items-center gap-3 rounded-md border border-slate-200/80 bg-white/90 px-2.5 py-1 text-[11px] text-slate-500 backdrop-blur-xs"
+      >
+        <span class="flex items-center gap-1.5">
+          <span class="inline-block h-0.5 w-4 bg-blue-500" />
+          占量流转
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="inline-block h-0.5 w-4 border-t-2 border-dashed border-slate-400" />
+          关联追溯(不占量)
+        </span>
+        <span class="hidden text-slate-400 sm:inline">
+          点击选中高亮流转 · 悬停片刻看明细 · 拖拽平移 · 滚轮缩放
+        </span>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.trace-mindmap-viewport {
+  background-color: #f8fafc;
+  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.trace-edge-flow-beam {
+  stroke-dasharray: 8 14;
+  animation: trace-flow-dash 1.1s linear infinite;
+}
+
+@keyframes trace-flow-dash {
+  from {
+    stroke-dashoffset: 44;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+</style>

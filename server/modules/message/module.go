@@ -38,6 +38,7 @@ func (m *Module) Setup(k *boot.Kernel) error {
 		m.svc = newService()
 	}
 	m.h = newHandler(m.svc)
+	m.registerMCPTools(k)
 	return nil
 }
 

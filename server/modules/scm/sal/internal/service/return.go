@@ -1,0 +1,701 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	billapi "base-admin/modules/bill/api"
+	invapi "base-admin/modules/scm/inv/api"
+	mdmapi "base-admin/modules/mdm/api"
+	salapi "base-admin/modules/scm/sal/api"
+	"base-admin/modules/scm/sal/model"
+	"base-admin/pkg/appkit/httpx"
+	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
+	"base-admin/pkg/erpkit/billtype"
+	"base-admin/pkg/erpkit/docstate"
+	"base-admin/pkg/erpkit/mask"
+	"base-admin/pkg/erpkit/money"
+	"base-admin/pkg/erpkit/pricing"
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// ============================================================================
+// 销售退货单（sal_return）：良品入普通仓 / 不良品入不良品仓，按原出库成本 inv.Post(in) 冲回
+// ============================================================================
+
+type ReturnFilter struct {
+	BillNo      string
+	CustomerID  *uuid.UUID
+	WarehouseID *uuid.UUID
+	ReturnType  string
+	DocStatus   string
+	Page        int
+	PageSize    int
+}
+
+type ReturnItemReq struct {
+	OutboundID     *uuid.UUID      `json:"outboundId"`
+	OutboundItemID *uuid.UUID      `json:"outboundItemId"`
+	SOID           *uuid.UUID      `json:"soId"`
+	SOItemID       *uuid.UUID      `json:"soItemId"`
+	ItemID         uuid.UUID       `json:"itemId"`
+	UnitID         uuid.UUID       `json:"unitId"`
+	Qty            decimal.Decimal `json:"qty"`
+	WarehouseID    uuid.UUID       `json:"warehouseId"`
+	LocationID     *uuid.UUID      `json:"locationId"`
+	BatchNo        string          `json:"batchNo"`
+	SerialNos      string          `json:"serialNos"`
+	Price          decimal.Decimal `json:"price"`
+	TaxRate        decimal.Decimal `json:"taxRate"`
+	PriceWithTax   decimal.Decimal `json:"priceWithTax"`
+	CostUnitPrice  decimal.Decimal `json:"costUnitPrice"`
+	Remark         string          `json:"remark"`
+}
+
+type SaveReturnReq struct {
+	BillDate       time.Time       `json:"billDate"`
+	CustomerID     uuid.UUID       `json:"customerId"`
+	WarehouseID    uuid.UUID       `json:"warehouseId"`
+	ReturnType     string          `json:"returnType"` // good | defect
+	OutboundID     *uuid.UUID      `json:"outboundId"`
+	OrderID        *uuid.UUID      `json:"orderId"`
+	CurrencyCode   string          `json:"currencyCode"`
+	ExchangeRate   decimal.Decimal `json:"exchangeRate"`
+	TaxIncluded    bool            `json:"taxIncluded"`
+	ReturnReason   string          `json:"returnReason"`
+	IsQualityIssue bool            `json:"isQualityIssue"`
+	SourceChannel  string          `json:"sourceChannel"`
+	Remark         string          `json:"remark"`
+	Items          []ReturnItemReq `json:"items"`
+}
+
+type ReturnItemDTO struct {
+	ID                uuid.UUID        `json:"id"`
+	ReturnID          uuid.UUID        `json:"returnId"`
+	LineNo            int              `json:"lineNo"`
+	OutboundID        *uuid.UUID       `json:"outboundId,omitempty"`
+	OutboundItemID    *uuid.UUID       `json:"outboundItemId,omitempty"`
+	SOID              *uuid.UUID       `json:"soId,omitempty"`
+	SOItemID          *uuid.UUID       `json:"soItemId,omitempty"`
+	ItemID            uuid.UUID        `json:"itemId"`
+	ItemCode          string           `json:"itemCode,omitempty"`
+	ItemName          string           `json:"itemName,omitempty"`
+	Spec              string           `json:"spec,omitempty"`
+	UnitID            uuid.UUID        `json:"unitId"`
+	UnitName          string           `json:"unitName,omitempty"`
+	Qty               decimal.Decimal  `json:"qty"`
+	BaseQty           decimal.Decimal  `json:"baseQty"`
+	WarehouseID       uuid.UUID        `json:"warehouseId"`
+	LocationID        *uuid.UUID       `json:"locationId,omitempty"`
+	BatchNo           string           `json:"batchNo"`
+	SerialNos         string           `json:"serialNos"`
+	Price             *decimal.Decimal `json:"price,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	TaxRate           decimal.Decimal  `json:"taxRate"`
+	PriceWithTax      *decimal.Decimal `json:"priceWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	Amount            *decimal.Decimal `json:"amount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	TaxAmount         *decimal.Decimal `json:"taxAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	AmountWithTax     *decimal.Decimal `json:"amountWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	BaseAmount        *decimal.Decimal `json:"baseAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	BaseAmountWithTax *decimal.Decimal `json:"baseAmountWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	CostUnitPrice     *decimal.Decimal `json:"costUnitPrice,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	CostAmount        *decimal.Decimal `json:"costAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	Remark            string           `json:"remark"`
+}
+
+type ReturnDTO struct {
+	ID                 uuid.UUID        `json:"id"`
+	BillNo             string           `json:"billNo"`
+	BillDate           time.Time        `json:"billDate"`
+	CustomerID         uuid.UUID        `json:"customerId"`
+	CustomerCode       string           `json:"customerCode,omitempty"`
+	CustomerName       string           `json:"customerName,omitempty"`
+	WarehouseID        uuid.UUID        `json:"warehouseId"`
+	WarehouseName      string           `json:"warehouseName,omitempty"`
+	ReturnType         string           `json:"returnType"`
+	OutboundID         *uuid.UUID       `json:"outboundId,omitempty"`
+	OrderID            *uuid.UUID       `json:"orderId,omitempty"`
+	CurrencyCode       string           `json:"currencyCode"`
+	ExchangeRate       decimal.Decimal  `json:"exchangeRate"`
+	TaxIncluded        bool             `json:"taxIncluded"`
+	ReturnReason       string           `json:"returnReason"`
+	IsQualityIssue     bool             `json:"isQualityIssue"`
+	SourceChannel      string           `json:"sourceChannel"`
+	DocStatus          string           `json:"docStatus"`
+	PostSeq            int              `json:"postSeq"`
+	TotalQty           decimal.Decimal  `json:"totalQty"`
+	TotalAmount        *decimal.Decimal `json:"totalAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	TotalTaxAmount     *decimal.Decimal `json:"totalTaxAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	TotalAmountWithTax *decimal.Decimal `json:"totalAmountWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	BaseAmount         *decimal.Decimal `json:"baseAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	BaseAmountWithTax  *decimal.Decimal `json:"baseAmountWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	TotalCostAmount    *decimal.Decimal `json:"totalCostAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	Remark             string           `json:"remark"`
+	Version            int              `json:"version"`
+	ApprovedBy         *uuid.UUID       `json:"approvedBy,omitempty"`
+	ApprovedAt         *time.Time       `json:"approvedAt,omitempty"`
+	CreatedAt          time.Time        `json:"createdAt"`
+	UpdatedAt          time.Time        `json:"updatedAt"`
+	auditmeta.Names
+	Items              []ReturnItemDTO  `json:"items,omitempty"`
+}
+
+func (s *Service) ListReturns(ctx context.Context, f ReturnFilter) ([]ReturnDTO, int64, error) {
+	page, size := NormalizePage(f.Page, f.PageSize)
+	q := pgdb.DB(ctx).Model(&model.SalReturn{})
+	if s.mdm != nil {
+		var err error
+		if q, err = s.mdm.ApplyWarehouseScope(ctx, q, "warehouse_id"); err != nil {
+			return nil, 0, err
+		}
+	}
+	if kw := strings.TrimSpace(f.BillNo); kw != "" {
+		q = q.Where("bill_no ILIKE ?", "%"+kw+"%")
+	}
+	if f.CustomerID != nil && *f.CustomerID != uuid.Nil {
+		q = q.Where("customer_id = ?", *f.CustomerID)
+	}
+	if f.WarehouseID != nil && *f.WarehouseID != uuid.Nil {
+		q = q.Where("warehouse_id = ?", *f.WarehouseID)
+	}
+	if rt := strings.TrimSpace(f.ReturnType); rt != "" {
+		q = q.Where("return_type = ?", rt)
+	}
+	if st := strings.TrimSpace(f.DocStatus); st != "" {
+		q = q.Where("doc_status = ?", st)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []model.SalReturn
+	if err := q.Order("created_at DESC").Offset((page - 1) * size).Limit(size).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]ReturnDTO, 0, len(rows))
+	for _, r := range rows {
+		dto := s.toReturnDTO(ctx, &r, false)
+		mask.Apply(ctx, &dto)
+		out = append(out, dto)
+	}
+	return out, total, nil
+}
+
+func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDTO, error) {
+	var row model.SalReturn
+	if err := pgdb.DB(ctx).Preload("Items", func(db *gorm.DB) *gorm.DB {
+		return db.Order("line_no ASC")
+	}).First(&row, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, httpx.NotFound("销售退货单不存在")
+		}
+		return nil, err
+	}
+	if err := s.assertWarehouseAllowed(ctx, row.WarehouseID); err != nil {
+		return nil, err
+	}
+	dto := s.toReturnDTO(ctx, &row, true)
+	dto.UpdatedAt = row.UpdatedAt
+	dto.Names = auditmeta.ResolveNames(ctx, nil, row.CreatedBy, row.UpdatedBy, row.ApprovedBy)
+	mask.Apply(ctx, &dto)
+	return &dto, nil
+}
+
+func (s *Service) CreateReturn(ctx context.Context, req SaveReturnReq) (*ReturnDTO, error) {
+	if err := validateReturnReq(req); err != nil {
+		return nil, err
+	}
+	if err := s.assertWarehouseAllowed(ctx, req.WarehouseID); err != nil {
+		return nil, err
+	}
+	var createdID uuid.UUID
+	err := s.inTx(ctx, func(txCtx context.Context) error {
+		billNo, err := s.nextCode(txCtx, billtype.SalReturn, "SRT")
+		if err != nil {
+			return err
+		}
+		cur, rate := s.resolveExchangeRate(txCtx, req.CurrencyCode, req.ExchangeRate)
+		billDate := req.BillDate
+		if billDate.IsZero() {
+			billDate = time.Now().Truncate(24 * time.Hour)
+		}
+		rt := strings.TrimSpace(req.ReturnType)
+		if rt == "" {
+			rt = salapi.ReturnTypeGood
+		}
+		channel := strings.TrimSpace(req.SourceChannel)
+		if channel == "" {
+			channel = docstate.ChannelManual
+		}
+		hdr := model.SalReturn{
+			BillNo:         billNo,
+			BillDate:       billDate,
+			CustomerID:     req.CustomerID,
+			WarehouseID:    req.WarehouseID,
+			ReturnType:     rt,
+			OutboundID:     req.OutboundID,
+			OrderID:        req.OrderID,
+			CurrencyCode:   cur,
+			ExchangeRate:   rate,
+			TaxIncluded:    req.TaxIncluded,
+			ReturnReason:   strings.TrimSpace(req.ReturnReason),
+			IsQualityIssue: req.IsQualityIssue,
+			SourceChannel:  channel,
+			DocStatus:      docstate.Draft,
+			Remark:         strings.TrimSpace(req.Remark),
+		}
+		if err := pgdb.DB(txCtx).Create(&hdr).Error; err != nil {
+			return err
+		}
+		items, totals, totalCost, err := s.buildReturnItems(txCtx, hdr.ID, req.WarehouseID, req.TaxIncluded, rate, req.Items)
+		if err != nil {
+			return err
+		}
+		if err := pgdb.DB(txCtx).Create(&items).Error; err != nil {
+			return err
+		}
+		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
+			"total_qty":             totals.TotalQty,
+			"total_amount":          totals.Amount,
+			"total_tax_amount":      totals.TaxAmount,
+			"total_amount_with_tax": totals.AmountWithTax,
+			"base_amount":           totals.AmountLocal,
+			"base_amount_with_tax":  totals.AmountWithTaxLocal,
+			"total_cost_amount":     totalCost,
+		}).Error; err != nil {
+			return err
+		}
+		if err := s.linkReturnSources(txCtx, hdr.ID, hdr.DocStatus, items); err != nil {
+			return err
+		}
+		createdID = hdr.ID
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetReturn(ctx, createdID)
+}
+
+func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturnReq) (*ReturnDTO, error) {
+	if err := validateReturnReq(req); err != nil {
+		return nil, err
+	}
+	if err := s.assertWarehouseAllowed(ctx, req.WarehouseID); err != nil {
+		return nil, err
+	}
+	err := s.inTx(ctx, func(txCtx context.Context) error {
+		var hdr model.SalReturn
+		if err := pgdb.DB(txCtx).First(&hdr, "id = ?", id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("销售退货单不存在")
+			}
+			return err
+		}
+		if !docstate.CanEdit(hdr.DocStatus) {
+			return httpx.BadRequest("仅草稿或驳回状态的销售退货单允许编辑")
+		}
+		cur, rate := s.resolveExchangeRate(txCtx, req.CurrencyCode, req.ExchangeRate)
+		if err := pgdb.DB(txCtx).Where("return_id = ?", id).Delete(&model.SalReturnItem{}).Error; err != nil {
+			return err
+		}
+		items, totals, totalCost, err := s.buildReturnItems(txCtx, id, req.WarehouseID, req.TaxIncluded, rate, req.Items)
+		if err != nil {
+			return err
+		}
+		if err := pgdb.DB(txCtx).Create(&items).Error; err != nil {
+			return err
+		}
+		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
+			"bill_date":             req.BillDate,
+			"customer_id":           req.CustomerID,
+			"warehouse_id":          req.WarehouseID,
+			"return_type":           req.ReturnType,
+			"currency_code":         cur,
+			"exchange_rate":         rate,
+			"tax_included":          req.TaxIncluded,
+			"return_reason":         strings.TrimSpace(req.ReturnReason),
+			"is_quality_issue":      req.IsQualityIssue,
+			"total_qty":             totals.TotalQty,
+			"total_amount":          totals.Amount,
+			"total_tax_amount":      totals.TaxAmount,
+			"total_amount_with_tax": totals.AmountWithTax,
+			"base_amount":           totals.AmountLocal,
+			"base_amount_with_tax":  totals.AmountWithTaxLocal,
+			"total_cost_amount":     totalCost,
+			"remark":                strings.TrimSpace(req.Remark),
+			"version":               hdr.Version + 1,
+		}).Error; err != nil {
+			return err
+		}
+		return s.linkReturnSources(txCtx, id, hdr.DocStatus, items)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetReturn(ctx, id)
+}
+
+func (s *Service) DeleteReturn(ctx context.Context, id uuid.UUID) error {
+	return s.inTx(ctx, func(txCtx context.Context) error {
+		var hdr model.SalReturn
+		if err := pgdb.DB(txCtx).First(&hdr, "id = ?", id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("销售退货单不存在")
+			}
+			return err
+		}
+		if !docstate.CanEdit(hdr.DocStatus) {
+			return httpx.BadRequest("已审核销售退货单不可删除，请先反审核")
+		}
+		if s.bill != nil {
+			if err := s.bill.UnlinkTarget(txCtx, billtype.SalReturn, id); err != nil {
+				return err
+			}
+		}
+		if err := pgdb.DB(txCtx).Where("return_id = ?", id).Delete(&model.SalReturnItem{}).Error; err != nil {
+			return err
+		}
+		return pgdb.DB(txCtx).Delete(&hdr).Error
+	})
+}
+
+// AuditReturn 审核销售退货单：按原出库成本调 inv.Post(in) 入库冲回、反写原出库与订单、发 bill_outbox 冲减应收。
+// AuditReturn 直审销售退货单（跳过审批流，需具备 sal:return:audit 权限）。
+func (s *Service) AuditReturn(ctx context.Context, id uuid.UUID) (*ReturnDTO, error) {
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
+	}
+	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
+		BillType: billtype.SalReturn,
+		BillID:   id,
+	}); err != nil {
+		return nil, err
+	}
+	return s.GetReturn(ctx, id)
+}
+
+// UnauditReturn 反审核销售退货单（同事务 inv.Reverse 冲销入库流水）。
+func (s *Service) UnauditReturn(ctx context.Context, id uuid.UUID) (*ReturnDTO, error) {
+	if s.bill == nil {
+		return nil, httpx.Internal("单据中台未就绪，无法反审核", nil)
+	}
+	if _, err := s.bill.Unaudit(ctx, billapi.ActionReq{
+		BillType: billtype.SalReturn,
+		BillID:   id,
+	}); err != nil {
+		return nil, err
+	}
+	return s.GetReturn(ctx, id)
+}
+
+// onReturnApprove 销售退货单审核生效的同事务业务效果：按原出库成本 inv.Post(in) 入库冲回并重算订单实际额。
+func (s *Service) onReturnApprove(txCtx context.Context, id uuid.UUID) error {
+	var hdr model.SalReturn
+	if err := pgdb.DB(txCtx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("line_no ASC") }).
+		First(&hdr, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return httpx.NotFound("销售退货单不存在")
+		}
+		return err
+	}
+	if err := s.assertWarehouseAllowed(txCtx, hdr.WarehouseID); err != nil {
+		return err
+	}
+	// 校验良品/不良品仓匹配提示：不良品退货优先入不良品仓
+	if s.mdm != nil && hdr.ReturnType == salapi.ReturnTypeDefect {
+		if wh, err := s.mdm.GetWarehouse(txCtx, hdr.WarehouseID); err == nil && wh != nil && wh.WhType != mdmapi.WhTypeDefect {
+			return httpx.BadRequest("不良品退货必须入不良品仓（仓库类型应为 defect）")
+		}
+	}
+
+	nextSeq := hdr.PostSeq + 1
+	postLines := make([]invapi.PostLine, 0, len(hdr.Items))
+	soIDs := make(map[uuid.UUID]struct{})
+	for _, it := range hdr.Items {
+		locID := invapi.ZeroUUID
+		if it.LocationID != nil && *it.LocationID != uuid.Nil {
+			locID = *it.LocationID
+		}
+		postLines = append(postLines, invapi.PostLine{
+			BillLineID:  it.ID,
+			Direction:   invapi.DirectionIn,
+			WarehouseID: it.WarehouseID,
+			LocationID:  locID,
+			ItemID:      it.ItemID,
+			BatchID:     invapi.ZeroUUID,
+			BatchNo:     it.BatchNo,
+			StockStatus: invapi.StockStatusNormal,
+			Qty:         it.BaseQty,
+			UnitCost:    it.CostUnitPrice,
+			Amount:      it.CostAmount,
+			SerialNos:   splitSerialNos(it.SerialNos),
+			Remark:      it.Remark,
+		})
+		if it.SOID != nil && *it.SOID != uuid.Nil {
+			soIDs[*it.SOID] = struct{}{}
+		}
+	}
+	if s.inv != nil && len(postLines) > 0 {
+		if _, err := s.inv.Post(txCtx, invapi.PostCmd{
+			BillType: billtype.SalReturn,
+			BillID:   hdr.ID,
+			BillNo:   hdr.BillNo,
+			BillDate: hdr.BillDate,
+			PostSeq:  nextSeq,
+			Lines:    postLines,
+		}); err != nil {
+			return err
+		}
+	}
+
+	if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
+		"post_seq": nextSeq,
+	}).Error; err != nil {
+		return err
+	}
+	for soID := range soIDs {
+		if err := s.recalcOrderActuals(txCtx, soID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// onReturnUnaudit 销售退货单反审核的同事务业务效果：inv.Reverse 冲销入库流水并重算订单实际额。
+func (s *Service) onReturnUnaudit(txCtx context.Context, id uuid.UUID) error {
+	var hdr model.SalReturn
+	if err := pgdb.DB(txCtx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Preload("Items").First(&hdr, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return httpx.NotFound("销售退货单不存在")
+		}
+		return err
+	}
+	if hdr.DocStatus != docstate.Approved {
+		return httpx.BadRequest("仅已审核销售退货单允许反审核")
+	}
+	if s.inv != nil && hdr.PostSeq > 0 {
+		if _, err := s.inv.Reverse(txCtx, billtype.SalReturn, hdr.ID, hdr.PostSeq); err != nil {
+			return err
+		}
+	}
+	soIDs := make(map[uuid.UUID]struct{})
+	for _, it := range hdr.Items {
+		if it.SOID != nil && *it.SOID != uuid.Nil {
+			soIDs[*it.SOID] = struct{}{}
+		}
+	}
+	for soID := range soIDs {
+		if err := s.recalcOrderActuals(txCtx, soID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+
+func (s *Service) linkReturnSources(txCtx context.Context, returnID uuid.UUID, status string, items []model.SalReturnItem) error {
+	if s.bill == nil {
+		return nil
+	}
+	links := make([]billapi.LinkInput, 0)
+	for _, it := range items {
+		if it.OutboundID != nil && it.OutboundItemID != nil {
+			links = append(links, billapi.LinkInput{
+				SrcType:   billtype.SalOutbound,
+				SrcID:     *it.OutboundID,
+				SrcLineID: *it.OutboundItemID,
+				TgtLineID: it.ID,
+				Qty:       it.Qty,
+				RuleCode:  "sot_to_srt",
+			})
+		}
+	}
+	if len(links) == 0 {
+		return nil
+	}
+	return s.bill.Link(txCtx, billtype.SalReturn, returnID, status, links)
+}
+
+func (s *Service) buildReturnItems(ctx context.Context, hdrID, defaultWh uuid.UUID, taxIncluded bool, rate decimal.Decimal, reqs []ReturnItemReq) ([]model.SalReturnItem, oppTotals, decimal.Decimal, error) {
+	items := make([]model.SalReturnItem, 0, len(reqs))
+	lineResults := make([]pricing.LineResult, 0, len(reqs))
+	totalQty := decimal.Zero
+	totalCost := decimal.Zero
+
+	for i, it := range reqs {
+		baseQty, err := s.convertBaseQty(ctx, it.ItemID, it.UnitID, it.Qty)
+		if err != nil {
+			return nil, oppTotals{}, decimal.Zero, err
+		}
+		whID := it.WarehouseID
+		if whID == uuid.Nil {
+			whID = defaultWh
+		}
+		lr := calcPricingLine(it.Qty, it.Price, it.PriceWithTax, it.TaxRate, decimal.Zero, taxIncluded, rate)
+		lineResults = append(lineResults, lr)
+		totalQty = totalQty.Add(it.Qty)
+
+		// 优先取原出库行单位成本，其次手工传入，最后查库存均价
+		unitCost := it.CostUnitPrice
+		if !unitCost.IsPositive() && it.OutboundItemID != nil && *it.OutboundItemID != uuid.Nil {
+			var obLine model.SalOutboundItem
+			if err := pgdb.DB(ctx).Select("cost_unit_price").First(&obLine, "id = ?", *it.OutboundItemID).Error; err == nil {
+				unitCost = obLine.CostUnitPrice
+			}
+		}
+		if !unitCost.IsPositive() && s.inv != nil {
+			if c, err := s.inv.GetAvgCost(ctx, whID, it.ItemID); err == nil {
+				unitCost = c
+			}
+		}
+		unitCost = money.RoundPrice(unitCost)
+		costAmt := money.RoundAmount(baseQty.Mul(unitCost))
+		totalCost = totalCost.Add(costAmt)
+
+		items = append(items, model.SalReturnItem{
+			ReturnID:          hdrID,
+			LineNo:            i + 1,
+			OutboundID:        it.OutboundID,
+			OutboundItemID:    it.OutboundItemID,
+			SOID:              it.SOID,
+			SOItemID:          it.SOItemID,
+			ItemID:            it.ItemID,
+			UnitID:            it.UnitID,
+			Qty:               it.Qty,
+			BaseQty:           baseQty,
+			WarehouseID:       whID,
+			LocationID:        it.LocationID,
+			BatchNo:           strings.TrimSpace(it.BatchNo),
+			SerialNos:         strings.TrimSpace(it.SerialNos),
+			Price:             lr.Price,
+			TaxRate:           it.TaxRate,
+			PriceWithTax:      lr.PriceWithTax,
+			Amount:            lr.Amount,
+			TaxAmount:         lr.TaxAmount,
+			AmountWithTax:     lr.AmountWithTax,
+			BaseAmount:        lr.AmountLocal,
+			BaseAmountWithTax: lr.AmountWithTaxLocal,
+			CostUnitPrice:     unitCost,
+			CostAmount:        costAmt,
+			Remark:            strings.TrimSpace(it.Remark),
+		})
+	}
+	return items, oppTotals{TotalQty: totalQty, DocResult: sumPricingLines(lineResults)}, totalCost, nil
+}
+
+func validateReturnReq(req SaveReturnReq) error {
+	if req.CustomerID == uuid.Nil {
+		return httpx.BadRequest("客户不能为空")
+	}
+	if req.WarehouseID == uuid.Nil {
+		return httpx.BadRequest("退货入库仓库不能为空")
+	}
+	if len(req.Items) == 0 {
+		return httpx.BadRequest("销售退货单至少需要一条明细")
+	}
+	for i, it := range req.Items {
+		if it.ItemID == uuid.Nil || !it.Qty.IsPositive() {
+			return httpx.BadRequest("第 " + decimal.NewFromInt(int64(i+1)).String() + " 行物料与数量不能为空")
+		}
+	}
+	return nil
+}
+
+func (s *Service) toReturnDTO(ctx context.Context, hdr *model.SalReturn, withItems bool) ReturnDTO {
+	dto := ReturnDTO{
+		ID:                 hdr.ID,
+		BillNo:             hdr.BillNo,
+		BillDate:           hdr.BillDate,
+		CustomerID:         hdr.CustomerID,
+		WarehouseID:        hdr.WarehouseID,
+		ReturnType:         hdr.ReturnType,
+		OutboundID:         hdr.OutboundID,
+		OrderID:            hdr.OrderID,
+		CurrencyCode:       hdr.CurrencyCode,
+		ExchangeRate:       hdr.ExchangeRate,
+		TaxIncluded:        hdr.TaxIncluded,
+		ReturnReason:       hdr.ReturnReason,
+		IsQualityIssue:     hdr.IsQualityIssue,
+		SourceChannel:      hdr.SourceChannel,
+		DocStatus:          hdr.DocStatus,
+		PostSeq:            hdr.PostSeq,
+		TotalQty:           hdr.TotalQty,
+		TotalAmount:        decPtr(hdr.TotalAmount),
+		TotalTaxAmount:     decPtr(hdr.TotalTaxAmount),
+		TotalAmountWithTax: decPtr(hdr.TotalAmountWithTax),
+		BaseAmount:         decPtr(hdr.BaseAmount),
+		BaseAmountWithTax:  decPtr(hdr.BaseAmountWithTax),
+		TotalCostAmount:    decPtr(hdr.TotalCostAmount),
+		Remark:             hdr.Remark,
+		Version:            hdr.Version,
+		ApprovedBy:         hdr.ApprovedBy,
+		ApprovedAt:         hdr.ApprovedAt,
+		CreatedAt:          hdr.CreatedAt,
+	}
+	if s.mdm != nil {
+		if c, err := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeCustomer, hdr.CustomerID); err == nil && c != nil {
+			dto.CustomerCode = c.Code
+			dto.CustomerName = c.Name
+		}
+		if w, err := s.mdm.GetWarehouse(ctx, hdr.WarehouseID); err == nil && w != nil {
+			dto.WarehouseName = w.WhName
+		}
+	}
+	if withItems && len(hdr.Items) > 0 {
+		ids := make([]uuid.UUID, 0, len(hdr.Items))
+		for _, it := range hdr.Items {
+			ids = append(ids, it.ItemID)
+		}
+		var itemMap map[uuid.UUID]mdmapi.ItemInfo
+		if s.mdm != nil {
+			itemMap, _ = s.mdm.GetItems(ctx, ids)
+		}
+		dto.Items = make([]ReturnItemDTO, 0, len(hdr.Items))
+		for _, it := range hdr.Items {
+			line := ReturnItemDTO{
+				ID:                it.ID,
+				ReturnID:          it.ReturnID,
+				LineNo:            it.LineNo,
+				OutboundID:        it.OutboundID,
+				OutboundItemID:    it.OutboundItemID,
+				SOID:              it.SOID,
+				SOItemID:          it.SOItemID,
+				ItemID:            it.ItemID,
+				UnitID:            it.UnitID,
+				Qty:               it.Qty,
+				BaseQty:           it.BaseQty,
+				WarehouseID:       it.WarehouseID,
+				LocationID:        it.LocationID,
+				BatchNo:           it.BatchNo,
+				SerialNos:         it.SerialNos,
+				Price:             decPtr(it.Price),
+				TaxRate:           it.TaxRate,
+				PriceWithTax:      decPtr(it.PriceWithTax),
+				Amount:            decPtr(it.Amount),
+				TaxAmount:         decPtr(it.TaxAmount),
+				AmountWithTax:     decPtr(it.AmountWithTax),
+				BaseAmount:        decPtr(it.BaseAmount),
+				BaseAmountWithTax: decPtr(it.BaseAmountWithTax),
+				CostUnitPrice:     decPtr(it.CostUnitPrice),
+				CostAmount:        decPtr(it.CostAmount),
+				Remark:            it.Remark,
+			}
+			if info, ok := itemMap[it.ItemID]; ok {
+				line.ItemCode = info.ItemCode
+				line.ItemName = info.ItemName
+				line.Spec = info.Spec
+				line.UnitName = info.BaseUnitName
+			}
+			dto.Items = append(dto.Items, line)
+		}
+	}
+	return dto
+}

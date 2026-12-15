@@ -43,7 +43,11 @@ func (m *Module) Registry() api.Registry {
 }
 
 func (m *Module) Setup(k *boot.Kernel) error {
-	return k.I18n.Register(m.Name(), locales.FS)
+	if err := k.I18n.Register(m.Name(), locales.FS); err != nil {
+		return err
+	}
+	m.registerMCPTools(k)
+	return nil
 }
 
 func (m *Module) Schema() schema.Requirement {

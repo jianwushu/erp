@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus } from '@element-plus/icons-vue'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import {
   createCurrency,
   createTaxRate,
@@ -193,6 +195,54 @@ async function handleDeleteCur(row: MdmCurrency) {
   await loadCurrencies()
 }
 
+const taxColumnDefs: ColumnDef[] = [
+  { key: 'taxCode', label: '税率编码', locked: true },
+  { key: 'taxName', label: '税率名称' },
+  { key: 'rate', label: '税率 (%)' },
+  { key: 'isDefault', label: '默认' },
+  { key: 'remark', label: '备注' },
+]
+
+const curColumnDefs: ColumnDef[] = [
+  { key: 'currencyCode', label: '币种编码', locked: true },
+  { key: 'currencyName', label: '币种名称' },
+  { key: 'symbol', label: '符号' },
+  { key: 'exchangeRate', label: '默认汇率' },
+  { key: 'isBase', label: '本位币' },
+  { key: 'remark', label: '备注' },
+]
+
+const {
+  visibleKeys: taxVisibleKeys,
+  isVisible: isTaxColVisible,
+  resetColumns: resetTaxColumns,
+} = useColumnConfig('mdm.tax_rate.list', taxColumnDefs)
+
+const {
+  visibleKeys: curVisibleKeys,
+  isVisible: isCurColVisible,
+  resetColumns: resetCurColumns,
+} = useColumnConfig('mdm.currency.list', curColumnDefs)
+
+const activeColumns = computed(() => (activeTab.value === 'tax' ? taxColumnDefs : curColumnDefs))
+const activeVisibleKeys = computed({
+  get: () => (activeTab.value === 'tax' ? taxVisibleKeys.value : curVisibleKeys.value),
+  set: (vals: string[]) => {
+    if (activeTab.value === 'tax') taxVisibleKeys.value = vals
+    else curVisibleKeys.value = vals
+  },
+})
+
+function handleRefresh() {
+  if (activeTab.value === 'tax') loadTaxRates()
+  else loadCurrencies()
+}
+
+function handleResetColumns() {
+  if (activeTab.value === 'tax') resetTaxColumns()
+  else resetCurColumns()
+}
+
 onMounted(() => {
   loadTaxRates()
   loadCurrencies()
@@ -200,125 +250,167 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="p-4">
-    <el-card shadow="never">
-      <el-tabs v-model="activeTab">
-        <el-tab-pane label="税率档案" name="tax">
-          <div class="mb-3 flex items-center justify-between">
-            <span class="text-xs text-gray-500">税率按百分数存储（如 13% 录入 13）</span>
-            <div class="flex items-center gap-2">
-              <el-button size="small" @click="loadTaxRates">刷新</el-button>
-              <el-button
-                v-perm="'mdm:tax_rate:add'"
-                type="primary"
-                size="small"
-                @click="openCreateTax"
-              >
-                新增税率
-              </el-button>
-            </div>
-          </div>
-
-          <el-table v-loading="taxLoading" :data="taxList" border stripe size="small">
-            <el-table-column prop="taxCode" label="税率编码" width="150" />
-            <el-table-column prop="taxName" label="税率名称" width="200" />
-            <el-table-column prop="rate" label="税率 (%)" width="130" align="right">
-              <template #default="{ row }">
-                <span class="tabular-nums font-medium">{{ row.rate }}%</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="默认" width="90" align="center">
-              <template #default="{ row }">
-                <el-tag v-if="row.isDefault" type="success" size="small">默认</el-tag>
-                <span v-else class="text-gray-400">-</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="remark" label="备注" min-width="200" show-overflow-tooltip />
-            <el-table-column label="操作" width="140" fixed="right" align="center">
-              <template #default="{ row }">
-                <el-button
-                  v-perm="'mdm:tax_rate:edit'"
-                  link
-                  type="primary"
-                  @click="openEditTax(row)"
-                >
-                  编辑
-                </el-button>
-                <el-button
-                  v-perm="'mdm:tax_rate:remove'"
-                  link
-                  type="danger"
-                  @click="handleDeleteTax(row)"
-                >
-                  删除
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-tab-pane>
-
-        <el-tab-pane label="币种与汇率" name="currency">
-          <div class="mb-3 flex items-center justify-between">
-            <span class="text-xs text-gray-500">本位币汇率固定为 1，外币汇率为 1 外币折合本位币金额</span>
-            <div class="flex items-center gap-2">
-              <el-button size="small" @click="loadCurrencies">刷新</el-button>
-              <el-button
-                v-perm="'mdm:currency:add'"
-                type="primary"
-                size="small"
-                @click="openCreateCur"
-              >
-                新增币种
-              </el-button>
-            </div>
-          </div>
-
-          <el-table v-loading="curLoading" :data="curList" border stripe size="small">
-            <el-table-column prop="currencyCode" label="币种编码" width="120" />
-            <el-table-column prop="currencyName" label="币种名称" width="160" />
-            <el-table-column prop="symbol" label="符号" width="80" align="center" />
-            <el-table-column prop="exchangeRate" label="默认汇率" width="160" align="right">
-              <template #default="{ row }">
-                <span class="tabular-nums">{{ row.exchangeRate }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="本位币" width="90" align="center">
-              <template #default="{ row }">
-                <el-tag v-if="row.isBase" type="success" size="small">本位币</el-tag>
-                <span v-else class="text-gray-400">-</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="remark" label="备注" min-width="200" show-overflow-tooltip />
-            <el-table-column label="操作" width="140" fixed="right" align="center">
-              <template #default="{ row }">
-                <el-button
-                  v-perm="'mdm:currency:edit'"
-                  link
-                  type="primary"
-                  @click="openEditCur(row)"
-                >
-                  编辑
-                </el-button>
-                <el-button
-                  v-perm="'mdm:currency:remove'"
-                  link
-                  type="danger"
-                  @click="handleDeleteCur(row)"
-                >
-                  删除
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-tab-pane>
+  <ListPageLayout
+    v-model:visible-keys="activeVisibleKeys"
+    :loading="activeTab === 'tax' ? taxLoading : curLoading"
+    :columns="activeColumns"
+    @refresh="handleRefresh"
+    @reset-columns="handleResetColumns"
+  >
+    <template #header>
+      <el-tabs v-model="activeTab" class="mdm-finance-tabs">
+        <el-tab-pane label="税率档案" name="tax" />
+        <el-tab-pane label="币种与汇率" name="currency" />
       </el-tabs>
-    </el-card>
+    </template>
 
-    <el-dialog
-      v-model="taxDialogVisible"
-      :title="taxIsEdit ? '编辑税率' : '新增税率'"
-      width="460px"
-    >
+    <template #toolbar>
+      <template v-if="activeTab === 'tax'">
+        <el-button v-perm="'mdm:tax_rate:add'" type="primary" :icon="Plus" @click="openCreateTax">
+          新增税率
+        </el-button>
+        <span class="ml-2 text-xs text-gray-500">税率按百分数存储（如 13% 录入 13）</span>
+      </template>
+      <template v-else>
+        <el-button v-perm="'mdm:currency:add'" type="primary" :icon="Plus" @click="openCreateCur">
+          新增币种
+        </el-button>
+        <span class="ml-2 text-xs text-gray-500">本位币汇率固定为 1，外币汇率为 1 外币折合本位币金额</span>
+      </template>
+    </template>
+
+    <el-table v-if="activeTab === 'tax'" v-loading="taxLoading" :data="taxList" height="100%" border stripe>
+      <el-table-column v-if="isTaxColVisible('taxCode')" prop="taxCode" label="税率编码" width="150" />
+      <el-table-column
+        v-if="isTaxColVisible('taxName')"
+        prop="taxName"
+        label="税率名称"
+        min-width="180"
+        show-overflow-tooltip
+      />
+      <el-table-column
+        v-if="isTaxColVisible('rate')"
+        prop="rate"
+        label="税率 (%)"
+        width="130"
+        align="right"
+      >
+        <template #default="{ row }">
+          <span class="tabular-nums font-medium">{{ row.rate }}%</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isTaxColVisible('isDefault')" label="默认" width="90" align="center">
+        <template #default="{ row }">
+          <el-tag v-if="row.isDefault" type="success" size="small">默认</el-tag>
+          <span v-else class="text-gray-400">-</span>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isTaxColVisible('remark')"
+        prop="remark"
+        label="备注"
+        min-width="200"
+        show-overflow-tooltip
+      />
+      <el-table-column label="操作" width="120" fixed="right">
+        <template #default="{ row }">
+          <div class="erp-row-actions">
+            <el-button
+              v-perm="'mdm:tax_rate:edit'"
+              link
+              type="primary"
+              @click="openEditTax(row)"
+            >
+              编辑
+            </el-button>
+            <el-button
+              v-perm="'mdm:tax_rate:remove'"
+              link
+              type="danger"
+              @click="handleDeleteTax(row)"
+            >
+              删除
+            </el-button>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-table v-else v-loading="curLoading" :data="curList" height="100%" border stripe>
+      <el-table-column
+        v-if="isCurColVisible('currencyCode')"
+        prop="currencyCode"
+        label="币种编码"
+        width="120"
+      />
+      <el-table-column
+        v-if="isCurColVisible('currencyName')"
+        prop="currencyName"
+        label="币种名称"
+        min-width="160"
+        show-overflow-tooltip
+      />
+      <el-table-column
+        v-if="isCurColVisible('symbol')"
+        prop="symbol"
+        label="符号"
+        width="80"
+        align="center"
+      />
+      <el-table-column
+        v-if="isCurColVisible('exchangeRate')"
+        prop="exchangeRate"
+        label="默认汇率"
+        width="160"
+        align="right"
+      >
+        <template #default="{ row }">
+          <span class="tabular-nums">{{ row.exchangeRate }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isCurColVisible('isBase')" label="本位币" width="90" align="center">
+        <template #default="{ row }">
+          <el-tag v-if="row.isBase" type="success" size="small">本位币</el-tag>
+          <span v-else class="text-gray-400">-</span>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isCurColVisible('remark')"
+        prop="remark"
+        label="备注"
+        min-width="200"
+        show-overflow-tooltip
+      />
+      <el-table-column label="操作" width="120" fixed="right">
+        <template #default="{ row }">
+          <div class="erp-row-actions">
+            <el-button
+              v-perm="'mdm:currency:edit'"
+              link
+              type="primary"
+              @click="openEditCur(row)"
+            >
+              编辑
+            </el-button>
+            <el-button
+              v-perm="'mdm:currency:remove'"
+              link
+              type="danger"
+              @click="handleDeleteCur(row)"
+            >
+              删除
+            </el-button>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <template #extra>
+      <el-dialog
+        v-model="taxDialogVisible"
+        :title="taxIsEdit ? '编辑税率' : '新增税率'"
+        width="460px"
+      >
       <el-form label-width="90px" size="small">
         <el-form-item label="税率编码" required>
           <el-input v-model="taxForm.taxCode" :disabled="taxIsEdit" placeholder="如 VAT13" />
@@ -375,6 +467,13 @@ onMounted(() => {
         <el-button @click="curDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="curSaving" @click="saveCur">保存</el-button>
       </template>
-    </el-dialog>
-  </div>
+      </el-dialog>
+    </template>
+  </ListPageLayout>
 </template>
+
+<style scoped>
+.mdm-finance-tabs :deep(.el-tabs__header) {
+  margin-bottom: 0;
+}
+</style>

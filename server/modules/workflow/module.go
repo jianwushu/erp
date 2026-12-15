@@ -1,13 +1,10 @@
 package workflow
 
 import (
-	"context"
-
 	"base-admin/modules/workflow/internal/handler"
 	"base-admin/modules/workflow/internal/service"
 	"base-admin/modules/workflow/locales"
 	"base-admin/pkg/appkit/boot"
-	"base-admin/pkg/appkit/ext"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/schema"
 )
@@ -34,23 +31,7 @@ func (m *Module) Setup(k *boot.Kernel) error {
 		return err
 	}
 
-	// 注册 MCP Agent 只读工具，方便 AI 助手查询当前用户的待办审批
-	type listTodoIn struct {
-		httpx.PageQuery
-		Keyword string `json:"keyword,omitempty" desc:"审批标题、流程名称或发起人关键字"`
-	}
-	k.Ext.AgentTool.Add(m.Name(), ext.NewTool[listTodoIn](
-		"workflow_todo_list",
-		"分页查询当前用户的待办审批任务",
-		PermTodoList,
-		ext.RiskRead,
-		func(ctx context.Context, in listTodoIn) (any, error) {
-			return m.svc.ListMyTasks(ctx, service.TaskQuery{
-				PageQuery: in.PageQuery,
-				Keyword:   in.Keyword,
-			}, true)
-		},
-	))
+	m.registerMCPTools(k)
 	return nil
 }
 

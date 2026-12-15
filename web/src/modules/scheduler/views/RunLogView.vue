@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
 import { listJobLogs } from '../api'
 
@@ -15,15 +17,42 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   { jobKey: '', status: '' },
 )
 
+const listColumnDefs: ColumnDef[] = [
+  { key: 'jobKey', label: t('scheduler.jobKey'), locked: true },
+  { key: 'jobName', label: t('scheduler.jobName') },
+  { key: 'triggerType', label: t('scheduler.triggerType') },
+  { key: 'status', label: t('common.status') },
+  { key: 'startedAt', label: t('scheduler.startedAt') },
+  { key: 'finishedAt', label: t('scheduler.finishedAt') },
+  { key: 'duration', label: t('scheduler.duration') },
+  { key: 'errorMsg', label: t('scheduler.errorMsg') },
+]
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('scheduler.run_log.list', listColumnDefs)
+
 onMounted(load)
 </script>
 
 <template>
-  <el-card shadow="never">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-      <el-form inline @submit.prevent="search">
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :loading="loading"
+    :columns="listColumnDefs"
+    :total="total"
+    @refresh="load"
+    @page-change="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="search">
         <el-form-item :label="t('scheduler.jobKey')">
-          <el-input v-model="query.jobKey" :placeholder="t('scheduler.jobKeyPlaceholder')" clearable />
+          <el-input v-model="query.jobKey" :placeholder="t('scheduler.jobKeyPlaceholder')" clearable style="width: 200px" @keyup.enter="search" />
         </el-form-item>
         <el-form-item :label="t('common.status')">
           <el-select v-model="query.status" :placeholder="t('common.all')" clearable style="width: 130px">
@@ -31,50 +60,40 @@ onMounted(load)
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit">{{ t('common.search') }}</el-button>
-          <el-button @click="reset">{{ t('common.reset') }}</el-button>
+          <el-button type="primary" :icon="Search" native-type="submit">{{ t('common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('common.reset') }}</el-button>
         </el-form-item>
       </el-form>
-    </div>
+    </template>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="jobKey" :label="t('scheduler.jobKey')" min-width="180" show-overflow-tooltip />
-      <el-table-column prop="jobName" :label="t('scheduler.jobName')" min-width="150" show-overflow-tooltip />
-      <el-table-column :label="t('scheduler.triggerType')" width="110">
+    <el-table :data="list" v-loading="loading" height="100%" border stripe>
+      <el-table-column v-if="isColVisible('jobKey')" prop="jobKey" :label="t('scheduler.jobKey')" min-width="180" show-overflow-tooltip />
+      <el-table-column v-if="isColVisible('jobName')" prop="jobName" :label="t('scheduler.jobName')" min-width="150" show-overflow-tooltip />
+      <el-table-column v-if="isColVisible('triggerType')" :label="t('scheduler.triggerType')" width="110">
         <template #default="{ row }">
           <DictTag code="job_trigger_type" :value="row.triggerType" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('common.status')" width="100">
+      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="100">
         <template #default="{ row }">
           <DictTag code="job_run_status" :value="row.status" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('scheduler.startedAt')" width="175">
+      <el-table-column v-if="isColVisible('startedAt')" :label="t('scheduler.startedAt')" width="175">
         <template #default="{ row }">{{ formatDateTime(row.startedAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('scheduler.finishedAt')" width="175">
+      <el-table-column v-if="isColVisible('finishedAt')" :label="t('scheduler.finishedAt')" width="175">
         <template #default="{ row }">{{ row.finishedAt ? formatDateTime(row.finishedAt) : '-' }}</template>
       </el-table-column>
-      <el-table-column :label="t('scheduler.duration')" width="100">
+      <el-table-column v-if="isColVisible('duration')" :label="t('scheduler.duration')" width="100">
         <template #default="{ row }">{{ `${row.durationMs} ms` }}</template>
       </el-table-column>
-      <el-table-column prop="errorMsg" :label="t('scheduler.errorMsg')" min-width="220" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('errorMsg')" prop="errorMsg" :label="t('scheduler.errorMsg')" min-width="220" show-overflow-tooltip>
         <template #default="{ row }">
           <span v-if="row.errorMsg" class="text-red-500">{{ row.errorMsg }}</span>
           <span v-else>-</span>
         </template>
       </el-table-column>
     </el-table>
-
-    <div class="flex justify-end mt-4">
-      <el-pagination
-        v-model:current-page="page"
-        v-model:page-size="pageSize"
-        :total="total"
-        layout="total, prev, pager, next"
-        @change="load"
-      />
-    </div>
-  </el-card>
+  </ListPageLayout>
 </template>

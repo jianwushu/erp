@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ImpExpDialog } from '@/erp-kit'
+import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { ImpExpDialog, ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { exportProvider } from '@/modules/impexp/api'
 import {
   createCategory,
@@ -161,49 +162,98 @@ async function handleExport() {
   }
 }
 
+const listColumnDefs: ColumnDef[] = [
+  { key: 'catCode', label: '分类编码', locked: true },
+  { key: 'catName', label: '分类名称' },
+  { key: 'sort', label: '排序' },
+  { key: 'remark', label: '备注' },
+]
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isListColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('mdm.category.list', listColumnDefs)
+
+function resetSearch() {
+  keyword.value = ''
+}
+
 onMounted(load)
 </script>
 
 <template>
-  <div class="p-4">
-    <el-card shadow="never">
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    :loading="loading"
+    :columns="listColumnDefs"
+    @refresh="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="load">
+        <el-form-item label="关键词">
           <el-input
             v-model="keyword"
-            placeholder="搜索分类编码 / 名称"
+            placeholder="分类编码 / 名称"
             clearable
-            style="width: 240px"
+            style="width: 220px"
+            @keyup.enter="load"
           />
-          <el-button @click="load">刷新</el-button>
-        </div>
-        <div class="flex items-center gap-2">
-          <el-button v-perm="'mdm:category:add'" type="primary" @click="openCreate(null)">
-            新增分类
-          </el-button>
-          <el-button v-perm="'mdm:category:import'" @click="importVisible = true">导入</el-button>
-          <el-button v-perm="'mdm:category:export'" :loading="exporting" @click="handleExport">
-            导出
-          </el-button>
-        </div>
-      </div>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" @click="load">查询</el-button>
+          <el-button :icon="Refresh" @click="resetSearch">重置</el-button>
+        </el-form-item>
+      </el-form>
+    </template>
 
-      <el-table
-        v-loading="loading"
-        :data="treeData"
-        row-key="id"
-        default-expand-all
-        border
-        stripe
-        size="small"
-        :tree-props="{ children: 'children' }"
+    <template #toolbar>
+      <el-button v-perm="'mdm:category:add'" type="primary" :icon="Plus" @click="openCreate(null)">
+        新增分类
+      </el-button>
+      <el-button v-perm="'mdm:category:import'" :icon="Upload" @click="importVisible = true">
+        导入
+      </el-button>
+      <el-button
+        v-perm="'mdm:category:export'"
+        :icon="Download"
+        :loading="exporting"
+        @click="handleExport"
       >
-        <el-table-column prop="catCode" label="分类编码" width="200" />
-        <el-table-column prop="catName" label="分类名称" min-width="220" />
-        <el-table-column prop="sort" label="排序" width="90" align="center" />
-        <el-table-column prop="remark" label="备注" min-width="200" show-overflow-tooltip />
-        <el-table-column label="操作" width="200" fixed="right" align="center">
-          <template #default="{ row }">
+        导出
+      </el-button>
+    </template>
+
+    <el-table
+      v-loading="loading"
+      :data="treeData"
+      height="100%"
+      row-key="id"
+      default-expand-all
+      border
+      stripe
+      :tree-props="{ children: 'children' }"
+    >
+      <el-table-column v-if="isListColVisible('catCode')" prop="catCode" label="分类编码" width="200" />
+      <el-table-column
+        v-if="isListColVisible('catName')"
+        prop="catName"
+        label="分类名称"
+        min-width="220"
+        show-overflow-tooltip
+      />
+      <el-table-column v-if="isListColVisible('sort')" prop="sort" label="排序" width="90" align="center" />
+      <el-table-column
+        v-if="isListColVisible('remark')"
+        prop="remark"
+        label="备注"
+        min-width="200"
+        show-overflow-tooltip
+      />
+      <el-table-column label="操作" width="180" fixed="right">
+        <template #default="{ row }">
+          <div class="erp-row-actions">
             <el-button v-perm="'mdm:category:add'" link type="primary" @click="openCreate(row.id)">
               新增下级
             </el-button>
@@ -213,12 +263,13 @@ onMounted(load)
             <el-button v-perm="'mdm:category:remove'" link type="danger" @click="handleDelete(row)">
               删除
             </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
 
-    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑物料分类' : '新增物料分类'" width="500px">
+    <template #extra>
+      <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑物料分类' : '新增物料分类'" width="500px">
       <el-form label-width="90px" size="small">
         <el-form-item label="上级分类">
           <el-tree-select
@@ -250,11 +301,12 @@ onMounted(load)
       </template>
     </el-dialog>
 
-    <ImpExpDialog
-      v-model="importVisible"
-      provider-key="mdm.category"
-      title="导入物料分类"
-      @imported="load"
-    />
-  </div>
+      <ImpExpDialog
+        v-model="importVisible"
+        provider-key="mdm.category"
+        title="导入物料分类"
+        @imported="load"
+      />
+    </template>
+  </ListPageLayout>
 </template>

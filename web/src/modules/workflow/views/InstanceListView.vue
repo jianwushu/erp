@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { Search, Refresh } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
+import { ListPageLayout, useActionColWidth, useColumnConfig } from '@/erp-kit'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
@@ -17,6 +19,18 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   status: '',
 })
 
+const { columns, visibleKeys, isVisible, resetColumns } = useColumnConfig('workflow.instance.list', [
+  { key: 'title', label: t('workflow.common.title'), locked: true },
+  { key: 'definitionName', label: t('workflow.common.definition') },
+  { key: 'initiatorName', label: t('workflow.common.initiator') },
+  { key: 'currentNodeName', label: t('workflow.common.currentNode') },
+  { key: 'status', label: t('workflow.common.status') },
+  { key: 'createdAt', label: t('workflow.common.createdAt') },
+  { key: 'finishedAt', label: t('workflow.common.finishedAt') },
+])
+
+const actionColWidth = useActionColWidth(list, () => [t('workflow.common.detail')])
+
 const drawerVisible = ref(false)
 const activeInstanceId = ref('')
 
@@ -29,9 +43,19 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card shadow="never">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-      <el-form inline @submit.prevent="search">
+  <ListPageLayout
+    :loading="loading"
+    :columns="columns"
+    v-model:visible-keys="visibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :total="total"
+    @reset-columns="resetColumns"
+    @refresh="load"
+    @page-change="load"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="search">
         <el-form-item :label="t('workflow.common.keyword')">
           <el-input v-model="query.keyword" :placeholder="t('workflow.common.keywordPlaceholder')" clearable />
         </el-form-item>
@@ -44,49 +68,59 @@ onMounted(load)
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit">{{ t('common.search') }}</el-button>
-          <el-button @click="reset">{{ t('common.reset') }}</el-button>
+          <el-button type="primary" :icon="Search" native-type="submit">{{ t('common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('common.reset') }}</el-button>
         </el-form-item>
       </el-form>
-    </div>
+    </template>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column :label="t('workflow.common.title')" min-width="220">
+    <el-table :data="list" v-loading="loading" border stripe height="100%">
+      <el-table-column :label="t('workflow.common.title')" min-width="220" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="primary" underline="never" @click="openDetail(row)">{{ row.title }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column prop="definitionName" :label="t('workflow.common.definition')" width="150" />
-      <el-table-column prop="initiatorName" :label="t('workflow.common.initiator')" width="110" />
-      <el-table-column :label="t('workflow.common.currentNode')" width="140">
+      <el-table-column
+        v-if="isVisible('definitionName')"
+        prop="definitionName"
+        :label="t('workflow.common.definition')"
+        min-width="150"
+        show-overflow-tooltip
+      />
+      <el-table-column
+        v-if="isVisible('initiatorName')"
+        prop="initiatorName"
+        :label="t('workflow.common.initiator')"
+        width="110"
+      />
+      <el-table-column
+        v-if="isVisible('currentNodeName')"
+        :label="t('workflow.common.currentNode')"
+        min-width="140"
+        show-overflow-tooltip
+      >
         <template #default="{ row }">{{ row.currentNodeName || '-' }}</template>
       </el-table-column>
-      <el-table-column :label="t('workflow.common.status')" width="100">
+      <el-table-column v-if="isVisible('status')" :label="t('workflow.common.status')" width="105" align="center">
         <template #default="{ row }"><DictTag code="wf_instance_status" :value="row.status" /></template>
       </el-table-column>
-      <el-table-column :label="t('workflow.common.createdAt')" width="180">
+      <el-table-column v-if="isVisible('createdAt')" :label="t('workflow.common.createdAt')" width="175">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('workflow.common.finishedAt')" width="180">
+      <el-table-column v-if="isVisible('finishedAt')" :label="t('workflow.common.finishedAt')" width="175">
         <template #default="{ row }">{{ row.finishedAt ? formatDateTime(row.finishedAt) : '-' }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.actions')" width="100" fixed="right">
+      <el-table-column :label="t('common.actions')" :width="actionColWidth" fixed="right" align="center">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openDetail(row)">{{ t('workflow.common.detail') }}</el-button>
+          <div class="erp-row-actions">
+            <el-button link type="primary" @click="openDetail(row)">{{ t('workflow.common.detail') }}</el-button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
 
-    <div class="flex justify-end mt-4">
-      <el-pagination
-        v-model:current-page="page"
-        v-model:page-size="pageSize"
-        :total="total"
-        layout="total, prev, pager, next"
-        @current-change="load"
-      />
-    </div>
-  </el-card>
-
-  <InstanceDetailDrawer v-model="drawerVisible" :instance-id="activeInstanceId" />
+    <template #extra>
+      <InstanceDetailDrawer v-model="drawerVisible" :instance-id="activeInstanceId" />
+    </template>
+  </ListPageLayout>
 </template>

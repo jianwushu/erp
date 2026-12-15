@@ -1,8 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
-import { ImageGallery, ImpExpDialog, toRfc3339Date, useFieldPerm } from '@/erp-kit'
+import {
+  ImageGallery,
+  ImpExpDialog,
+  ListPageLayout,
+  toRfc3339Date,
+  useActionColWidth,
+  useColumnConfig,
+  useFieldPerm,
+  type ActionLabelInput,
+  type ColumnDef,
+} from '@/erp-kit'
 import type { GalleryItem } from '@/erp-kit/ImageGallery.vue'
 import { fetchFileObjectUrl } from '@/modules/file/api'
 import { exportProvider } from '@/modules/impexp/api'
@@ -576,32 +588,86 @@ const explodeTotalAmount = computed(() =>
   explodeLines.value.reduce((sum, ln) => sum + (Number(ln.refAmount) || 0), 0),
 )
 
+const allListColumnDefs: ColumnDef[] = [
+  { key: 'cover', label: '封面图' },
+  { key: 'bomCode', label: 'BOM 编码', locked: true },
+  { key: 'bomName', label: 'BOM 名称 / 版本' },
+  { key: 'parentItem', label: '所属成品 / 母件' },
+  { key: 'bomType', label: '类型' },
+  { key: 'docStatus', label: '状态' },
+  { key: 'counts', label: '子件 / 图纸' },
+  { key: 'estCost', label: '预计材料成本' },
+]
+
+const listColumns = computed(() =>
+  allListColumnDefs.filter((c) => c.key !== 'estCost' || canViewInvCost.value),
+)
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isListColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('mdm.bom.list', allListColumnDefs)
+
+function handleRowMoreCommand(row: MdmBom, cmd: string) {
+  if (cmd === 'submit') handleSubmit(row)
+  else if (cmd === 'audit') handleAudit(row)
+  else if (cmd === 'void') handleVoid(row)
+  else if (cmd === 'delete') handleDelete(row)
+}
+
+const actionColWidth = useActionColWidth(list, (row) => {
+  const labels: ActionLabelInput[] = ['展开']
+  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('mdm:bom:edit')) {
+    labels.push('编辑')
+  }
+  if (row.docStatus === 'pending' && hasPerm('mdm:bom:audit')) {
+    labels.push('审核')
+  }
+  if (row.docStatus === 'approved' && hasPerm('mdm:bom:unaudit')) {
+    labels.push('反审核')
+  }
+  if (row.docStatus === 'approved' && !row.isDefault && hasPerm('mdm:bom:edit')) {
+    labels.push('设为默认')
+  }
+  if (row.docStatus === 'draft' || row.docStatus === 'rejected') {
+    labels.push({ label: '更多', hasDropdown: true })
+  }
+  return labels
+})
+
 onMounted(async () => {
   await Promise.all([loadOptions(), load()])
 })
 </script>
 
 <template>
-  <div class="space-y-4 p-4">
-    <!-- 顶部视图切换与操作栏 -->
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white p-4 shadow-xs">
-      <div class="flex flex-wrap items-center gap-3">
-        <el-radio-group v-model="viewMode" size="default" @change="selectedCompareIds = []">
-          <el-radio-button value="list">BOM 列表视图</el-radio-button>
-          <el-radio-button value="cards">多 BOM 卡片并排</el-radio-button>
-        </el-radio-group>
-
-        <template v-if="viewMode === 'list'">
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :loading="viewMode === 'list' ? loading : cardLoading"
+    :columns="viewMode === 'list' ? listColumns : []"
+    :total="viewMode === 'list' ? total : undefined"
+    @refresh="refreshCurrentView"
+    @page-change="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form v-if="viewMode === 'list'" :inline="true" :model="query" @submit.prevent="search">
+        <el-form-item label="关键词">
           <el-input
             v-model="query.keyword"
             placeholder="编码 / 名称 / 版本 / 成品"
             clearable
-            style="width: 220px"
+            style="width: 210px"
             @keyup.enter="search"
           />
+        </el-form-item>
+        <el-form-item label="成品">
           <el-select
             v-model="query.parentItemId"
-            placeholder="按成品筛选"
+            placeholder="全部"
             filterable
             clearable
             style="width: 200px"
@@ -614,23 +680,31 @@ onMounted(async () => {
               :value="it.id"
             />
           </el-select>
-          <el-select v-model="query.bomType" placeholder="BOM 类型" clearable style="width: 130px" @change="search">
+        </el-form-item>
+        <el-form-item label="BOM 类型">
+          <el-select v-model="query.bomType" placeholder="全部" clearable style="width: 125px" @change="search">
             <el-option v-for="o in BOM_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
-          <el-select v-model="query.docStatus" placeholder="单据状态" clearable style="width: 120px" @change="search">
+        </el-form-item>
+        <el-form-item label="单据状态">
+          <el-select v-model="query.docStatus" placeholder="全部" clearable style="width: 115px" @change="search">
             <el-option v-for="o in BOM_DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
-          <el-button type="primary" @click="search">查询</el-button>
-          <el-button @click="reset">重置</el-button>
-        </template>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
+          <el-button :icon="Refresh" @click="reset">重置</el-button>
+        </el-form-item>
+      </el-form>
 
-        <template v-else>
+      <el-form v-else :inline="true" @submit.prevent="loadCardBoms">
+        <el-form-item label="成品 / 半成品">
           <el-select
             v-model="cardParentItemId"
             placeholder="请选择成品 / 半成品查看其全部 BOM"
             filterable
             clearable
-            style="width: 300px"
+            style="width: 320px"
             @change="loadCardBoms"
           >
             <el-option
@@ -640,191 +714,217 @@ onMounted(async () => {
               :value="it.id"
             />
           </el-select>
-          <el-button :disabled="!cardParentItemId" @click="loadCardBoms">刷新</el-button>
-        </template>
-      </div>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" :disabled="!cardParentItemId" @click="loadCardBoms">
+            查询
+          </el-button>
+          <el-button :icon="Refresh" @click="cardParentItemId = ''; cardBoms = []; selectedCompareIds = []">
+            重置
+          </el-button>
+        </el-form-item>
+      </el-form>
+    </template>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <el-button
-          type="warning"
-          plain
-          :disabled="selectedCompareIds.length < 2"
-          @click="openCompare"
-        >
-          并排矩阵对比 ({{ selectedCompareIds.length }})
-        </el-button>
-        <el-button @click="openWhereUsed()">BOM 反查</el-button>
-        <el-button v-perm="'mdm:bom:import'" @click="importVisible = true">导入</el-button>
-        <el-button v-perm="'mdm:bom:export'" :loading="exporting" @click="handleExport">导出</el-button>
-        <el-button v-perm="'mdm:bom:add'" type="primary" @click="openCreate">新增 BOM</el-button>
-      </div>
-    </div>
+    <template #header>
+      <el-radio-group v-model="viewMode" @change="selectedCompareIds = []">
+        <el-radio-button value="list">BOM 列表视图</el-radio-button>
+        <el-radio-button value="cards">多 BOM 卡片并排</el-radio-button>
+      </el-radio-group>
+    </template>
+
+    <template #toolbar>
+      <el-button v-perm="'mdm:bom:add'" type="primary" :icon="Plus" @click="openCreate">
+        新增 BOM
+      </el-button>
+      <el-button v-perm="'mdm:bom:import'" :icon="Upload" @click="importVisible = true">
+        导入
+      </el-button>
+      <el-button v-perm="'mdm:bom:export'" :icon="Download" :loading="exporting" @click="handleExport">
+        导出
+      </el-button>
+      <el-button @click="openWhereUsed()">BOM 反查</el-button>
+      <el-button
+        type="warning"
+        plain
+        :disabled="selectedCompareIds.length < 2"
+        @click="openCompare"
+      >
+        并排矩阵对比 ({{ selectedCompareIds.length }})
+      </el-button>
+    </template>
 
     <!-- 模式一：列表视图 -->
-    <div v-if="viewMode === 'list'" class="rounded-lg bg-white p-4 shadow-xs">
-      <el-table
-        v-loading="loading"
-        :data="list"
-        border
-        stripe
-        @selection-change="handleTableSelectionChange"
+    <el-table
+      v-if="viewMode === 'list'"
+      v-loading="loading"
+      :data="list"
+      height="100%"
+      border
+      stripe
+      @selection-change="handleTableSelectionChange"
+    >
+      <el-table-column type="selection" width="44" fixed="left" />
+      <el-table-column v-if="isListColVisible('cover')" label="封面图" width="76" align="center">
+        <template #default="{ row }">
+          <div
+            class="mx-auto flex h-11 w-11 cursor-pointer items-center justify-center overflow-hidden rounded border border-gray-100 bg-gray-50"
+            @click="row.coverFileId && openLightbox(row.coverFileId, `${row.bomName} (${row.version})`)"
+          >
+            <img
+              v-if="row.coverFileId && thumbUrls[row.coverFileId]"
+              :src="thumbUrls[row.coverFileId]"
+              :alt="row.bomName"
+              class="h-full w-full object-cover"
+            />
+            <span v-else class="text-[10px] text-gray-400">无图</span>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isListColVisible('bomCode')"
+        prop="bomCode"
+        label="BOM 编码"
+        width="150"
+        fixed="left"
+      />
+      <el-table-column
+        v-if="isListColVisible('bomName')"
+        label="BOM 名称 / 版本"
+        min-width="190"
+        show-overflow-tooltip
       >
-        <el-table-column type="selection" width="44" />
-        <el-table-column label="封面图" width="76" align="center">
-          <template #default="{ row }">
-            <div
-              class="mx-auto flex h-11 w-11 cursor-pointer items-center justify-center overflow-hidden rounded border border-gray-100 bg-gray-50"
-              @click="row.coverFileId && openLightbox(row.coverFileId, `${row.bomName} (${row.version})`)"
+        <template #default="{ row }">
+          <div class="flex items-center gap-1.5">
+            <span class="truncate font-medium text-gray-800">{{ row.bomName }}</span>
+            <el-tag size="small" effect="plain">{{ row.version }}</el-tag>
+            <el-tag v-if="row.isDefault" size="small" type="success" effect="dark">默认</el-tag>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isListColVisible('parentItem')"
+        label="所属成品 / 母件"
+        min-width="210"
+        show-overflow-tooltip
+      >
+        <template #default="{ row }">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="truncate font-medium">{{ row.parentItemName || '-' }}</div>
+              <div class="truncate text-xs text-gray-400">{{ row.parentItemCode }}</div>
+            </div>
+            <el-button link type="primary" @click="switchToCardsForParent(row.parentItemId)">
+              同品对比
+            </el-button>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('bomType')" label="类型" width="115" align="center">
+        <template #default="{ row }">
+          <el-tag size="small" :type="bomTypeTag(row.bomType)">{{ labelOf(BOM_TYPE_OPTIONS, row.bomType) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="90" align="center">
+        <template #default="{ row }">
+          <el-tag size="small" :type="docStatusTag(row.docStatus)">
+            {{ labelOf(BOM_DOC_STATUS_OPTIONS, row.docStatus) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('counts')" label="子件 / 图纸" width="110" align="center">
+        <template #default="{ row }">{{ row.itemCount }} 项 / {{ row.imageCount }} 图</template>
+      </el-table-column>
+      <el-table-column
+        v-if="canViewInvCost && isListColVisible('estCost')"
+        label="预计材料成本(未税/含税)"
+        width="185"
+        align="right"
+      >
+        <template #default="{ row }">
+          <div class="text-xs">
+            <div class="text-blue-600">未税 ¥{{ fmtMoney(row.estCostExclTax) }}</div>
+            <div class="text-orange-600">含税 ¥{{ fmtMoney(row.estCostInclTax) }}</div>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+        <template #default="{ row }">
+          <div class="erp-row-actions">
+            <el-button link type="primary" @click="openExplode(row)">展开</el-button>
+            <el-button
+              v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
+              v-perm="'mdm:bom:edit'"
+              link
+              type="primary"
+              @click="openEdit(row)"
             >
-              <img
-                v-if="row.coverFileId && thumbUrls[row.coverFileId]"
-                :src="thumbUrls[row.coverFileId]"
-                :alt="row.bomName"
-                class="h-full w-full object-cover"
-              />
-              <span v-else class="text-[10px] text-gray-400">无图</span>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column prop="bomCode" label="BOM 编码" width="150" />
-        <el-table-column label="BOM 名称 / 版本" min-width="190">
-          <template #default="{ row }">
-            <div class="flex items-center gap-1.5">
-              <span class="font-medium text-gray-800">{{ row.bomName }}</span>
-              <el-tag size="small" effect="plain">{{ row.version }}</el-tag>
-              <el-tag v-if="row.isDefault" size="small" type="success" effect="dark">默认</el-tag>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="所属成品 / 母件" min-width="200">
-          <template #default="{ row }">
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="truncate font-medium">{{ row.parentItemName || '-' }}</div>
-                <div class="truncate text-xs text-gray-400">{{ row.parentItemCode }}</div>
-              </div>
-              <el-button link type="primary" size="small" @click="switchToCardsForParent(row.parentItemId)">
-                同品对比
+              编辑
+            </el-button>
+            <el-button
+              v-if="row.docStatus === 'pending'"
+              v-perm="'mdm:bom:audit'"
+              link
+              type="success"
+              @click="handleAudit(row)"
+            >
+              审核
+            </el-button>
+            <el-button
+              v-if="row.docStatus === 'approved'"
+              v-perm="'mdm:bom:unaudit'"
+              link
+              type="warning"
+              @click="handleUnaudit(row)"
+            >
+              反审核
+            </el-button>
+            <el-button
+              v-if="row.docStatus === 'approved' && !row.isDefault"
+              v-perm="'mdm:bom:edit'"
+              link
+              type="success"
+              @click="handleSetDefault(row)"
+            >
+              设为默认
+            </el-button>
+            <el-dropdown
+              v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
+              trigger="click"
+              @command="(cmd: string) => handleRowMoreCommand(row, cmd)"
+            >
+              <el-button link type="primary">
+                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="类型" width="115" align="center">
-          <template #default="{ row }">
-            <el-tag size="small" :type="bomTypeTag(row.bomType)">{{ labelOf(BOM_TYPE_OPTIONS, row.bomType) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="90" align="center">
-          <template #default="{ row }">
-            <el-tag size="small" :type="docStatusTag(row.docStatus)">
-              {{ labelOf(BOM_DOC_STATUS_OPTIONS, row.docStatus) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="子件 / 图纸" width="105" align="center">
-          <template #default="{ row }">{{ row.itemCount }} 项 / {{ row.imageCount }} 图</template>
-        </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="预计材料成本(未税/含税)" width="185" align="right">
-          <template #default="{ row }">
-            <div class="text-xs">
-              <div class="text-blue-600">未税 ¥{{ fmtMoney(row.estCostExclTax) }}</div>
-              <div class="text-orange-600">含税 ¥{{ fmtMoney(row.estCostInclTax) }}</div>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="290" fixed="right">
-          <template #default="{ row }">
-            <div class="flex flex-wrap items-center gap-1">
-              <el-button link type="primary" size="small" @click="openExplode(row)">展开</el-button>
-              <el-button
-                v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
-                v-perm="'mdm:bom:edit'"
-                link
-                type="primary"
-                size="small"
-                @click="openEdit(row)"
-              >
-                编辑
-              </el-button>
-              <el-button
-                v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
-                v-perm="'mdm:bom:edit'"
-                link
-                type="info"
-                size="small"
-                @click="handleSubmit(row)"
-              >
-                提交
-              </el-button>
-              <el-button
-                v-if="row.docStatus === 'draft' || row.docStatus === 'pending'"
-                v-perm="'mdm:bom:audit'"
-                link
-                type="success"
-                size="small"
-                @click="handleAudit(row)"
-              >
-                审核
-              </el-button>
-              <el-button
-                v-if="row.docStatus === 'approved'"
-                v-perm="'mdm:bom:unaudit'"
-                link
-                type="warning"
-                size="small"
-                @click="handleUnaudit(row)"
-              >
-                反审核
-              </el-button>
-              <el-button
-                v-if="row.docStatus === 'approved' && !row.isDefault"
-                v-perm="'mdm:bom:edit'"
-                link
-                type="success"
-                size="small"
-                @click="handleSetDefault(row)"
-              >
-                设为默认
-              </el-button>
-              <el-button
-                v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
-                v-perm="'mdm:bom:edit'"
-                link
-                type="info"
-                size="small"
-                @click="handleVoid(row)"
-              >
-                作废
-              </el-button>
-              <el-button
-                v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
-                v-perm="'mdm:bom:remove'"
-                link
-                type="danger"
-                size="small"
-                @click="handleDelete(row)"
-              >
-                删除
-              </el-button>
-            </div>
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <div class="mt-4 flex justify-end">
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="pageSize"
-          :total="total"
-          :page-sizes="[10, 20, 50, 100]"
-          layout="total, sizes, prev, pager, next"
-          @change="load"
-        />
-      </div>
-    </div>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-perm="'mdm:bom:edit'" command="submit">提交</el-dropdown-item>
+                  <el-dropdown-item
+                    v-if="row.docStatus === 'draft'"
+                    v-perm="'mdm:bom:audit'"
+                    command="audit"
+                  >
+                    审核
+                  </el-dropdown-item>
+                  <el-dropdown-item v-perm="'mdm:bom:edit'" command="void">作废</el-dropdown-item>
+                  <el-dropdown-item
+                    v-perm="'mdm:bom:remove'"
+                    command="delete"
+                    divided
+                    style="color: var(--el-color-danger)"
+                  >
+                    删除
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
 
     <!-- 模式二：按成品聚合的多 BOM 卡片并排模式 -->
-    <div v-else v-loading="cardLoading" class="rounded-lg bg-white p-4 shadow-xs">
+    <div v-else v-loading="cardLoading" class="h-full overflow-y-auto pr-1">
       <el-empty
         v-if="!cardParentItemId"
         description="请在上方选择一个成品 / 半成品，平铺展示其所有 BOM 版本并进行并排对比"
@@ -927,13 +1027,14 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 新建 / 编辑 BOM 抽屉 -->
-    <el-drawer
-      v-model="drawerVisible"
-      :title="isEdit ? '编辑 BOM 物料清单' : '新增 BOM 物料清单'"
-      size="78%"
-      destroy-on-close
-    >
+    <template #extra>
+      <!-- 新建 / 编辑 BOM 抽屉 -->
+      <el-drawer
+        v-model="drawerVisible"
+        :title="isEdit ? '编辑 BOM 物料清单' : '新增 BOM 物料清单'"
+        size="78%"
+        destroy-on-close
+      >
       <el-tabs v-model="drawerTab">
         <el-tab-pane label="基本属性" name="basic">
           <el-form label-width="110px" class="max-w-3xl">
@@ -1223,11 +1324,12 @@ onMounted(async () => {
     <!-- 导入弹窗 -->
     <ImpExpDialog v-model="importVisible" provider-key="mdm.bom" title="导入 BOM 物料清单" @imported="refreshCurrentView" />
 
-    <!-- 封面图高清灯箱 -->
-    <el-dialog v-model="lightboxVisible" :title="lightboxTitle" width="800px" top="5vh">
-      <div class="flex max-h-[75vh] items-center justify-center overflow-auto">
-        <img v-if="lightboxUrl" :src="lightboxUrl" :alt="lightboxTitle" class="max-h-[72vh] max-w-full object-contain" />
-      </div>
-    </el-dialog>
-  </div>
+      <!-- 封面图高清灯箱 -->
+      <el-dialog v-model="lightboxVisible" :title="lightboxTitle" width="800px" top="5vh">
+        <div class="flex max-h-[75vh] items-center justify-center overflow-auto">
+          <img v-if="lightboxUrl" :src="lightboxUrl" :alt="lightboxTitle" class="max-h-[72vh] max-w-full object-contain" />
+        </div>
+      </el-dialog>
+    </template>
+  </ListPageLayout>
 </template>

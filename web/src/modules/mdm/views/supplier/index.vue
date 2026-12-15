@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
-import { ImpExpDialog, useFieldPerm } from '@/erp-kit'
+import {
+  ImpExpDialog,
+  ListPageLayout,
+  useColumnConfig,
+  useFieldPerm,
+  type ColumnDef,
+} from '@/erp-kit'
 import { exportProvider } from '@/modules/impexp/api'
 import {
   createSupplier,
@@ -230,6 +237,28 @@ async function handleExport() {
   }
 }
 
+const allListColumnDefs: ColumnDef[] = [
+  { key: 'supplierCode', label: '编码', locked: true },
+  { key: 'supplierName', label: '供应商名称' },
+  { key: 'shortName', label: '简称' },
+  { key: 'category', label: '分类' },
+  { key: 'grade', label: '等级' },
+  { key: 'creditScore', label: '信誉分' },
+  { key: 'currencyCode', label: '币种' },
+  { key: 'taxNo', label: '税号' },
+  { key: 'status', label: '状态' },
+]
+
+const listColumns = computed(() =>
+  allListColumnDefs.filter((c) => c.key !== 'taxNo' || canViewPartnerContact.value),
+)
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isListColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('mdm.supplier.list', allListColumnDefs)
+
 onMounted(() => {
   loadOptions()
   load()
@@ -237,25 +266,30 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="p-4">
-    <el-card shadow="never">
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2">
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :loading="loading"
+    :columns="listColumns"
+    :total="total"
+    @refresh="load"
+    @page-change="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" :model="query" @submit.prevent="search">
+        <el-form-item label="关键词">
           <el-input
             v-model="query.keyword"
             placeholder="编码 / 名称 / 简称"
             clearable
-            size="small"
             style="width: 220px"
             @keyup.enter="search"
           />
-          <el-select
-            v-model="query.status"
-            placeholder="状态"
-            clearable
-            size="small"
-            style="width: 110px"
-          >
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="query.status" placeholder="全部" clearable style="width: 110px">
             <el-option
               v-for="opt in PARTNER_STATUS_OPTIONS"
               :key="opt.value"
@@ -263,94 +297,124 @@ onMounted(() => {
               :value="opt.value"
             />
           </el-select>
-          <el-select
-            v-model="query.grade"
-            placeholder="等级"
-            clearable
-            size="small"
-            style="width: 90px"
-          >
+        </el-form-item>
+        <el-form-item label="等级">
+          <el-select v-model="query.grade" placeholder="全部" clearable style="width: 100px">
             <el-option v-for="g in PARTNER_GRADE_OPTIONS" :key="g" :label="`${g} 级`" :value="g" />
           </el-select>
-          <el-button type="primary" size="small" @click="search">查询</el-button>
-          <el-button size="small" @click="reset">重置</el-button>
-        </div>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
+          <el-button :icon="Refresh" @click="reset">重置</el-button>
+        </el-form-item>
+      </el-form>
+    </template>
 
-        <div class="flex items-center gap-2">
-          <el-button v-perm="'mdm:supplier:add'" type="primary" size="small" @click="openCreate">
-            新增供应商
-          </el-button>
-          <el-button v-perm="'mdm:supplier:import'" size="small" @click="importVisible = true">
-            导入
-          </el-button>
-          <el-button
-            v-perm="'mdm:supplier:export'"
+    <template #toolbar>
+      <el-button v-perm="'mdm:supplier:add'" type="primary" :icon="Plus" @click="openCreate">
+        新增供应商
+      </el-button>
+      <el-button v-perm="'mdm:supplier:import'" :icon="Upload" @click="importVisible = true">
+        导入
+      </el-button>
+      <el-button
+        v-perm="'mdm:supplier:export'"
+        :icon="Download"
+        :loading="exporting"
+        @click="handleExport"
+      >
+        导出
+      </el-button>
+    </template>
+
+    <el-table v-loading="loading" :data="list" height="100%" border stripe>
+      <el-table-column
+        v-if="isListColVisible('supplierCode')"
+        prop="supplierCode"
+        label="编码"
+        width="135"
+        fixed="left"
+      />
+      <el-table-column
+        v-if="isListColVisible('supplierName')"
+        prop="supplierName"
+        label="供应商名称"
+        min-width="180"
+        show-overflow-tooltip
+      />
+      <el-table-column
+        v-if="isListColVisible('shortName')"
+        prop="shortName"
+        label="简称"
+        min-width="110"
+        show-overflow-tooltip
+      />
+      <el-table-column
+        v-if="isListColVisible('category')"
+        prop="category"
+        label="分类"
+        min-width="100"
+        show-overflow-tooltip
+      />
+      <el-table-column v-if="isListColVisible('grade')" label="等级" width="75" align="center">
+        <template #default="{ row }">
+          <el-tag
             size="small"
-            :loading="exporting"
-            @click="handleExport"
+            :type="row.grade === 'A' ? 'success' : row.grade === 'D' ? 'danger' : 'info'"
           >
-            导出
-          </el-button>
-        </div>
-      </div>
-
-      <el-table v-loading="loading" :data="list" border stripe size="small">
-        <el-table-column prop="supplierCode" label="编码" width="130" />
-        <el-table-column prop="supplierName" label="供应商名称" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="shortName" label="简称" width="110" show-overflow-tooltip />
-        <el-table-column prop="category" label="分类" width="100" />
-        <el-table-column label="等级" width="70" align="center">
-          <template #default="{ row }">
-            <el-tag
-              size="small"
-              :type="row.grade === 'A' ? 'success' : row.grade === 'D' ? 'danger' : 'info'"
-            >
-              {{ row.grade || '-' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="creditScore" label="信誉分" width="80" align="right" />
-        <el-table-column prop="currencyCode" label="币种" width="75" align="center" />
-        <el-table-column v-if="canViewPartnerContact" prop="taxNo" label="税号" width="160" show-overflow-tooltip />
-        <el-table-column label="状态" width="90" align="center">
-          <template #default="{ row }">
-            <el-tag :type="statusMeta(row.status).tagType as any" size="small">
-              {{ statusMeta(row.status).label }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="140" fixed="right" align="center">
-          <template #default="{ row }">
+            {{ row.grade || '-' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isListColVisible('creditScore')"
+        prop="creditScore"
+        label="信誉分"
+        width="80"
+        align="right"
+      />
+      <el-table-column
+        v-if="isListColVisible('currencyCode')"
+        prop="currencyCode"
+        label="币种"
+        width="75"
+        align="center"
+      />
+      <el-table-column
+        v-if="canViewPartnerContact && isListColVisible('taxNo')"
+        prop="taxNo"
+        label="税号"
+        min-width="160"
+        show-overflow-tooltip
+      />
+      <el-table-column v-if="isListColVisible('status')" label="状态" width="90" align="center">
+        <template #default="{ row }">
+          <el-tag :type="statusMeta(row.status).tagType as any" size="small">
+            {{ statusMeta(row.status).label }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="120" fixed="right">
+        <template #default="{ row }">
+          <div class="erp-row-actions">
             <el-button v-perm="'mdm:supplier:edit'" link type="primary" @click="openEdit(row)">
               编辑
             </el-button>
             <el-button v-perm="'mdm:supplier:remove'" link type="danger" @click="handleDelete(row)">
               删除
             </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
 
-      <div class="mt-4 flex justify-end">
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="pageSize"
-          :total="total"
-          :page-sizes="[20, 50, 100]"
-          layout="total, sizes, prev, pager, next"
-          size="small"
-          @current-change="load"
-          @size-change="load"
-        />
-      </div>
-    </el-card>
-
-    <el-drawer
-      v-model="drawerVisible"
-      :title="isEdit ? '编辑供应商' : '新增供应商'"
-      size="760px"
-      destroy-on-close
-    >
+    <template #extra>
+      <el-drawer
+        v-model="drawerVisible"
+        :title="isEdit ? '编辑供应商' : '新增供应商'"
+        size="760px"
+        destroy-on-close
+      >
       <el-tabs v-model="drawerTab">
         <el-tab-pane label="基本信息" name="basic">
           <el-form label-width="95px" size="small">
@@ -544,11 +608,12 @@ onMounted(() => {
       </template>
     </el-drawer>
 
-    <ImpExpDialog
-      v-model="importVisible"
-      provider-key="mdm.supplier"
-      title="导入供应商档案"
-      @imported="load"
-    />
-  </div>
+      <ImpExpDialog
+        v-model="importVisible"
+        provider-key="mdm.supplier"
+        title="导入供应商档案"
+        @imported="load"
+      />
+    </template>
+  </ListPageLayout>
 </template>

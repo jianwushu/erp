@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Search, Refresh } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
+import { ListPageLayout, useActionColWidth, useColumnConfig } from '@/erp-kit'
 import { useTable } from '@/kernel/composables/useTable'
+import { hasPerm } from '@/kernel/directives/perm'
 import { formatDateTime } from '@/utils/time'
 import {
   addSignTask,
@@ -19,6 +22,20 @@ import InstanceDetailDrawer from '../components/InstanceDetailDrawer.vue'
 const { t } = useI18n()
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable(listTodoTasks, {
   keyword: '',
+})
+
+const { columns, visibleKeys, isVisible, resetColumns } = useColumnConfig('workflow.todo.list', [
+  { key: 'title', label: t('workflow.common.title'), locked: true },
+  { key: 'definitionName', label: t('workflow.common.definition') },
+  { key: 'nodeName', label: t('workflow.common.node') },
+  { key: 'approveMode', label: t('workflow.common.mode') },
+  { key: 'initiatorName', label: t('workflow.common.initiator') },
+  { key: 'createdAt', label: t('workflow.common.createdAt') },
+])
+
+const actionColWidth = useActionColWidth(list, () => {
+  if (!hasPerm('workflow:task:handle')) return []
+  return [t('workflow.detail.handleTitle'), t('workflow.common.return'), t('workflow.common.addSign')]
 })
 
 const drawerVisible = ref(false)
@@ -128,21 +145,31 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card shadow="never">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-      <el-form inline @submit.prevent="search">
+  <ListPageLayout
+    :loading="loading"
+    :columns="columns"
+    v-model:visible-keys="visibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :total="total"
+    @reset-columns="resetColumns"
+    @refresh="load"
+    @page-change="load"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="search">
         <el-form-item :label="t('workflow.common.keyword')">
           <el-input v-model="query.keyword" :placeholder="t('workflow.common.keywordPlaceholder')" clearable />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit">{{ t('common.search') }}</el-button>
-          <el-button @click="reset">{{ t('common.reset') }}</el-button>
+          <el-button type="primary" :icon="Search" native-type="submit">{{ t('common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('common.reset') }}</el-button>
         </el-form-item>
       </el-form>
-    </div>
+    </template>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column :label="t('workflow.common.title')" min-width="220">
+    <el-table :data="list" v-loading="loading" border stripe height="100%">
+      <el-table-column :label="t('workflow.common.title')" min-width="240" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="primary" underline="never" @click="openHandle(row)">{{ row.title }}</el-link>
           <el-tag v-if="row.originalAssigneeName" size="small" type="warning" class="ml-1.5">
@@ -157,102 +184,113 @@ onMounted(load)
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="definitionName" :label="t('workflow.common.definition')" width="150" />
-      <el-table-column prop="nodeName" :label="t('workflow.common.node')" width="150" />
-      <el-table-column :label="t('workflow.common.mode')" width="110">
+      <el-table-column
+        v-if="isVisible('definitionName')"
+        prop="definitionName"
+        :label="t('workflow.common.definition')"
+        min-width="150"
+        show-overflow-tooltip
+      />
+      <el-table-column
+        v-if="isVisible('nodeName')"
+        prop="nodeName"
+        :label="t('workflow.common.node')"
+        min-width="150"
+        show-overflow-tooltip
+      />
+      <el-table-column v-if="isVisible('approveMode')" :label="t('workflow.common.mode')" width="110" align="center">
         <template #default="{ row }">
           <el-tag size="small" :type="row.approveMode === 'all' ? 'warning' : 'info'">
             {{ modeLabel(row.approveMode) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="initiatorName" :label="t('workflow.common.initiator')" width="120" />
-      <el-table-column :label="t('workflow.common.createdAt')" width="180">
+      <el-table-column
+        v-if="isVisible('initiatorName')"
+        prop="initiatorName"
+        :label="t('workflow.common.initiator')"
+        width="120"
+      />
+      <el-table-column v-if="isVisible('createdAt')" :label="t('workflow.common.createdAt')" width="175">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.actions')" width="200" fixed="right">
+      <el-table-column :label="t('common.actions')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
-          <el-button v-perm="'workflow:task:handle'" link type="primary" @click="openHandle(row)">
-            {{ t('workflow.detail.handleTitle') }}
-          </el-button>
-          <el-button v-perm="'workflow:task:handle'" link type="warning" @click="openReturnDialog(row)">
-            {{ t('workflow.common.return') }}
-          </el-button>
-          <el-button v-perm="'workflow:task:handle'" link type="primary" @click="openAddSignDialog(row)">
-            {{ t('workflow.common.addSign') }}
-          </el-button>
+          <div class="erp-row-actions">
+            <el-button v-perm="'workflow:task:handle'" link type="primary" @click="openHandle(row)">
+              {{ t('workflow.detail.handleTitle') }}
+            </el-button>
+            <el-button v-perm="'workflow:task:handle'" link type="warning" @click="openReturnDialog(row)">
+              {{ t('workflow.common.return') }}
+            </el-button>
+            <el-button v-perm="'workflow:task:handle'" link type="primary" @click="openAddSignDialog(row)">
+              {{ t('workflow.common.addSign') }}
+            </el-button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
 
-    <div class="flex justify-end mt-4">
-      <el-pagination
-        v-model:current-page="page"
-        v-model:page-size="pageSize"
-        :total="total"
-        layout="total, prev, pager, next"
-        @current-change="load"
+    <template #extra>
+      <InstanceDetailDrawer
+        v-model="drawerVisible"
+        :instance-id="activeInstanceId"
+        :task-id="activeTaskId"
+        @handled="load"
       />
-    </div>
-  </el-card>
 
-  <InstanceDetailDrawer
-    v-model="drawerVisible"
-    :instance-id="activeInstanceId"
-    :task-id="activeTaskId"
-    @handled="load"
-  />
+      <!-- 快捷退回弹窗 -->
+      <el-dialog v-model="returnVisible" :title="t('workflow.task.returnTitle')" width="420px" destroy-on-close>
+        <el-form label-width="88px">
+          <el-form-item :label="t('workflow.task.returnTargetNode')" required>
+            <el-select v-model="returnTargetNodeId" :placeholder="t('workflow.task.selectReturnNode')" class="w-full">
+              <el-option v-for="n in returnNodes" :key="n.id" :label="n.name" :value="n.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="t('workflow.common.comment')">
+            <el-input v-model="returnComment" type="textarea" :rows="2" :placeholder="t('workflow.common.commentPlaceholder')" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="returnVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="warning" :loading="returnLoading" @click="confirmReturn">{{ t('common.confirm') }}</el-button>
+        </template>
+      </el-dialog>
 
-  <!-- 快捷退回弹窗 -->
-  <el-dialog v-model="returnVisible" :title="t('workflow.task.returnTitle')" width="420px" destroy-on-close>
-    <el-form label-width="88px">
-      <el-form-item :label="t('workflow.task.returnTargetNode')" required>
-        <el-select v-model="returnTargetNodeId" :placeholder="t('workflow.task.selectReturnNode')" class="w-full">
-          <el-option v-for="n in returnNodes" :key="n.id" :label="n.name" :value="n.id" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('workflow.common.comment')">
-        <el-input v-model="returnComment" type="textarea" :rows="2" :placeholder="t('workflow.common.commentPlaceholder')" />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="returnVisible = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="warning" :loading="returnLoading" @click="confirmReturn">{{ t('common.confirm') }}</el-button>
+      <!-- 快捷加签弹窗 -->
+      <el-dialog v-model="addSignVisible" :title="t('workflow.task.addSignTitle')" width="460px" destroy-on-close>
+        <el-form label-width="88px">
+          <el-form-item :label="t('workflow.task.addSignMode')" required>
+            <el-radio-group v-model="addSignMode">
+              <el-radio value="before">{{ t('workflow.task.addSignBefore') }}</el-radio>
+              <el-radio value="after">{{ t('workflow.task.addSignAfter') }}</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item :label="t('workflow.task.addSignUsers')" required>
+            <el-select
+              v-model="addSignUserIds"
+              multiple
+              filterable
+              :placeholder="t('workflow.task.selectAddSignUsers')"
+              class="w-full"
+            >
+              <el-option
+                v-for="u in userOptions"
+                :key="u.id"
+                :label="u.nickname ? `${u.nickname} (${u.username})` : u.username"
+                :value="u.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="t('workflow.common.comment')">
+            <el-input v-model="addSignComment" type="textarea" :rows="2" :placeholder="t('workflow.common.commentPlaceholder')" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="addSignVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="addSignLoading" @click="confirmAddSign">{{ t('common.confirm') }}</el-button>
+        </template>
+      </el-dialog>
     </template>
-  </el-dialog>
-
-  <!-- 快捷加签弹窗 -->
-  <el-dialog v-model="addSignVisible" :title="t('workflow.task.addSignTitle')" width="460px" destroy-on-close>
-    <el-form label-width="88px">
-      <el-form-item :label="t('workflow.task.addSignMode')" required>
-        <el-radio-group v-model="addSignMode">
-          <el-radio value="before">{{ t('workflow.task.addSignBefore') }}</el-radio>
-          <el-radio value="after">{{ t('workflow.task.addSignAfter') }}</el-radio>
-        </el-radio-group>
-      </el-form-item>
-      <el-form-item :label="t('workflow.task.addSignUsers')" required>
-        <el-select
-          v-model="addSignUserIds"
-          multiple
-          filterable
-          :placeholder="t('workflow.task.selectAddSignUsers')"
-          class="w-full"
-        >
-          <el-option
-            v-for="u in userOptions"
-            :key="u.id"
-            :label="u.nickname ? `${u.nickname} (${u.username})` : u.username"
-            :value="u.id"
-          />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('workflow.common.comment')">
-        <el-input v-model="addSignComment" type="textarea" :rows="2" :placeholder="t('workflow.common.commentPlaceholder')" />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="addSignVisible = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="addSignLoading" @click="confirmAddSign">{{ t('common.confirm') }}</el-button>
-    </template>
-  </el-dialog>
+  </ListPageLayout>
 </template>

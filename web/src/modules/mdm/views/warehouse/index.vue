@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ImpExpDialog } from '@/erp-kit'
+import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { ImpExpDialog, ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { exportProvider } from '@/modules/impexp/api'
 import {
   createLocation,
@@ -283,51 +284,51 @@ async function handleExport() {
   }
 }
 
+const listColumnDefs: ColumnDef[] = [
+  { key: 'whCode', label: '编码', locked: true },
+  { key: 'whName', label: '仓库名称' },
+  { key: 'whType', label: '类型' },
+  { key: 'allowNegative', label: '负库存' },
+  { key: 'enableLocation', label: '库位' },
+  { key: 'isMrpIncluded', label: 'MRP' },
+  { key: 'status', label: '状态' },
+]
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isListColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('mdm.warehouse.list', listColumnDefs)
+
+function resetWhSearch() {
+  whKeyword.value = ''
+  whTypeFilter.value = ''
+}
+
 onMounted(loadWarehouses)
 </script>
 
 <template>
-  <div class="p-4">
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      <!-- 左侧：仓库列表 -->
-      <el-card shadow="never" class="lg:col-span-7">
-        <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="font-medium">仓库档案</span>
-            <div class="flex items-center gap-2">
-              <el-button v-perm="'mdm:warehouse:add'" type="primary" size="small" @click="openCreateWh">
-                新增仓库
-              </el-button>
-              <el-button v-perm="'mdm:warehouse:import'" size="small" @click="importVisible = true">
-                导入
-              </el-button>
-              <el-button
-                v-perm="'mdm:warehouse:export'"
-                size="small"
-                :loading="exporting"
-                @click="handleExport"
-              >
-                导出
-              </el-button>
-            </div>
-          </div>
-        </template>
-
-        <div class="mb-3 flex flex-wrap items-center gap-2">
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    :loading="whLoading"
+    :columns="listColumnDefs"
+    @refresh="loadWarehouses"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="loadWarehouses">
+        <el-form-item label="关键词">
           <el-input
             v-model="whKeyword"
-            placeholder="搜索仓库编码 / 名称"
+            placeholder="仓库编码 / 名称"
             clearable
-            size="small"
             style="width: 200px"
+            @keyup.enter="loadWarehouses"
           />
-          <el-select
-            v-model="whTypeFilter"
-            placeholder="仓库类型"
-            clearable
-            size="small"
-            style="width: 120px"
-          >
+        </el-form-item>
+        <el-form-item label="仓库类型">
+          <el-select v-model="whTypeFilter" placeholder="全部" clearable style="width: 130px">
             <el-option
               v-for="opt in WH_TYPE_OPTIONS"
               :key="opt.value"
@@ -335,114 +336,159 @@ onMounted(loadWarehouses)
               :value="opt.value"
             />
           </el-select>
-          <el-button size="small" @click="loadWarehouses">刷新</el-button>
-        </div>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" @click="loadWarehouses">查询</el-button>
+          <el-button :icon="Refresh" @click="resetWhSearch">重置</el-button>
+        </el-form-item>
+      </el-form>
+    </template>
 
+    <template #toolbar>
+      <el-button v-perm="'mdm:warehouse:add'" type="primary" :icon="Plus" @click="openCreateWh">
+        新增仓库
+      </el-button>
+      <el-button v-perm="'mdm:warehouse:import'" :icon="Upload" @click="importVisible = true">
+        导入
+      </el-button>
+      <el-button
+        v-perm="'mdm:warehouse:export'"
+        :icon="Download"
+        :loading="exporting"
+        @click="handleExport"
+      >
+        导出
+      </el-button>
+    </template>
+
+    <div class="grid h-full grid-cols-1 gap-4 lg:grid-cols-12">
+      <!-- 左侧：仓库列表 -->
+      <div class="h-full min-h-0 lg:col-span-7">
         <el-table
           v-loading="whLoading"
           :data="filteredWarehouses"
+          height="100%"
           row-key="id"
           highlight-current-row
           border
           stripe
-          size="small"
           @current-change="handleSelectWarehouse"
         >
-          <el-table-column prop="whCode" label="编码" width="110" />
-          <el-table-column prop="whName" label="仓库名称" min-width="130" />
-          <el-table-column label="类型" width="90" align="center">
+          <el-table-column v-if="isListColVisible('whCode')" prop="whCode" label="编码" width="110" />
+          <el-table-column
+            v-if="isListColVisible('whName')"
+            prop="whName"
+            label="仓库名称"
+            min-width="140"
+            show-overflow-tooltip
+          />
+          <el-table-column v-if="isListColVisible('whType')" label="类型" width="90" align="center">
             <template #default="{ row }">
               <el-tag :type="(whTypeMeta(row.whType).tagType || undefined) as any" size="small">
                 {{ whTypeMeta(row.whType).label }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="负库存" width="70" align="center">
+          <el-table-column
+            v-if="isListColVisible('allowNegative')"
+            label="负库存"
+            width="75"
+            align="center"
+          >
             <template #default="{ row }">
               <el-tag :type="row.allowNegative ? 'danger' : 'info'" size="small">
                 {{ row.allowNegative ? '允许' : '禁止' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="库位" width="70" align="center">
+          <el-table-column
+            v-if="isListColVisible('enableLocation')"
+            label="库位"
+            width="75"
+            align="center"
+          >
             <template #default="{ row }">
               <el-tag :type="row.enableLocation ? 'success' : 'info'" size="small">
                 {{ row.enableLocation ? '启用' : '关闭' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="MRP" width="70" align="center">
+          <el-table-column
+            v-if="isListColVisible('isMrpIncluded')"
+            label="MRP"
+            width="75"
+            align="center"
+          >
             <template #default="{ row }">
               <el-tag :type="row.isMrpIncluded ? 'success' : 'info'" size="small">
                 {{ row.isMrpIncluded ? '参与' : '不参与' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="70" align="center">
+          <el-table-column v-if="isListColVisible('status')" label="状态" width="75" align="center">
             <template #default="{ row }">
               <el-tag :type="row.status === 'active' ? 'success' : 'info'" size="small">
                 {{ row.status === 'active' ? '启用' : '停用' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="110" fixed="right" align="center">
+          <el-table-column label="操作" width="110" fixed="right">
             <template #default="{ row }">
-              <el-button
-                v-perm="'mdm:warehouse:edit'"
-                link
-                type="primary"
-                @click.stop="openEditWh(row)"
-              >
-                编辑
-              </el-button>
-              <el-button
-                v-perm="'mdm:warehouse:remove'"
-                link
-                type="danger"
-                @click.stop="handleDeleteWh(row)"
-              >
-                删除
-              </el-button>
+              <div class="erp-row-actions">
+                <el-button
+                  v-perm="'mdm:warehouse:edit'"
+                  link
+                  type="primary"
+                  @click.stop="openEditWh(row)"
+                >
+                  编辑
+                </el-button>
+                <el-button
+                  v-perm="'mdm:warehouse:remove'"
+                  link
+                  type="danger"
+                  @click.stop="handleDeleteWh(row)"
+                >
+                  删除
+                </el-button>
+              </div>
             </template>
           </el-table-column>
         </el-table>
-      </el-card>
+      </div>
 
       <!-- 右侧：选中仓库的库位列表 -->
-      <el-card shadow="never" class="lg:col-span-5">
-        <template #header>
-          <div class="flex items-center justify-between gap-2">
-            <div class="truncate">
-              <span class="font-medium">库位列表</span>
-              <span v-if="selectedWh" class="ml-2 text-xs text-gray-500">
-                {{ selectedWh.whCode }} - {{ selectedWh.whName }}
-                <el-tag v-if="!selectedWh.enableLocation" size="small" type="info" class="ml-1">
-                  未启用库位
-                </el-tag>
-              </span>
-            </div>
-            <el-button
-              v-perm="'mdm:location:add'"
-              type="primary"
-              size="small"
-              :disabled="!selectedWh"
-              @click="openCreateLoc"
-            >
-              新增库位
-            </el-button>
+      <div class="flex h-full min-h-0 flex-col rounded border border-gray-200 p-3 lg:col-span-5">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2.5">
+          <div class="min-w-0 truncate">
+            <span class="text-sm font-medium text-gray-800">库位列表</span>
+            <span v-if="selectedWh" class="ml-2 text-xs text-gray-500">
+              {{ selectedWh.whCode }} - {{ selectedWh.whName }}
+              <el-tag v-if="!selectedWh.enableLocation" size="small" type="info" class="ml-1">
+                未启用库位
+              </el-tag>
+            </span>
           </div>
-        </template>
+          <el-button
+            v-perm="'mdm:location:add'"
+            type="primary"
+            :icon="Plus"
+            :disabled="!selectedWh"
+            @click="openCreateLoc"
+          >
+            新增库位
+          </el-button>
+        </div>
 
         <div class="mb-3 flex items-center gap-2">
           <el-input
             v-model="locKeyword"
             placeholder="搜索库位编码 / 名称 / 区域"
             clearable
-            size="small"
-            style="width: 220px"
+            class="flex-1"
           />
           <el-button
-            size="small"
+            :icon="Refresh"
             :disabled="!selectedWh"
             @click="selectedWh && loadLocations(selectedWh.id)"
           >
@@ -450,44 +496,54 @@ onMounted(loadWarehouses)
           </el-button>
         </div>
 
-        <el-empty v-if="!selectedWh" description="请点击左侧仓库查看库位" :image-size="60" />
-        <el-table v-else v-loading="locLoading" :data="filteredLocations" border stripe size="small">
-          <el-table-column prop="locCode" label="库位编码" width="110" />
-          <el-table-column prop="locName" label="库位名称" min-width="110" />
-          <el-table-column prop="zone" label="库区" width="85" />
-          <el-table-column label="状态" width="70" align="center">
-            <template #default="{ row }">
-              <el-tag :type="row.status === 'active' ? 'success' : 'info'" size="small">
-                {{ row.status === 'active' ? '启用' : '停用' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="100" fixed="right" align="center">
-            <template #default="{ row }">
-              <el-button
-                v-perm="'mdm:location:edit'"
-                link
-                type="primary"
-                @click="openEditLoc(row)"
-              >
-                编辑
-              </el-button>
-              <el-button
-                v-perm="'mdm:location:remove'"
-                link
-                type="danger"
-                @click="handleDeleteLoc(row)"
-              >
-                删除
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </el-card>
+        <div class="min-h-0 flex-1">
+          <el-empty v-if="!selectedWh" description="请点击左侧仓库查看库位" :image-size="60" />
+          <el-table v-else v-loading="locLoading" :data="filteredLocations" height="100%" border stripe>
+            <el-table-column prop="locCode" label="库位编码" width="110" />
+            <el-table-column
+              prop="locName"
+              label="库位名称"
+              min-width="120"
+              show-overflow-tooltip
+            />
+            <el-table-column prop="zone" label="库区" width="85" show-overflow-tooltip />
+            <el-table-column label="状态" width="75" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 'active' ? 'success' : 'info'" size="small">
+                  {{ row.status === 'active' ? '启用' : '停用' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="110" fixed="right">
+              <template #default="{ row }">
+                <div class="erp-row-actions">
+                  <el-button
+                    v-perm="'mdm:location:edit'"
+                    link
+                    type="primary"
+                    @click="openEditLoc(row)"
+                  >
+                    编辑
+                  </el-button>
+                  <el-button
+                    v-perm="'mdm:location:remove'"
+                    link
+                    type="danger"
+                    @click="handleDeleteLoc(row)"
+                  >
+                    删除
+                  </el-button>
+                </div>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </div>
     </div>
 
-    <!-- 仓库弹窗 -->
-    <el-dialog v-model="whDialogVisible" :title="whIsEdit ? '编辑仓库' : '新增仓库'" width="540px">
+    <template #extra>
+      <!-- 仓库弹窗 -->
+      <el-dialog v-model="whDialogVisible" :title="whIsEdit ? '编辑仓库' : '新增仓库'" width="540px">
       <el-form label-width="100px" size="small">
         <el-form-item label="仓库编码" required>
           <el-input v-model="whForm.whCode" :disabled="whIsEdit" placeholder="如 WH-MAIN" />
@@ -566,11 +622,12 @@ onMounted(loadWarehouses)
       </template>
     </el-dialog>
 
-    <ImpExpDialog
-      v-model="importVisible"
-      provider-key="mdm.warehouse"
-      title="导入仓库档案"
-      @imported="loadWarehouses"
-    />
-  </div>
+      <ImpExpDialog
+        v-model="importVisible"
+        provider-key="mdm.warehouse"
+        title="导入仓库档案"
+        @imported="loadWarehouses"
+      />
+    </template>
+  </ListPageLayout>
 </template>

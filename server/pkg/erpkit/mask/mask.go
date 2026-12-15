@@ -79,6 +79,23 @@ func AllowedFieldPerms(ctx context.Context) []string {
 	return out
 }
 
+// HasFieldPerm 判断当前上下文是否有权查看指定字段权限与敏感级别的数据（用于聚合指标等非 struct 标签场景）。
+func HasFieldPerm(ctx context.Context, permCode, sensLevel string) bool {
+	if permCode != "" {
+		sc, ok := authz.FromCtx(ctx)
+		if !ok || sc == nil || !sc.HasPerm(permCode) {
+			return false
+		}
+	}
+	if IsMCP(ctx) && sensLevel != "" {
+		r := sensRank(sensLevel)
+		if r >= sensRank(S3) || r > sensRank(MaxSensitivity(ctx)) {
+			return false
+		}
+	}
+	return true
+}
+
 // Apply 对响应 DTO（必须传指针，或包含指针/切片/Map 的结构）执行字段权限与 MCP 敏感分级脱敏。
 // 支持结构体标签：
 //   - mask:"erp:field:pur_price"  字段权限码

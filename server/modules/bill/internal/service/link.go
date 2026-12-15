@@ -36,6 +36,29 @@ func (s *Service) getSource(bt string) (api.SourceProvider, bool) {
 	return p, ok
 }
 
+// RegisterUnlinkHook 注册下游单据作废/删除解绑回调（在 UnlinkTarget 同事务内触发）。
+func (s *Service) RegisterUnlinkHook(tgtType string, hook api.UnlinkHook) {
+	bt := strings.TrimSpace(tgtType)
+	if bt == "" || hook == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unlinkHooks[bt] = append(s.unlinkHooks[bt], hook)
+}
+
+func (s *Service) getUnlinkHooks(tgtType string) []api.UnlinkHook {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	hooks := s.unlinkHooks[tgtType]
+	if len(hooks) == 0 {
+		return nil
+	}
+	out := make([]api.UnlinkHook, len(hooks))
+	copy(out, hooks)
+	return out
+}
+
 // sourceLabel 返回上游单据的可读标识（优先单号，取不到退回单据类型名），用于超额报错定位。
 func (s *Service) sourceLabel(ctx context.Context, srcType string, srcID uuid.UUID) string {
 	if prov, ok := s.getSource(srcType); ok && srcID != uuid.Nil {
@@ -239,9 +262,37 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 	return s.recalcAndWriteback(txCtx, srcTypes, groupedLineIDs, lockedInfo)
 }
 
-// UnlinkTarget 下游单据作废或删除时，移除本目标单关系并回退上游 linked_qty / executed_qty。
+// UnlinkTarget 下游单据作废或删除时，移除本目标单关系、回退上游 linked_qty / executed_qty，并同步触发解绑回调。
 func (s *Service) UnlinkTarget(txCtx context.Context, tgtType string, tgtID uuid.UUID) error {
-	return s.Link(txCtx, tgtType, tgtID, docstate.Voided, nil)
+	hooks := s.getUnlinkHooks(tgtType)
+	var removed []api.LinkInput
+	if len(hooks) > 0 && tgtType != "" && tgtID != uuid.Nil {
+		var oldLinks []model.BillLink
+		if err := pgdb.DB(txCtx).Where("tgt_type = ? AND tgt_id = ?", tgtType, tgtID).Find(&oldLinks).Error; err != nil {
+			return err
+		}
+		removed = make([]api.LinkInput, 0, len(oldLinks))
+		for _, ol := range oldLinks {
+			removed = append(removed, api.LinkInput{
+				SrcType:   ol.SrcType,
+				SrcID:     ol.SrcID,
+				SrcLineID: ol.SrcLineID,
+				TgtLineID: ol.TgtLineID,
+				Qty:       ol.Qty,
+				RuleCode:  ol.RuleCode,
+				TraceOnly: !ol.CountQty,
+			})
+		}
+	}
+	if err := s.Link(txCtx, tgtType, tgtID, docstate.Voided, nil); err != nil {
+		return err
+	}
+	for _, hook := range hooks {
+		if err := hook(txCtx, tgtID, removed); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Execute 下游单据审核或反审核时，更新 tgt_status 并按加锁顺序重算反写上游 executed_qty。
@@ -372,16 +423,125 @@ func (s *Service) recalcAndWriteback(
 	return nil
 }
 
-// HasActiveDownstream 检查上游单据是否存在未作废的下游关联。
+// HasActiveDownstream 检查上游单据是否存在仍活跃的下游关联。
+// 仅凭 bill_link.tgt_status 不足：下游草稿被软删除后 tgt_status 不会同步置为 voided，
+// 必须按目标单据实时状态过滤，避免已删除/已作废的下游单据继续阻止上游反审核/作废。
 func (s *Service) HasActiveDownstream(ctx context.Context, srcType string, srcID uuid.UUID) (bool, error) {
-	var cnt int64
-	err := pgdb.DB(ctx).Model(&model.BillLink{}).
-		Where("src_type = ? AND src_id = ? AND tgt_status <> ?", srcType, srcID, docstate.Voided).
-		Count(&cnt).Error
-	return cnt > 0, err
+	links, _, err := s.listActiveDownstreamLinks(ctx, srcType, []uuid.UUID{srcID})
+	if err != nil {
+		return false, err
+	}
+	return len(links) > 0, nil
 }
 
-// Trace 沿 bill_link 双向 BFS 追溯全链路上下游（最多 maxHops 跳，默认 6 跳，防环）。
+// loadActiveSummary 解析单据摘要；若注册了 SourceProvider 且目标已被软删除或已作废，返回 active=false。
+func (s *Service) loadActiveSummary(ctx context.Context, bt string, id uuid.UUID, cache map[string]*api.DocSummary) (*api.DocSummary, bool) {
+	key := traceNodeKey(bt, id)
+	if cached, ok := cache[key]; ok {
+		if cached == nil {
+			return nil, false
+		}
+		return cached, cached.DocStatus != docstate.Voided
+	}
+	prov, ok := s.getSource(bt)
+	if !ok {
+		return nil, true
+	}
+	sum, err := prov.Summary(ctx, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && sum == nil) {
+		cache[key] = nil
+		return nil, false
+	}
+	if err != nil {
+		return nil, true
+	}
+	cache[key] = sum
+	return sum, sum.DocStatus != docstate.Voided
+}
+
+// listActiveDownstreamLinks 查询并过滤仍活跃的下游 bill_link 记录（排除已删除或已作废的目标单据）。
+func (s *Service) listActiveDownstreamLinks(ctx context.Context, srcType string, srcIDs []uuid.UUID, tgtTypes ...string) ([]model.BillLink, map[string]*api.DocSummary, error) {
+	srcType = strings.TrimSpace(srcType)
+	if srcType == "" || len(srcIDs) == 0 {
+		return nil, nil, nil
+	}
+
+	uniqueSrc := make([]uuid.UUID, 0, len(srcIDs))
+	seenSrc := make(map[uuid.UUID]struct{}, len(srcIDs))
+	for _, id := range srcIDs {
+		if id == uuid.Nil {
+			continue
+		}
+		if _, dup := seenSrc[id]; dup {
+			continue
+		}
+		seenSrc[id] = struct{}{}
+		uniqueSrc = append(uniqueSrc, id)
+	}
+	if len(uniqueSrc) == 0 {
+		return nil, nil, nil
+	}
+
+	q := pgdb.DB(ctx).Model(&model.BillLink{}).
+		Where("src_type = ? AND src_id IN ? AND tgt_status <> ?", srcType, uniqueSrc, docstate.Voided)
+
+	cleanTypes := make([]string, 0, len(tgtTypes))
+	for _, bt := range tgtTypes {
+		if v := strings.TrimSpace(bt); v != "" {
+			cleanTypes = append(cleanTypes, v)
+		}
+	}
+	if len(cleanTypes) > 0 {
+		q = q.Where("tgt_type IN ?", cleanTypes)
+	}
+
+	var links []model.BillLink
+	if err := q.Order("created_at ASC, id ASC").Find(&links).Error; err != nil {
+		return nil, nil, err
+	}
+	if len(links) == 0 {
+		return nil, nil, nil
+	}
+
+	summaryCache := make(map[string]*api.DocSummary)
+	activeLinks := make([]model.BillLink, 0, len(links))
+	for _, l := range links {
+		if _, active := s.loadActiveSummary(ctx, l.TgtType, l.TgtID, summaryCache); !active {
+			continue
+		}
+		activeLinks = append(activeLinks, l)
+	}
+	return activeLinks, summaryCache, nil
+}
+
+// ListDownstreamLineLinks 批量查询上游单据的活跃下游行级关联（过滤已删除或已作废目标）。
+func (s *Service) ListDownstreamLineLinks(ctx context.Context, srcType string, srcIDs []uuid.UUID, tgtTypes ...string) (map[uuid.UUID][]api.DownstreamLineLink, error) {
+	out := make(map[uuid.UUID][]api.DownstreamLineLink)
+	links, summaryCache, err := s.listActiveDownstreamLinks(ctx, srcType, srcIDs, tgtTypes...)
+	if err != nil || len(links) == 0 {
+		return out, err
+	}
+
+	for _, l := range links {
+		item := api.DownstreamLineLink{
+			SrcID:     l.SrcID,
+			SrcLineID: l.SrcLineID,
+			TgtType:   l.TgtType,
+			TgtID:     l.TgtID,
+			TgtStatus: l.TgtStatus,
+			Qty:       l.Qty,
+			RuleCode:  l.RuleCode,
+		}
+		if sum := summaryCache[traceNodeKey(l.TgtType, l.TgtID)]; sum != nil {
+			item.TgtBillNo = sum.BillNo
+			item.TgtStatus = sum.DocStatus
+		}
+		out[l.SrcID] = append(out[l.SrcID], item)
+	}
+	return out, nil
+}
+
+// Trace 沿 bill_link 双向 BFS 追溯全链路上下游（最多 maxHops 跳，默认 6 跳，防环，并过滤已删除/作废的关联节点）。
 func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHops int) (*api.TraceGraph, error) {
 	if maxHops <= 0 || maxHops > 6 {
 		maxHops = 6
@@ -412,6 +572,9 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 	}
 	edgeMap := make(map[edgeKey]*edgeAgg)
 	seenLinks := make(map[uuid.UUID]struct{})
+	summaryCache := make(map[string]*api.DocSummary)
+	// 先预热中心节点摘要（中心节点即使处于 voided 也保留作为起点）
+	s.loadActiveSummary(ctx, bt, billID, summaryCache)
 
 	for len(queue) > 0 {
 		cur := queue[0]
@@ -438,6 +601,17 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 
 			fk := traceNodeKey(l.SrcType, l.SrcID)
 			tk := traceNodeKey(l.TgtType, l.TgtID)
+			if fk != centerKey {
+				if _, active := s.loadActiveSummary(ctx, l.SrcType, l.SrcID, summaryCache); !active {
+					continue
+				}
+			}
+			if tk != centerKey {
+				if _, active := s.loadActiveSummary(ctx, l.TgtType, l.TgtID, summaryCache); !active {
+					continue
+				}
+			}
+
 			ek := edgeKey{from: fk, to: tk, ruleCode: l.RuleCode, countQty: l.CountQty}
 			agg, exists := edgeMap[ek]
 			if !exists {
@@ -476,13 +650,17 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 		} else {
 			node.BillTypeName = item.billType
 		}
-		if prov, ok := s.getSource(item.billType); ok {
-			if sum, err := prov.Summary(ctx, item.billID); err == nil && sum != nil {
-				node.BillNo = sum.BillNo
-				node.DocStatus = sum.DocStatus
-				node.BillDate = sum.BillDate
-				node.AmountWithTax = sum.AmountWithTax
-			}
+		if sum := summaryCache[key]; sum != nil {
+			node.BillNo = sum.BillNo
+			node.DocStatus = sum.DocStatus
+			node.ExecStatus = sum.ExecStatus
+			node.Closed = sum.Closed
+			node.BillDate = sum.BillDate
+			node.AmountWithTax = sum.AmountWithTax
+			node.TotalQty = sum.TotalQty
+			node.CompletedQty = sum.CompletedQty
+			node.Remark = sum.Remark
+			node.Extra = sum.Extra
 		}
 		nodes = append(nodes, node)
 	}

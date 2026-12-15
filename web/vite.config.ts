@@ -3,7 +3,7 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
 
-const apiTarget = 'http://127.0.0.1:8080'
+const apiTarget = 'http://127.0.0.1:8070'
 
 // `/mcp` 既是 MCP 协议端点（POST /mcp），又是前端路由前缀（/mcp/tokens）。
 // 浏览器直接访问或刷新 /mcp/tokens 属于 HTML 导航请求，必须交给 Vite 的 SPA fallback，

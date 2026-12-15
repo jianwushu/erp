@@ -26,6 +26,7 @@ type Service struct {
 	mu            sync.RWMutex
 	specs         map[string]api.BillTypeSpec
 	sources       map[string]api.SourceProvider
+	unlinkHooks   map[string][]api.UnlinkHook
 	reconcilers   map[string]api.ReconcileChecker
 	dashProviders map[string]api.DashboardProvider
 	paramCache    sync.Map // cacheKey -> string
@@ -42,6 +43,7 @@ func New(msgSender msgapi.Sender) *Service {
 		msgSender:     msgSender,
 		specs:         make(map[string]api.BillTypeSpec),
 		sources:       make(map[string]api.SourceProvider),
+		unlinkHooks:   make(map[string][]api.UnlinkHook),
 		reconcilers:   make(map[string]api.ReconcileChecker),
 		dashProviders: make(map[string]api.DashboardProvider),
 	}

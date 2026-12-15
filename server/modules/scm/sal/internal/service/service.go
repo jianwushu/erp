@@ -1,0 +1,286 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	billapi "base-admin/modules/bill/api"
+	invapi "base-admin/modules/scm/inv/api"
+	mdmapi "base-admin/modules/mdm/api"
+	purapi "base-admin/modules/scm/pur/api"
+	salapi "base-admin/modules/scm/sal/api"
+	"base-admin/pkg/appkit/auth"
+	"base-admin/pkg/appkit/boot"
+	"base-admin/pkg/appkit/httpx"
+	"base-admin/pkg/appkit/pgdb"
+	auditmeta "base-admin/pkg/erpkit/auditmeta"
+	"base-admin/pkg/erpkit/billtype"
+	"base-admin/pkg/erpkit/docstate"
+	"base-admin/pkg/erpkit/pricing"
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+)
+
+var (
+	defaultTaxRatePct     = decimal.NewFromInt(13)
+	defaultMinMarginRate  = decimal.NewFromInt(10)
+	defaultMinOppPlanProb = decimal.NewFromInt(70)
+	hundred               = decimal.NewFromInt(100)
+)
+
+// Service sal 销售管理核心服务（实现 salapi.Service）。
+type Service struct {
+	mdm  mdmapi.Service
+	bill billapi.Service
+	inv  invapi.Service
+	pur  purapi.Service
+	tx   *pgdb.TxManager
+}
+
+var _ salapi.Service = (*Service)(nil)
+
+// New 创建 sal 核心服务实例。
+func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service, purSvc purapi.Service) *Service {
+	return &Service{
+		mdm:  mdmSvc,
+		bill: billSvc,
+		inv:  invSvc,
+		pur:  purSvc,
+	}
+}
+
+// ListOrgOptions 返回当前租户启用中的部门与人员列表（供销售员/销售部门选择）。
+func (s *Service) ListOrgOptions(ctx context.Context) (auditmeta.OrgOptions, error) {
+	return auditmeta.ListOrgOptions(ctx)
+}
+
+// MDM 返回 mdm 只读服务供同模块 impexp Provider 使用。
+func (s *Service) MDM() mdmapi.Service { return s.mdm }
+
+// BindKernel 绑定内核事务管理器并向 bill/inv 中台注册提供者。
+func (s *Service) BindKernel(k *boot.Kernel) {
+	if k != nil {
+		s.tx = k.Tx
+	}
+	if s.bill != nil {
+		s.bill.RegisterSource(billtype.SalQuotation, &quotationSourceProvider{})
+		s.bill.RegisterSource(billtype.SalOrder, &soSourceProvider{})
+		s.bill.RegisterSource(billtype.SalOrderChange, &salTraceOnlyProvider{bt: billtype.SalOrderChange})
+		s.bill.RegisterSource(billtype.SalOutbound, &outboundSourceProvider{})
+		s.bill.RegisterSource(billtype.SalShipment, &salTraceOnlyProvider{bt: billtype.SalShipment})
+		s.bill.RegisterSource(billtype.SalReturn, &salTraceOnlyProvider{bt: billtype.SalReturn})
+		s.bill.RegisterReconcileChecker("sal", s)
+		s.bill.RegisterDashboardProvider("sal", s.DashboardMetrics)
+		// 注册单据生命周期规格：提交/审核/反审核统一由 bill 引擎驱动（含审批流同步回调）
+		s.registerBillTypes()
+	}
+}
+
+func (s *Service) inTx(ctx context.Context, fn func(txCtx context.Context) error) error {
+	if s.tx != nil {
+		return s.tx.InTx(ctx, fn)
+	}
+	return fn(ctx)
+}
+
+func (s *Service) nextCode(ctx context.Context, bt, fallbackPrefix string) (string, error) {
+	if s.bill != nil {
+		code, err := s.bill.NextCode(ctx, bt, nil)
+		if err == nil && code != "" {
+			return code, nil
+		}
+	}
+	return fmt.Sprintf("%s%s%s", fallbackPrefix, time.Now().Format("20060102"), strings.ToUpper(pgdb.NewID().String()[:6])), nil
+}
+
+func currentUserID(ctx context.Context) *uuid.UUID {
+	if id, ok := auth.FromCtx(ctx); ok && id.UserID != uuid.Nil {
+		uid := id.UserID
+		return &uid
+	}
+	return nil
+}
+
+func decPtr(d decimal.Decimal) *decimal.Decimal {
+	v := d
+	return &v
+}
+
+type oppTotals struct {
+	TotalQty decimal.Decimal
+	pricing.DocResult
+}
+
+func sumPricingLines(lines []pricing.LineResult) pricing.DocResult {
+	res := pricing.DocResult{Lines: lines}
+	for _, r := range lines {
+		res.Amount = res.Amount.Add(r.Amount)
+		res.TaxAmount = res.TaxAmount.Add(r.TaxAmount)
+		res.AmountWithTax = res.AmountWithTax.Add(r.AmountWithTax)
+		res.AmountLocal = res.AmountLocal.Add(r.AmountLocal)
+		res.TaxAmountLocal = res.TaxAmountLocal.Add(r.TaxAmountLocal)
+		res.AmountWithTaxLocal = res.AmountWithTaxLocal.Add(r.AmountWithTaxLocal)
+	}
+	return res
+}
+
+func calcPricingLine(qty, price, priceWithTax, taxRate, discountRate decimal.Decimal, taxIncluded bool, rate decimal.Decimal) pricing.LineResult {
+	if taxRate.IsNegative() {
+		taxRate = decimal.Zero
+	}
+	if discountRate.IsNegative() {
+		discountRate = decimal.Zero
+	}
+	if !rate.IsPositive() {
+		rate = decimal.NewFromInt(1)
+	}
+	if taxIncluded && !priceWithTax.IsPositive() && price.IsPositive() {
+		taxIncluded = false
+	}
+	if !taxIncluded && !price.IsPositive() && priceWithTax.IsPositive() {
+		taxIncluded = true
+	}
+	lr, _ := pricing.CalcLine(pricing.LineInput{
+		Qty:          qty,
+		Price:        price,
+		PriceWithTax: priceWithTax,
+		TaxRate:      taxRate,
+		DiscountRate: discountRate,
+	}, taxIncluded, rate)
+	return lr
+}
+
+func (s *Service) resolveExchangeRate(ctx context.Context, currencyCode string, inputRate decimal.Decimal) (string, decimal.Decimal) {
+	code := strings.TrimSpace(currencyCode)
+	if code == "" {
+		code = "CNY"
+	}
+	if inputRate.IsPositive() {
+		return code, inputRate
+	}
+	if strings.EqualFold(code, "CNY") {
+		return "CNY", decimal.NewFromInt(1)
+	}
+	if s.mdm != nil {
+		if cur, err := s.mdm.GetCurrency(ctx, code); err == nil && cur != nil && cur.ExchangeRate.IsPositive() {
+			return cur.CurrencyCode, cur.ExchangeRate
+		}
+	}
+	return code, decimal.NewFromInt(1)
+}
+
+func (s *Service) convertBaseQty(ctx context.Context, itemID, unitID uuid.UUID, qty decimal.Decimal) (decimal.Decimal, error) {
+	if s.mdm == nil || itemID == uuid.Nil || unitID == uuid.Nil {
+		return qty, nil
+	}
+	base, err := s.mdm.ConvertUom(ctx, itemID, unitID, qty)
+	if err != nil {
+		return qty, err
+	}
+	return base, nil
+}
+
+func (s *Service) assertWarehouseAllowed(ctx context.Context, whID uuid.UUID) error {
+	if s.mdm == nil || whID == uuid.Nil {
+		return nil
+	}
+	ok, err := s.mdm.AllowsWarehouse(ctx, whID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return httpx.Forbidden("当前角色无该仓库操作权限")
+	}
+	return nil
+}
+
+func (s *Service) getMinMarginRate(ctx context.Context) decimal.Decimal {
+	if s.bill != nil {
+		return s.bill.GetDecimal(ctx, "sal.margin.min_rate", defaultMinMarginRate)
+	}
+	return defaultMinMarginRate
+}
+
+func computeExecStatus(qtys, execs []decimal.Decimal) string {
+	if len(qtys) == 0 {
+		return docstate.ExecNone
+	}
+	allDone := true
+	anyExec := false
+	for i := range qtys {
+		if execs[i].IsPositive() {
+			anyExec = true
+		}
+		if execs[i].LessThan(qtys[i]) {
+			allDone = false
+		}
+	}
+	if allDone && anyExec {
+		return docstate.ExecDone
+	}
+	if anyExec {
+		return docstate.ExecPartial
+	}
+	return docstate.ExecNone
+}
+
+func splitSerialNos(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == '\n' || r == '\r'
+	})
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// NormalizePage 规范化分页参数。
+func NormalizePage(page, pageSize int) (int, int) {
+	if page <= 0 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	if pageSize > 500 {
+		pageSize = 500
+	}
+	return page, pageSize
+}
+
+// ParseDate 支持 YYYY-MM-DD 与 RFC3339 解析。
+func ParseDate(raw string) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, httpx.BadRequest("日期不能为空")
+	}
+	if t, err := time.Parse("2006-01-02", raw); err == nil {
+		return t, nil
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t.Truncate(24 * time.Hour), nil
+	}
+	return time.Time{}, httpx.BadRequest("日期格式错误，应为 YYYY-MM-DD")
+}
+
+// ParseOptionalDate 解析可选日期字符串。
+func ParseOptionalDate(raw string) (*time.Time, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	t, err := ParseDate(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}

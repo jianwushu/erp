@@ -204,10 +204,6 @@ func (s *Service) UpdateToken(ctx context.Context, id uuid.UUID, req UpdateToken
 	if allowedTools == nil {
 		allowedTools = []string{}
 	}
-	allowedPerms := req.AllowedPerms
-	if allowedPerms == nil {
-		allowedPerms = []string{}
-	}
 	if !api.IsValidSensitivity(req.MaxSensitivity) {
 		return httpx.BadRequest("maxSensitivity 仅允许 S0 / S1 / S2，禁止 S3")
 	}
@@ -216,8 +212,10 @@ func (s *Service) UpdateToken(ctx context.Context, id uuid.UUID, req UpdateToken
 		"allow_write":     req.AllowWrite,
 		"max_sensitivity": api.NormalizeSensitivity(req.MaxSensitivity),
 		"allowed_tools":   StringList(allowedTools),
-		"allowed_perms":   StringList(allowedPerms),
 		"remark":          req.Remark,
+	}
+	if req.AllowedPerms != nil {
+		updates["allowed_perms"] = StringList(req.AllowedPerms)
 	}
 	if req.ExpiresDays != nil {
 		if *req.ExpiresDays <= 0 {
@@ -453,6 +451,7 @@ func (s *Service) authenticatePATInTenant(ctx context.Context, tok *McpToken) (c
 		TokenID:        tok.ID,
 		TokenName:      tok.Name,
 		MaxSensitivity: maxSens,
+		AllowedPerms:   []string(tok.AllowedPerms),
 	})
 	return withTokenPolicy(ctx, pol), nil
 }
@@ -484,8 +483,10 @@ func (s *Service) canAccessTool(ctx context.Context, tool ext.AgentTool) error {
 			}
 		}
 		if len(pol.AllowedPerms) > 0 && tool.Perm.Code != "" {
-			if _, ok := pol.AllowedPerms[tool.Perm.Code]; !ok {
-				return httpx.ForbiddenKey("mcp.forbidden_tool", tool.Name)
+			if _, star := pol.AllowedPerms["*"]; !star {
+				if _, ok := pol.AllowedPerms[tool.Perm.Code]; !ok {
+					return httpx.ForbiddenKey("mcp.forbidden_tool", tool.Name)
+				}
 			}
 		}
 	}
@@ -564,6 +565,26 @@ func (s *Service) CallTool(ctx context.Context, name string, rawArgs json.RawMes
 	return res, err
 }
 
+func (s *Service) canAccessResource(ctx context.Context, r ext.AgentResource) error {
+	sc, ok := authz.FromCtx(ctx)
+	if !ok || !sc.HasPerm(PermCall.Code) {
+		return httpx.ForbiddenKey("mcp.forbidden_call")
+	}
+	if r.Perm.Code != "" {
+		if !sc.HasPerm(r.Perm.Code) {
+			return httpx.ForbiddenKey("mcp.forbidden_tool", r.URI)
+		}
+		if pol, hasPol := policyFromCtx(ctx); hasPol && len(pol.AllowedPerms) > 0 {
+			if _, star := pol.AllowedPerms["*"]; !star {
+				if _, ok := pol.AllowedPerms[r.Perm.Code]; !ok {
+					return httpx.ForbiddenKey("mcp.forbidden_tool", r.URI)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Service) ListResources(ctx context.Context) []api.ResourceInfo {
 	sc, ok := authz.FromCtx(ctx)
 	if !ok || !sc.HasPerm(PermCall.Code) {
@@ -573,7 +594,7 @@ func (s *Service) ListResources(ctx context.Context) []api.ResourceInfo {
 	out := make([]api.ResourceInfo, 0, len(items))
 	for _, it := range items {
 		r := it.Value
-		if r.Perm.Code != "" && !sc.HasPerm(r.Perm.Code) {
+		if err := s.canAccessResource(ctx, r); err != nil {
 			continue
 		}
 		out = append(out, api.ResourceInfo{
@@ -596,8 +617,8 @@ func (s *Service) ReadResource(ctx context.Context, uri string) (string, string,
 		if r.URI != uri {
 			continue
 		}
-		if r.Perm.Code != "" && !sc.HasPerm(r.Perm.Code) {
-			return "", "", httpx.ForbiddenKey("mcp.forbidden_tool", r.URI)
+		if err := s.canAccessResource(ctx, r); err != nil {
+			return "", "", err
 		}
 		content, err := r.Read(ctx)
 		mime := r.MimeType

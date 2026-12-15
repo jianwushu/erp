@@ -17,7 +17,7 @@ const loading = ref(false)
 const captchaEnabled = ref(true)
 const captchaImage = ref('')
 const form = reactive({
-  username: 'admin',
+  username: 'demo_admin',
   password: '',
   captchaId: '',
   captchaCode: '',

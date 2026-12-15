@@ -45,12 +45,18 @@ type WritebackItem struct {
 
 // DocSummary 单据追溯节点摘要。
 type DocSummary struct {
-	BillType      string `json:"billType"`
-	BillID        string `json:"billId"`
-	BillNo        string `json:"billNo"`
-	DocStatus     string `json:"docStatus"`
-	BillDate      string `json:"billDate"`
-	AmountWithTax string `json:"amountWithTax"`
+	BillType      string            `json:"billType"`
+	BillID        string            `json:"billId"`
+	BillNo        string            `json:"billNo"`
+	DocStatus     string            `json:"docStatus"`
+	ExecStatus    string            `json:"execStatus,omitempty"`
+	Closed        bool              `json:"closed,omitempty"`
+	BillDate      string            `json:"billDate"`
+	AmountWithTax string            `json:"amountWithTax"`
+	TotalQty      string            `json:"totalQty,omitempty"`
+	CompletedQty  string            `json:"completedQty,omitempty"`
+	Remark        string            `json:"remark,omitempty"`
+	Extra         map[string]string `json:"extra,omitempty"`
 }
 
 // SourceProvider 上游单据模块需向 bill 注册的反写与摘要提供者。
@@ -78,15 +84,21 @@ type LinkInput struct {
 
 // TraceNode 追溯图节点。
 type TraceNode struct {
-	Key           string `json:"key"`
-	BillType      string `json:"billType"`
-	BillTypeName  string `json:"billTypeName"`
-	BillID        string `json:"billId"`
-	BillNo        string `json:"billNo"`
-	DocStatus     string `json:"docStatus"`
-	BillDate      string `json:"billDate"`
-	AmountWithTax string `json:"amountWithTax"`
-	IsCenter      bool   `json:"isCenter"`
+	Key           string            `json:"key"`
+	BillType      string            `json:"billType"`
+	BillTypeName  string            `json:"billTypeName"`
+	BillID        string            `json:"billId"`
+	BillNo        string            `json:"billNo"`
+	DocStatus     string            `json:"docStatus"`
+	ExecStatus    string            `json:"execStatus,omitempty"`
+	Closed        bool              `json:"closed,omitempty"`
+	BillDate      string            `json:"billDate"`
+	AmountWithTax string            `json:"amountWithTax"`
+	TotalQty      string            `json:"totalQty,omitempty"`
+	CompletedQty  string            `json:"completedQty,omitempty"`
+	Remark        string            `json:"remark,omitempty"`
+	Extra         map[string]string `json:"extra,omitempty"`
+	IsCenter      bool              `json:"isCenter"`
 }
 
 // TraceEdge 追溯图边。
@@ -106,9 +118,26 @@ type TraceGraph struct {
 	Edges []TraceEdge `json:"edges"`
 }
 
+// DownstreamLineLink 下游行级关联快照（供源模块按行聚合活跃下游数量与单据）。
+type DownstreamLineLink struct {
+	SrcID     uuid.UUID       `json:"srcId"`
+	SrcLineID uuid.UUID       `json:"srcLineId"`
+	TgtType   string          `json:"tgtType"`
+	TgtID     uuid.UUID       `json:"tgtId"`
+	TgtBillNo string          `json:"tgtBillNo"`
+	TgtStatus string          `json:"tgtStatus"`
+	Qty       decimal.Decimal `json:"qty"`
+	RuleCode  string          `json:"ruleCode,omitempty"`
+}
+
+// UnlinkHook 下游单据删除或作废解除关联时的同事务回调。
+type UnlinkHook func(txCtx context.Context, tgtID uuid.UUID, removed []LinkInput) error
+
 // LinkService BOTP 行级关系与反写服务。
 type LinkService interface {
 	RegisterSource(billType string, provider SourceProvider)
+	// RegisterUnlinkHook 注册下游单据解除关联时的同事务回调（在 UnlinkTarget 内触发）。
+	RegisterUnlinkHook(tgtType string, hook UnlinkHook)
 	// Link 在下游单据保存事务内写入/更新关系并反写上游 linked_qty。
 	Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, tgtStatus string, links []LinkInput) error
 	// UnlinkTarget 在下游单据作废/删除事务内移除关系并回退上游 linked_qty。
@@ -117,6 +146,8 @@ type LinkService interface {
 	Execute(txCtx context.Context, tgtType string, tgtID uuid.UUID, tgtStatus string) error
 	// HasActiveDownstream 检查上游单据是否存在未作废的下游关联（反审核/作废守卫）。
 	HasActiveDownstream(ctx context.Context, srcType string, srcID uuid.UUID) (bool, error)
+	// ListDownstreamLineLinks 批量查询上游单据的活跃下游行级关联（自动过滤已删除或已作废单据）。
+	ListDownstreamLineLinks(ctx context.Context, srcType string, srcIDs []uuid.UUID, tgtTypes ...string) (map[uuid.UUID][]DownstreamLineLink, error)
 	// Trace 沿 bill_link 双向 BFS 追溯全链路上下游单据。
 	Trace(ctx context.Context, billType string, billID uuid.UUID, maxHops int) (*TraceGraph, error)
 }

@@ -1,0 +1,98 @@
+package service
+
+import (
+	"context"
+	"testing"
+
+	"base-admin/modules/bill/api"
+	"base-admin/pkg/erpkit/billtype"
+	"base-admin/pkg/erpkit/docstate"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+type stubTraceSource struct {
+	summaries map[uuid.UUID]*api.DocSummary
+	errs      map[uuid.UUID]error
+}
+
+func (s *stubTraceSource) LockLines(_ context.Context, _ []uuid.UUID) (map[uuid.UUID]api.SourceLineInfo, error) {
+	return nil, nil
+}
+func (s *stubTraceSource) Writeback(_ context.Context, _ []api.WritebackItem) error {
+	return nil
+}
+func (s *stubTraceSource) Summary(_ context.Context, billID uuid.UUID) (*api.DocSummary, error) {
+	if err, ok := s.errs[billID]; ok {
+		return nil, err
+	}
+	return s.summaries[billID], nil
+}
+
+func TestRegisterAndGetUnlinkHooks(t *testing.T) {
+	svc := New(nil)
+	svc.RegisterUnlinkHook("", func(context.Context, uuid.UUID, []api.LinkInput) error { return nil })
+	svc.RegisterUnlinkHook(billtype.PurRequisition, nil)
+	if len(svc.getUnlinkHooks(billtype.PurRequisition)) != 0 {
+		t.Fatal("expected empty hooks for ignored registrations")
+	}
+
+	order := make([]int, 0, 2)
+	svc.RegisterUnlinkHook(billtype.PurRequisition, func(context.Context, uuid.UUID, []api.LinkInput) error {
+		order = append(order, 1)
+		return nil
+	})
+	svc.RegisterUnlinkHook(billtype.PurRequisition, func(context.Context, uuid.UUID, []api.LinkInput) error {
+		order = append(order, 2)
+		return nil
+	})
+	hooks := svc.getUnlinkHooks(billtype.PurRequisition)
+	if len(hooks) != 2 {
+		t.Fatalf("expected 2 hooks, got %d", len(hooks))
+	}
+	for _, h := range hooks {
+		if err := h(context.Background(), uuid.New(), nil); err != nil {
+			t.Fatalf("unexpected hook error: %v", err)
+		}
+	}
+	if len(order) != 2 || order[0] != 1 || order[1] != 2 {
+		t.Fatalf("unexpected hook call order: %v", order)
+	}
+}
+
+func TestLoadActiveSummaryFiltersDeletedAndVoided(t *testing.T) {
+	svc := New(nil)
+	deletedID := uuid.New()
+	notFoundID := uuid.New()
+	voidedID := uuid.New()
+	activeID := uuid.New()
+
+	svc.RegisterSource(billtype.PurOrder, &stubTraceSource{
+		summaries: map[uuid.UUID]*api.DocSummary{
+			voidedID: {BillType: billtype.PurOrder, BillID: voidedID.String(), BillNo: "PO-VOID", DocStatus: docstate.Voided},
+			activeID: {BillType: billtype.PurOrder, BillID: activeID.String(), BillNo: "PO-001", DocStatus: docstate.Draft},
+		},
+		errs: map[uuid.UUID]error{
+			notFoundID: gorm.ErrRecordNotFound,
+		},
+	})
+
+	cache := make(map[string]*api.DocSummary)
+	if sum, active := svc.loadActiveSummary(context.Background(), billtype.PurOrder, deletedID, cache); active || sum != nil {
+		t.Fatalf("expected soft-deleted doc inactive, got active=%v sum=%+v", active, sum)
+	}
+	if sum, active := svc.loadActiveSummary(context.Background(), billtype.PurOrder, notFoundID, cache); active || sum != nil {
+		t.Fatalf("expected ErrRecordNotFound doc inactive, got active=%v sum=%+v", active, sum)
+	}
+	if _, active := svc.loadActiveSummary(context.Background(), billtype.PurOrder, voidedID, cache); active {
+		t.Fatal("expected voided doc inactive")
+	}
+	sum, active := svc.loadActiveSummary(context.Background(), billtype.PurOrder, activeID, cache)
+	if !active || sum == nil || sum.BillNo != "PO-001" {
+		t.Fatalf("expected active doc PO-001, got active=%v sum=%+v", active, sum)
+	}
+	// Cached hit must keep deleted inactive
+	if _, active := svc.loadActiveSummary(context.Background(), billtype.PurOrder, deletedID, cache); active {
+		t.Fatal("expected cached deleted doc inactive")
+	}
+}

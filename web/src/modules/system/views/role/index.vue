@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type ElTree } from 'element-plus'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { resolveDictLabel } from '@/kernel/i18n'
 import type { MenuNode } from '@/kernel/stores/auth'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { createRole, deleteRole, listRoles, updateRole, type SysRole } from '../../api/role'
 import { listMenus } from '../../api/menu'
 import { listDepts, type SysDept } from '../../api/dept'
@@ -33,6 +35,21 @@ const form = reactive({
   remark: '',
 })
 
+const listColumnDefs: ColumnDef[] = [
+  { key: 'name', label: t('system.role.name'), locked: true },
+  { key: 'code', label: t('system.role.code') },
+  { key: 'dataScope', label: t('system.role.dataScope') },
+  { key: 'sort', label: t('common.sort') },
+  { key: 'status', label: t('common.status') },
+  { key: 'remark', label: t('common.remark') },
+]
+
+const {
+  visibleKeys: listVisibleKeys,
+  isVisible: isColVisible,
+  resetColumns: resetListColumns,
+} = useColumnConfig('system.role.list', listColumnDefs)
+
 async function load() {
   loading.value = true
   try {
@@ -40,6 +57,11 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+function reset() {
+  keyword.value = ''
+  load()
 }
 
 function collectLeafIds(nodes: MenuNode[], out: Set<string>) {
@@ -114,60 +136,78 @@ onMounted(async () => {
 </script>
 
 <template>
-  <el-card shadow="never">
-    <div class="flex items-center justify-between mb-4">
-      <div class="flex gap-2">
-        <el-input v-model="keyword" :placeholder="t('system.role.keywordPlaceholder')" clearable style="width: 220px" @keyup.enter="load" />
-        <el-button type="primary" @click="load">{{ t('common.search') }}</el-button>
-      </div>
-      <el-button v-perm="'system:role:add'" type="primary" @click="openDialog()">{{ t('system.role.addRole') }}</el-button>
-    </div>
+  <ListPageLayout
+    v-model:visible-keys="listVisibleKeys"
+    :loading="loading"
+    :columns="listColumnDefs"
+    @refresh="load"
+    @reset-columns="resetListColumns"
+  >
+    <template #search>
+      <el-form :inline="true" @submit.prevent="load">
+        <el-form-item :label="t('system.role.name')">
+          <el-input v-model="keyword" :placeholder="t('system.role.keywordPlaceholder')" clearable style="width: 220px" @keyup.enter="load" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :icon="Search" native-type="submit">{{ t('common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('common.reset') }}</el-button>
+        </el-form-item>
+      </el-form>
+    </template>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="name" :label="t('system.role.name')" width="160" />
-      <el-table-column prop="code" :label="t('system.role.code')" width="140" />
-      <el-table-column :label="t('system.role.dataScope')" width="160">
+    <template #toolbar>
+      <el-button v-perm="'system:role:add'" type="primary" :icon="Plus" @click="openDialog()">{{ t('system.role.addRole') }}</el-button>
+    </template>
+
+    <el-table :data="list" v-loading="loading" height="100%" border stripe>
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.role.name')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isColVisible('code')" prop="code" :label="t('system.role.code')" min-width="140" show-overflow-tooltip />
+      <el-table-column v-if="isColVisible('dataScope')" :label="t('system.role.dataScope')" width="160">
         <template #default="{ row }"><DictTag code="sys_data_scope" :value="row.dataScope" /></template>
       </el-table-column>
-      <el-table-column prop="sort" :label="t('common.sort')" width="80" />
-      <el-table-column :label="t('common.status')" width="90">
+      <el-table-column v-if="isColVisible('sort')" prop="sort" :label="t('common.sort')" width="80" />
+      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="95">
         <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
       </el-table-column>
-      <el-table-column prop="remark" :label="t('common.remark')" />
-      <el-table-column :label="t('common.actions')" width="150" fixed="right">
+      <el-table-column v-if="isColVisible('remark')" prop="remark" :label="t('common.remark')" min-width="200" show-overflow-tooltip />
+      <el-table-column :label="t('common.actions')" width="140" fixed="right">
         <template #default="{ row }">
-          <el-button v-if="!row.isBuiltin" v-perm="'system:role:edit'" link type="primary" @click="openDialog(row)">{{ t('common.edit') }}</el-button>
-          <el-button v-if="!row.isBuiltin" v-perm="'system:role:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>
-          <el-tag v-if="row.isBuiltin" size="small" type="info">{{ t('system.role.builtin') }}</el-tag>
+          <div class="erp-row-actions">
+            <el-button v-if="!row.isBuiltin" v-perm="'system:role:edit'" link type="primary" @click="openDialog(row)">{{ t('common.edit') }}</el-button>
+            <el-button v-if="!row.isBuiltin" v-perm="'system:role:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>
+            <el-tag v-if="row.isBuiltin" size="small" type="info">{{ t('system.role.builtin') }}</el-tag>
+          </div>
         </template>
       </el-table-column>
     </el-table>
-  </el-card>
 
-  <el-dialog v-model="dialogVisible" :title="editingId ? t('system.role.editRole') : t('system.role.addRole')" width="600px">
-    <el-form :model="form" label-width="130px">
-      <el-form-item :label="t('system.role.name')" required><el-input v-model="form.name" /></el-form-item>
-      <el-form-item :label="t('system.role.code')" required><el-input v-model="form.code" /></el-form-item>
-      <el-form-item :label="t('system.role.dataPerm')">
-        <el-select v-model="form.dataScope" class="w-full">
-          <el-option v-for="d in dataScopeDict" :key="d.value" :label="resolveDictLabel(d)" :value="Number(d.value)" />
-        </el-select>
-      </el-form-item>
-      <el-form-item v-if="form.dataScope === 2" :label="t('system.role.customDepts')">
-        <div class="w-full max-h-40 overflow-auto border rounded p-2">
-          <el-tree ref="deptTreeRef" :data="depts" node-key="id" show-checkbox :props="{ label: 'name', children: 'children' }" />
-        </div>
-      </el-form-item>
-      <el-form-item :label="t('system.role.menuPerms')">
-        <div class="w-full max-h-56 overflow-auto border rounded p-2">
-          <el-tree ref="menuTreeRef" :data="menus" node-key="id" show-checkbox :props="{ label: 'name', children: 'children' }" />
-        </div>
-      </el-form-item>
-      <el-form-item :label="t('common.remark')"><el-input v-model="form.remark" type="textarea" /></el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="saving" @click="submit">{{ t('common.save') }}</el-button>
+    <template #extra>
+      <el-dialog v-model="dialogVisible" :title="editingId ? t('system.role.editRole') : t('system.role.addRole')" width="600px">
+        <el-form :model="form" label-width="130px">
+          <el-form-item :label="t('system.role.name')" required><el-input v-model="form.name" /></el-form-item>
+          <el-form-item :label="t('system.role.code')" required><el-input v-model="form.code" /></el-form-item>
+          <el-form-item :label="t('system.role.dataPerm')">
+            <el-select v-model="form.dataScope" class="w-full">
+              <el-option v-for="d in dataScopeDict" :key="d.value" :label="resolveDictLabel(d)" :value="Number(d.value)" />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="form.dataScope === 2" :label="t('system.role.customDepts')">
+            <div class="w-full max-h-40 overflow-auto border rounded p-2">
+              <el-tree ref="deptTreeRef" :data="depts" node-key="id" show-checkbox :props="{ label: 'name', children: 'children' }" />
+            </div>
+          </el-form-item>
+          <el-form-item :label="t('system.role.menuPerms')">
+            <div class="w-full max-h-56 overflow-auto border rounded p-2">
+              <el-tree ref="menuTreeRef" :data="menus" node-key="id" show-checkbox :props="{ label: 'name', children: 'children' }" />
+            </div>
+          </el-form-item>
+          <el-form-item :label="t('common.remark')"><el-input v-model="form.remark" type="textarea" /></el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="saving" @click="submit">{{ t('common.save') }}</el-button>
+        </template>
+      </el-dialog>
     </template>
-  </el-dialog>
+  </ListPageLayout>
 </template>

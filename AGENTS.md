@@ -14,7 +14,7 @@
 
 ## 核心规则（违反即视为错误）
 
-1. **模块化**：新功能一律做成模块（`server/modules/<name>` + `web/src/modules/<name>`），在 `server/modules/registry.go` 注册即启用；不存在 enabled 开关配置。
+1. **模块化**：新功能一律做成模块（`server/modules/<name>` + `web/src/modules/<name>`），在 `server/modules/registry.go` 注册即启用；不存在 enabled 开关配置。**库存/采购/销售/生产已合并为单一供应链模块 `scm`**（`server/modules/scm/{inv,pur,sal,mfg}` + `web/src/modules/scm/`），新增供应链功能放到对应子域，不要另起一级模块。
 2. **不改底座**：禁止修改 `server/pkg/appkit/`、`server/modules/core/`、`web/src/kernel/`、`web/src/layout/`。需要增强时使用扩展点（docs/02 §5）、插槽或 `web/src/overrides/`；确需改底座时先说明原因并征得用户同意。
 3. **依赖方向**：内核不得 import 模块；模块之间只能 import 对方的 `api` 子包，不得访问对方的表。
 4. **数据库**：只支持 PostgreSQL。**禁止自动建表/自动迁移**（不得调用 `AutoMigrate`）；表结构写在模块 `sql/schema.sql`，菜单/权限/字典写在 `sql/seed.sql`（可重复执行），由用户人工执行。
@@ -56,14 +56,14 @@ pnpm build
 
 ## ERP 重构补充规范（本项目必读）
 
-1. **分步开发防偏离**：每次会话开始先读 `docs/PROGRESS.md` 与 `docs/90-附录/91-术语与编码字典.md`，再只读当前 WP 对应的 1~2 份设计文档（详见 `docs/40-开发指南/47-分步开发执行手册与进度追踪.md`）。
+1. **先读代码与模块说明**：动手前先读对应模块的 `README.md` 与真实代码；单据类型、字典、权限码等以代码与各模块 `sql/seed.sql` 为唯一事实来源。
 2. **数据一致性铁律**：
    - 严禁绕过 `inv` 库存核心直接写库存表；
    - 严禁业务代码自行修改 `linked_qty / executed_qty / exec_status`，一律经 `bill_link` 反写；
    - 价税计算统一调用 `server/pkg/erpkit/pricing`（前端 `web/src/erp-kit/pricing.ts`），严禁 `float`；
    - 含价格/成本/毛利/伙伴联系方式的响应与 MCP 输出必须经 `server/pkg/erpkit/mask` 脱敏。
 3. **旧原型归档**：`legacy/` 目录仅供查阅参考，严禁被新代码 import。
-4. **底座定制与回馈**：本项目允许按 ERP 需求定制 `base-admin`，通用增强登记在 `docs/90-附录/92-底座与通用模块变更申请.md` 并同步回馈 `e:\Golang\base-admin`。
+4. **底座定制与回馈**：本项目允许按 ERP 需求定制 `base-admin`，通用增强在对应模块 `README.md` 说明并同步回馈 `e:\Golang\base-admin`。
 5. **模块目录分包与公共资源复用**：
-   - 仅含单个实体的轻量模块（如 `notice`）可根包平铺；多实体的 ERP 业务模块（`bill/mdm/inv/pur/sal/plan/mfg/fin`）统一参照 `core` / `workflow` 与 `docs/40-开发指南/41-工程结构与开发规范.md §2` 分包：`module.go`、`perms.go`、`api/`、`model/`（按实体/域拆文件）、`internal/service/`、`internal/handler/`、`internal/impexp/`、`locales/`、`sql/`。
+   - 仅含单个实体的轻量模块（如 `notice`）可根包平铺；多实体的 ERP 业务模块（`bill/mdm/inv/pur/sal/plan/mfg/fin`）统一参照 `core` / `workflow` 分包：`module.go`、`perms.go`、`api/`、`model/`（按实体/域拆文件）、`internal/service/`、`internal/handler/`、`internal/impexp/`、`locales/`、`sql/`。
    - 不强制所有表都嵌套 `pgdb.BaseModel`（如不可变流水表、无软删除关联/余额表可按需显式声明字段），但**无特殊需求时优先统一复用 `pgdb.BaseModel`**，避免重复手写主键/审计/软删除字段及钩子。

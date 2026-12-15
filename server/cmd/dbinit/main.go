@@ -35,10 +35,7 @@ var moduleOrder = []string{
 	"impexp",
 	"bill",
 	"mdm",
-	"inv",
-	"pur",
-	"sal",
-	"mfg",
+	"scm",
 }
 
 var demoSQLFiles = []string{

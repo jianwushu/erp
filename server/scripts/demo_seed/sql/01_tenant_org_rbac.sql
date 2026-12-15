@@ -73,15 +73,16 @@ FROM sys_menu m
 WHERE m.deleted_at IS NULL AND m.module <> 'tenant'
 ON CONFLICT (role_id, menu_id) DO NOTHING;
 
--- 6.2 采购专员：pur + mdm + inv(查看) + bill(工作台/追溯) + workflow + message + file + impexp + erp:field:pur_price/partner_contact
+-- 6.2 采购专员：pur + mdm + inv(查看) + bill(工作台/追溯) + workflow + message + file + impexp + mcp(个人令牌/调用) + erp:field:pur_price/partner_contact
 --     审批动作（*:audit / *:unaudit）归采购经理与租户管理员，采购专员只能「提交审批」。
 INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010002', m.id
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    (m.module = 'pur' AND m.perms NOT LIKE '%:audit' AND m.perms NOT LIKE '%:unaudit')
+    ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id = '00000000-0000-7000-8000-000000004000')) AND m.perms NOT LIKE '%:audit' AND m.perms NOT LIKE '%:unaudit')
     OR m.module IN ('mdm', 'workflow', 'message', 'file', 'impexp')
+    OR m.id IN ('00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302')
     OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:ai_draft:list', 'inv:stock:list', 'inv:ledger:list', 'erp:field:pur_price', 'erp:field:partner_contact')
     OR (m.module = 'bill' AND m.menu_type = 'D')
   )
@@ -92,68 +93,72 @@ DELETE FROM sys_role_menu rm
 USING sys_menu m
 WHERE rm.menu_id = m.id
   AND rm.role_id = '00000099-0000-7000-8000-000100010002'
-  AND m.module = 'pur'
+  AND m.module = 'scm' AND m.perms LIKE 'pur:%'
   AND (m.perms LIKE '%:audit' OR m.perms LIKE '%:unaudit');
 
--- 6.3 采购经理：同采购专员 + erp:field:inv_cost + bill:ai_draft:confirm
+-- 6.3 采购经理：同采购专员 + erp:field:inv_cost + bill:ai_draft:confirm + mcp(个人令牌/调用)
 INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010003', m.id
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    m.module IN ('pur', 'mdm', 'workflow', 'message', 'file', 'impexp')
+    ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id = '00000000-0000-7000-8000-000000004000')) OR m.module IN ('mdm', 'workflow', 'message', 'file', 'impexp'))
+    OR m.id IN ('00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302')
     OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:ai_draft:list', 'bill:ai_draft:confirm', 'inv:stock:list', 'inv:ledger:list', 'erp:field:pur_price', 'erp:field:inv_cost', 'erp:field:partner_contact')
     OR (m.module = 'bill' AND m.menu_type = 'D')
   )
 ON CONFLICT (role_id, menu_id) DO NOTHING;
 
--- 6.4 销售专员：sal + mdm + workflow + message + file + impexp + erp:field:sal_price/partner_contact（无成本与毛利权限）
+-- 6.4 销售专员：sal + mdm + workflow + message + file + impexp + mcp(个人令牌/调用) + erp:field:sal_price/partner_contact（无成本与毛利权限）
 INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010004', m.id
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    m.module IN ('sal', 'mdm', 'workflow', 'message', 'file', 'impexp')
-    OR (m.module = 'pur' AND (m.menu_type = 'D' OR m.perms IN ('pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit')))
+    ((m.module = 'scm' AND (m.perms LIKE 'sal:%' OR m.id = '00000000-0000-7000-8000-000000005000')) OR m.module IN ('mdm', 'workflow', 'message', 'file', 'impexp'))
+    OR ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id = '00000000-0000-7000-8000-000000004000')) AND (m.perms IN ('pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit')))
+    OR m.id IN ('00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302')
     OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:ai_draft:list', 'inv:stock:list', 'erp:field:sal_price', 'erp:field:partner_contact')
     OR (m.module = 'bill' AND m.menu_type = 'D')
   )
 ON CONFLICT (role_id, menu_id) DO NOTHING;
 
--- 6.5 销售经理：同销售专员 + erp:field:inv_cost + erp:field:margin + bill:ai_draft:confirm
+-- 6.5 销售经理：同销售专员 + erp:field:inv_cost + erp:field:margin + bill:ai_draft:confirm + mcp(个人令牌/调用)
 INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010005', m.id
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    m.module IN ('sal', 'mdm', 'workflow', 'message', 'file', 'impexp')
-    OR (m.module = 'pur' AND (m.menu_type = 'D' OR m.perms IN ('pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit')))
+    ((m.module = 'scm' AND (m.perms LIKE 'sal:%' OR m.id = '00000000-0000-7000-8000-000000005000')) OR m.module IN ('mdm', 'workflow', 'message', 'file', 'impexp'))
+    OR ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id = '00000000-0000-7000-8000-000000004000')) AND (m.perms IN ('pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit')))
+    OR m.id IN ('00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302')
     OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:ai_draft:list', 'bill:ai_draft:confirm', 'inv:stock:list', 'erp:field:sal_price', 'erp:field:inv_cost', 'erp:field:margin', 'erp:field:partner_contact')
     OR (m.module = 'bill' AND m.menu_type = 'D')
   )
 ON CONFLICT (role_id, menu_id) DO NOTHING;
 
--- 6.6 成品仓管员：inv + mdm(基础) + message + file + 需求侧采购申请提报（严禁授予任何 erp:field:* 价格/成本/毛利权限！）
+-- 6.6 成品仓管员：inv + mdm(基础) + message + file + 需求侧采购申请提报（严禁授予任何 erp:field:* 与 MCP 准入权限！）
 INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010006', m.id
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    m.module IN ('inv', 'message', 'file')
-    OR (m.module = 'pur' AND (m.menu_type = 'D' OR m.perms IN ('pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit')))
+    ((m.module = 'scm' AND (m.perms LIKE 'inv:%' OR m.id = '00000000-0000-7000-8000-000000003000')) OR m.module IN ('message', 'file'))
+    OR ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id = '00000000-0000-7000-8000-000000004000')) AND (m.perms IN ('pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit')))
     OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'mdm:item:list', 'mdm:warehouse:list', 'mdm:location:list')
     OR (m.module IN ('bill', 'mdm') AND m.menu_type = 'D')
   )
 ON CONFLICT (role_id, menu_id) DO NOTHING;
 
--- 6.7 生产主管：mfg + mdm + inv + workflow + message + file + impexp + erp:field:inv_cost + 需求侧采购申请提报
+-- 6.7 生产主管：mfg + mdm + inv + workflow + message + file + impexp + mcp(个人令牌/调用) + erp:field:inv_cost + 需求侧采购申请提报
 INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010007', m.id
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    m.module IN ('mfg', 'mdm', 'inv', 'workflow', 'message', 'file', 'impexp')
-    OR (m.module = 'pur' AND (m.menu_type = 'D' OR m.perms IN ('pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit')))
+    ((m.module = 'scm' AND (m.perms LIKE 'mfg:%' OR m.perms LIKE 'inv:%' OR m.id IN ('00000000-0000-7000-8000-000000007000','00000000-0000-7000-8000-000000003000'))) OR m.module IN ('mdm', 'workflow', 'message', 'file', 'impexp'))
+    OR ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id = '00000000-0000-7000-8000-000000004000')) AND (m.perms IN ('pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit')))
+    OR m.id IN ('00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302')
     OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'erp:field:inv_cost')
     OR (m.module = 'bill' AND m.menu_type = 'D')
   )

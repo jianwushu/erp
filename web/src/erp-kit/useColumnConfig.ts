@@ -28,6 +28,9 @@ export function useColumnConfig(storageKey: string, columns: ColumnDef[], preset
 
   const lockedKeys = new Set(columns.filter((c) => c.locked).map((c) => c.key))
   const validKeySet = new Set(columns.map((c) => c.key))
+  // 当前列结构快照：用于识别「上次保存后新增的列」，保证新列不被历史本地配置永久隐藏。
+  const columnKeys = columns.map((c) => c.key)
+  const schema = columnKeys.join(',')
 
   function loadSaved(): string[] {
     if (!storageKey || typeof window === 'undefined') return [...defaultKeys]
@@ -35,10 +38,28 @@ export function useColumnConfig(storageKey: string, columns: ColumnDef[], preset
       const raw = window.localStorage.getItem(`erp_col_cfg:${storageKey}`)
       if (!raw) return [...defaultKeys]
       const parsed = JSON.parse(raw)
-      if (!Array.isArray(parsed)) return [...defaultKeys]
+      let savedKeys: string[] = []
+      let savedSchemaKeys: Set<string> | null = null
+      if (Array.isArray(parsed)) {
+        savedKeys = parsed.filter((k): k is string => typeof k === 'string')
+      } else if (parsed && Array.isArray(parsed.keys)) {
+        savedKeys = parsed.keys.filter((k: unknown): k is string => typeof k === 'string')
+        if (typeof parsed.schema === 'string') {
+          savedSchemaKeys = new Set(parsed.schema.split(',').filter(Boolean))
+        }
+      } else {
+        return [...defaultKeys]
+      }
       const merged = new Set<string>(lockedKeys)
-      for (const k of parsed) {
-        if (typeof k === 'string' && validKeySet.has(k)) merged.add(k)
+      for (const k of savedKeys) {
+        if (validKeySet.has(k)) merged.add(k)
+      }
+      // 旧版配置只有 key 数组，无法区分「用户主动隐藏」与「新增列未保存」，
+      // 因此对旧版按默认可见性补齐；新版按列结构快照只补真正新增的列。
+      for (const col of columns) {
+        if (col.locked || merged.has(col.key)) continue
+        const isNewColumn = savedSchemaKeys ? !savedSchemaKeys.has(col.key) : col.defaultVisible !== false
+        if (isNewColumn && col.defaultVisible !== false) merged.add(col.key)
       }
       return Array.from(merged)
     } catch {
@@ -53,7 +74,10 @@ export function useColumnConfig(storageKey: string, columns: ColumnDef[], preset
     (vals) => {
       if (!storageKey || typeof window === 'undefined') return
       try {
-        window.localStorage.setItem(`erp_col_cfg:${storageKey}`, JSON.stringify(vals))
+        window.localStorage.setItem(
+          `erp_col_cfg:${storageKey}`,
+          JSON.stringify({ keys: vals, schema }),
+        )
       } catch {
         // ignore quota errors
       }
