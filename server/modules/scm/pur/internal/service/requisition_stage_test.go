@@ -12,22 +12,26 @@ func TestApplyRequisitionStage(t *testing.T) {
 		name     string
 		total    string
 		remain   string
+		linked   string
 		received string
 		want     string
 	}{
-		{"有剩余可下推量则为待下单", "100", "40", "0", RequisitionStagePendingOrder},
-		{"部分到货但仍有剩余仍为待下单", "100", "20", "80", RequisitionStagePendingOrder},
-		{"全部转单未到货为已转订单", "100", "0", "0", RequisitionStageOrdered},
-		{"全部转单部分到货仍为已转订单", "100", "0", "60", RequisitionStageOrdered},
-		{"全部到货为已到货", "100", "0", "100", RequisitionStageReceived},
-		{"超收按已到货处理", "100", "0", "120", RequisitionStageReceived},
-		{"行全部归零按已转订单兜底", "0", "0", "0", RequisitionStageOrdered},
+		{"有剩余可下推量则为待下单", "100", "40", "60", "0", RequisitionStagePendingOrder},
+		{"部分到货但仍有剩余仍为待下单", "100", "20", "80", "80", RequisitionStagePendingOrder},
+		{"全部转单未到货为已转订单", "100", "0", "100", "0", RequisitionStageOrdered},
+		{"全部转单部分到货仍为已转订单", "100", "0", "100", "60", RequisitionStageOrdered},
+		{"全部到货为已到货", "100", "0", "100", "100", RequisitionStageReceived},
+		{"超收按已到货处理", "100", "0", "100", "120", RequisitionStageReceived},
+		{"未下推直接关闭（无转单无到货）仍为待下单", "100", "0", "0", "0", RequisitionStagePendingOrder},
+		{"部分转单后关闭剩余仍为已转订单", "100", "0", "40", "0", RequisitionStageOrdered},
+		{"行全部归零且无转单按待下单兜底", "0", "0", "0", "0", RequisitionStagePendingOrder},
 	}
 	for _, c := range cases {
 		var v RequisitionView
 		applyRequisitionStage(&v, requisitionAgg{
 			TotalQty:    d(c.total),
 			RemainQty:   d(c.remain),
+			LinkedQty:   d(c.linked),
 			ReceivedQty: d(c.received),
 		})
 		if v.ExecStage != c.want {
@@ -35,6 +39,55 @@ func TestApplyRequisitionStage(t *testing.T) {
 		}
 		if !v.RemainQty.Equal(d(c.remain)) || !v.ReceivedQty.Equal(d(c.received)) {
 			t.Fatalf("%s: expected remain/received copied, got %s/%s", c.name, v.RemainQty, v.ReceivedQty)
+		}
+	}
+}
+
+func TestApplyRequisitionStageUnifiedStatus(t *testing.T) {
+	cases := []struct {
+		name      string
+		view      RequisitionView
+		agg       requisitionAgg
+		want      string
+		wantLabel string
+	}{
+		{
+			name:      "待下单",
+			view:      RequisitionView{DocStatus: "approved"},
+			agg:       requisitionAgg{TotalQty: d("100"), RemainQty: d("40"), LinkedQty: d("60")},
+			want:      "approved",
+			wantLabel: "待下单",
+		},
+		{
+			name:      "已转订单",
+			view:      RequisitionView{DocStatus: "approved"},
+			agg:       requisitionAgg{TotalQty: d("100"), LinkedQty: d("100")},
+			want:      "in_progress",
+			wantLabel: "已转订单",
+		},
+		{
+			name:      "已到货",
+			view:      RequisitionView{DocStatus: "approved"},
+			agg:       requisitionAgg{TotalQty: d("100"), LinkedQty: d("100"), ReceivedQty: d("100")},
+			want:      "done",
+			wantLabel: "已到货",
+		},
+		{
+			name:      "未下推直接关闭",
+			view:      RequisitionView{DocStatus: "approved", Closed: true},
+			agg:       requisitionAgg{TotalQty: d("100")},
+			want:      "closed",
+			wantLabel: "已关闭",
+		},
+	}
+	for _, c := range cases {
+		v := c.view
+		applyRequisitionStage(&v, c.agg)
+		if v.Status != c.want || v.StatusLabel != c.wantLabel {
+			t.Errorf("%s: expected %s/%s, got %s/%s", c.name, c.want, c.wantLabel, v.Status, v.StatusLabel)
+		}
+		if v.StatusTag == "" {
+			t.Errorf("%s: statusTag should not be empty", c.name)
 		}
 	}
 }

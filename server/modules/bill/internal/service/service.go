@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"base-admin/modules/bill/api"
-	msgapi "base-admin/modules/message/api"
+	msgapi "base-admin/modules/platform/api"
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/cache"
 	"base-admin/pkg/appkit/event"

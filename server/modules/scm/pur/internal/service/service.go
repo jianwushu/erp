@@ -50,9 +50,39 @@ func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service) 
 // MDM 返回 mdm 只读服务供同模块 impexp Provider 使用。
 func (s *Service) MDM() mdmapi.Service { return s.mdm }
 
-// ListOrgOptions 返回当前租户启用中的部门与人员列表（供需求部门/需求人/采购员选择）。
-func (s *Service) ListOrgOptions(ctx context.Context) (auditmeta.OrgOptions, error) {
-	return auditmeta.ListOrgOptions(ctx)
+// RefOptionsResp 采购单据公用下拉选项：部门/人员 + 供应商/税率/币种精简只读选项。
+// 供应商/税率/币种由 mdm 对外 api 提供精简字段，采购角色无需被授予 mdm 列表权限即可获取下拉数据。
+type RefOptionsResp struct {
+	auditmeta.OrgOptions
+	Suppliers  []mdmapi.SupplierOption `json:"suppliers"`
+	TaxRates   []mdmapi.TaxRateInfo    `json:"taxRates"`
+	Currencies []mdmapi.CurrencyInfo   `json:"currencies"`
+}
+
+// ListOrgOptions 返回采购单据公用下拉选项（需求部门/需求人/采购员 + 供应商/税率/币种精简选项）。
+func (s *Service) ListOrgOptions(ctx context.Context) (*RefOptionsResp, error) {
+	org, err := auditmeta.ListOrgOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res := &RefOptionsResp{
+		OrgOptions: org,
+		Suppliers:  make([]mdmapi.SupplierOption, 0),
+		TaxRates:   make([]mdmapi.TaxRateInfo, 0),
+		Currencies: make([]mdmapi.CurrencyInfo, 0),
+	}
+	if s.mdm != nil {
+		if res.Suppliers, err = s.mdm.ListActiveSuppliers(ctx); err != nil {
+			return nil, err
+		}
+		if res.TaxRates, err = s.mdm.ListActiveTaxRates(ctx); err != nil {
+			return nil, err
+		}
+		if res.Currencies, err = s.mdm.ListActiveCurrencies(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 // BindKernel 绑定内核事务管理器并向 bill/inv 中台注册提供者。
@@ -62,6 +92,10 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 	}
 	if s.bill != nil {
 		s.bill.RegisterSource(billtype.PurRequisition, &prSourceProvider{})
+		s.bill.RegisterSource(billtype.PurPriceList, &purTraceOnlyProvider{bt: billtype.PurPriceList})
+		s.bill.RegisterSource(billtype.PurPriceChange, &purTraceOnlyProvider{bt: billtype.PurPriceChange})
+		s.bill.RegisterSource(billtype.PurRFQ, &purTraceOnlyProvider{bt: billtype.PurRFQ})
+		s.bill.RegisterSource(billtype.PurQuote, &purTraceOnlyProvider{bt: billtype.PurQuote})
 		s.bill.RegisterSource(billtype.PurOrder, &poSourceProvider{})
 		s.bill.RegisterSource(billtype.PurOrderChange, &purTraceOnlyProvider{bt: billtype.PurOrderChange})
 		s.bill.RegisterSource(billtype.PurReceipt, &receiptSourceProvider{})

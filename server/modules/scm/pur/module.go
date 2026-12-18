@@ -2,9 +2,8 @@ package pur
 
 import (
 	billapi "base-admin/modules/bill/api"
-	impexpapi "base-admin/modules/impexp/api"
-	invapi "base-admin/modules/scm/inv/api"
 	mdmapi "base-admin/modules/mdm/api"
+	invapi "base-admin/modules/scm/inv/api"
 	purapi "base-admin/modules/scm/pur/api"
 	"base-admin/modules/scm/pur/internal/handler"
 	purimpexp "base-admin/modules/scm/pur/internal/impexp"
@@ -12,6 +11,7 @@ import (
 	"base-admin/modules/scm/pur/locales"
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/httpx"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	"base-admin/pkg/appkit/schema"
 )
 
@@ -20,12 +20,12 @@ type Module struct {
 	svc       *service.Service
 	h         *handler.Handler
 	billSvc   billapi.Service
-	impexpReg impexpapi.Registry
+	impexpReg erpimpexp.Registry
 }
 
 // New 创建 pur 模块实例，依赖 mdm、bill、inv 对外服务接口，并可选注册 impexp 导入导出。
-func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service, impexpReg ...impexpapi.Registry) *Module {
-	var reg impexpapi.Registry
+func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service, impexpReg ...erpimpexp.Registry) *Module {
+	var reg erpimpexp.Registry
 	if len(impexpReg) > 0 {
 		reg = impexpReg[0]
 	}
@@ -137,6 +137,31 @@ func (m *Module) Schema() schema.Requirement {
 				Columns: []string{"id", "return_id", "line_no", "receipt_id", "receipt_item_id", "po_id", "po_item_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "inv_unit_cost", "inv_amount", "remark"},
 				Tenant:  true,
 			},
+			{
+				Name:    "pur_rfq",
+				Columns: []string{"id", "bill_no", "title", "bill_date", "deadline_at", "buyer_id", "dept_id", "currency_code", "tax_included", "source_pr_id", "doc_status", "rfq_status", "awarded_at", "award_reason", "closed", "closed_by", "closed_at", "close_reason", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
+				Tenant:  true,
+			},
+			{
+				Name:    "pur_rfq_item",
+				Columns: []string{"id", "rfq_id", "line_no", "item_id", "unit_id", "qty", "required_date", "target_price", "src_type", "src_id", "src_line_id", "awarded_quote_item_id", "awarded_supplier_id", "awarded_price", "remark"},
+				Tenant:  true,
+			},
+			{
+				Name:    "pur_rfq_supplier",
+				Columns: []string{"id", "rfq_id", "supplier_id", "invite_status", "quote_id", "quoted_at", "contact_name", "contact_phone", "remark"},
+				Tenant:  true,
+			},
+			{
+				Name:    "pur_quote",
+				Columns: []string{"id", "bill_no", "rfq_id", "rfq_bill_no", "supplier_id", "quote_date", "valid_from", "valid_to", "currency_code", "exchange_rate", "tax_included", "doc_status", "quote_status", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
+				Tenant:  true,
+			},
+			{
+				Name:    "pur_quote_item",
+				Columns: []string{"id", "quote_id", "rfq_item_id", "line_no", "item_id", "unit_id", "qty", "min_qty", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "lead_time_days", "is_winner", "win_qty", "remark"},
+				Tenant:  true,
+			},
 		},
 	}
 }
@@ -144,7 +169,7 @@ func (m *Module) Schema() schema.Requirement {
 func (m *Module) Routes(r *boot.Router) {
 	g := r.Authed.Group("/pur")
 
-	// 采购单据公用组织人员下拉（需求部门 / 需求人 / 采购员）与实时最优取价
+	// 采购单据公用下拉（部门/人员 + 供应商/税率/币种精简只读选项）与实时最优取价
 	g.GET("/org-options", m.h.ListOrgOptions)
 	g.GET("/best-price", m.h.LookupBestPrice)
 
@@ -156,7 +181,6 @@ func (m *Module) Routes(r *boot.Router) {
 	g.PUT("/price-lists/:id", r.Perm(PermPriceListEdit), r.OperLog("采购价目表", httpx.OpUpdate), m.h.UpdatePriceList)
 	g.DELETE("/price-lists/:id", r.Perm(PermPriceListRemove), r.OperLog("采购价目表", httpx.OpDelete), m.h.DeletePriceList)
 	g.POST("/price-lists/:id/submit", r.Perm(PermPriceListSubmit), r.OperLog("采购价目表提交审批", httpx.OpUpdate), m.h.SubmitPriceList)
-	g.POST("/price-lists/:id/audit", r.Perm(PermPriceListAudit), r.OperLog("采购价目表审核", httpx.OpUpdate), m.h.AuditPriceList)
 	g.POST("/price-lists/:id/close", r.Perm(PermPriceListClose), r.OperLog("采购价目表截止", httpx.OpUpdate), m.h.ClosePriceList)
 
 	// 采购价目变更单（审核后即生效，不支持反审核）
@@ -166,7 +190,6 @@ func (m *Module) Routes(r *boot.Router) {
 	g.PUT("/price-changes/:id", r.Perm(PermPriceChangeEdit), r.OperLog("采购价目变更单", httpx.OpUpdate), m.h.UpdatePriceChange)
 	g.DELETE("/price-changes/:id", r.Perm(PermPriceChangeRemove), r.OperLog("采购价目变更单", httpx.OpDelete), m.h.DeletePriceChange)
 	g.POST("/price-changes/:id/submit", r.Perm(PermPriceChangeSubmit), r.OperLog("采购价目变更提交审批", httpx.OpUpdate), m.h.SubmitPriceChange)
-	g.POST("/price-changes/:id/audit", r.Perm(PermPriceChangeAudit), r.OperLog("采购价目变更审核生效", httpx.OpUpdate), m.h.AuditPriceChange)
 
 	// 采购申请
 	g.GET("/requisitions", r.Perm(PermRequisitionList), m.h.ListRequisitions)
@@ -175,10 +198,34 @@ func (m *Module) Routes(r *boot.Router) {
 	g.PUT("/requisitions/:id", r.Perm(PermRequisitionEdit), r.OperLog("采购申请", httpx.OpUpdate), m.h.UpdateRequisition)
 	g.DELETE("/requisitions/:id", r.Perm(PermRequisitionRemove), r.OperLog("采购申请", httpx.OpDelete), m.h.DeleteRequisition)
 	g.POST("/requisitions/:id/submit", r.Perm(PermRequisitionSubmit), r.OperLog("采购申请提交审批", httpx.OpUpdate), m.h.SubmitRequisition)
-	g.POST("/requisitions/:id/audit", r.Perm(PermRequisitionAudit), r.OperLog("采购申请审核", httpx.OpUpdate), m.h.AuditRequisition)
 	g.POST("/requisitions/:id/unaudit", r.Perm(PermRequisitionUnaudit), r.OperLog("采购申请反审核", httpx.OpUpdate), m.h.UnauditRequisition)
 	g.POST("/requisitions/:id/close", r.Perm(PermRequisitionClose), r.OperLog("采购申请关闭", httpx.OpUpdate), m.h.CloseRequisition)
+	g.POST("/requisitions/:id/reopen", r.Perm(PermRequisitionReopen), r.OperLog("采购申请重新打开", httpx.OpUpdate), m.h.ReopenRequisition)
 	g.POST("/requisitions/:id/push-po", r.Perm(PermRequisitionPush), r.OperLog("采购申请下推订单", httpx.OpCreate), m.h.PushRequisitionToOrder)
+	g.POST("/requisitions/:id/push-rfq", r.Perm(PermRFQAdd), r.OperLog("采购申请下推询价", httpx.OpCreate), m.h.PushRequisitionToRFQ)
+
+	// 采购询价单（含比价定标）
+	g.GET("/rfqs", r.Perm(PermRFQList), m.h.ListRFQs)
+	g.POST("/rfqs", r.Perm(PermRFQAdd), r.OperLog("采购询价单", httpx.OpCreate), m.h.CreateRFQ)
+	g.GET("/rfqs/:id", r.Perm(PermRFQList), m.h.GetRFQ)
+	g.PUT("/rfqs/:id", r.Perm(PermRFQEdit), r.OperLog("采购询价单", httpx.OpUpdate), m.h.UpdateRFQ)
+	g.DELETE("/rfqs/:id", r.Perm(PermRFQRemove), r.OperLog("采购询价单", httpx.OpDelete), m.h.DeleteRFQ)
+	g.POST("/rfqs/:id/submit", r.Perm(PermRFQSubmit), r.OperLog("采购询价提交审批", httpx.OpUpdate), m.h.SubmitRFQ)
+	g.POST("/rfqs/:id/close", r.Perm(PermRFQClose), r.OperLog("采购询价关闭", httpx.OpUpdate), m.h.CloseRFQ)
+	g.POST("/rfqs/:id/reopen", r.Perm(PermRFQReopen), r.OperLog("采购询价重新打开", httpx.OpUpdate), m.h.ReopenRFQ)
+	g.GET("/rfqs/:id/compare", r.Perm(PermRFQList), m.h.GetRFQCompareMatrix)
+	g.POST("/rfqs/:id/award", r.Perm(PermRFQAward), r.OperLog("采购询价定标", httpx.OpUpdate), m.h.AwardRFQ)
+	g.POST("/rfqs/:id/push-price-list", r.Perm(PermPriceListAdd), r.OperLog("询价定标沉淀价目表", httpx.OpCreate), m.h.PushRFQToPriceList)
+	g.POST("/rfqs/:id/push-po", r.Perm(PermOrderAdd), r.OperLog("询价定标下推采购订单", httpx.OpCreate), m.h.PushRFQToOrder)
+
+	// 供应商报价单
+	g.GET("/quotes", r.Perm(PermQuoteList), m.h.ListQuotes)
+	g.POST("/quotes", r.Perm(PermQuoteAdd), r.OperLog("供应商报价单", httpx.OpCreate), m.h.CreateQuote)
+	g.GET("/quotes/:id", r.Perm(PermQuoteList), m.h.GetQuote)
+	g.PUT("/quotes/:id", r.Perm(PermQuoteEdit), r.OperLog("供应商报价单", httpx.OpUpdate), m.h.UpdateQuote)
+	g.DELETE("/quotes/:id", r.Perm(PermQuoteRemove), r.OperLog("供应商报价单", httpx.OpDelete), m.h.DeleteQuote)
+	g.POST("/quotes/:id/confirm", r.Perm(PermQuoteConfirm), r.OperLog("供应商报价确认", httpx.OpUpdate), m.h.ConfirmQuote)
+	g.POST("/quotes/:id/reject", r.Perm(PermQuoteConfirm), r.OperLog("供应商报价退回", httpx.OpUpdate), m.h.RejectQuote)
 
 	// 采购订单
 	g.GET("/orders", r.Perm(PermOrderList), m.h.ListOrders)
@@ -187,10 +234,9 @@ func (m *Module) Routes(r *boot.Router) {
 	g.PUT("/orders/:id", r.Perm(PermOrderEdit), r.OperLog("采购订单", httpx.OpUpdate), m.h.UpdateOrder)
 	g.DELETE("/orders/:id", r.Perm(PermOrderRemove), r.OperLog("采购订单", httpx.OpDelete), m.h.DeleteOrder)
 	g.POST("/orders/:id/submit", r.Perm(PermOrderSubmit), r.OperLog("采购订单提交审批", httpx.OpUpdate), m.h.SubmitOrder)
-	g.POST("/orders/:id/audit", r.Perm(PermOrderAudit), r.OperLog("采购订单审核", httpx.OpUpdate), m.h.AuditOrder)
 	g.POST("/orders/:id/unaudit", r.Perm(PermOrderUnaudit), r.OperLog("采购订单反审核", httpx.OpUpdate), m.h.UnauditOrder)
 	g.POST("/orders/:id/close", r.Perm(PermOrderClose), r.OperLog("采购订单关闭", httpx.OpUpdate), m.h.CloseOrder)
-	g.POST("/orders/:id/reopen", r.Perm(PermOrderClose), r.OperLog("采购订单反关闭", httpx.OpUpdate), m.h.ReopenOrder)
+	g.POST("/orders/:id/reopen", r.Perm(PermOrderReopen), r.OperLog("采购订单重新打开", httpx.OpUpdate), m.h.ReopenOrder)
 	g.POST("/orders/:id/push-receipt", r.Perm(PermOrderPush), r.OperLog("采购订单下推入库", httpx.OpCreate), m.h.PushOrderToReceipt)
 
 	// 采购订单变更单
@@ -199,8 +245,6 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/order-changes/:id", r.Perm(PermOrderChangeList), m.h.GetOrderChange)
 	g.DELETE("/order-changes/:id", r.Perm(PermOrderChangeRemove), r.OperLog("采购订单变更单", httpx.OpDelete), m.h.DeleteOrderChange)
 	g.POST("/order-changes/:id/submit", r.Perm(PermOrderChangeSubmit), r.OperLog("采购订单变更提交审批", httpx.OpUpdate), m.h.SubmitOrderChange)
-	// 变更单审核后即生效，不支持反审核；恢复变更请新增一张反向变更单
-	g.POST("/order-changes/:id/audit", r.Perm(PermOrderChangeAudit), r.OperLog("采购订单变更审核生效", httpx.OpUpdate), m.h.AuditOrderChange)
 	// 上游单据行变更明细下钻（采购订单行 / 采购申请行）
 	g.GET("/line-changes", r.Perm(PermOrderChangeList), m.h.ListLineChanges)
 
@@ -222,4 +266,9 @@ func (m *Module) Routes(r *boot.Router) {
 	g.DELETE("/returns/:id", r.Perm(PermReturnRemove), r.OperLog("采购退料单", httpx.OpDelete), m.h.DeleteReturn)
 	g.POST("/returns/:id/audit", r.Perm(PermReturnAudit), r.OperLog("采购退料审核过账", httpx.OpUpdate), m.h.AuditReturn)
 	g.POST("/returns/:id/unaudit", r.Perm(PermReturnUnaudit), r.OperLog("采购退料反审核冲销", httpx.OpUpdate), m.h.UnauditReturn)
+
+	// 采购价格趋势、历史采购价格对比与采购成本分析报表
+	g.GET("/analytics/price-trend", r.Perm(PermAnalyticsView), m.h.GetPriceTrend)
+	g.GET("/analytics/price-compare", r.Perm(PermAnalyticsView), m.h.GetPriceCompare)
+	g.GET("/analytics/cost-analysis", r.Perm(PermAnalyticsView), m.h.GetCostAnalysis)
 }

@@ -12,7 +12,7 @@ import (
 	invapi "base-admin/modules/scm/inv/api"
 	"base-admin/modules/scm/inv/model"
 	mdmapi "base-admin/modules/mdm/api"
-	msgapi "base-admin/modules/message/api"
+	msgapi "base-admin/modules/platform/api"
 	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/ext"
@@ -478,7 +478,9 @@ func (s *Service) Post(txCtx context.Context, cmd invapi.PostCmd) ([]invapi.Ledg
 		}
 	}
 
-	// 4. 批次解析与效期校验 + 未指定库位时的出库库位解析 + 盘点冻结校验
+	// 4. 批次解析与效期校验 + 库位开关/归属校验与出库库位解析 + 盘点冻结校验
+	locIDSet := make(map[uuid.UUID]struct{}, len(cmd.Lines))
+	locIDs := make([]uuid.UUID, 0, len(cmd.Lines))
 	for i := range cmd.Lines {
 		ln := &cmd.Lines[i]
 		if strings.TrimSpace(ln.StockStatus) == "" {
@@ -488,8 +490,65 @@ func (s *Service) Post(txCtx context.Context, cmd invapi.PostCmd) ([]invapi.Ledg
 		if err := s.resolveBatchForLine(txCtx, db, ln, item, cmd.BillDate); err != nil {
 			return nil, err
 		}
-		if err := s.resolveOutLocationForLine(db, ln); err != nil {
+		if wh, ok := whMap[ln.WarehouseID]; ok {
+			if !wh.EnableLocation {
+				// 未启用库位管理的仓库统一落默认维度，避免库存分裂
+				ln.LocationID = invapi.ZeroUUID
+			} else if ln.Direction == invapi.DirectionOut && ln.LocationID == invapi.ZeroUUID {
+				if err := s.resolveOutLocationForLine(db, ln); err != nil {
+					return nil, err
+				}
+			}
+		} else {
+			if err := s.resolveOutLocationForLine(db, ln); err != nil {
+				return nil, err
+			}
+		}
+		if ln.LocationID != invapi.ZeroUUID {
+			if _, ok := locIDSet[ln.LocationID]; !ok {
+				locIDSet[ln.LocationID] = struct{}{}
+				locIDs = append(locIDs, ln.LocationID)
+			}
+		}
+	}
+
+	locMap := make(map[uuid.UUID]mdmapi.LocationInfo, len(locIDs))
+	if s.mdm != nil && len(locIDs) > 0 {
+		var err error
+		locMap, err = s.mdm.GetLocations(txCtx, locIDs)
+		if err != nil {
 			return nil, err
+		}
+	}
+
+	for i := range cmd.Lines {
+		ln := &cmd.Lines[i]
+		if wh, ok := whMap[ln.WarehouseID]; ok && wh.EnableLocation {
+			if ln.LocationID == invapi.ZeroUUID {
+				if ln.Direction == invapi.DirectionIn {
+					return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行仓库「%s」已启用库位管理，入库必须指定库位", i+1, wh.WhName))
+				}
+				// 出库若解析后仍为 ZeroUUID，仅当历史 ZeroUUID 维度下确有库存时才放行，否则提示指定库位
+				var zeroStock model.InvStock
+				err := db.Where(
+					"warehouse_id = ? AND location_id = ? AND item_id = ? AND batch_id = ? AND stock_status = ? AND on_hand_qty > 0",
+					ln.WarehouseID, invapi.ZeroUUID, ln.ItemID, ln.BatchID, ln.StockStatus,
+				).First(&zeroStock).Error
+				if err != nil {
+					return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行仓库「%s」已启用库位管理，出库必须指定库位", i+1, wh.WhName))
+				}
+			} else if s.mdm != nil {
+				loc, exists := locMap[ln.LocationID]
+				if !exists {
+					return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行指定的库位不存在", i+1))
+				}
+				if loc.WarehouseID != ln.WarehouseID {
+					return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行库位「%s」不属于仓库「%s」", i+1, loc.LocCode, wh.WhName))
+				}
+				if ln.Direction == invapi.DirectionIn && loc.Status != "active" {
+					return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行库位「%s」已停用，禁止入库", i+1, loc.LocCode))
+				}
+			}
 		}
 		if err := s.CheckFrozen(txCtx, ln.WarehouseID, ln.ItemID, ln.LocationID); err != nil {
 			return nil, err
@@ -597,24 +656,53 @@ func (s *Service) Post(txCtx context.Context, cmd invapi.PostCmd) ([]invapi.Ledg
 			stock.OnHandQty = afterQty
 		}
 
-		// 金额制移动加权成本计算
-		var step CostStepResult
+		// 金额制移动加权成本计算（未税主成本 + 含税/税额同步核算）
+		var step, stepWithTax CostStepResult
+		curAmtWithTax := cost.AmountWithTax
+		curLastUCWithTax := cost.LastUnitCostWithTax
+		if curAmtWithTax.IsZero() && cost.Amount.IsPositive() {
+			curAmtWithTax = cost.Amount
+			curLastUCWithTax = cost.LastUnitCost
+		}
+		var ledgerTaxRate decimal.Decimal
 		if ln.Direction == invapi.DirectionIn {
 			inAmt := ln.Amount
 			if inAmt.IsZero() && ln.UnitCost.IsPositive() {
 				inAmt = money.RoundAmount(ln.UnitCost.Mul(ln.Qty))
 			}
 			step = CalcCostIn(cost.Qty, cost.Amount, cost.LastUnitCost, ln.Qty, inAmt)
+
+			inAmtWithTax := inAmt
+			if ln.AmountWithTax.IsPositive() {
+				inAmtWithTax = money.RoundAmount(ln.AmountWithTax)
+			} else if ln.TaxAmount.IsPositive() {
+				inAmtWithTax = money.RoundAmount(inAmt.Add(ln.TaxAmount))
+			} else if ln.UnitCostWithTax.IsPositive() {
+				inAmtWithTax = money.RoundAmount(ln.UnitCostWithTax.Mul(ln.Qty))
+			} else if ln.TaxRate.IsPositive() {
+				inTax := money.RoundAmount(inAmt.Mul(ln.TaxRate).Div(money.Hundred))
+				inAmtWithTax = inAmt.Add(inTax)
+			}
+			stepWithTax = CalcCostIn(cost.Qty, curAmtWithTax, curLastUCWithTax, ln.Qty, inAmtWithTax)
+			ledgerTaxRate = ln.TaxRate
 		} else {
 			refCost := item.StdCost
 			if refCost.IsZero() {
 				refCost = item.RefPurPrice
 			}
 			step = CalcCostOut(cost.Qty, cost.Amount, cost.LastUnitCost, refCost, ln.Qty)
+			stepWithTax = CalcCostOut(cost.Qty, curAmtWithTax, curLastUCWithTax, refCost, ln.Qty)
+		}
+		ledgerTaxAmt := stepWithTax.Amount.Sub(step.Amount)
+		if ledgerTaxRate.IsZero() && step.Amount.IsPositive() && ledgerTaxAmt.IsPositive() {
+			ledgerTaxRate = money.RoundAmount(ledgerTaxAmt.Mul(money.Hundred).Div(step.Amount))
 		}
 		cost.Qty = step.NewQty
 		cost.Amount = step.NewAmount
 		cost.LastUnitCost = step.LastUnitCost
+		cost.AmountWithTax = stepWithTax.NewAmount
+		cost.TaxAmount = cost.AmountWithTax.Sub(cost.Amount)
+		cost.LastUnitCostWithTax = stepWithTax.LastUnitCost
 
 		// 序列号状态流转与追踪记录
 		if item.TrackMode == mdmapi.TrackModeSerial || len(ln.SerialNos) > 0 {
@@ -642,9 +730,13 @@ func (s *Service) Post(txCtx context.Context, cmd invapi.PostCmd) ([]invapi.Ledg
 			Qty:         ln.Qty,
 			BeforeQty:   beforeQty,
 			AfterQty:    afterQty,
-			UnitCost:    step.UnitCost,
-			Amount:      step.Amount,
-			CostMethod:  invapi.CostMethodMWA,
+			UnitCost:        step.UnitCost,
+			Amount:          step.Amount,
+			TaxRate:         ledgerTaxRate,
+			UnitCostWithTax: stepWithTax.UnitCost,
+			TaxAmount:       ledgerTaxAmt,
+			AmountWithTax:   stepWithTax.Amount,
+			CostMethod:      invapi.CostMethodMWA,
 			CostScopeID: ck.ScopeID,
 			ReserveMeta: reserveAllocs,
 			Remark:      ln.Remark,
@@ -825,11 +917,27 @@ func (s *Service) Reverse(txCtx context.Context, billType string, billID uuid.UU
 			}
 		}
 
-		// 按原流水金额原值反向更新成本
+		// 按原流水金额原值反向更新成本（未税主成本 + 含税/税额同步冲销）
+		curAmtWithTax := cost.AmountWithTax
+		curLastUCWithTax := cost.LastUnitCostWithTax
+		if curAmtWithTax.IsZero() && cost.Amount.IsPositive() {
+			curAmtWithTax = cost.Amount
+			curLastUCWithTax = cost.LastUnitCost
+		}
+		origAmtWithTax := orig.AmountWithTax
+		origUCWithTax := orig.UnitCostWithTax
+		if origAmtWithTax.IsZero() && orig.Amount.IsPositive() {
+			origAmtWithTax = orig.Amount
+			origUCWithTax = orig.UnitCost
+		}
 		step := CalcCostReverse(cost.Qty, cost.Amount, cost.LastUnitCost, orig.Direction, orig.Qty, orig.Amount, orig.UnitCost)
+		stepWithTax := CalcCostReverse(cost.Qty, curAmtWithTax, curLastUCWithTax, orig.Direction, orig.Qty, origAmtWithTax, origUCWithTax)
 		cost.Qty = step.NewQty
 		cost.Amount = step.NewAmount
 		cost.LastUnitCost = step.LastUnitCost
+		cost.AmountWithTax = stepWithTax.NewAmount
+		cost.TaxAmount = cost.AmountWithTax.Sub(cost.Amount)
+		cost.LastUnitCostWithTax = stepWithTax.LastUnitCost
 
 		revID := pgdb.NewID()
 		origID := orig.ID
@@ -850,9 +958,13 @@ func (s *Service) Reverse(txCtx context.Context, billType string, billID uuid.UU
 			Qty:         orig.Qty,
 			BeforeQty:   beforeQty,
 			AfterQty:    afterQty,
-			UnitCost:    orig.UnitCost,
-			Amount:      orig.Amount,
-			CostMethod:  orig.CostMethod,
+			UnitCost:        orig.UnitCost,
+			Amount:          orig.Amount,
+			TaxRate:         orig.TaxRate,
+			UnitCostWithTax: orig.UnitCostWithTax,
+			TaxAmount:       orig.TaxAmount,
+			AmountWithTax:   orig.AmountWithTax,
+			CostMethod:      orig.CostMethod,
 			CostScopeID: orig.CostScopeID,
 			ReversalOf:  &origID,
 			Remark:      "反审核冲销:" + orig.LedgerNo,
@@ -1406,11 +1518,14 @@ func (s *Service) saveLockedStocks(db *gorm.DB, stockMap map[invapi.DimKey]*mode
 func (s *Service) saveLockedCosts(db *gorm.DB, costMap map[CostKey]*model.InvCost, now time.Time) error {
 	for _, c := range costMap {
 		if err := db.Model(&model.InvCost{}).Where("id = ?", c.ID).Updates(map[string]any{
-			"qty":            c.Qty,
-			"amount":         c.Amount,
-			"last_unit_cost": c.LastUnitCost,
-			"version":        gorm.Expr("version + 1"),
-			"updated_at":     now,
+			"qty":                     c.Qty,
+			"amount":                  c.Amount,
+			"tax_amount":              c.TaxAmount,
+			"amount_with_tax":         c.AmountWithTax,
+			"last_unit_cost":          c.LastUnitCost,
+			"last_unit_cost_with_tax": c.LastUnitCostWithTax,
+			"version":                 gorm.Expr("version + 1"),
+			"updated_at":              now,
 		}).Error; err != nil {
 			return httpx.Internal("更新成本余额失败", err)
 		}
@@ -2023,9 +2138,13 @@ func ledgerToResult(l model.InvLedger) invapi.LedgerResult {
 		Qty:         l.Qty,
 		BeforeQty:   l.BeforeQty,
 		AfterQty:    l.AfterQty,
-		UnitCost:    l.UnitCost,
-		Amount:      l.Amount,
-		CostMethod:  l.CostMethod,
+		UnitCost:        l.UnitCost,
+		Amount:          l.Amount,
+		TaxRate:         l.TaxRate,
+		UnitCostWithTax: l.UnitCostWithTax,
+		TaxAmount:       l.TaxAmount,
+		AmountWithTax:   l.AmountWithTax,
+		CostMethod:      l.CostMethod,
 		ReversalOf:  l.ReversalOf,
 		PostedAt:    l.PostedAt,
 	}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useI18n } from 'vue-i18n'
 import type { MenuNode } from '@/kernel/stores/auth'
+import { resolveMenuTitle } from '@/kernel/i18n'
 
 defineOptions({ name: 'SidebarMenuItem' })
 
@@ -8,13 +8,6 @@ const props = defineProps<{
   item: MenuNode
   parentPath?: string
 }>()
-
-const { t, te } = useI18n()
-
-function resolveMenuTitle(m: MenuNode): string {
-  if (m.i18nKey && te(m.i18nKey)) return t(m.i18nKey)
-  return m.name
-}
 
 function joinPath(parent: string, child: string): string {
   if (!child) return parent || '/'

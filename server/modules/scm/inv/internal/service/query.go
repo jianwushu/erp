@@ -26,6 +26,8 @@ type StockView struct {
 	WhCode                string           `json:"whCode,omitempty"`
 	WhName                string           `json:"whName,omitempty"`
 	LocationID            uuid.UUID        `json:"locationId"`
+	LocCode               string           `json:"locCode,omitempty"`
+	LocName               string           `json:"locName,omitempty"`
 	ItemID                uuid.UUID        `json:"itemId"`
 	ItemCode              string           `json:"itemCode,omitempty"`
 	ItemName              string           `json:"itemName,omitempty"`
@@ -44,6 +46,9 @@ type StockView struct {
 	ProjectedAvailableQty decimal.Decimal  `json:"projectedAvailableQty"`
 	AvgCost               *decimal.Decimal `json:"avgCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	StockAmount           *decimal.Decimal `json:"stockAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	AvgCostWithTax        *decimal.Decimal `json:"avgCostWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	StockTaxAmount        *decimal.Decimal `json:"stockTaxAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	StockAmountWithTax    *decimal.Decimal `json:"stockAmountWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	UpdatedAt             time.Time        `json:"updatedAt"`
 }
 
@@ -53,6 +58,8 @@ type LedgerView struct {
 	WarehouseID uuid.UUID        `json:"warehouseId"`
 	WhName      string           `json:"whName,omitempty"`
 	LocationID  uuid.UUID        `json:"locationId"`
+	LocCode     string           `json:"locCode,omitempty"`
+	LocName     string           `json:"locName,omitempty"`
 	ItemID      uuid.UUID        `json:"itemId"`
 	ItemCode    string           `json:"itemCode,omitempty"`
 	ItemName    string           `json:"itemName,omitempty"`
@@ -67,9 +74,13 @@ type LedgerView struct {
 	Qty         decimal.Decimal  `json:"qty"`
 	BeforeQty   decimal.Decimal  `json:"beforeQty"`
 	AfterQty    decimal.Decimal  `json:"afterQty"`
-	UnitCost    *decimal.Decimal `json:"unitCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	Amount      *decimal.Decimal `json:"amount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	CostMethod  string           `json:"costMethod"`
+	UnitCost        *decimal.Decimal `json:"unitCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	Amount          *decimal.Decimal `json:"amount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	TaxRate         *decimal.Decimal `json:"taxRate,omitempty"`
+	UnitCostWithTax *decimal.Decimal `json:"unitCostWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	TaxAmount       *decimal.Decimal `json:"taxAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	AmountWithTax   *decimal.Decimal `json:"amountWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	CostMethod      string           `json:"costMethod"`
 	ReversalOf  *uuid.UUID       `json:"reversalOf,omitempty"`
 	Remark      string           `json:"remark"`
 	PostedAt    time.Time        `json:"postedAt"`
@@ -113,6 +124,7 @@ type StockQuery struct {
 
 type LedgerQuery struct {
 	WarehouseID *uuid.UUID
+	LocationID  *uuid.UUID
 	ItemID      *uuid.UUID
 	BatchID     *uuid.UUID
 	BillType    string
@@ -284,8 +296,10 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 	// 批量补齐主档名称与成本均价
 	whIDs := make([]uuid.UUID, 0, len(rows))
 	itemIDs := make([]uuid.UUID, 0, len(rows))
+	locIDs := make([]uuid.UUID, 0, len(rows))
 	whSeen := make(map[uuid.UUID]struct{})
 	itemSeen := make(map[uuid.UUID]struct{})
+	locSeen := make(map[uuid.UUID]struct{})
 	for _, r := range rows {
 		if _, ok := whSeen[r.WarehouseID]; !ok {
 			whSeen[r.WarehouseID] = struct{}{}
@@ -295,16 +309,28 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 			itemSeen[r.ItemID] = struct{}{}
 			itemIDs = append(itemIDs, r.ItemID)
 		}
+		if r.LocationID != invapi.ZeroUUID {
+			if _, ok := locSeen[r.LocationID]; !ok {
+				locSeen[r.LocationID] = struct{}{}
+				locIDs = append(locIDs, r.LocationID)
+			}
+		}
 	}
 
 	whMap := make(map[uuid.UUID]mdmapi.WarehouseInfo)
 	itemMap := make(map[uuid.UUID]mdmapi.ItemInfo)
+	locMap := make(map[uuid.UUID]mdmapi.LocationInfo)
 	if s.mdm != nil && len(rows) > 0 {
 		if m, err := s.mdm.GetWarehouses(ctx, whIDs); err == nil {
 			whMap = m
 		}
 		if m, err := s.mdm.GetItems(ctx, itemIDs); err == nil {
 			itemMap = m
+		}
+		if len(locIDs) > 0 {
+			if m, err := s.mdm.GetLocations(ctx, locIDs); err == nil {
+				locMap = m
+			}
 		}
 	}
 
@@ -353,22 +379,36 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 		}
 		wh := whMap[r.WarehouseID]
 		it := itemMap[r.ItemID]
+		loc := locMap[r.LocationID]
 		expIn := decimal.Zero
 		expOut := decimal.Zero
 		projAvail := avail
 
 		ck := CostKey{ScopeID: ResolveCostScopeID(costScope, r.WarehouseID), ItemID: r.ItemID}
-		var avgCostPtr, amtPtr *decimal.Decimal
+		var avgCostPtr, amtPtr, avgCostWithTaxPtr, taxAmtPtr, amtWithTaxPtr *decimal.Decimal
 		if c, ok := costMap[ck]; ok {
-			var avg decimal.Decimal
+			var avg, avgWithTax decimal.Decimal
+			curAmtWithTax := c.AmountWithTax
+			curLastUCWithTax := c.LastUnitCostWithTax
+			if curAmtWithTax.IsZero() && c.Amount.IsPositive() {
+				curAmtWithTax = c.Amount
+				curLastUCWithTax = c.LastUnitCost
+			}
 			if c.Qty.IsPositive() {
 				avg = money.RoundPrice(c.Amount.Div(c.Qty))
+				avgWithTax = money.RoundPrice(curAmtWithTax.Div(c.Qty))
 			} else {
 				avg = c.LastUnitCost
+				avgWithTax = curLastUCWithTax
 			}
 			amt := money.RoundAmount(r.OnHandQty.Mul(avg))
+			amtWithTax := money.RoundAmount(r.OnHandQty.Mul(avgWithTax))
+			taxAmt := amtWithTax.Sub(amt)
 			avgCostPtr = &avg
 			amtPtr = &amt
+			avgCostWithTaxPtr = &avgWithTax
+			taxAmtPtr = &taxAmt
+			amtWithTaxPtr = &amtWithTax
 		}
 
 		var batchNo string
@@ -386,6 +426,8 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 			WhCode:                wh.WhCode,
 			WhName:                wh.WhName,
 			LocationID:            r.LocationID,
+			LocCode:               loc.LocCode,
+			LocName:               loc.LocName,
 			ItemID:                r.ItemID,
 			ItemCode:              it.ItemCode,
 			ItemName:              it.ItemName,
@@ -404,6 +446,9 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 			ProjectedAvailableQty: projAvail,
 			AvgCost:               avgCostPtr,
 			StockAmount:           amtPtr,
+			AvgCostWithTax:        avgCostWithTaxPtr,
+			StockTaxAmount:        taxAmtPtr,
+			StockAmountWithTax:    amtWithTaxPtr,
 			UpdatedAt:             r.UpdatedAt,
 		})
 	}
@@ -424,6 +469,9 @@ func (s *Service) ListLedgers(ctx context.Context, q LedgerQuery) ([]LedgerView,
 	}
 	if q.WarehouseID != nil {
 		db = db.Where("warehouse_id = ?", *q.WarehouseID)
+	}
+	if q.LocationID != nil {
+		db = db.Where("location_id = ?", *q.LocationID)
 	}
 	if q.ItemID != nil {
 		db = db.Where("item_id = ?", *q.ItemID)
@@ -461,8 +509,10 @@ func (s *Service) ListLedgers(ctx context.Context, q LedgerQuery) ([]LedgerView,
 
 	whIDs := make([]uuid.UUID, 0, len(rows))
 	itemIDs := make([]uuid.UUID, 0, len(rows))
+	locIDs := make([]uuid.UUID, 0, len(rows))
 	whSeen := make(map[uuid.UUID]struct{})
 	itemSeen := make(map[uuid.UUID]struct{})
+	locSeen := make(map[uuid.UUID]struct{})
 	for _, r := range rows {
 		if _, ok := whSeen[r.WarehouseID]; !ok {
 			whSeen[r.WarehouseID] = struct{}{}
@@ -472,10 +522,17 @@ func (s *Service) ListLedgers(ctx context.Context, q LedgerQuery) ([]LedgerView,
 			itemSeen[r.ItemID] = struct{}{}
 			itemIDs = append(itemIDs, r.ItemID)
 		}
+		if r.LocationID != invapi.ZeroUUID {
+			if _, ok := locSeen[r.LocationID]; !ok {
+				locSeen[r.LocationID] = struct{}{}
+				locIDs = append(locIDs, r.LocationID)
+			}
+		}
 	}
 
 	whMap := make(map[uuid.UUID]mdmapi.WarehouseInfo)
 	itemMap := make(map[uuid.UUID]mdmapi.ItemInfo)
+	locMap := make(map[uuid.UUID]mdmapi.LocationInfo)
 	if s.mdm != nil && len(rows) > 0 {
 		if m, err := s.mdm.GetWarehouses(ctx, whIDs); err == nil {
 			whMap = m
@@ -483,20 +540,36 @@ func (s *Service) ListLedgers(ctx context.Context, q LedgerQuery) ([]LedgerView,
 		if m, err := s.mdm.GetItems(ctx, itemIDs); err == nil {
 			itemMap = m
 		}
+		if len(locIDs) > 0 {
+			if m, err := s.mdm.GetLocations(ctx, locIDs); err == nil {
+				locMap = m
+			}
+		}
 	}
 
 	out := make([]LedgerView, 0, len(rows))
 	for _, r := range rows {
 		uc := r.UnitCost
 		amt := r.Amount
+		tr := r.TaxRate
+		ucwt := r.UnitCostWithTax
+		ta := r.TaxAmount
+		awt := r.AmountWithTax
+		if awt.IsZero() && amt.IsPositive() {
+			awt = amt
+			ucwt = uc
+		}
 		wh := whMap[r.WarehouseID]
 		it := itemMap[r.ItemID]
+		loc := locMap[r.LocationID]
 		out = append(out, LedgerView{
 			ID:          r.ID,
 			LedgerNo:    r.LedgerNo,
 			WarehouseID: r.WarehouseID,
 			WhName:      wh.WhName,
 			LocationID:  r.LocationID,
+			LocCode:     loc.LocCode,
+			LocName:     loc.LocName,
 			ItemID:      r.ItemID,
 			ItemCode:    it.ItemCode,
 			ItemName:    it.ItemName,
@@ -511,9 +584,13 @@ func (s *Service) ListLedgers(ctx context.Context, q LedgerQuery) ([]LedgerView,
 			Qty:         r.Qty,
 			BeforeQty:   r.BeforeQty,
 			AfterQty:    r.AfterQty,
-			UnitCost:    &uc,
-			Amount:      &amt,
-			CostMethod:  r.CostMethod,
+			UnitCost:        &uc,
+			Amount:          &amt,
+			TaxRate:         &tr,
+			UnitCostWithTax: &ucwt,
+			TaxAmount:       &ta,
+			AmountWithTax:   &awt,
+			CostMethod:      r.CostMethod,
 			ReversalOf:  r.ReversalOf,
 			Remark:      r.Remark,
 			PostedAt:    r.PostedAt,

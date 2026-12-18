@@ -76,7 +76,12 @@ export const useAuthStore = defineStore('auth', () => {
     })
     setTokens(data.accessToken, data.refreshToken)
     loaded.value = false
-    await fetchMe()
+    try {
+      await fetchMe()
+    } catch (e) {
+      clearSession()
+      throw e
+    }
   }
 
   async function fetchMe() {
@@ -112,6 +117,8 @@ export const useAuthStore = defineStore('auth', () => {
       if (getAccessToken()) {
         await request({ url: '/system/auth/logout', method: 'POST' })
       }
+    } catch {
+      // 登出接口失败不阻断本地会话清理与跳转
     } finally {
       clearSession()
     }

@@ -79,6 +79,10 @@ type ItemResp struct {
 	ExtAttrs          model.JSONMap    `json:"extAttrs"`
 	Status            string           `json:"status"`
 	Remark            string           `json:"remark"`
+	BomCount          int              `json:"bomCount"`
+	DefaultBomID      *uuid.UUID       `json:"defaultBomId,omitempty"`
+	DefaultBomCode    string           `json:"defaultBomCode,omitempty"`
+	DefaultBomVersion string           `json:"defaultBomVersion,omitempty"`
 	CreatedAt         time.Time        `json:"createdAt"`
 	UpdatedAt         time.Time        `json:"updatedAt"`
 	Uoms              []ItemUomResp    `json:"uoms,omitempty"`
@@ -243,10 +247,22 @@ func (s *Service) ListItems(ctx context.Context, q ItemListQuery) (httpx.PageRes
 
 	catNames := s.loadCategoryNames(ctx, catIDs)
 	units := s.LoadUnitMap(ctx, unitIDs)
+	itemIDs := make([]uuid.UUID, len(items))
+	for i, it := range items {
+		itemIDs[i] = it.ID
+	}
+	bomSummaries := s.loadItemBomSummaries(ctx, itemIDs)
 
 	res := make([]ItemResp, len(items))
 	for i, it := range items {
-		res[i] = buildItemResp(it, catNames, units)
+		row := buildItemResp(it, catNames, units)
+		if bs, ok := bomSummaries[it.ID]; ok {
+			row.BomCount = bs.BomCount
+			row.DefaultBomID = bs.DefaultBomID
+			row.DefaultBomCode = bs.DefaultBomCode
+			row.DefaultBomVersion = bs.DefaultBomVersion
+		}
+		res[i] = row
 	}
 	mask.Apply(ctx, res)
 	return httpx.PageResult[ItemResp]{List: res, Total: total}, nil
@@ -282,6 +298,12 @@ func (s *Service) GetItemDetail(ctx context.Context, id uuid.UUID) (*ItemResp, e
 	units := s.LoadUnitMap(ctx, unitIDs)
 
 	resp := buildItemResp(it, catNames, units)
+	if bs, ok := s.loadItemBomSummaries(ctx, []uuid.UUID{it.ID})[it.ID]; ok {
+		resp.BomCount = bs.BomCount
+		resp.DefaultBomID = bs.DefaultBomID
+		resp.DefaultBomCode = bs.DefaultBomCode
+		resp.DefaultBomVersion = bs.DefaultBomVersion
+	}
 	resp.Uoms = make([]ItemUomResp, len(uoms))
 	for i, u := range uoms {
 		ur := ItemUomResp{

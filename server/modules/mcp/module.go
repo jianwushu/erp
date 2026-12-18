@@ -1,6 +1,9 @@
 package mcp
 
 import (
+	"fmt"
+	"strings"
+
 	"base-admin/modules/mcp/api"
 	"base-admin/modules/mcp/locales"
 	"base-admin/pkg/appkit/boot"
@@ -31,13 +34,17 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	if err := k.Config.Section("mcp", &cfg); err != nil {
 		return err
 	}
+	if ep := strings.TrimSpace(cfg.PublicEndpoint); ep != "" &&
+		!strings.HasPrefix(ep, "http://") && !strings.HasPrefix(ep, "https://") {
+		return fmt.Errorf("mcp.publicEndpoint 必须以 http:// 或 https:// 开头")
+	}
 	m.svc = NewService(k, cfg)
 	m.h = newHandler(m.svc)
 
 	k.Ext.Capability.Add(m.Name(), func() map[string]any {
 		return map[string]any{
 			"mcp": map[string]any{
-				"endpoint": "/mcp",
+				"endpoint": m.svc.PublicEndpoint(),
 				"protocol": mcpProtocolVersion,
 			},
 		}

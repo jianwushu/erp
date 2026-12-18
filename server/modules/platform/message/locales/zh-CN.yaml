@@ -1,0 +1,19 @@
+title_required: 消息标题不能为空
+invalid_request: 请求参数格式错误
+batch_too_many: 单次批量删除不能超过 %d 条
+channel_name_required: 渠道名称不能为空
+channel_type_invalid: 不支持的推送渠道类型
+webhook_url_required: Webhook 地址不能为空
+webhook_url_invalid: Webhook 地址必须为合法的 http:// 或 https:// 地址
+smtp_host_required: SMTP 服务器地址不能为空
+min_level_invalid: 无效的最低推送级别
+channel_not_found: 推送渠道不存在
+test_push_failed: 测试消息推送失败：%s
+corp_id_required: 企业 ID（CorpID）不能为空
+agent_id_required: 应用 AgentID 必须大于 0
+app_id_required: 应用 AppID 不能为空
+app_secret_required: 应用密钥不能为空
+portal_base_url_invalid: 门户地址必须以 http:// 或 https:// 开头
+test_identity_missing: 当前用户不存在，无法测试专人推送
+wecom_identity_missing: 当前用户未配置企业微信成员账号（sys_user.ext.wecomUserId）
+feishu_identity_missing: 当前用户未配置飞书 open_id 或邮箱

@@ -55,9 +55,30 @@ wfapi.RegisterApproverResolver(k.Ext.ApprovalGateway.Get(), "warehouse_owner",
 
 同时仍保留事务提交后的异步事件 `wfapi.TopicCompleted`（`workflow.instance.completed`）。
 
+### 2.4 审批消息通知
+
+workflow 模块在 `registry.go` 中通过 `workflow.New(platformMod.Sender())` 注入消息中心 `api.Sender`，并在模块内订阅 `workflow.notify` 事件；审批操作在**事务内**通过 `PublishAfterCommit` 发布通知事件，**事务提交后**统一调用 `Sender.Send`（`Category = approval`，默认 `Level = warn`），写入站内信并按消息中心的推送渠道订阅配置外推。
+
+| 触发场景 | 接收人 | 站内跳转 | 去重键 |
+|---|---|---|---|
+| 发起审批 / 流转到下一审批节点 / 退回重生成待办 | 新产生的待办处理人（含代理后的实际处理人） | `/workflow/todo` | `wf:todo:<taskId>` |
+| 依次审批激活下一位 / 后加签激活 | 被激活的待办处理人 | `/workflow/todo` | `wf:todo:<taskId>` |
+| 前加签全部通过恢复父任务 | 原审批人 | `/workflow/todo` | `wf:todo:<taskId>:resume` |
+| 加签（前加签立即生效） | 加签人 | `/workflow/todo` | `wf:todo:<taskId>` |
+| 转办 | 被转办人 | `/workflow/todo` | `wf:todo:<taskId>` |
+| 抄送节点 | 抄送接收人 | `/workflow/cc` | `wf:cc:<ccId>` |
+| 审批通过（终态） | 发起人 | `/workflow/mine` | `wf:result:<instanceId>:approved` |
+| 驳回（终态） | 发起人 | `/workflow/mine` | `wf:result:<instanceId>:rejected` |
+| 发起人撤回 | 尚未处理的待办审批人 | `/workflow/todo` | `wf:withdraw:<instanceId>:<taskId>` |
+
+注意：
+- 未注入 `Sender` 或未注册 `platform` 模块时通知事件会被安全忽略，不影响审批主流程；
+- 站内信始终落库；外部推送需在「消息中心 → 推送渠道」配置订阅了 `approval`（审批通知）分类且 `min_level <= warn` 的渠道；
+- 如需企业微信 / 飞书**专人推送**（而不是群机器人广播），请使用消息中心的自建应用渠道类型 `wecom_app` / `feishu_app`，并在 `sys_user.ext` 中配置 `wecomUserId` / `feishuOpenId`（飞书缺省可回退邮箱），详见 `server/modules/platform/message/README.md`。
+
 ## 3. 配置参数
 
-本模块无需额外配置项。
+本模块无需额外配置项（消息通知依赖 `platform` 模块提供的 `Sender`，由 `registry.go` 装配时注入）。
 
 ## 4. 移除方式
 

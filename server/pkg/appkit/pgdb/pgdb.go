@@ -267,8 +267,15 @@ func (d *Database) Names() []string {
 	return names
 }
 
-func (d *Database) Ping(ctx context.Context) error {
-	return d.PingOf(ctx, DefaultSource)
+// ForEachRLSSource 遍历启用了租户隔离（rls=true）的数据源，供 tenant 模块为其注册 GORM 回调。
+func (d *Database) ForEachRLSSource(fn func(name string, raw *gorm.DB)) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for name, e := range d.sources {
+		if e.rls && e.raw != nil {
+			fn(name, e.raw)
+		}
+	}
 }
 
 func (d *Database) PingOf(ctx context.Context, name string) error {

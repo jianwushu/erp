@@ -90,6 +90,9 @@ func (s *Service) UpdateRole(ctx context.Context, id uuid.UUID, req SaveRoleReq)
 		if old.IsBuiltin && old.Code == "admin" {
 			return httpx.BadRequestKey("core.role.builtin_readonly")
 		}
+		if old.IsBuiltin && old.Code != strings.TrimSpace(req.Code) {
+			return httpx.BadRequestKey("core.role.builtin_readonly")
+		}
 		if err := pgdb.DB(txCtx).Model(&model.SysRole{}).Where("id = ?", id).Updates(map[string]any{
 			"name":       req.Name,
 			"code":       strings.TrimSpace(req.Code),
@@ -153,8 +156,12 @@ func (s *Service) DeleteRole(ctx context.Context, id uuid.UUID) error {
 		if err := pgdb.DB(txCtx).Where("id = ?", id).Delete(&model.SysRole{}).Error; err != nil {
 			return err
 		}
-		_ = pgdb.DB(txCtx).Where("role_id = ?", id).Delete(&model.SysRoleMenu{}).Error
-		_ = pgdb.DB(txCtx).Where("role_id = ?", id).Delete(&model.SysRoleDept{}).Error
+		if err := pgdb.DB(txCtx).Where("role_id = ?", id).Delete(&model.SysRoleMenu{}).Error; err != nil {
+			return err
+		}
+		if err := pgdb.DB(txCtx).Where("role_id = ?", id).Delete(&model.SysRoleDept{}).Error; err != nil {
+			return err
+		}
 		return pgdb.DB(txCtx).Where("role_id = ?", id).Delete(&model.SysUserRole{}).Error
 	})
 }

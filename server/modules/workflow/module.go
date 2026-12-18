@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	msgapi "base-admin/modules/platform/api"
 	"base-admin/modules/workflow/internal/handler"
 	"base-admin/modules/workflow/internal/service"
 	"base-admin/modules/workflow/locales"
@@ -12,9 +13,17 @@ import (
 type Module struct {
 	svc *service.Service
 	h   *handler.Handler
+	msg msgapi.Sender
 }
 
-func New() *Module { return &Module{} }
+// New 创建 workflow 模块实例，可选注入消息中心 Sender 以发送审批待办、抄送与结果通知。
+func New(msgSender ...msgapi.Sender) *Module {
+	var sender msgapi.Sender
+	if len(msgSender) > 0 {
+		sender = msgSender[0]
+	}
+	return &Module{msg: sender}
+}
 
 func (m *Module) Name() string        { return "workflow" }
 func (m *Module) DependsOn() []string { return []string{"core"} }
@@ -23,8 +32,13 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	if err := k.I18n.Register(m.Name(), locales.FS); err != nil {
 		return err
 	}
-	m.svc = service.New(k)
+	m.svc = service.New(k, m.msg)
 	m.h = handler.New(m.svc)
+
+	// 订阅审批通知事件：事务提交后统一写入站内信并按渠道订阅外推
+	if k.Events != nil {
+		k.Events.Subscribe(service.NotifyTopic, m.svc.HandleNotifyEvent)
+	}
 
 	// 替换内核默认直审网关：业务模块通过 k.Ext.ApprovalGateway.Get().Submit(...) 自动接入审批流
 	if err := k.Ext.ApprovalGateway.Replace(m.Name(), m.svc); err != nil {

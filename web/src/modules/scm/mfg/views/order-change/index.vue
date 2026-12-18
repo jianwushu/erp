@@ -13,7 +13,6 @@ import {
   useColumnConfig,
   useRowActionColWidth,
   type ColumnDef,
-  type DocTabItem,
   type DocTotalItem,
 } from '@/erp-kit'
 import {
@@ -127,7 +126,6 @@ const form = reactive({
   items: [] as ChangeBomLine[],
 })
 
-const createHeaderTabs: DocTabItem[] = [{ name: 'remark', label: '变更备注与说明' }]
 
 const createTotals = computed<DocTotalItem[]>(() => {
   const arr: DocTotalItem[] = [{ label: '变更行数', value: form.items.length }]
@@ -249,7 +247,6 @@ const detailVisible = ref(false)
 const detailLoading = ref(false)
 const currentDetail = ref<MfgOrderChange | null>(null)
 
-const detailHeaderTabs: DocTabItem[] = [{ name: 'remark', label: '变更备注与说明' }]
 
 const detailTotals = computed<DocTotalItem[]>(() => {
   if (!currentDetail.value) return []
@@ -353,7 +350,7 @@ function getRowActionLayout(row: MfgOrderChange): {
 } {
   const candidates: RowActionItem[] = []
   if (row.docStatus === 'draft' && hasPerm('mfg:order_change:audit')) {
-    candidates.push({ key: 'audit', label: '审核生效', type: 'success' })
+    candidates.push({ key: 'audit', label: '直审', type: 'success' })
   }
   candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
   if (row.docStatus === 'draft' && hasPerm('mfg:order_change:remove')) {
@@ -522,7 +519,6 @@ function handleMoreCommand(row: MfgOrderChange, cmd: string | number | Record<st
         v-model="createVisible"
         title="发起生产订单变更"
         mode="create"
-        :header-tabs="createHeaderTabs"
         detail-tab-label="BOM 用料变更明细"
         :totals="createTotals"
         :show-trace-tab="false"
@@ -534,8 +530,8 @@ function handleMoreCommand(row: MfgOrderChange, cmd: string | number | Record<st
         </template>
 
         <template #header>
-          <el-form :model="form" label-width="90px" size="small">
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
+          <el-form :model="form" label-width="84px" size="small">
+            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
               <el-form-item label="原生产订单" required>
                 <el-select v-model="form.orderId" filterable placeholder="选择执行中工单" style="width: 100%" @change="onSelectOrder">
                   <el-option
@@ -549,9 +545,6 @@ function handleMoreCommand(row: MfgOrderChange, cmd: string | number | Record<st
               <el-form-item label="变更日期">
                 <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
               </el-form-item>
-              <el-form-item label="变更原因" required>
-                <el-input v-model="form.changeReason" placeholder="如：客户加急改产 / 工程变更 BOM" />
-              </el-form-item>
               <el-form-item label="新计划产量" required>
                 <el-input v-model="form.newPlanQty" :placeholder="`>= 已完工 ${selectedOrder?.completedQty || 0}`" />
               </el-form-item>
@@ -561,15 +554,13 @@ function handleMoreCommand(row: MfgOrderChange, cmd: string | number | Record<st
               <el-form-item label="新计划完工">
                 <el-date-picker v-model="form.newPlanEndDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
               </el-form-item>
+              <el-form-item label="变更原因" required class="md:col-span-2">
+                <el-input v-model="form.changeReason" placeholder="如：客户加急改产 / 工程变更 BOM" />
+              </el-form-item>
+              <el-form-item label="变更备注">
+                <el-input v-model="form.remark" placeholder="补充变更说明" />
+              </el-form-item>
             </div>
-          </el-form>
-        </template>
-
-        <template #header-tab-remark>
-          <el-form :model="form" label-width="90px" size="small">
-            <el-form-item label="变更备注">
-              <el-input v-model="form.remark" placeholder="补充变更说明" />
-            </el-form-item>
           </el-form>
         </template>
 
@@ -633,7 +624,6 @@ function handleMoreCommand(row: MfgOrderChange, cmd: string | number | Record<st
         :doc-status="currentDetail?.docStatus || ''"
         :change-label="currentDetail ? `第 ${currentDetail.changeSeq} 次变更` : ''"
         change-tag-type="warning"
-        :header-tabs="detailHeaderTabs"
         detail-tab-label="变更明细对比"
         :totals="detailTotals"
         :audit-doc="currentDetail"
@@ -649,7 +639,7 @@ function handleMoreCommand(row: MfgOrderChange, cmd: string | number | Record<st
               type="success"
               @click="handleAudit(currentDetail)"
             >
-              审核生效
+              直审
             </el-button>
             <el-button
               v-if="currentDetail.docStatus === 'draft'"
@@ -687,12 +677,9 @@ function handleMoreCommand(row: MfgOrderChange, cmd: string | number | Record<st
               {{ formatDate(currentDetail.oldPlanEndDate) }} → {{ formatDate(currentDetail.newPlanEndDate) }}
             </el-descriptions-item>
             <el-descriptions-item label="已完工">{{ formatQty(currentDetail.completedQty) }}</el-descriptions-item>
-            <el-descriptions-item label="变更原因" :span="4">{{ currentDetail.changeReason || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="变更原因" :span="2">{{ currentDetail.changeReason || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="变更备注" :span="2">{{ currentDetail.remark || '-' }}</el-descriptions-item>
           </el-descriptions>
-        </template>
-
-        <template #header-tab-remark>
-          <div class="text-xs text-gray-600">备注：{{ currentDetail?.remark || '无备注' }}</div>
         </template>
 
         <template #detail-toolbar>

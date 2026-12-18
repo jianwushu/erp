@@ -9,6 +9,7 @@ menu:
   order: Purchase Orders
   receipt: Purchase Receipts
   return: Purchase Returns
+  analytics: Price & Cost Analytics
 error:
   supplier_blocked: Supplier is frozen or blacklisted
   doc_not_editable: Current document status does not allow editing or deletion

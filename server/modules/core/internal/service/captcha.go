@@ -69,14 +69,72 @@ func randInt(min, max int) int {
 	return min + int(n.Int64())
 }
 
+type captchaStroke struct {
+	x1, y1, x2, y2 float64
+}
+
+// captchaGlyphs 用归一化坐标（0..1）定义字符笔画，避免在 SVG 中输出可被直接读取的明文算式。
+var captchaGlyphs = map[rune][]captchaStroke{
+	'0': {{0, 0, 1, 0}, {1, 0, 1, 0.5}, {1, 0.5, 1, 1}, {0, 1, 1, 1}, {0, 0.5, 0, 1}, {0, 0, 0, 0.5}},
+	'1': {{0.65, 0.05, 0.85, 0}, {0.78, 0, 0.78, 1}, {0.55, 1, 1, 1}},
+	'2': {{0, 0, 1, 0}, {1, 0, 1, 0.5}, {1, 0.5, 0, 0.5}, {0, 0.5, 0, 1}, {0, 1, 1, 1}},
+	'3': {{0, 0, 1, 0}, {1, 0, 1, 1}, {0, 1, 1, 1}, {0.2, 0.5, 1, 0.5}},
+	'4': {{0, 0, 0, 0.5}, {0, 0.5, 1, 0.5}, {1, 0, 1, 1}},
+	'5': {{0, 0, 1, 0}, {0, 0, 0, 0.5}, {0, 0.5, 1, 0.5}, {1, 0.5, 1, 1}, {0, 1, 1, 1}},
+	'6': {{0, 0, 1, 0}, {0, 0, 0, 1}, {0, 1, 1, 1}, {1, 0.5, 1, 1}, {0, 0.5, 1, 0.5}},
+	'7': {{0, 0, 1, 0}, {1, 0, 0.45, 1}},
+	'8': {{0, 0, 1, 0}, {1, 0, 1, 1}, {0, 1, 1, 1}, {0, 0, 0, 1}, {0, 0.5, 1, 0.5}},
+	'9': {{0, 0, 1, 0}, {1, 0, 1, 1}, {0, 0, 0, 0.5}, {0, 0.5, 1, 0.5}, {0, 1, 1, 1}},
+	'+': {{0.5, 0.1, 0.5, 0.9}, {0.1, 0.5, 0.9, 0.5}},
+	'-': {{0.1, 0.5, 0.9, 0.5}},
+	'=': {{0.1, 0.36, 0.9, 0.36}, {0.1, 0.64, 0.9, 0.64}},
+	'?': {{0.1, 0.25, 0.35, 0.02}, {0.35, 0.02, 0.7, 0.02}, {0.7, 0.02, 0.9, 0.25}, {0.9, 0.25, 0.9, 0.4}, {0.9, 0.4, 0.5, 0.58}, {0.5, 0.58, 0.5, 0.72}, {0.5, 0.88, 0.5, 0.95}},
+}
+
 func renderCaptchaSVG(expr string) string {
-	l1y1, l1y2 := randInt(8, 36), randInt(8, 36)
-	l2y1, l2y2 := randInt(8, 36), randInt(8, 36)
-	rot := randInt(-5, 5)
-	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="40" viewBox="0 0 128 40">
-<rect width="128" height="40" rx="6" fill="#f1f5f9"/>
-<line x1="6" y1="%d" x2="122" y2="%d" stroke="#cbd5e1" stroke-width="1.5"/>
-<line x1="6" y1="%d" x2="122" y2="%d" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 3"/>
-<text x="64" y="26" text-anchor="middle" font-family="monospace,sans-serif" font-size="18" font-weight="700" fill="#1e293b" transform="rotate(%d 64 20)">%s</text>
-</svg>`, l1y1, l1y2, l2y1, l2y2, rot, expr)
+	const (
+		canvasW = 132
+		canvasH = 40
+		cellW   = 12.0
+		cellH   = 20.0
+		startX  = 8.0
+		startY  = 10.0
+	)
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">`, canvasW, canvasH, canvasW, canvasH)
+	fmt.Fprintf(&b, `<rect width="%d" height="%d" rx="6" fill="#f1f5f9"/>`, canvasW, canvasH)
+	// 干扰线
+	for i := 0; i < 2; i++ {
+		fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#cbd5e1" stroke-width="1.2"/>`,
+			randInt(4, 20), randInt(6, 34), randInt(110, 128), randInt(6, 34))
+	}
+	cursor := startX
+	for _, ch := range expr {
+		if ch == ' ' {
+			cursor += 3.5
+			continue
+		}
+		strokes, ok := captchaGlyphs[ch]
+		if !ok {
+			cursor += cellW
+			continue
+		}
+		baseX := cursor
+		baseY := startY + float64(randInt(-2, 2))
+		for _, st := range strokes {
+			j := func() float64 { return float64(randInt(-12, 12)) / 10.0 }
+			x1 := baseX + st.x1*cellW + j()
+			y1 := baseY + st.y1*cellH + j()
+			x2 := baseX + st.x2*cellW + j()
+			y2 := baseY + st.y2*cellH + j()
+			fmt.Fprintf(&b, `<path d="M%.1f %.1f L%.1f %.1f" stroke="#1e293b" stroke-width="2" stroke-linecap="round" fill="none"/>`, x1, y1, x2, y2)
+		}
+		cursor += cellW + 1
+	}
+	// 干扰点
+	for i := 0; i < 4; i++ {
+		fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="1" fill="#94a3b8"/>`, randInt(6, canvasW-6), randInt(6, canvasH-6))
+	}
+	b.WriteString(`</svg>`)
+	return b.String()
 }

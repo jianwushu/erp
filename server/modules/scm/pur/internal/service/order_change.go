@@ -516,20 +516,6 @@ func (s *Service) SubmitOrderChange(ctx context.Context, id uuid.UUID, comment s
 	return s.GetOrderChange(ctx, id)
 }
 
-// AuditOrderChange 直审采购订单变更单（跳过审批流，需具备 pur:order_change:audit 权限）。
-func (s *Service) AuditOrderChange(ctx context.Context, id uuid.UUID) (*OrderChangeDetailResp, error) {
-	if s.bill == nil {
-		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
-	}
-	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
-		BillType: billtype.PurOrderChange,
-		BillID:   id,
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetOrderChange(ctx, id)
-}
-
 // onOrderChangeApprove 变更单审核生效的同事务业务效果：原子应用变更至原采购订单行、
 // 反写上游采购申请单行明细与主表合计，并写入/保留上下游追溯关系。
 // 变更单审核后不支持反审核（无 OnUnaudit），需要恢复时由用户新增一张反向变更单。
@@ -776,28 +762,12 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 			return err
 		}
 
-		// 重建上游采购申请单 bill_link：修改/新增行按新数量计入关联量并受超额容差校验；
-		// 取消（关闭）行保留“仅追溯”关系，不占用申请数量，但上下游追溯链路不断开。
+		// 重建上游单据 bill_link：采购申请行按新数量计入关联量并受超额容差校验（关闭行转为仅追溯）；
+		// 供应商报价来源行保留仅追溯关系，避免变更后丢失询比价链路。
 		if s.bill != nil {
-			prLinks := make([]billapi.LinkInput, 0, len(poItems))
-			hadPRSource := false
-			for _, it := range poItems {
-				if it.SrcType != billtype.PurRequisition || it.SrcID == nil || it.SrcLineID == nil || !it.Qty.IsPositive() {
-					continue
-				}
-				hadPRSource = true
-				prLinks = append(prLinks, billapi.LinkInput{
-					SrcType:   billtype.PurRequisition,
-					SrcID:     *it.SrcID,
-					SrcLineID: *it.SrcLineID,
-					TgtLineID: it.ID,
-					Qty:       it.Qty,
-					RuleCode:  "pur_req_to_po",
-					TraceOnly: it.Closed,
-				})
-			}
-			if hadPRSource && len(prLinks) > 0 {
-				if err := s.bill.Link(txCtx, billtype.PurOrder, po.ID, po.DocStatus, prLinks); err != nil {
+			orderLinks := buildOrderBillLinks(poItems, true)
+			if len(orderLinks) > 0 {
+				if err := s.bill.Link(txCtx, billtype.PurOrder, po.ID, po.DocStatus, orderLinks); err != nil {
 					return err
 				}
 			}
@@ -842,6 +812,21 @@ func addPRLineDelta(adjusts map[uuid.UUID]*prLineAdjust, lineID uuid.UUID, delta
 	a.Reopen = a.Reopen || reopen
 }
 
+// calcAdjustedPRLineQty 计算订单变更反写采购申请行后的新需求量与预期已执行量。
+// 注意：applyPRLineAdjust 在重建 PO->PR 的 bill_link 之前执行（否则增量变更会被 bill_link 超额校验拦截），
+// 此时 ln.ExecutedQty 仍包含本张已审核 PO 的旧有效数量，因此需先叠加 adj.Delta 得到重建后的预期已执行量。
+func calcAdjustedPRLineQty(origQty, origExecuted, delta decimal.Decimal) (newQty, expectedExecuted decimal.Decimal, ok bool) {
+	newQty = origQty.Add(delta)
+	if newQty.IsNegative() {
+		newQty = decimal.Zero
+	}
+	expectedExecuted = origExecuted.Add(delta)
+	if expectedExecuted.IsNegative() {
+		expectedExecuted = decimal.Zero
+	}
+	return newQty, expectedExecuted, !newQty.LessThan(expectedExecuted)
+}
+
 // applyPRLineAdjust 将变更数量增量反写至上游采购申请单行（数量 / 预计金额 / 关闭状态）并重算申请单主表合计，
 // 保证采购申请单明细与变更后的采购订单行保持一致；数量归零的申请行自动关闭，避免重复采购。
 func (s *Service) applyPRLineAdjust(txCtx context.Context, adjusts map[uuid.UUID]*prLineAdjust) error {
@@ -868,13 +853,10 @@ func (s *Service) applyPRLineAdjust(txCtx context.Context, adjusts map[uuid.UUID
 	affectedPRs := make(map[uuid.UUID]struct{}, len(lines))
 	for _, ln := range lines {
 		adj := adjusts[ln.ID]
-		newQty := ln.Qty.Add(adj.Delta)
-		if newQty.IsNegative() {
-			newQty = decimal.Zero
-		}
-		if newQty.LessThan(ln.ExecutedQty) {
-			return httpx.BadRequest(fmt.Sprintf("采购申请第 %d 行变更后数量 (%s) 小于已执行数量 (%s)，请先处理下游入库",
-				ln.LineNo, newQty.String(), ln.ExecutedQty.String()))
+		newQty, expectedExecuted, ok := calcAdjustedPRLineQty(ln.Qty, ln.ExecutedQty, adj.Delta)
+		if !ok {
+			return httpx.BadRequest(fmt.Sprintf("采购申请第 %d 行变更后数量 (%s) 小于已执行数量 (%s)，请先处理关联采购订单",
+				ln.LineNo, newQty.String(), expectedExecuted.String()))
 		}
 		closed := ln.Closed
 		if !newQty.IsPositive() {

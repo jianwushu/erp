@@ -38,6 +38,9 @@ type SaveBomSubstituteReq struct {
 	SubItemID      uuid.UUID       `json:"subItemId" binding:"required"`
 	ConversionRate decimal.Decimal `json:"conversionRate"`
 	Priority       int             `json:"priority"`
+	SubType        string          `json:"subType"`
+	GroupNo        string          `json:"groupNo"`
+	Status         string          `json:"status"`
 	Remark         string          `json:"remark"`
 }
 
@@ -49,6 +52,9 @@ type SaveBomItemReq struct {
 	ScrapRate   decimal.Decimal        `json:"scrapRate"`
 	PositionNo  string                 `json:"positionNo"`
 	IsKey       bool                   `json:"isKey"`
+	ItemRole    string                 `json:"itemRole"`
+	OptionGroup string                 `json:"optionGroup"`
+	Sort        int                    `json:"sort"`
 	IssueWhID   *uuid.UUID             `json:"issueWhId"`
 	ChildBomID  *uuid.UUID             `json:"childBomId"`
 	Remark      string                 `json:"remark"`
@@ -75,23 +81,29 @@ type SaveBomReq struct {
 	EffectiveFrom *time.Time        `json:"effectiveFrom"`
 	EffectiveTo   *time.Time        `json:"effectiveTo"`
 	CoverFileID   *uuid.UUID        `json:"coverFileId"`
+	SourceBomID   *uuid.UUID        `json:"sourceBomId"`
+	CustomAttrs   model.JSONMap     `json:"customAttrs"`
 	Remark        string            `json:"remark"`
 	Items         []SaveBomItemReq  `json:"items"`
 	Images        []SaveBomImageReq `json:"images"`
 }
 
 type BomSubstituteResp struct {
-	ID             uuid.UUID       `json:"id"`
-	BomID          uuid.UUID       `json:"bomId"`
-	BomItemID      uuid.UUID       `json:"bomItemId"`
-	SubItemID      uuid.UUID       `json:"subItemId"`
-	SubItemCode    string          `json:"subItemCode,omitempty"`
-	SubItemName    string          `json:"subItemName,omitempty"`
-	SubSpec        string          `json:"subSpec,omitempty"`
-	SubUnitName    string          `json:"subUnitName,omitempty"`
-	ConversionRate decimal.Decimal `json:"conversionRate"`
-	Priority       int             `json:"priority"`
-	Remark         string          `json:"remark"`
+	ID             uuid.UUID        `json:"id"`
+	BomID          uuid.UUID        `json:"bomId"`
+	BomItemID      uuid.UUID        `json:"bomItemId"`
+	SubItemID      uuid.UUID        `json:"subItemId"`
+	SubItemCode    string           `json:"subItemCode,omitempty"`
+	SubItemName    string           `json:"subItemName,omitempty"`
+	SubSpec        string           `json:"subSpec,omitempty"`
+	SubUnitName    string           `json:"subUnitName,omitempty"`
+	ConversionRate decimal.Decimal  `json:"conversionRate"`
+	Priority       int              `json:"priority"`
+	SubType        string           `json:"subType"`
+	GroupNo        string           `json:"groupNo"`
+	Status         string           `json:"status"`
+	RefCost        *decimal.Decimal `json:"refCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	Remark         string           `json:"remark"`
 }
 
 type BomItemResp struct {
@@ -112,6 +124,9 @@ type BomItemResp struct {
 	ScrapRate        decimal.Decimal     `json:"scrapRate"`
 	PositionNo       string              `json:"positionNo"`
 	IsKey            bool                `json:"isKey"`
+	ItemRole         string              `json:"itemRole"`
+	OptionGroup      string              `json:"optionGroup"`
+	Sort             int                 `json:"sort"`
 	IssueWhID        *uuid.UUID          `json:"issueWhId,omitempty"`
 	IssueWhName      string              `json:"issueWhName,omitempty"`
 	ChildBomID       *uuid.UUID          `json:"childBomId,omitempty"`
@@ -134,31 +149,35 @@ type BomImageResp struct {
 }
 
 type BomResp struct {
-	ID             uuid.UUID        `json:"id"`
-	BomCode        string           `json:"bomCode"`
-	ParentItemID   uuid.UUID        `json:"parentItemId"`
-	ParentItemCode string           `json:"parentItemCode,omitempty"`
-	ParentItemName string           `json:"parentItemName,omitempty"`
-	ParentSpec     string           `json:"parentSpec,omitempty"`
-	ParentUnitName string           `json:"parentUnitName,omitempty"`
-	BomName        string           `json:"bomName"`
-	BomType        string           `json:"bomType"`
-	Version        string           `json:"version"`
-	IsDefault      bool             `json:"isDefault"`
-	BaseQty        decimal.Decimal  `json:"baseQty"`
-	EffectiveFrom  *time.Time       `json:"effectiveFrom,omitempty"`
-	EffectiveTo    *time.Time       `json:"effectiveTo,omitempty"`
-	DocStatus      string           `json:"docStatus"`
-	CoverFileID    *uuid.UUID       `json:"coverFileId,omitempty"`
-	Remark         string           `json:"remark"`
-	ItemCount      int              `json:"itemCount"`
-	ImageCount     int              `json:"imageCount"`
-	EstCostExclTax *decimal.Decimal `json:"estCostExclTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	EstCostInclTax *decimal.Decimal `json:"estCostInclTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	CreatedAt      time.Time        `json:"createdAt"`
-	UpdatedAt      time.Time        `json:"updatedAt"`
-	Items          []BomItemResp    `json:"items,omitempty"`
-	Images         []BomImageResp   `json:"images,omitempty"`
+	ID              uuid.UUID        `json:"id"`
+	BomCode         string           `json:"bomCode"`
+	ParentItemID    uuid.UUID        `json:"parentItemId"`
+	ParentItemCode  string           `json:"parentItemCode,omitempty"`
+	ParentItemName  string           `json:"parentItemName,omitempty"`
+	ParentSpec      string           `json:"parentSpec,omitempty"`
+	ParentUnitName  string           `json:"parentUnitName,omitempty"`
+	BomName         string           `json:"bomName"`
+	BomType         string           `json:"bomType"`
+	Version         string           `json:"version"`
+	IsDefault       bool             `json:"isDefault"`
+	BaseQty         decimal.Decimal  `json:"baseQty"`
+	EffectiveFrom   *time.Time       `json:"effectiveFrom,omitempty"`
+	EffectiveTo     *time.Time       `json:"effectiveTo,omitempty"`
+	DocStatus       string           `json:"docStatus"`
+	CoverFileID     *uuid.UUID       `json:"coverFileId,omitempty"`
+	SourceBomID     *uuid.UUID       `json:"sourceBomId,omitempty"`
+	SourceBomCode   string           `json:"sourceBomCode,omitempty"`
+	CustomAttrs     model.JSONMap    `json:"customAttrs"`
+	Remark          string           `json:"remark"`
+	ItemCount       int              `json:"itemCount"`
+	SubstituteCount int              `json:"substituteCount"`
+	ImageCount      int              `json:"imageCount"`
+	EstCostExclTax  *decimal.Decimal `json:"estCostExclTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	EstCostInclTax  *decimal.Decimal `json:"estCostInclTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	CreatedAt       time.Time        `json:"createdAt"`
+	UpdatedAt       time.Time        `json:"updatedAt"`
+	Items           []BomItemResp    `json:"items,omitempty"`
+	Images          []BomImageResp   `json:"images,omitempty"`
 }
 
 type BomWhereUsedResp struct {
@@ -207,6 +226,33 @@ func normalizeBomImageTag(tag string) string {
 		return strings.TrimSpace(tag)
 	default:
 		return model.BomImageTagAssembly
+	}
+}
+
+func normalizeBomItemRole(role string) string {
+	switch strings.TrimSpace(role) {
+	case model.BomItemRoleRequired, model.BomItemRoleOptional, model.BomItemRolePhantom:
+		return strings.TrimSpace(role)
+	default:
+		return model.BomItemRoleRequired
+	}
+}
+
+func normalizeBomSubType(t string) string {
+	switch strings.TrimSpace(t) {
+	case model.BomSubTypeReplace, model.BomSubTypePartial:
+		return strings.TrimSpace(t)
+	default:
+		return model.BomSubTypeReplace
+	}
+}
+
+func normalizeBomSubStatus(st string) string {
+	switch strings.TrimSpace(st) {
+	case model.BomSubStatusActive, model.BomSubStatusDisabled:
+		return strings.TrimSpace(st)
+	default:
+		return model.BomSubStatusActive
 	}
 }
 
@@ -265,6 +311,9 @@ func validateBomReq(req *SaveBomReq) error {
 		if it.LineNo <= 0 {
 			it.LineNo = i + 1
 		}
+		it.ItemRole = normalizeBomItemRole(it.ItemRole)
+		it.OptionGroup = strings.TrimSpace(it.OptionGroup)
+		seenSub := make(map[uuid.UUID]bool, len(it.Substitutes))
 		for j := range it.Substitutes {
 			sub := &it.Substitutes[j]
 			if sub.SubItemID == uuid.Nil {
@@ -273,6 +322,10 @@ func validateBomReq(req *SaveBomReq) error {
 			if sub.SubItemID == it.ChildItemID {
 				return httpx.BadRequest(fmt.Sprintf("第 %d 行替代料不能与主子件相同", i+1))
 			}
+			if seenSub[sub.SubItemID] {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行存在重复替代料", i+1))
+			}
+			seenSub[sub.SubItemID] = true
 			if sub.ConversionRate.IsZero() {
 				sub.ConversionRate = decimal.NewFromInt(1)
 			}
@@ -282,6 +335,9 @@ func validateBomReq(req *SaveBomReq) error {
 			if sub.Priority <= 0 {
 				sub.Priority = j + 1
 			}
+			sub.SubType = normalizeBomSubType(sub.SubType)
+			sub.GroupNo = strings.TrimSpace(sub.GroupNo)
+			sub.Status = normalizeBomSubStatus(sub.Status)
 		}
 	}
 	return nil
@@ -830,6 +886,38 @@ func (s *Service) enrichBomSummaries(ctx context.Context, boms []model.Bom, with
 		imagesByBom[img.BomID] = append(imagesByBom[img.BomID], img)
 	}
 
+	type subCountRow struct {
+		BomID uuid.UUID
+		Cnt   int
+	}
+	subCountByBom := make(map[uuid.UUID]int, len(boms))
+	var subCounts []subCountRow
+	if err := pgdb.DB(ctx).Model(&model.BomSubstitute{}).
+		Select("bom_id, count(*) AS cnt").
+		Where("bom_id IN ?", bomIDs).
+		Group("bom_id").
+		Scan(&subCounts).Error; err == nil {
+		for _, sc := range subCounts {
+			subCountByBom[sc.BomID] = sc.Cnt
+		}
+	}
+
+	sourceBomIDs := make([]uuid.UUID, 0)
+	for _, b := range boms {
+		if b.SourceBomID != nil {
+			sourceBomIDs = append(sourceBomIDs, *b.SourceBomID)
+		}
+	}
+	sourceCodeMap := make(map[uuid.UUID]string)
+	if len(sourceBomIDs) > 0 {
+		var sboms []model.Bom
+		if err := pgdb.DB(ctx).Select("id", "bom_code").Where("id IN ?", UniqueUUIDs(sourceBomIDs)).Find(&sboms).Error; err == nil {
+			for _, sb := range sboms {
+				sourceCodeMap[sb.ID] = sb.BomCode
+			}
+		}
+	}
+
 	itemMap := s.LoadItemsMap(ctx, itemIDs)
 	unitIDs := make([]uuid.UUID, 0, len(itemMap)+len(allItems))
 	for _, it := range itemMap {
@@ -855,30 +943,43 @@ func (s *Service) enrichBomSummaries(ctx context.Context, boms []model.Bom, with
 			coverID = &fid
 		}
 
+		customAttrs := b.CustomAttrs
+		if customAttrs == nil {
+			customAttrs = model.JSONMap{}
+		}
+		srcCode := ""
+		if b.SourceBomID != nil {
+			srcCode = sourceCodeMap[*b.SourceBomID]
+		}
+
 		row := BomResp{
-			ID:             b.ID,
-			BomCode:        b.BomCode,
-			ParentItemID:   b.ParentItemID,
-			ParentItemCode: p.ItemCode,
-			ParentItemName: p.ItemName,
-			ParentSpec:     p.Spec,
-			ParentUnitName: unitMap[p.BaseUnitID].UnitName,
-			BomName:        b.BomName,
-			BomType:        b.BomType,
-			Version:        b.Version,
-			IsDefault:      b.IsDefault,
-			BaseQty:        b.BaseQty,
-			EffectiveFrom:  b.EffectiveFrom,
-			EffectiveTo:    b.EffectiveTo,
-			DocStatus:      b.DocStatus,
-			CoverFileID:    coverID,
-			Remark:         b.Remark,
-			ItemCount:      len(lines),
-			ImageCount:     len(imgs),
-			EstCostExclTax: decPtr(exclTax),
-			EstCostInclTax: decPtr(inclTax),
-			CreatedAt:      b.CreatedAt,
-			UpdatedAt:      b.UpdatedAt,
+			ID:              b.ID,
+			BomCode:         b.BomCode,
+			ParentItemID:    b.ParentItemID,
+			ParentItemCode:  p.ItemCode,
+			ParentItemName:  p.ItemName,
+			ParentSpec:      p.Spec,
+			ParentUnitName:  unitMap[p.BaseUnitID].UnitName,
+			BomName:         b.BomName,
+			BomType:         b.BomType,
+			Version:         b.Version,
+			IsDefault:       b.IsDefault,
+			BaseQty:         b.BaseQty,
+			EffectiveFrom:   b.EffectiveFrom,
+			EffectiveTo:     b.EffectiveTo,
+			DocStatus:       b.DocStatus,
+			CoverFileID:     coverID,
+			SourceBomID:     b.SourceBomID,
+			SourceBomCode:   srcCode,
+			CustomAttrs:     customAttrs,
+			Remark:          b.Remark,
+			ItemCount:       len(lines),
+			SubstituteCount: subCountByBom[b.ID],
+			ImageCount:      len(imgs),
+			EstCostExclTax:  decPtr(exclTax),
+			EstCostInclTax:  decPtr(inclTax),
+			CreatedAt:       b.CreatedAt,
+			UpdatedAt:       b.UpdatedAt,
 		}
 		if withImages && len(imgs) > 0 {
 			row.Images = make([]BomImageResp, len(imgs))
@@ -975,7 +1076,7 @@ func (s *Service) GetBomDetail(ctx context.Context, id uuid.UUID) (*BomResp, err
 	}
 
 	var bomItems []model.BomItem
-	if err := pgdb.DB(ctx).Where("bom_id = ?", id).Order("line_no ASC, created_at ASC").Find(&bomItems).Error; err != nil {
+	if err := pgdb.DB(ctx).Where("bom_id = ?", id).Order("sort ASC, line_no ASC, created_at ASC").Find(&bomItems).Error; err != nil {
 		return nil, err
 	}
 	var subs []model.BomSubstitute
@@ -1047,8 +1148,24 @@ func (s *Service) GetBomDetail(ctx context.Context, id uuid.UUID) (*BomResp, err
 			SubUnitName:    unitMap[si.BaseUnitID].UnitName,
 			ConversionRate: sub.ConversionRate,
 			Priority:       sub.Priority,
+			SubType:        normalizeBomSubType(sub.SubType),
+			GroupNo:        sub.GroupNo,
+			Status:         normalizeBomSubStatus(sub.Status),
+			RefCost:        decPtr(itemRefUnitCost(si)),
 			Remark:         sub.Remark,
 		})
+	}
+
+	sourceBomCode := ""
+	if bom.SourceBomID != nil {
+		var sb model.Bom
+		if err := pgdb.DB(ctx).Select("bom_code").Where("id = ?", *bom.SourceBomID).First(&sb).Error; err == nil {
+			sourceBomCode = sb.BomCode
+		}
+	}
+	customAttrs := bom.CustomAttrs
+	if customAttrs == nil {
+		customAttrs = model.JSONMap{}
 	}
 
 	exclTax, inclTax := calcBomEstCost(bom, bomItems, itemMap, unitMap, uomRates, taxRates, defTax)
@@ -1060,31 +1177,35 @@ func (s *Service) GetBomDetail(ctx context.Context, id uuid.UUID) (*BomResp, err
 	}
 
 	resp := &BomResp{
-		ID:             bom.ID,
-		BomCode:        bom.BomCode,
-		ParentItemID:   bom.ParentItemID,
-		ParentItemCode: parent.ItemCode,
-		ParentItemName: parent.ItemName,
-		ParentSpec:     parent.Spec,
-		ParentUnitName: unitMap[parent.BaseUnitID].UnitName,
-		BomName:        bom.BomName,
-		BomType:        bom.BomType,
-		Version:        bom.Version,
-		IsDefault:      bom.IsDefault,
-		BaseQty:        bom.BaseQty,
-		EffectiveFrom:  bom.EffectiveFrom,
-		EffectiveTo:    bom.EffectiveTo,
-		DocStatus:      bom.DocStatus,
-		CoverFileID:    coverID,
-		Remark:         bom.Remark,
-		ItemCount:      len(bomItems),
-		ImageCount:     len(images),
-		EstCostExclTax: decPtr(exclTax),
-		EstCostInclTax: decPtr(inclTax),
-		CreatedAt:      bom.CreatedAt,
-		UpdatedAt:      bom.UpdatedAt,
-		Items:          make([]BomItemResp, len(bomItems)),
-		Images:         make([]BomImageResp, len(images)),
+		ID:              bom.ID,
+		BomCode:         bom.BomCode,
+		ParentItemID:    bom.ParentItemID,
+		ParentItemCode:  parent.ItemCode,
+		ParentItemName:  parent.ItemName,
+		ParentSpec:      parent.Spec,
+		ParentUnitName:  unitMap[parent.BaseUnitID].UnitName,
+		BomName:         bom.BomName,
+		BomType:         bom.BomType,
+		Version:         bom.Version,
+		IsDefault:       bom.IsDefault,
+		BaseQty:         bom.BaseQty,
+		EffectiveFrom:   bom.EffectiveFrom,
+		EffectiveTo:     bom.EffectiveTo,
+		DocStatus:       bom.DocStatus,
+		CoverFileID:     coverID,
+		SourceBomID:     bom.SourceBomID,
+		SourceBomCode:   sourceBomCode,
+		CustomAttrs:     customAttrs,
+		Remark:          bom.Remark,
+		ItemCount:       len(bomItems),
+		SubstituteCount: len(subs),
+		ImageCount:      len(images),
+		EstCostExclTax:  decPtr(exclTax),
+		EstCostInclTax:  decPtr(inclTax),
+		CreatedAt:       bom.CreatedAt,
+		UpdatedAt:       bom.UpdatedAt,
+		Items:           make([]BomItemResp, len(bomItems)),
+		Images:          make([]BomImageResp, len(images)),
 	}
 
 	for i, bi := range bomItems {
@@ -1108,6 +1229,9 @@ func (s *Service) GetBomDetail(ctx context.Context, id uuid.UUID) (*BomResp, err
 			ScrapRate:        bi.ScrapRate,
 			PositionNo:       bi.PositionNo,
 			IsKey:            bi.IsKey,
+			ItemRole:         normalizeBomItemRole(bi.ItemRole),
+			OptionGroup:      bi.OptionGroup,
+			Sort:             bi.Sort,
 			IssueWhID:        bi.IssueWhID,
 			ChildBomID:       bi.ChildBomID,
 			RefCost:          decPtr(itemRefUnitCost(ch)),
@@ -1176,6 +1300,10 @@ func (s *Service) CreateBom(ctx context.Context, req SaveBomReq) (*BomResp, erro
 	}
 
 	var bomID uuid.UUID
+	customAttrs := req.CustomAttrs
+	if customAttrs == nil {
+		customAttrs = model.JSONMap{}
+	}
 	err := s.InTx(ctx, func(txCtx context.Context) error {
 		bom := &model.Bom{
 			BomCode:       req.BomCode,
@@ -1189,6 +1317,8 @@ func (s *Service) CreateBom(ctx context.Context, req SaveBomReq) (*BomResp, erro
 			EffectiveTo:   req.EffectiveTo,
 			DocStatus:     docstate.Draft,
 			CoverFileID:   resolveBomCoverFileID(req.CoverFileID, req.Images),
+			SourceBomID:   req.SourceBomID,
+			CustomAttrs:   customAttrs,
 			Remark:        strings.TrimSpace(req.Remark),
 		}
 		if err := pgdb.DB(txCtx).Create(bom).Error; err != nil {
@@ -1246,6 +1376,13 @@ func (s *Service) UpdateBom(ctx context.Context, id uuid.UUID, req SaveBomReq) (
 		}
 	}
 
+	customAttrs := req.CustomAttrs
+	if customAttrs == nil {
+		customAttrs = existing.CustomAttrs
+		if customAttrs == nil {
+			customAttrs = model.JSONMap{}
+		}
+	}
 	err := s.InTx(ctx, func(txCtx context.Context) error {
 		if err := pgdb.DB(txCtx).Model(&model.Bom{}).Where("id = ?", id).Updates(map[string]any{
 			"bom_code":       req.BomCode,
@@ -1258,6 +1395,7 @@ func (s *Service) UpdateBom(ctx context.Context, id uuid.UUID, req SaveBomReq) (
 			"effective_from": req.EffectiveFrom,
 			"effective_to":   req.EffectiveTo,
 			"cover_file_id":  resolveBomCoverFileID(req.CoverFileID, req.Images),
+			"custom_attrs":   customAttrs,
 			"remark":         strings.TrimSpace(req.Remark),
 		}).Error; err != nil {
 			return err
@@ -1296,6 +1434,9 @@ func (s *Service) replaceBomChildren(txCtx context.Context, bomID uuid.UUID, ite
 				ScrapRate:   it.ScrapRate,
 				PositionNo:  strings.TrimSpace(it.PositionNo),
 				IsKey:       it.IsKey,
+				ItemRole:    normalizeBomItemRole(it.ItemRole),
+				OptionGroup: strings.TrimSpace(it.OptionGroup),
+				Sort:        it.Sort,
 				IssueWhID:   it.IssueWhID,
 				ChildBomID:  it.ChildBomID,
 				Remark:      strings.TrimSpace(it.Remark),
@@ -1316,6 +1457,9 @@ func (s *Service) replaceBomChildren(txCtx context.Context, bomID uuid.UUID, ite
 					SubItemID:      sub.SubItemID,
 					ConversionRate: conv,
 					Priority:       prio,
+					SubType:        normalizeBomSubType(sub.SubType),
+					GroupNo:        strings.TrimSpace(sub.GroupNo),
+					Status:         normalizeBomSubStatus(sub.Status),
 					Remark:         strings.TrimSpace(sub.Remark),
 				})
 			}

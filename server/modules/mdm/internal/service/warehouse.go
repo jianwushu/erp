@@ -304,6 +304,40 @@ func (s *Service) GetLocation(ctx context.Context, id uuid.UUID) (*mdmapi.Locati
 	}, nil
 }
 
+func (s *Service) GetLocations(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]mdmapi.LocationInfo, error) {
+	out := make(map[uuid.UUID]mdmapi.LocationInfo, len(ids))
+	filtered := make([]uuid.UUID, 0, len(ids))
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		filtered = append(filtered, id)
+	}
+	if len(filtered) == 0 {
+		return out, nil
+	}
+	var list []model.Location
+	if err := pgdb.DB(ctx).Where("id IN ?", filtered).Find(&list).Error; err != nil {
+		return nil, err
+	}
+	for _, loc := range list {
+		out[loc.ID] = mdmapi.LocationInfo{
+			ID:          loc.ID,
+			WarehouseID: loc.WarehouseID,
+			LocCode:     loc.LocCode,
+			LocName:     loc.LocName,
+			Zone:        loc.Zone,
+			Status:      loc.Status,
+		}
+	}
+	return out, nil
+}
+
 // ============================================================================
 // L4 角色仓库权限配置与数据范围过滤
 // ============================================================================

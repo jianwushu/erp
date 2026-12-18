@@ -102,22 +102,83 @@ func (s *Service) ensureUserManageable(ctx context.Context, id uuid.UUID) (*mode
 }
 
 func (s *Service) ensureRolesAssignable(ctx context.Context, roleIDs []uuid.UUID) error {
-	if len(roleIDs) == 0 {
+	dedup := make([]uuid.UUID, 0, len(roleIDs))
+	seen := make(map[uuid.UUID]bool, len(roleIDs))
+	for _, rid := range roleIDs {
+		if rid == uuid.Nil || seen[rid] {
+			continue
+		}
+		seen[rid] = true
+		dedup = append(dedup, rid)
+	}
+	if len(dedup) == 0 {
 		return nil
 	}
-	if sc, ok := authz.FromCtx(ctx); ok && sc.IsAdmin {
+	var roles []model.SysRole
+	if err := pgdb.DB(ctx).Where("id IN ?", dedup).Find(&roles).Error; err != nil {
+		return err
+	}
+	if len(roles) != len(dedup) {
+		return httpx.BadRequestKey("core.user.role_not_found")
+	}
+	sc, ok := authz.FromCtx(ctx)
+	if !ok {
+		return httpx.UnauthorizedKey("appkit.unauthorized")
+	}
+	if sc.IsAdmin {
 		return nil
+	}
+	roleIDsValid := make([]uuid.UUID, 0, len(roles))
+	for _, r := range roles {
+		if r.IsBuiltin && r.Code == "admin" {
+			return httpx.ForbiddenKey("core.user.cannot_assign_admin")
+		}
+		// 非超管不得分配数据范围大于自身权限的角色。
+		if !sc.AllData && (r.DataScope == authz.ScopeAll || r.DataScope == authz.ScopeCustomDept) {
+			return httpx.ForbiddenKey("core.user.cannot_assign_role")
+		}
+		roleIDsValid = append(roleIDsValid, r.ID)
+	}
+	// 目标角色的功能权限必须是操作者权限的子集，防止越权提权。
+	var perms []string
+	if err := pgdb.DB(ctx).Table("sys_role_menu rm").
+		Joins("JOIN sys_menu m ON m.id = rm.menu_id").
+		Where("rm.role_id IN ? AND m.perms IS NOT NULL AND m.perms <> ''", roleIDsValid).
+		Pluck("m.perms", &perms).Error; err != nil {
+		return err
+	}
+	for _, p := range perms {
+		if !sc.HasPerm(p) {
+			return httpx.ForbiddenKey("core.user.cannot_assign_role")
+		}
+	}
+	return nil
+}
+
+// hasAdminRole 判断角色 ID 集合中是否包含内置超级管理员角色。
+func (s *Service) hasAdminRole(ctx context.Context, roleIDs []uuid.UUID) (bool, error) {
+	if len(roleIDs) == 0 {
+		return false, nil
 	}
 	var cnt int64
 	if err := pgdb.DB(ctx).Model(&model.SysRole{}).
 		Where("id IN ? AND is_builtin = true AND code = ?", roleIDs, "admin").
 		Count(&cnt).Error; err != nil {
-		return err
+		return false, err
 	}
-	if cnt > 0 {
-		return httpx.ForbiddenKey("core.user.cannot_assign_admin")
-	}
-	return nil
+	return cnt > 0, nil
+}
+
+// countActiveAdmins 统计当前租户内启用且未删除的超级管理员数量。
+func (s *Service) countActiveAdmins(ctx context.Context) (int64, error) {
+	var cnt int64
+	err := pgdb.DB(ctx).Table("sys_user u").
+		Joins("JOIN sys_user_role ur ON ur.user_id = u.id").
+		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.is_builtin = true AND r.code = 'admin' AND r.deleted_at IS NULL").
+		Where("u.deleted_at IS NULL AND u.status = 1").
+		Select("COUNT(DISTINCT u.id)").
+		Scan(&cnt).Error
+	return cnt, err
 }
 
 func (s *Service) CreateUser(ctx context.Context, req SaveUserReq) (*model.SysUser, error) {
@@ -175,7 +236,10 @@ func (s *Service) UpdateUser(ctx context.Context, id uuid.UUID, req SaveUserReq)
 		if err != nil {
 			return err
 		}
-		sc, _ := authz.FromCtx(txCtx)
+		sc, ok := authz.FromCtx(txCtx)
+		if !ok || sc == nil {
+			return httpx.UnauthorizedKey("appkit.unauthorized")
+		}
 		if targetIsAdmin {
 			if !sc.IsAdmin {
 				return httpx.ForbiddenKey("core.user.cannot_modify_admin")
@@ -194,6 +258,22 @@ func (s *Service) UpdateUser(ctx context.Context, id uuid.UUID, req SaveUserReq)
 				return err
 			}
 			rolesChanged = !sameUUIDSet(curRoleIDs, req.RoleIDs)
+		}
+		// 禁止移除最后一个启用的超级管理员（含管理员给自己降权）。
+		if targetIsAdmin && rolesChanged {
+			willBeAdmin, err := s.hasAdminRole(txCtx, req.RoleIDs)
+			if err != nil {
+				return err
+			}
+			if !willBeAdmin {
+				cnt, err := s.countActiveAdmins(txCtx)
+				if err != nil {
+					return err
+				}
+				if cnt <= 1 {
+					return httpx.BadRequestKey("core.user.cannot_remove_last_admin")
+				}
+			}
 		}
 		updates := map[string]any{
 			"dept_id":  req.DeptID,

@@ -19,19 +19,20 @@ erp/
 ├── AGENTS.md                     # 二次开发规范（AI 必读）
 ├── docs/                         # 使用手册与需求变更文档
 ├── server/
-│   ├── cmd/server/               # 服务入口（支持 --check 只读自检）
+│   ├── cmd/server/               # 服务入口（支持 --check 只读自检、--dump 装配清单）
 │   ├── cmd/dbinit/               # 数据库初始化 / 演示数据 / 清理 / 对账工具
 │   ├── config/config.example.yaml
 │   ├── modules/
 │   │   ├── registry.go           # 唯一模块装配清单（注册即启用）
-│   │   ├── core/ tenant/ notice/ # 系统管理、多租户、通知公告
+│   │   ├── core/ tenant/         # 系统管理（含通知公告）、多租户
 │   │   ├── workflow/             # V2 DAG 审批流
-│   │   ├── scheduler/ message/ file/ impexp/ mcp/
+│   │   ├── platform/             # 通用附件 file / 消息通知 message / 导入导出 impexp
+│   │   ├── scheduler/ mcp/
 │   │   ├── bill/                 # 单据中台与业务流程编排
 │   │   ├── mdm/                  # 基础资料与 BOM
 │   │   └── scm/                  # 供应链模块（inv / pur / sal / mfg + 合并 sql/）
 │   ├── pkg/
-│   │   ├── appkit/               # 底座内核（boot/auth/authz/pgdb/tenant/ext 等）
+│   │   ├── appkit/               # 底座内核与通用能力（boot/auth/authz/pgdb/tenant/ext/impexp 等）
 │   │   └── erpkit/               # ERP 纯函数库（billtype/docstate/money/pricing/uom/mask 等）
 │   └── scripts/demo_seed/        # 演示租户种子、清理脚本与演示图片
 └── web/
@@ -48,14 +49,11 @@ erp/
 
 | 模块 | 路径 | 主要能力 |
 |---|---|---|
-| `core` | `server/modules/core` | 登录（图形验证码、失败锁定）、JWT 刷新、用户/角色（菜单权限 + 5 档数据权限）/菜单/部门/字典/参数、登录与操作日志、在线用户 |
+| `core` | `server/modules/core` | 登录（图形验证码、失败锁定）、JWT 刷新、用户/角色（菜单权限 + 5 档数据权限）/菜单/部门/字典/参数、登录与操作日志、在线用户、通知公告（`internal/notice`，原 notice 模块并入） |
 | `tenant` | `server/modules/tenant` | 多租户管理、租户套餐（菜单裁剪）、基于 GORM 回调的自动 `tenant_id` 隔离、租户编码/域名登录 |
-| `notice` | `server/modules/notice` | 通知公告（新增模块标准样板） |
+| `platform` | `server/modules/platform` | 平台通用能力，按子域分包：`file` 本地/S3 附件存储与临时附件清理；`message` 站内消息收件箱与外部推送渠道（企业微信/钉钉/飞书/SMTP）；`impexp` Excel 模板、主子表分组解析、两阶段导入（预检→确认）、超阈值异步任务、敏感列权限剔除（业务页内嵌 `ImpExpDialog` 使用） |
 | `workflow` | `server/modules/workflow` | V2 DAG 审批流：6 类节点、6 类审批人解析、或签/会签/比例会签/依次审批、退回/加签/转办/抄送/代理、可视化设计器与模拟试跑、**同事务同步业务回调 `BizHandler`** |
 | `scheduler` | `server/modules/scheduler` | Cron 定时任务、PG Advisory Lock 多实例防重、启停/手动触发/执行日志 |
-| `message` | `server/modules/message` | 站内消息收件箱、外部推送渠道（企业微信/钉钉/飞书/SMTP） |
-| `file` | `server/modules/file` | 本地/S3 附件存储、缩略图、安全校验、临时附件定时清理 |
-| `impexp` | `server/modules/impexp` | Excel 模板、主子表分组解析、两阶段导入（预检→确认）、超阈值异步任务、敏感列权限剔除；业务页内嵌 `ImpExpDialog` 使用 |
 | `mcp` | `server/modules/mcp` | `POST /mcp` 协议端点、PAT 令牌、敏感上限（S0/S1/S2）、权限收窄、限流与审计；各业务模块注册只读查询与草稿工具 |
 
 ### 3.2 单据中台 `bill`
@@ -123,6 +121,9 @@ go run ./cmd/dbinit -mode init
 
 # 3. 只读自检（表/列/权限码/租户一致性）
 go run ./cmd/server --check
+
+# 3.1 输出模块、扩展点与配置段清单（JSON，只读，敏感配置已脱敏）
+go run ./cmd/server --dump
 
 # 4. 启动后端
 go run ./cmd/server

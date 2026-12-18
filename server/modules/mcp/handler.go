@@ -50,6 +50,8 @@ func (h *handler) handleMCP(c *gin.Context) {
 		return
 	}
 
+	// 限制 MCP 请求体大小，避免超大 JSON 占用内存。
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
 	var req rpcRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, rpcResponse{

@@ -83,17 +83,3 @@ func (h *Handler) SubmitOrderChange(c *gin.Context) {
 	}
 	httpx.OK(c, resp)
 }
-
-func (h *Handler) AuditOrderChange(c *gin.Context) {
-	id, err := parsePathUUID(c, "id")
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	resp, err := h.svc.AuditOrderChange(c.Request.Context(), id)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, resp)
-}

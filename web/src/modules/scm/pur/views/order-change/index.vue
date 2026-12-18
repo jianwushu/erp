@@ -14,12 +14,10 @@ import {
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
-  type DocTabItem,
   type DocTotalItem,
 } from '@/erp-kit'
 import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
 import {
-  auditOrderChange,
   createOrderChange,
   deleteOrderChange,
   DOC_STATUS_OPTIONS,
@@ -181,7 +179,6 @@ const form = reactive({
   items: [] as ChangeFormLine[],
 })
 
-const createHeaderTabs: DocTabItem[] = [{ name: 'remark', label: '备注与说明' }]
 
 const createTotals = computed<DocTotalItem[]>(() => {
   const oldQty = form.items.reduce((s, r) => s + (Number(r.oldQty) || 0), 0)
@@ -343,7 +340,6 @@ const detailVisible = ref(false)
 const detailLoading = ref(false)
 const currentDetail = ref<PurOrderChange | null>(null)
 
-const detailHeaderTabs: DocTabItem[] = [{ name: 'remark', label: '变更备注与说明' }]
 
 const detailTotals = computed<DocTotalItem[]>(() => {
   if (!currentDetail.value) return []
@@ -363,7 +359,7 @@ const detailTotals = computed<DocTotalItem[]>(() => {
         highlight: true,
       },
       {
-        label: '净额增减',
+        label: '含税净额增减',
         value: `${diff >= 0 ? '+' : ''}¥${formatMoney(diff)}`,
         muted: diff === 0,
       },
@@ -403,20 +399,6 @@ async function handleSubmit(row: PurOrderChange) {
   )
   const res = await submitOrderChange(row.id)
   ElMessage.success(res.docStatus === 'pending' ? '已提交审批，等待审批人处理' : '无审批流，变更已直接生效')
-  refresh()
-  if (detailVisible.value && currentDetail.value?.id === row.id) {
-    await openDetail(row)
-  }
-}
-
-async function handleAudit(row: PurOrderChange) {
-  await ElMessageBox.confirm(
-    `确认直接审核采购订单变更单「${row.billNo}」？审核后变更将立即原子生效至原采购订单「${row.orderBillNo}」。`,
-    '审核确认',
-    { type: 'warning' },
-  )
-  await auditOrderChange(row.id)
-  ElMessage.success('变更单已审核生效')
   refresh()
   if (detailVisible.value && currentDetail.value?.id === row.id) {
     await openDetail(row)
@@ -466,7 +448,7 @@ const {
   resetColumns: resetListColumns,
 } = useColumnConfig('pur.order_change.list', allListColumns)
 
-type RowActionKey = 'submit' | 'audit' | 'trace' | 'delete'
+type RowActionKey = 'submit' | 'trace' | 'delete'
 
 interface RowActionItem {
   key: RowActionKey
@@ -485,15 +467,12 @@ function getRowActionLayout(row: PurOrderChange): {
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('pur:order_change:submit')) {
     candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
   }
-  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('pur:order_change:audit')) {
-    candidates.push({ key: 'audit', label: '直审生效', type: 'success' })
-  }
   candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
   if (row.docStatus === 'draft' && hasPerm('pur:order_change:remove')) {
     candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
   }
 
-  const primaryOrder: RowActionKey[] = ['submit', 'audit', 'trace']
+  const primaryOrder: RowActionKey[] = ['submit', 'trace']
   const primaryIdx = candidates.findIndex((item) => primaryOrder.includes(item.key))
   const primary = primaryIdx >= 0 ? candidates.splice(primaryIdx, 1)[0] : null
 
@@ -521,9 +500,6 @@ function triggerRowAction(row: PurOrderChange, key: RowActionKey) {
   switch (key) {
     case 'submit':
       void handleSubmit(row)
-      break
-    case 'audit':
-      void handleAudit(row)
       break
     case 'trace':
       openTrace(row)
@@ -660,7 +636,6 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
       v-model="createVisible"
       title="发起采购订单变更"
       mode="create"
-      :header-tabs="createHeaderTabs"
       detail-tab-label="变更明细"
       :totals="createTotals"
       :show-trace-tab="false"
@@ -672,8 +647,8 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
       </template>
 
       <template #header>
-        <el-form :model="form" label-width="90px" size="small">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
+        <el-form :model="form" label-width="84px" size="small">
+          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
             <el-form-item label="原采购订单" required>
               <el-select v-model="form.orderId" filterable placeholder="选择已审核未关闭订单" style="width: 100%" @change="onSelectOrder">
                 <el-option v-for="o in approvedOrders" :key="o.id" :label="`${o.billNo} (${o.supplierName || ''})`" :value="o.id" />
@@ -682,18 +657,13 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
             <el-form-item label="变更日期">
               <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
             </el-form-item>
-            <el-form-item label="变更原因" required>
+            <el-form-item label="变更原因" required class="md:col-span-2">
               <el-input v-model="form.changeReason" placeholder="如：客户追加需求 / 价格调整 / 交期变更" />
             </el-form-item>
+            <el-form-item label="变更备注" class="md:col-span-4">
+              <el-input v-model="form.remark" placeholder="补充变更说明" />
+            </el-form-item>
           </div>
-        </el-form>
-      </template>
-
-      <template #header-tab-remark>
-        <el-form :model="form" label-width="90px" size="small">
-          <el-form-item label="变更备注">
-            <el-input v-model="form.remark" placeholder="补充变更说明" />
-          </el-form-item>
         </el-form>
       </template>
 
@@ -730,17 +700,23 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
             <el-input v-model="row.newQty" :disabled="row.changeType === 'cancel'" size="small" />
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="参考采购价" width="95" align="right">
+        <el-table-column v-if="canViewPurPrice" label="参考采购价(未税)" width="118" align="right">
           <template #default="{ row }">
             <span class="font-mono text-gray-400">
               {{ itemMap.get(row.itemId)?.refPurPrice !== null && itemMap.get(row.itemId)?.refPurPrice !== undefined ? formatPrice(itemMap.get(row.itemId)?.refPurPrice) : '-' }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" :label="selectedOrder?.taxIncluded ? '新含税单价' : '新未税单价'" width="115">
+        <el-table-column v-if="canViewPurPrice" label="新未税单价" width="115" align="right">
+          <template #default="{ row }">
+            <el-input v-if="!selectedOrder?.taxIncluded" v-model="row.newPrice" :disabled="row.changeType === 'cancel'" size="small" />
+            <span v-else class="font-mono text-gray-600">{{ formatPrice(row.newPrice) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="canViewPurPrice" label="新含税单价" width="115" align="right">
           <template #default="{ row }">
             <el-input v-if="selectedOrder?.taxIncluded" v-model="row.newPriceWithTax" :disabled="row.changeType === 'cancel'" size="small" />
-            <el-input v-else v-model="row.newPrice" :disabled="row.changeType === 'cancel'" size="small" />
+            <span v-else class="font-mono text-gray-600">{{ formatPrice(row.newPriceWithTax) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="税率%" width="80">
@@ -778,7 +754,6 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
       :doc-status="currentDetail?.docStatus || ''"
       :change-label="currentDetail ? `第 ${currentDetail.changeSeq} 次变更` : ''"
       change-tag-type="warning"
-      :header-tabs="detailHeaderTabs"
       detail-tab-label="变更明细对比"
       :totals="detailTotals"
       :audit-doc="currentDetail"
@@ -795,15 +770,6 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
             @click="handleSubmit(currentDetail)"
           >
             提交审批
-          </el-button>
-          <el-button
-            v-if="currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected'"
-            v-perm="'pur:order_change:audit'"
-            size="small"
-            type="success"
-            @click="handleAudit(currentDetail)"
-          >
-            直审生效
           </el-button>
           <el-button
             v-if="currentDetail.docStatus === 'draft'"
@@ -831,14 +797,9 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
           <el-descriptions-item label="供应商">{{ currentDetail.supplierName || '-' }}</el-descriptions-item>
           <el-descriptions-item label="变更日期">{{ formatDate(currentDetail.billDate) }}</el-descriptions-item>
           <el-descriptions-item label="变更次序">第 {{ currentDetail.changeSeq }} 次</el-descriptions-item>
-          <el-descriptions-item label="变更原因" :span="4">{{ currentDetail.changeReason || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="变更原因" :span="2">{{ currentDetail.changeReason || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="变更备注" :span="2">{{ currentDetail.remark || '-' }}</el-descriptions-item>
         </el-descriptions>
-      </template>
-
-      <template #header-tab-remark>
-        <div class="text-xs text-gray-600">
-          备注：{{ currentDetail?.remark || '无备注' }}
-        </div>
       </template>
 
       <template #detail-toolbar>

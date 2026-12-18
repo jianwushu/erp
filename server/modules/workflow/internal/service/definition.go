@@ -87,11 +87,37 @@ func (s *Service) ListDefinitions(ctx context.Context, q DefinitionQuery) (httpx
 	return httpx.PageResult[model.WfDefinition]{List: list, Total: total}, nil
 }
 
-// ListEnabledDefinitions 返回所有启用中的流程定义（供发起审批页面选择）。
-func (s *Service) ListEnabledDefinitions(ctx context.Context) ([]model.WfDefinition, error) {
+// EnabledDefinitionOption 发起审批/审批代理页面可选的启用流程定义最小字段集。
+// 仅暴露 id/code/name/category/formSchema，不返回节点、流转图、条件配置、版本等完整定义结构，
+// 避免普通登录用户通过该接口获取流程编排细节。
+type EnabledDefinitionOption struct {
+	ID         uuid.UUID           `json:"id"`
+	Code       string              `json:"code"`
+	Name       string              `json:"name"`
+	Category   string              `json:"category"`
+	FormSchema model.FormFieldList `json:"formSchema"`
+}
+
+// ListEnabledDefinitions 返回所有启用中的流程定义（供发起审批页面选择，仅最小字段集）。
+func (s *Service) ListEnabledDefinitions(ctx context.Context) ([]EnabledDefinitionOption, error) {
 	var list []model.WfDefinition
-	err := pgdb.DB(ctx).Where("status = 1").Order("category ASC, name ASC").Find(&list).Error
-	return list, err
+	err := pgdb.DB(ctx).
+		Select("id", "code", "name", "category", "form_schema").
+		Where("status = 1").Order("category ASC, name ASC").Find(&list).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]EnabledDefinitionOption, 0, len(list))
+	for _, d := range list {
+		out = append(out, EnabledDefinitionOption{
+			ID:         d.ID,
+			Code:       d.Code,
+			Name:       d.Name,
+			Category:   d.Category,
+			FormSchema: d.FormSchema,
+		})
+	}
+	return out, nil
 }
 
 func (s *Service) GetDefinition(ctx context.Context, id uuid.UUID) (*model.WfDefinition, error) {

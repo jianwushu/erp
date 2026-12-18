@@ -10,6 +10,7 @@ import (
 	"base-admin/modules/bill/model"
 	mcpapi "base-admin/modules/mcp/api"
 	"base-admin/pkg/appkit/auth"
+	"base-admin/pkg/appkit/authz"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
 	"base-admin/pkg/erpkit/docstate"
@@ -76,7 +77,40 @@ func (s *Service) IsAIDraftConfirmed(ctx context.Context, billType string, billI
 	return rec.Status == model.AIDraftConfirmed && rec.ConfirmedBy != nil, nil
 }
 
-// ListAIDrafts 分页查询 AI 草稿箱。
+// isAIDraftOwnedByCaller 判断当前调用者是否有权操作该草稿：
+// 管理员/AllData 一律放行；否则要求草稿 created_by 等于当前用户。
+func isAIDraftOwnedByCaller(ctx context.Context, rec *model.BillAIDraft) bool {
+	if sc, ok := authz.FromCtx(ctx); ok && (sc.IsAdmin || sc.AllData) {
+		return true
+	}
+	if rec.CreatedBy != nil {
+		if id, ok := auth.FromCtx(ctx); ok && id.UserID != uuid.Nil {
+			return *rec.CreatedBy == id.UserID
+		}
+		if sc, ok := authz.FromCtx(ctx); ok && sc.UserID != uuid.Nil {
+			return *rec.CreatedBy == sc.UserID
+		}
+	}
+	return false
+}
+
+// AIDraftOwnerFilter 按当前登录用户收敛 AI 草稿归属范围，确保普通用户仅能看到本人生成的草稿。
+// 管理员或拥有全部数据权限（AllData）的用户不受限，可查看租户内全部草稿。
+func AIDraftOwnerFilter(ctx context.Context, q *gorm.DB) *gorm.DB {
+	if sc, ok := authz.FromCtx(ctx); ok {
+		if sc.IsAdmin || sc.AllData {
+			return q
+		}
+		return q.Where("created_by = ?", sc.UserID)
+	}
+	// 降级：无数据权限上下文时，若存在认证身份仍按本人过滤，避免越权。
+	if id, ok := auth.FromCtx(ctx); ok && id.UserID != uuid.Nil {
+		return q.Where("created_by = ?", id.UserID)
+	}
+	return q.Where("1 = 0")
+}
+
+// ListAIDrafts 分页查询 AI 草稿箱（普通用户仅可见本人创建的草稿，管理员/AllData 可见全部）。
 func (s *Service) ListAIDrafts(ctx context.Context, status, billType, keyword string, page, pageSize int) ([]model.BillAIDraft, int64, error) {
 	if page < 1 {
 		page = 1
@@ -85,6 +119,7 @@ func (s *Service) ListAIDrafts(ctx context.Context, status, billType, keyword st
 		pageSize = 20
 	}
 	q := pgdb.DB(ctx).Model(&model.BillAIDraft{})
+	q = AIDraftOwnerFilter(ctx, q)
 	if status != "" {
 		q = q.Where("status = ?", status)
 	}
@@ -122,6 +157,10 @@ func (s *Service) ConfirmAIDraft(ctx context.Context, idStr, remark string) (*mo
 			return nil, httpx.NotFound("AI 草稿记录不存在")
 		}
 		return nil, err
+	}
+	// 普通用户仅可确认/作废本人生成的草稿；管理员/AllData 不受限。
+	if !isAIDraftOwnedByCaller(ctx, &rec) {
+		return nil, httpx.Forbidden("无权操作他人创建的 AI 草稿")
 	}
 	if rec.Status != model.AIDraftPending {
 		return nil, httpx.BadRequest("仅待确认状态的 AI 草稿可执行确认操作")
@@ -173,6 +212,10 @@ func (s *Service) VoidAIDraft(ctx context.Context, idStr, remark string) (*model
 			return nil, httpx.NotFound("AI 草稿记录不存在")
 		}
 		return nil, err
+	}
+	// 普通用户仅可确认/作废本人生成的草稿；管理员/AllData 不受限。
+	if !isAIDraftOwnedByCaller(ctx, &rec) {
+		return nil, httpx.Forbidden("无权操作他人创建的 AI 草稿")
 	}
 	if rec.Status != model.AIDraftPending {
 		return nil, httpx.BadRequest("仅待确认状态的 AI 草稿可执行作废操作")

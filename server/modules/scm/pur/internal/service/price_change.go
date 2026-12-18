@@ -637,20 +637,6 @@ func (s *Service) SubmitPriceChange(ctx context.Context, id uuid.UUID, comment s
 	return s.GetPriceChange(ctx, id)
 }
 
-// AuditPriceChange 直审采购价目变更单（跳过审批流，需具备 pur:price_change:audit 权限）。
-func (s *Service) AuditPriceChange(ctx context.Context, id uuid.UUID) (*PriceChangeDetailResp, error) {
-	if s.bill == nil {
-		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
-	}
-	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
-		BillType: billtype.PurPriceChange,
-		BillID:   id,
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetPriceChange(ctx, id)
-}
-
 func (s *Service) beforePriceChangeSubmit(ctx context.Context, id uuid.UUID) error {
 	var chg model.PurPriceChange
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&chg).Error; err != nil {
@@ -702,7 +688,9 @@ func (s *Service) onPriceChangeApprove(txCtx context.Context, id uuid.UUID) erro
 			}
 		}
 
+		links := make([]billapi.LinkInput, 0, len(chgItems))
 		for _, ci := range chgItems {
+			var srcLineID uuid.UUID
 			switch ci.ChangeType {
 			case "cancel":
 				if ci.PriceListItemID == nil {
@@ -719,6 +707,7 @@ func (s *Service) onPriceChangeApprove(txCtx context.Context, id uuid.UUID) erro
 				if err := db.Save(orig).Error; err != nil {
 					return err
 				}
+				srcLineID = orig.ID
 			case "modify":
 				if ci.PriceListItemID == nil {
 					return httpx.BadRequest("调价行缺少原价目表明细行 ID")
@@ -748,6 +737,7 @@ func (s *Service) onPriceChangeApprove(txCtx context.Context, id uuid.UUID) erro
 				if err := db.Save(orig).Error; err != nil {
 					return err
 				}
+				srcLineID = orig.ID
 			default: // "add"
 				maxLineNo++
 				calc, calcErr := pricing.CalcLine(pricing.LineInput{
@@ -780,7 +770,20 @@ func (s *Service) onPriceChangeApprove(txCtx context.Context, id uuid.UUID) erro
 					return err
 				}
 				plItems = append(plItems, newItem)
+				srcLineID = newItem.ID
 			}
+			if srcLineID == uuid.Nil {
+				srcLineID = pl.ID
+			}
+			links = append(links, billapi.LinkInput{
+				SrcType:   billtype.PurPriceList,
+				SrcID:     pl.ID,
+				SrcLineID: srcLineID,
+				TgtLineID: ci.ID,
+				Qty:       decimal.Zero,
+				RuleCode:  "pur_price_list_to_change",
+				TraceOnly: true,
+			})
 		}
 
 		// 校验变更后未停用明细行中 (item_id, unit_id, min_qty) 无重复阶梯
@@ -804,6 +807,12 @@ func (s *Service) onPriceChangeApprove(txCtx context.Context, id uuid.UUID) erro
 			"version":    gorm.Expr("version + 1"),
 		}).Error; err != nil {
 			return err
+		}
+
+		if s.bill != nil && len(links) > 0 {
+			if err := s.bill.Link(txCtx, billtype.PurPriceChange, chg.ID, docstate.Approved, links); err != nil {
+				return err
+			}
 		}
 
 		return nil

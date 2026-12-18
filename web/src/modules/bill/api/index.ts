@@ -81,6 +81,9 @@ export interface TraceNode {
   docStatus: string
   execStatus?: string
   closed?: boolean
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   billDate: string
   amountWithTax: string
   totalQty?: string

@@ -160,9 +160,18 @@ func (s *Service) ApproveTask(ctx context.Context, taskID uuid.UUID, comment str
 			if remaining > 0 {
 				return nil
 			}
-			return pgdb.DB(txCtx).Model(&model.WfTask{}).
+			var parent model.WfTask
+			if err := pgdb.DB(txCtx).Where("id = ?", *task.ParentTaskID).First(&parent).Error; err != nil {
+				return err
+			}
+			if err := pgdb.DB(txCtx).Model(&model.WfTask{}).
 				Where("id = ? AND status = ?", *task.ParentTaskID, wfapi.TaskWaiting).
-				Update("status", wfapi.TaskPending).Error
+				Update("status", wfapi.TaskPending).Error; err != nil {
+				return err
+			}
+			parent.Status = wfapi.TaskPending
+			s.notifyTaskAssigned(txCtx, inst, &parent, "【待审批】", "wf:todo:"+parent.ID.String()+":resume")
+			return nil
 		}
 
 		// 2. 后加签子任务：若同父任务还有未完成的后加签子任务则继续等待，否则按原节点逻辑判断是否通过
@@ -180,16 +189,22 @@ func (s *Service) ApproveTask(ctx context.Context, taskID uuid.UUID, comment str
 
 		// 3. 普通任务：检查自身是否挂载了待激活/进行中的后加签子任务
 		if task.AddSignType == "" {
-			var waitingAfter int64
+			var waitingAfterTasks []model.WfTask
 			if err := pgdb.DB(txCtx).Model(&model.WfTask{}).
 				Where("parent_task_id = ? AND add_sign_type = ? AND status = ?", task.ID, wfapi.AddSignAfter, wfapi.TaskWaiting).
-				Count(&waitingAfter).Error; err != nil {
+				Find(&waitingAfterTasks).Error; err != nil {
 				return err
 			}
-			if waitingAfter > 0 {
-				return pgdb.DB(txCtx).Model(&model.WfTask{}).
+			if len(waitingAfterTasks) > 0 {
+				if err := pgdb.DB(txCtx).Model(&model.WfTask{}).
 					Where("parent_task_id = ? AND add_sign_type = ? AND status = ?", task.ID, wfapi.AddSignAfter, wfapi.TaskWaiting).
-					Update("status", wfapi.TaskPending).Error
+					Update("status", wfapi.TaskPending).Error; err != nil {
+					return err
+				}
+				for i := range waitingAfterTasks {
+					s.notifyTaskAssigned(txCtx, inst, &waitingAfterTasks[i], "【待审批】", "wf:todo:"+waitingAfterTasks[i].ID.String())
+				}
+				return nil
 			}
 			var pendingAfter int64
 			if err := pgdb.DB(txCtx).Model(&model.WfTask{}).
@@ -203,7 +218,7 @@ func (s *Service) ApproveTask(ctx context.Context, taskID uuid.UUID, comment str
 		}
 
 		// 4. 评估当前审批节点的完成条件（any / all / percent / sequential）
-		completed, err := s.evaluateNodeCompletion(txCtx, inst.ID, task, nodeID, now)
+		completed, err := s.evaluateNodeCompletion(txCtx, inst, task, nodeID, now)
 		if err != nil {
 			return err
 		}
@@ -222,7 +237,8 @@ func (s *Service) ApproveTask(ctx context.Context, taskID uuid.UUID, comment str
 	})
 }
 
-func (s *Service) evaluateNodeCompletion(txCtx context.Context, instanceID uuid.UUID, task *model.WfTask, nodeID string, now time.Time) (bool, error) {
+func (s *Service) evaluateNodeCompletion(txCtx context.Context, inst *model.WfInstance, task *model.WfTask, nodeID string, now time.Time) (bool, error) {
+	instanceID := inst.ID
 	nodeScope := func(db *gorm.DB) *gorm.DB {
 		return db.Where("instance_id = ? AND (node_id = ? OR (node_id = '' AND node_key = ?))", instanceID, nodeID, nodeID)
 	}
@@ -250,6 +266,7 @@ func (s *Service) evaluateNodeCompletion(txCtx context.Context, instanceID uuid.
 				Update("status", wfapi.TaskPending).Error; err != nil {
 				return false, err
 			}
+			s.notifyTaskAssigned(txCtx, inst, &nextTask, "【待审批】", "wf:todo:"+nextTask.ID.String())
 			return false, nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -397,6 +414,7 @@ func (s *Service) RejectTask(ctx context.Context, taskID uuid.UUID, comment stri
 			return err
 		}
 
+		s.notifyResult(txCtx, inst, wfapi.StatusRejected, operatorName, comment)
 		s.publishCompleted(txCtx, inst, wfapi.StatusRejected, comment)
 		return nil
 	})
@@ -579,6 +597,11 @@ func (s *Service) AddSignTask(ctx context.Context, taskID uuid.UUID, mode string
 		if err := pgdb.DB(txCtx).Create(&children).Error; err != nil {
 			return err
 		}
+		if childStatus == wfapi.TaskPending {
+			for i := range children {
+				s.notifyTaskAssigned(txCtx, inst, &children[i], "【加签待审批】", "wf:todo:"+children[i].ID.String())
+			}
+		}
 
 		uid := ident.UserID
 		return s.appendHistory(txCtx, model.WfHistory{
@@ -659,6 +682,7 @@ func (s *Service) TransferTask(ctx context.Context, taskID, targetUserID uuid.UU
 		if err := pgdb.DB(txCtx).Create(newTask).Error; err != nil {
 			return err
 		}
+		s.notifyTaskAssigned(txCtx, inst, newTask, "【转办待审批】", "wf:todo:"+newTask.ID.String())
 
 		uid := ident.UserID
 		return s.appendHistory(txCtx, model.WfHistory{
@@ -804,6 +828,9 @@ func (s *Service) advanceGraph(txCtx context.Context, inst *model.WfInstance, gr
 				}
 				if err := pgdb.DB(txCtx).Create(&ccs).Error; err != nil {
 					return err
+				}
+				for i := range ccs {
+					s.notifyCC(txCtx, inst, &ccs[i])
 				}
 				if err := s.appendHistory(txCtx, model.WfHistory{
 					ID:           pgdb.NewID(),
@@ -976,6 +1003,11 @@ func (s *Service) advanceGraph(txCtx context.Context, inst *model.WfInstance, gr
 			if err := pgdb.DB(txCtx).Create(&tasks).Error; err != nil {
 				return err
 			}
+			for i := range tasks {
+				if tasks[i].Status == wfapi.TaskPending {
+					s.notifyTaskAssigned(txCtx, inst, &tasks[i], "【待审批】", "wf:todo:"+tasks[i].ID.String())
+				}
+			}
 
 		case engine.NodeEnd:
 			// 到达结束节点，继续消化队列后统一检查是否还有其他并行分支的活跃任务
@@ -1061,6 +1093,7 @@ func (s *Service) advanceGraph(txCtx context.Context, inst *model.WfInstance, gr
 		return err
 	}
 
+	s.notifyResult(txCtx, inst, wfapi.StatusApproved, "", "")
 	s.publishCompleted(txCtx, inst, wfapi.StatusApproved, "")
 	return nil
 }

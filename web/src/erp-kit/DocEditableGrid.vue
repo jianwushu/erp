@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { calcDocPricing, type PricingDocResult } from './pricing'
+import { syncPricesOnTaxModeChange } from './useDocPricing'
 import { useFieldPerm } from './useFieldPerm'
 
 export interface GridLineRow {
@@ -79,6 +80,16 @@ watch(
     emit('change', val)
   },
   { deep: true, immediate: true },
+)
+
+watch(
+  () => props.taxIncluded,
+  (nextVal, prevVal) => {
+    if (prevVal === undefined || nextVal === prevVal) return
+    const next = props.modelValue.map((r) => ({ ...r }))
+    syncPricesOnTaxModeChange(next, prevVal, undefined, props.exchangeRate)
+    emit('update:modelValue', next)
+  },
 )
 
 function recalcRow(index: number) {
@@ -203,33 +214,41 @@ function handleRemoveRow(index: number) {
 
       <slot name="extra-columns" />
 
-      <el-table-column v-if="canSeePrice" :label="taxIncluded ? '含税单价' : '未税单价'" width="130" align="right">
+      <el-table-column v-if="canSeePrice" label="未税单价" width="130" align="right">
         <template #default="{ row, $index }">
           <div class="flex items-center justify-end gap-1">
-            <template v-if="!readonly">
-              <el-input-number
-                v-if="taxIncluded"
-                v-model="row.priceWithTax"
-                :min="0"
-                :precision="6"
-                :controls="false"
-                size="small"
-                class="w-full"
-                @change="recalcRow($index)"
-              />
-              <el-input-number
-                v-else
-                v-model="row.price"
-                :min="0"
-                :precision="6"
-                :controls="false"
-                size="small"
-                class="w-full"
-                @change="recalcRow($index)"
-              />
-            </template>
-            <span v-else class="tabular-nums">
-              {{ taxIncluded ? summary.lines[$index]?.priceWithTax : summary.lines[$index]?.price }}
+            <el-input-number
+              v-if="!readonly && !taxIncluded"
+              v-model="row.price"
+              :min="0"
+              :precision="6"
+              :controls="false"
+              size="small"
+              class="w-full"
+              @change="recalcRow($index)"
+            />
+            <span v-else class="tabular-nums text-gray-600">
+              {{ summary.lines[$index]?.price || '0' }}
+            </span>
+          </div>
+        </template>
+      </el-table-column>
+
+      <el-table-column v-if="canSeePrice" label="含税单价" width="130" align="right">
+        <template #default="{ row, $index }">
+          <div class="flex items-center justify-end gap-1">
+            <el-input-number
+              v-if="!readonly && taxIncluded"
+              v-model="row.priceWithTax"
+              :min="0"
+              :precision="6"
+              :controls="false"
+              size="small"
+              class="w-full"
+              @change="recalcRow($index)"
+            />
+            <span v-else class="tabular-nums text-gray-600">
+              {{ summary.lines[$index]?.priceWithTax || '0' }}
             </span>
             <el-button
               v-if="row.itemId"
@@ -291,7 +310,7 @@ function handleRemoveRow(index: number) {
         </template>
       </el-table-column>
 
-      <el-table-column v-if="canSeePrice" label="价税合计" width="120" align="right">
+      <el-table-column v-if="canSeePrice" label="含税金额" width="120" align="right">
         <template #default="{ $index }">
           <span class="font-medium tabular-nums text-gray-900">
             {{ summary.lines[$index]?.amountWithTax || '0.00' }}
@@ -330,7 +349,7 @@ function handleRemoveRow(index: number) {
           税额合计：<span class="font-semibold tabular-nums">{{ currencySymbol }}{{ summary.taxAmount }}</span>
         </div>
         <div class="text-base text-blue-700">
-          价税合计：<span class="font-bold tabular-nums">{{ currencySymbol }}{{ summary.amountWithTax }}</span>
+          含税合计(价税合计)：<span class="font-bold tabular-nums">{{ currencySymbol }}{{ summary.amountWithTax }}</span>
         </div>
       </template>
     </div>

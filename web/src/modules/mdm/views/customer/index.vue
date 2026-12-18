@@ -10,7 +10,7 @@ import {
   useFieldPerm,
   type ColumnDef,
 } from '@/erp-kit'
-import { exportProvider } from '@/modules/impexp/api'
+import { exportProvider } from '@/modules/platform/api'
 import {
   createCustomer,
   deleteCustomer,

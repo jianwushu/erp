@@ -13,5 +13,10 @@ export default defineModule({
     'system/config': () => import('./views/config/index.vue'),
     'system/online': () => import('./views/online/index.vue'),
     'system/log': () => import('./views/log/index.vue'),
+    // 通知公告（原 notice 模块并入 core）
+    'notice/index': () => import('./views/notice/index.vue'),
+  },
+  slots: {
+    'dashboard:cards': () => import('./components/LatestNoticeCard.vue'),
   },
 })

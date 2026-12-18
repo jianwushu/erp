@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/i18n"
@@ -59,11 +60,10 @@ func (e *AppError) Error() string {
 
 func (e *AppError) Unwrap() error { return e.Err }
 
-func BadRequest(msg string) *AppError   { return &AppError{HTTPStatus: http.StatusBadRequest, Code: CodeBadRequest, Msg: msg} }
-func Unauthorized(msg string) *AppError { return &AppError{HTTPStatus: http.StatusUnauthorized, Code: CodeUnauthorized, Msg: msg} }
-func Forbidden(msg string) *AppError    { return &AppError{HTTPStatus: http.StatusForbidden, Code: CodeForbidden, Msg: msg} }
-func NotFound(msg string) *AppError     { return &AppError{HTTPStatus: http.StatusNotFound, Code: CodeNotFound, Msg: msg} }
-func Conflict(msg string) *AppError     { return &AppError{HTTPStatus: http.StatusConflict, Code: CodeConflict, Msg: msg} }
+func BadRequest(msg string) *AppError { return &AppError{HTTPStatus: http.StatusBadRequest, Code: CodeBadRequest, Msg: msg} }
+func Forbidden(msg string) *AppError  { return &AppError{HTTPStatus: http.StatusForbidden, Code: CodeForbidden, Msg: msg} }
+func NotFound(msg string) *AppError   { return &AppError{HTTPStatus: http.StatusNotFound, Code: CodeNotFound, Msg: msg} }
+func Conflict(msg string) *AppError   { return &AppError{HTTPStatus: http.StatusConflict, Code: CodeConflict, Msg: msg} }
 func Internal(msg string, err error) *AppError {
 	return &AppError{HTTPStatus: http.StatusInternalServerError, Code: CodeInternal, Msg: msg, Err: err}
 }
@@ -139,6 +139,10 @@ func Fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, Response{Code: CodeConflict, Msg: i18n.T(ctx, "appkit.foreign_conflict"), TraceID: TraceID(c)})
 	case errors.Is(err, pgdb.ErrDeadlock):
 		c.JSON(http.StatusConflict, Response{Code: CodeConflict, Msg: i18n.T(ctx, "appkit.deadlock"), TraceID: TraceID(c)})
+	case errors.Is(err, pgdb.ErrNotNull), errors.Is(err, pgdb.ErrInvalid):
+		c.JSON(http.StatusBadRequest, Response{Code: CodeBadRequest, Msg: i18n.T(ctx, "appkit.invalid_params"), TraceID: TraceID(c)})
+	case errors.Is(err, pgdb.ErrReadOnly):
+		c.JSON(http.StatusForbidden, Response{Code: CodeForbidden, Msg: i18n.T(ctx, "appkit.read_only"), TraceID: TraceID(c)})
 	default:
 		log.FromCtx(ctx).Error("unhandled error", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, Response{Code: CodeInternal, Msg: i18n.T(ctx, "appkit.internal_error"), TraceID: TraceID(c)})
@@ -221,6 +225,16 @@ func (m *Metrics) Render(dbStats map[string]sql.DBStats) string {
 		}
 	}
 	return b.String()
+}
+
+// BodyLimit 限制单个 HTTP 请求体大小，防止超大请求占用内存。
+func BodyLimit(maxBytes int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if maxBytes > 0 && c.Request.Body != nil {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+		}
+		c.Next()
+	}
 }
 
 // TraceAndLog 注入 TraceID、Logger、Database、I18n 到请求上下文并记录访问日志。
@@ -400,6 +414,23 @@ func redactJSONValue(v any) any {
 	}
 }
 
+// truncateUTF8 按字节上限截断字符串，并确保不切断 UTF-8 多字节字符。
+func truncateUTF8(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// SanitizeBody 对请求体做敏感字段脱敏并安全截断，供操作日志等场景复用。
+func SanitizeBody(raw string) string {
+	return sanitizeBody(raw)
+}
+
 func sanitizeBody(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -412,7 +443,7 @@ func sanitizeBody(raw string) string {
 			if encoded, err := json.Marshal(redacted); err == nil {
 				res := string(encoded)
 				if len(res) > 2000 {
-					return res[:2000] + "...(truncated)"
+					return truncateUTF8(res, 2000) + "...(truncated)"
 				}
 				return res
 			}
@@ -425,7 +456,7 @@ func sanitizeBody(raw string) string {
 		}
 	}
 	if len(raw) > 2000 {
-		return raw[:2000] + "...(truncated)"
+		return truncateUTF8(raw, 2000) + "...(truncated)"
 	}
 	return raw
 }

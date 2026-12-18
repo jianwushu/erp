@@ -14,11 +14,17 @@ import {
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
-  type DocTabItem,
   type DocTotalItem,
 } from '@/erp-kit'
+import { listWarehouses, unwrapList, type MdmWarehouse } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
+import {
+  formatLocationLabel,
+  normalizeLocationId,
+  toPayloadLocationId,
+  useWarehouseLocations,
+} from '../../../components/useWarehouseLocations'
 import {
   auditMfgPick,
   createMfgPick,
@@ -31,7 +37,6 @@ import {
   getMfgPick,
   listMfgOrders,
   listMfgPicks,
-  listWarehousesSimple,
   metaOf,
   PICK_TYPE_OPTIONS,
   pushReceiptFromPick,
@@ -49,7 +54,24 @@ const router = useRouter()
 const { canViewInvCost } = useFieldPerm()
 
 const orders = ref<MfgOrderView[]>([])
-const warehouses = ref<Array<{ id: string; whCode: string; whName: string }>>([])
+const warehouses = ref<MdmWarehouse[]>([])
+const {
+  loadLocations,
+  isLocationEnabled,
+  getWarehouseLocations,
+  formatLocation,
+} = useWarehouseLocations(warehouses)
+
+const anyLineLocEnabled = computed(
+  () => drawerMode.value === 'view' || form.items.some((r) => isLocationEnabled(r.warehouseId)),
+)
+
+function handleRowWhChange(row: PickFormLine) {
+  const validIds = new Set(getWarehouseLocations(row.warehouseId, false).map((l) => l.id))
+  if (row.locationId && !validIds.has(row.locationId)) {
+    row.locationId = ''
+  }
+}
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } = useTable<MfgPickView>(
   listMfgPicks,
@@ -59,10 +81,11 @@ const { list: rows, total, loading, page, pageSize, query, load: refresh, search
 async function loadRefs() {
   const [oRes, wRes] = await Promise.all([
     listMfgOrders({ page: 1, pageSize: 200 }),
-    listWarehousesSimple(),
+    listWarehouses(),
+    loadLocations(),
   ])
   orders.value = oRes.list || []
-  warehouses.value = wRes || []
+  warehouses.value = unwrapList<MdmWarehouse>(wRes)
 }
 
 useBillNoQuery(query, search)
@@ -143,7 +166,6 @@ const form = reactive({
   items: [] as PickFormLine[],
 })
 
-const headerTabs: DocTabItem[] = [{ name: 'extra', label: '领料说明与备注' }]
 
 const orderOptions = computed(() =>
   drawerMode.value === 'create'
@@ -217,7 +239,7 @@ async function openDetail(row: MfgPickView, mode: 'edit' | 'view') {
         unitId: it.unitId || '',
         qty: String(it.qty ?? '0'),
         warehouseId: it.warehouseId || detail.warehouseId || '',
-        locationId: it.locationId,
+        locationId: normalizeLocationId(it.locationId),
         batchNo: it.batchNo || '',
         serialNos: toSerialList(it.serialNos),
         overQty: it.overQty,
@@ -291,7 +313,7 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
     { label: '领料总量', value: formatQty(totalQty.value) },
   ]
   if (canViewInvCost.value && currentDoc.value?.totalCostAmount != null) {
-    arr.push({ label: '材料成本金额', value: `¥${formatMoney(currentDoc.value.totalCostAmount)}`, highlight: true })
+    arr.push({ label: '材料成本金额(未税)', value: `¥${formatMoney(currentDoc.value.totalCostAmount)}`, highlight: true })
   }
   return arr
 })
@@ -348,7 +370,7 @@ async function handleSave() {
         unitId: l.unitId || undefined,
         qty: l.qty,
         warehouseId: l.warehouseId,
-        locationId: l.locationId,
+        locationId: toPayloadLocationId(l.locationId),
         batchNo: (l.batchNo || '').trim(),
         serialNos: (l.serialNos || []).join(','),
         remark: l.remark || '',
@@ -430,7 +452,7 @@ const allListColumns: ColumnDef[] = [
   { key: 'orderBillNo', label: '生产单号' },
   { key: 'pickType', label: '领料类型' },
   { key: 'totalQty', label: '领料总量' },
-  { key: 'totalCostAmount', label: '材料成本金额' },
+  { key: 'totalCostAmount', label: '材料成本金额(未税)' },
   { key: 'docStatus', label: '状态' },
   { key: 'overReason', label: '超领原因/备注' },
 ]
@@ -587,7 +609,7 @@ function handleMoreCommand(row: MfgPickView, cmd: string | number | Record<strin
       <el-table-column v-if="isListColVisible('totalQty')" label="领料总量" width="105" align="right">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" label="材料成本金额" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" label="材料成本金额(未税)" width="125" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.totalCostAmount) }}</template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
@@ -660,7 +682,6 @@ function handleMoreCommand(row: MfgPickView, cmd: string | number | Record<strin
         :doc-status="currentDoc?.docStatus || ''"
         :exec-label="execMeta.label"
         :exec-tag-type="execMeta.tagType"
-        :header-tabs="headerTabs"
         detail-tab-label="领料明细"
         :totals="totalBarItems"
         :audit-doc="currentDoc"
@@ -735,7 +756,7 @@ function handleMoreCommand(row: MfgPickView, cmd: string | number | Record<strin
         </template>
 
         <template #header>
-          <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
+          <el-form :model="form" label-width="84px" size="small" :disabled="drawerMode === 'view'">
             <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
               <el-form-item label="生产订单" required>
                 <el-select
@@ -777,21 +798,10 @@ function handleMoreCommand(row: MfgPickView, cmd: string | number | Record<strin
               <el-form-item label="业务日期">
                 <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
               </el-form-item>
-            </div>
-          </el-form>
-        </template>
-
-        <template #header-tab-extra>
-          <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-              <el-form-item label="领料类型">
-                <el-tag v-if="currentDoc" size="small" :type="execMeta.tagType">{{ execMeta.label }}</el-tag>
-                <span v-else class="text-xs text-gray-500">保存时按超领情况自动判定</span>
-              </el-form-item>
-              <el-form-item label="超领原因">
+              <el-form-item label="超领原因" class="md:col-span-2">
                 <el-input v-model="form.overReason" placeholder="存在超领明细时必填" />
               </el-form-item>
-              <el-form-item label="整单备注">
+              <el-form-item label="整单备注" class="md:col-span-2">
                 <el-input v-model="form.remark" placeholder="备注说明" />
               </el-form-item>
             </div>
@@ -836,10 +846,33 @@ function handleMoreCommand(row: MfgPickView, cmd: string | number | Record<strin
           </el-table-column>
           <el-table-column v-if="isColVisible('warehouse')" label="发料仓库" width="150">
             <template #default="{ row }">
-              <el-select v-if="drawerMode !== 'view'" v-model="row.warehouseId" size="small" style="width: 100%">
+              <el-select v-if="drawerMode !== 'view'" v-model="row.warehouseId" size="small" style="width: 100%" @change="handleRowWhChange(row)">
                 <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
               </el-select>
               <span v-else>{{ warehouseNameOf(row.warehouseId) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="isColVisible('warehouse') && anyLineLocEnabled" label="库位" width="165">
+            <template #default="{ row }">
+              <span v-if="drawerMode === 'view' || !isLocationEnabled(row.warehouseId)" class="text-gray-500">
+                {{ formatLocation(row.locationId) }}
+              </span>
+              <el-select
+                v-else
+                v-model="row.locationId"
+                filterable
+                clearable
+                placeholder="自动匹配或指定"
+                size="small"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="loc in getWarehouseLocations(row.warehouseId, false)"
+                  :key="loc.id"
+                  :label="formatLocationLabel(loc)"
+                  :value="loc.id"
+                />
+              </el-select>
             </template>
           </el-table-column>
           <el-table-column v-if="isColVisible('batchNo')" label="批次号" width="200">
@@ -879,7 +912,7 @@ function handleMoreCommand(row: MfgPickView, cmd: string | number | Record<strin
           </el-table-column>
           <el-table-column
             v-if="drawerMode === 'view' && canViewInvCost && isColVisible('costUnitPrice')"
-            label="成本单价"
+            label="成本单价(未税)"
             width="110"
             align="right"
           >
@@ -887,7 +920,7 @@ function handleMoreCommand(row: MfgPickView, cmd: string | number | Record<strin
           </el-table-column>
           <el-table-column
             v-if="drawerMode === 'view' && canViewInvCost && isColVisible('costAmount')"
-            label="成本金额"
+            label="成本金额(未税)"
             width="110"
             align="right"
           >

@@ -6,8 +6,8 @@ description: 在 base-admin 底座中新增业务模块的完整步骤、目录�
 # 新增业务模块指南（base-admin）
 
 动手前必须先读项目根目录的 `AGENTS.md`，并参考样板模块：
-- 后端样板：`server/modules/notice/`
-- 前端样板：`web/src/modules/notice/`
+- 后端样板：`server/modules/platform/message/`（单实体小模块也可参考已并入 core 的 `server/modules/core/internal/notice/`）
+- 前端样板：`web/src/modules/platform/`（含 `views/`、`components/`、`api/`、`locales/`）
 
 ## 1. 后端步骤（`server/modules/<name>/`）
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	impexpapi "base-admin/modules/impexp/api"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	"base-admin/modules/scm/inv/internal/service"
 	"base-admin/modules/scm/inv/model"
 	mdmapi "base-admin/modules/mdm/api"
@@ -25,7 +25,7 @@ type Perms struct {
 }
 
 // Register 注册 inv.init 导入导出 Provider。
-func Register(reg impexpapi.Registry, svc *service.Service, perms Perms) {
+func Register(reg erpimpexp.Registry, svc *service.Service, perms Perms) {
 	if reg == nil {
 		return
 	}
@@ -48,8 +48,8 @@ func (p *initImpexpProvider) Name() string           { return "期初库存单" 
 func (p *initImpexpProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *initImpexpProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *initImpexpProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *initImpexpProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "warehouseId", Title: "仓库ID", Required: true, IsHeader: true, Width: 36},
 		{Key: "billDate", Title: "单据日期", Example: "2026-01-01", IsHeader: true, Width: 14},
 		{Key: "itemCode", Title: "物料编码", Required: true, Example: "ITM-001", Width: 18},
@@ -62,8 +62,8 @@ func (p *initImpexpProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *initImpexpProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows)}
+func (p *initImpexpProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows)}
 
 	type docGroup struct {
 		whID     uuid.UUID
@@ -81,7 +81,7 @@ func (p *initImpexpProvider) ValidateAndImport(ctx context.Context, rows []impex
 		whRaw := strings.TrimSpace(r.Values["warehouseId"])
 		whID, err := uuid.Parse(whRaw)
 		if err != nil {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "warehouseId", Message: "仓库ID格式无效"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "warehouseId", Message: "仓库ID格式无效"})
 			continue
 		}
 
@@ -89,7 +89,7 @@ func (p *initImpexpProvider) ValidateAndImport(ctx context.Context, rows []impex
 		if rawDate := strings.TrimSpace(r.Values["billDate"]); rawDate != "" {
 			parsed, err := time.Parse("2006-01-02", rawDate)
 			if err != nil {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "billDate", Message: "单据日期格式须为 YYYY-MM-DD"})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "billDate", Message: "单据日期格式须为 YYYY-MM-DD"})
 				continue
 			}
 			billDate = parsed
@@ -97,18 +97,18 @@ func (p *initImpexpProvider) ValidateAndImport(ctx context.Context, rows []impex
 
 		itemCode := strings.TrimSpace(r.Values["itemCode"])
 		if itemCode == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料编码不能为空"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料编码不能为空"})
 			continue
 		}
 		itemInfo, cached := itemCache[itemCode]
 		if !cached {
 			if mdmSvc == nil {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "MDM 服务未初始化"})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "MDM 服务未初始化"})
 				continue
 			}
 			it, err := mdmSvc.GetItemByCode(ctx, itemCode)
 			if err != nil || it == nil {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料不存在: " + itemCode})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料不存在: " + itemCode})
 				continue
 			}
 			itemCache[itemCode] = it
@@ -117,7 +117,7 @@ func (p *initImpexpProvider) ValidateAndImport(ctx context.Context, rows []impex
 
 		qty, err := decimal.NewFromString(strings.TrimSpace(r.Values["qty"]))
 		if err != nil || !qty.IsPositive() {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "qty", Message: "期初数量必须为大于 0 的数值"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "qty", Message: "期初数量必须为大于 0 的数值"})
 			continue
 		}
 
@@ -125,7 +125,7 @@ func (p *initImpexpProvider) ValidateAndImport(ctx context.Context, rows []impex
 		if rawUC := strings.TrimSpace(r.Values["unitCost"]); rawUC != "" {
 			v, err := decimal.NewFromString(rawUC)
 			if err != nil || v.IsNegative() {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "unitCost", Message: "期初单价不能为负"})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "unitCost", Message: "期初单价不能为负"})
 				continue
 			}
 			unitCost = v
@@ -135,7 +135,7 @@ func (p *initImpexpProvider) ValidateAndImport(ctx context.Context, rows []impex
 		if rawAmt := strings.TrimSpace(r.Values["amount"]); rawAmt != "" {
 			v, err := decimal.NewFromString(rawAmt)
 			if err != nil || v.IsNegative() {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "amount", Message: "期初金额不能为负"})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "amount", Message: "期初金额不能为负"})
 				continue
 			}
 			amount = v
@@ -183,7 +183,7 @@ func (p *initImpexpProvider) ValidateAndImport(ctx context.Context, rows []impex
 		})
 		if err != nil {
 			for _, rn := range g.rowNums {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: rn, Message: err.Error()})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: rn, Message: err.Error()})
 			}
 			res.FailedRows += len(g.rowNums)
 			continue
@@ -193,7 +193,7 @@ func (p *initImpexpProvider) ValidateAndImport(ctx context.Context, rows []impex
 	return res, nil
 }
 
-func (p *initImpexpProvider) Export(ctx context.Context, query map[string]any, w impexpapi.RowWriter) error {
+func (p *initImpexpProvider) Export(ctx context.Context, query map[string]any, w erpimpexp.RowWriter) error {
 	mdmSvc := p.svc.MDM()
 	db := pgdb.DB(ctx).Model(&model.InvInit{})
 	if mdmSvc != nil {

@@ -84,6 +84,19 @@ type linkSrcKey struct {
 	lineID  uuid.UUID
 }
 
+func validateLinkQty(nl api.LinkInput) error {
+	if nl.TraceOnly {
+		if nl.Qty.IsNegative() {
+			return httpx.BadRequest("单据关联数量不能小于 0")
+		}
+		return nil
+	}
+	if nl.Qty.LessThanOrEqual(decimal.Zero) {
+		return httpx.BadRequest("单据关联数量必须大于 0")
+	}
+	return nil
+}
+
 // Link 在下游单据保存事务内写入/更新行级关系并反写上游 linked_qty 与 executed_qty（严格按 docs/11 §4.3）。
 func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, tgtStatus string, links []api.LinkInput) error {
 	if tgtType == "" || tgtID == uuid.Nil {
@@ -117,8 +130,8 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 		}
 	}
 	for _, nl := range links {
-		if nl.Qty.LessThanOrEqual(decimal.Zero) {
-			return httpx.BadRequest("单据关联数量必须大于 0")
+		if err := validateLinkQty(nl); err != nil {
+			return err
 		}
 		if !nl.TraceOnly {
 			k := linkSrcKey{nl.SrcType, nl.SrcLineID}
@@ -655,12 +668,33 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 			node.DocStatus = sum.DocStatus
 			node.ExecStatus = sum.ExecStatus
 			node.Closed = sum.Closed
+			node.Status = sum.Status
+			node.StatusLabel = sum.StatusLabel
+			node.StatusTag = sum.StatusTag
 			node.BillDate = sum.BillDate
 			node.AmountWithTax = sum.AmountWithTax
 			node.TotalQty = sum.TotalQty
 			node.CompletedQty = sum.CompletedQty
 			node.Remark = sum.Remark
 			node.Extra = sum.Extra
+		}
+		// 统一状态缺失时按基础事实兜底投影（provider 未显式给出时仍保证单一状态可用）。
+		if node.StatusLabel == "" && (node.DocStatus != "" || node.Closed || node.ExecStatus != "") {
+			facts := docstate.Facts{
+				DocStatus:  node.DocStatus,
+				ExecStatus: node.ExecStatus,
+				Closed:     node.Closed,
+			}
+			if item.billType == billtype.SalShipment {
+				facts.ShipStatus = node.DocStatus
+			}
+			if mfgStatus, ok := node.Extra["mfgStatus"]; ok {
+				facts.MfgStatus = mfgStatus
+			}
+			proj := docstate.Project(item.billType, facts)
+			node.Status = string(proj.Status)
+			node.StatusLabel = proj.Label
+			node.StatusTag = proj.Tag
 		}
 		nodes = append(nodes, node)
 	}

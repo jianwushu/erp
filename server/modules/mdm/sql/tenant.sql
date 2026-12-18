@@ -81,3 +81,7 @@ DROP INDEX IF EXISTS uk_mdm_bom_default_parent;
 CREATE UNIQUE INDEX uk_mdm_bom_default_parent
     ON mdm_bom (tenant_id, parent_item_id)
     WHERE is_default AND doc_status = 'approved' AND deleted_at IS NULL;
+
+DROP INDEX IF EXISTS uk_mdm_bom_substitute_item_sub;
+CREATE UNIQUE INDEX uk_mdm_bom_substitute_item_sub
+    ON mdm_bom_substitute (tenant_id, bom_item_id, sub_item_id);

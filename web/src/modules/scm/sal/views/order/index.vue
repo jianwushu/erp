@@ -8,15 +8,21 @@ import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
   calcDocPricing,
+  syncPricesOnTaxModeChange,
+  TaxModeSwitch,
   DocColumnSelector,
   DocFormDrawer,
   DocTraceDrawer,
   ImpExpDialog,
   ListPageLayout,
+  UNIFIED_STATUS_OPTIONS,
+  unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
+  type DocBadgeItem,
+  type DocSourceRef,
   type DocTabItem,
   type DocTotalItem,
 } from '@/erp-kit'
@@ -37,7 +43,7 @@ import {
   type MdmTaxRate,
   type MdmWarehouse,
 } from '@/modules/mdm/api'
-import { exportProvider } from '@/modules/impexp/api'
+import { exportProvider } from '@/modules/platform/api'
 import {
   addDaysStr,
   auditOrder,
@@ -45,7 +51,6 @@ import {
   createOrder,
   deleteOrder,
   DOC_STATUS_OPTIONS,
-  EXEC_STATUS_OPTIONS,
   formatDate,
   formatMoney,
   formatPrice,
@@ -130,8 +135,7 @@ const {
   customerId: '',
   ownerId: '',
   deptId: '',
-  docStatus: '',
-  execStatus: '',
+  status: '',
 })
 
 async function loadRefs() {
@@ -252,10 +256,24 @@ const form = reactive({
   items: [] as FormLine[],
 })
 
-const headerTabs: DocTabItem[] = [
-  { name: 'finance', label: '财务与币种' },
-  { name: 'extra', label: '备注与状态信息' },
-]
+const sourceRef = computed<DocSourceRef | null>(() => {
+  if (!currentOrder.value?.sourceQuoteId) return null
+  return {
+    label: '销售报价',
+    billNo: sourceQuoteNo.value || currentOrder.value.sourceQuoteId,
+  }
+})
+
+const orderBadges = computed<DocBadgeItem[]>(() => {
+  const o = currentOrder.value
+  if (!o) return []
+  const list: DocBadgeItem[] = []
+  if (o.creditExceeded) list.push({ label: '超信用', type: 'danger' })
+  if (o.belowFloorPrice) list.push({ label: '破底价', type: 'danger' })
+  if (o.lowMargin) list.push({ label: '低毛利', type: 'warning' })
+  if (o.reserved) list.push({ label: '已锁库', type: 'success' })
+  return list
+})
 
 const bodyTabs = computed<DocTabItem[]>(() => {
   if (drawerMode.value === 'create' || !currentOrder.value) return []
@@ -279,18 +297,20 @@ const changeStatusMeta = computed(() => {
   return { label: '', type: 'info' as const }
 })
 
-const execStatusMeta = computed(() => {
+const statusMeta = computed(() => {
   if (!currentOrder.value) return { label: '', tagType: 'info' as const }
-  const m = metaOf(EXEC_STATUS_OPTIONS, currentOrder.value.execStatus)
-  return { label: `出库：${m.label}`, tagType: m.type || ('info' as const) }
+  const m = unifiedStatusMeta(currentOrder.value.status, currentOrder.value.statusLabel, currentOrder.value.statusTag)
+  return { label: m.label, tagType: m.tagType }
 })
 
 function canContinueOrder(order?: SalOrder | null): boolean {
-  return Boolean(order && order.docStatus === 'approved' && !order.closed && order.execStatus !== 'done')
+  return Boolean(order && (order.status === 'approved' || order.status === 'in_progress'))
 }
 
 function canPushOutbound(order?: SalOrder | null): boolean {
-  return Boolean(order && order.docStatus === 'approved' && !order.closed && Number(order.remainQty || 0) > 0)
+  return Boolean(
+    order && (order.status === 'approved' || order.status === 'in_progress') && Number(order.remainQty || 0) > 0,
+  )
 }
 
 type RowActionKey =
@@ -319,13 +339,14 @@ function getRowActionLayout(row: SalOrder): {
   more: RowActionItem[]
 } {
   const candidates: RowActionItem[] = []
-  if (row.docStatus === 'draft' && hasPerm('sal:order:edit')) {
+  const editable = row.status === 'draft' || row.status === 'rejected'
+  if (row.status === 'draft' && hasPerm('sal:order:edit')) {
     candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
   }
-  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:order:submit')) {
+  if (editable && hasPerm('sal:order:submit')) {
     candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
   }
-  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:order:audit')) {
+  if (editable && hasPerm('sal:order:audit')) {
     candidates.push({ key: 'audit', label: '直审', type: 'success' })
   }
   if (canPushOutbound(row) && hasPerm('sal:order:push')) {
@@ -334,17 +355,17 @@ function getRowActionLayout(row: SalOrder): {
   if (canContinueOrder(row) && hasPerm('sal:order_change:add')) {
     candidates.push({ key: 'change', label: '发起变更', type: 'warning' })
   }
-  if (row.docStatus === 'approved' && row.execStatus === 'none' && hasPerm('sal:order:unaudit')) {
+  if (row.status === 'approved' && hasPerm('sal:order:unaudit')) {
     candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
   }
   if (canContinueOrder(row) && hasPerm('sal:order:close')) {
     candidates.push({ key: 'close', label: '关闭', type: 'info' })
   }
-  if (row.closed && hasPerm('sal:order:close')) {
+  if (row.status === 'closed' && hasPerm('sal:order:close')) {
     candidates.push({ key: 'reopen', label: '反关闭', type: 'primary' })
   }
   candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
-  if (row.docStatus === 'draft' && hasPerm('sal:order:remove')) {
+  if (row.status === 'draft' && hasPerm('sal:order:remove')) {
     candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
   }
 
@@ -910,7 +931,7 @@ function viewChangeBill(chg: SalOrderChange) {
 
 const importVisible = ref(false)
 async function handleExport() {
-  await exportProvider('sal.order', { docStatus: query.docStatus || '' })
+  await exportProvider('sal.order', {})
   ElMessage.success('导出任务已完成')
 }
 const allOrderListColumns: ColumnDef[] = [
@@ -922,10 +943,9 @@ const allOrderListColumns: ColumnDef[] = [
   { key: 'currencyCode', label: '币种' },
   { key: 'totalQty', label: '总数量' },
   { key: 'totalAmountWithTax', label: '含税总额' },
-  { key: 'profit', label: '预估 / 实际毛利' },
+  { key: 'profit', label: '预估 / 实际毛利(未税)' },
   { key: 'risk', label: '风控' },
-  { key: 'docStatus', label: '审批状态' },
-  { key: 'execStatus', label: '出库进度' },
+  { key: 'status', label: '状态' },
   { key: 'changed', label: '变更' },
 ]
 
@@ -977,14 +997,9 @@ const {
             <el-option v-for="u in orgUsers" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="审批状态">
-          <el-select v-model="query.docStatus" placeholder="全部" clearable style="width: 120px">
-            <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="执行状态">
-          <el-select v-model="query.execStatus" placeholder="全部" clearable style="width: 120px">
-            <el-option v-for="o in EXEC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        <el-form-item label="状态">
+          <el-select v-model="query.status" placeholder="全部" clearable style="width: 130px">
+            <el-option v-for="o in UNIFIED_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -1025,7 +1040,7 @@ const {
           <span class="font-medium tabular-nums">¥{{ formatMoney(row.totalAmountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewMargin && isListColVisible('profit')" label="预估 / 实际毛利" width="185" align="right">
+      <el-table-column v-if="canViewMargin && isListColVisible('profit')" label="预估 / 实际毛利(未税)" width="185" align="right">
         <template #default="{ row }">
           <div class="tabular-nums">预: ¥{{ formatMoney(row.estProfit) }} ({{ Number(row.estMarginRate || 0).toFixed(1) }}%)</div>
           <div class="text-xs tabular-nums text-emerald-700">实: ¥{{ formatMoney(row.actualNetProfit) }}</div>
@@ -1038,18 +1053,10 @@ const {
           <el-tag v-if="row.lowMargin" type="warning" size="small" class="mr-1">低毛利</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="审批状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('status')" label="状态" width="105" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).type" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="isListColVisible('execStatus')" label="出库进度" width="95" align="center">
-        <template #default="{ row }">
-          <el-tag v-if="row.closed" type="info" size="small">已关闭</el-tag>
-          <el-tag v-else :type="metaOf(EXEC_STATUS_OPTIONS, row.execStatus).type" size="small">
-            {{ metaOf(EXEC_STATUS_OPTIONS, row.execStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -1117,17 +1124,18 @@ const {
       bill-type="sal_order"
       :bill-id="currentOrder?.id || ''"
       :bill-no="currentOrder?.billNo || ''"
-      :doc-status="currentOrder?.docStatus || ''"
-      :exec-label="currentOrder ? execStatusMeta.label : ''"
-      :exec-tag-type="execStatusMeta.tagType"
+      :doc-status="''"
+      :exec-label="currentOrder ? statusMeta.label : ''"
+      :exec-tag-type="statusMeta.tagType"
       :change-label="changeStatusMeta.label"
       :change-tag-type="changeStatusMeta.type"
       :closed="Boolean(currentOrder?.closed)"
-      :header-tabs="headerTabs"
-      :header-tabs-default-open="true"
+      :close-reason="currentOrder?.closeReason || ''"
+      :badges="orderBadges"
       :body-tabs="bodyTabs"
       :totals="totalBarItems"
       :audit-doc="currentOrder"
+      :source-ref="sourceRef"
       size="92%"
     >
       <template #toolbar>
@@ -1135,9 +1143,9 @@ const {
           <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
         </template>
         <template v-else-if="currentOrder">
-          <el-button v-if="currentOrder.docStatus === 'draft'" v-perm="'sal:order:edit'" size="small" type="primary" plain @click="drawerMode = 'edit'">编辑</el-button>
+          <el-button v-if="currentOrder.status === 'draft'" v-perm="'sal:order:edit'" size="small" type="primary" plain @click="drawerMode = 'edit'">编辑</el-button>
           <el-button
-            v-if="currentOrder.docStatus === 'draft' || currentOrder.docStatus === 'rejected'"
+            v-if="currentOrder.status === 'draft' || currentOrder.status === 'rejected'"
             v-perm="'sal:order:submit'"
             size="small"
             type="primary"
@@ -1146,7 +1154,7 @@ const {
             提交审批
           </el-button>
           <el-button
-            v-if="currentOrder.docStatus === 'draft' || currentOrder.docStatus === 'rejected'"
+            v-if="currentOrder.status === 'draft' || currentOrder.status === 'rejected'"
             v-perm="'sal:order:audit'"
             size="small"
             type="success"
@@ -1167,7 +1175,7 @@ const {
             发起变更
           </el-button>
           <el-button
-            v-if="currentOrder.docStatus === 'approved' && currentOrder.execStatus === 'none'"
+            v-if="currentOrder.status === 'approved'"
             v-perm="'sal:order:unaudit'"
             size="small"
             type="warning"
@@ -1179,17 +1187,17 @@ const {
           <el-button v-if="canContinueOrder(currentOrder)" v-perm="'sal:order:close'" size="small" type="info" plain @click="handleClose(currentOrder)">
             关闭订单
           </el-button>
-          <el-button v-if="currentOrder.closed" v-perm="'sal:order:close'" size="small" type="primary" plain @click="handleReopen(currentOrder)">
+          <el-button v-if="currentOrder.status === 'closed'" v-perm="'sal:order:close'" size="small" type="primary" plain @click="handleReopen(currentOrder)">
             反关闭
           </el-button>
-          <el-button v-if="currentOrder.docStatus === 'draft'" v-perm="'sal:order:remove'" size="small" type="danger" plain @click="handleDelete(currentOrder)">
+          <el-button v-if="currentOrder.status === 'draft'" v-perm="'sal:order:remove'" size="small" type="danger" plain @click="handleDelete(currentOrder)">
             删除
           </el-button>
         </template>
       </template>
 
       <template #header>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
+        <el-form :model="form" label-width="84px" size="small" :disabled="drawerMode === 'view'">
           <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
             <el-form-item label="客户" required>
               <el-select v-model="form.customerId" filterable placeholder="选择客户" style="width: 100%" @change="onCustomerChange">
@@ -1207,53 +1215,23 @@ const {
             <el-form-item label="承诺交期">
               <el-date-picker v-model="form.expectedDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
             </el-form-item>
-          </div>
-          <div class="mt-0.5 border-t border-dashed border-gray-100 pt-3">
-            <div class="mb-2 text-xs font-medium text-gray-500">销售归属与客户承诺信息</div>
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-              <el-form-item label="销售部门">
-                <el-select v-model="form.deptId" filterable clearable placeholder="选择销售部门" style="width: 100%">
-                  <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="销售员">
-                <el-select v-model="form.ownerId" filterable clearable placeholder="默认当前用户" style="width: 100%">
-                  <el-option
-                    v-for="u in orgUsers"
-                    :key="u.id"
-                    :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
-                    :value="u.id"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="计划跟踪号">
-                <el-input v-model="form.planTrackNo" placeholder="留空按订单号跟踪" />
-              </el-form-item>
-              <el-form-item label="来源报价单">
-                <span v-if="currentOrder?.sourceQuoteId" class="text-xs text-gray-600">
-                  {{ sourceQuoteNo || currentOrder.sourceQuoteId }}
-                </span>
-                <span v-else class="text-xs text-gray-400">手工建单</span>
-              </el-form-item>
-            </div>
-          </div>
-        </el-form>
-      </template>
-
-      <template #header-tab-finance>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-            <el-form-item label="币种">
-              <el-select v-model="form.currencyCode" style="width: 100%" @change="onCurrencyChange">
-                <el-option v-for="c in currencies" :key="c.currencyCode" :label="`${c.currencyCode} ${c.currencyName}`" :value="c.currencyCode" />
-                <el-option v-if="!currencies.length" label="CNY 人民币" value="CNY" />
+            <el-form-item label="销售部门">
+              <el-select v-model="form.deptId" filterable clearable placeholder="选择销售部门" style="width: 100%">
+                <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
               </el-select>
             </el-form-item>
-            <el-form-item label="汇率">
-              <el-input v-model="form.exchangeRate" />
+            <el-form-item label="销售员">
+              <el-select v-model="form.ownerId" filterable clearable placeholder="默认当前用户" style="width: 100%">
+                <el-option
+                  v-for="u in orgUsers"
+                  :key="u.id"
+                  :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
+                  :value="u.id"
+                />
+              </el-select>
             </el-form-item>
-            <el-form-item label="计价口径">
-              <el-switch v-model="form.taxIncluded" active-text="含税" inactive-text="未税" />
+            <el-form-item label="计划跟踪号">
+              <el-input v-model="form.planTrackNo" placeholder="留空按订单号跟踪" />
             </el-form-item>
             <el-form-item label="付款条件">
               <el-select v-model="form.paymentTermId" clearable filterable placeholder="选择付款条件" style="width: 100%">
@@ -1265,33 +1243,24 @@ const {
                 />
               </el-select>
             </el-form-item>
-            <el-form-item label="风控标记">
-              <el-tag v-if="currentOrder?.creditExceeded" type="danger" size="small" class="mr-1">超信用</el-tag>
-              <el-tag v-if="currentOrder?.belowFloorPrice" type="danger" size="small" class="mr-1">破底价</el-tag>
-              <el-tag v-if="currentOrder?.lowMargin" type="warning" size="small" class="mr-1">低毛利</el-tag>
-              <el-tag v-if="currentOrder?.reserved" type="success" size="small">已锁库</el-tag>
-              <span v-if="!currentOrder" class="text-xs text-gray-400">保存后生效</span>
+            <el-form-item label="币种">
+              <el-select v-model="form.currencyCode" style="width: 100%" @change="onCurrencyChange">
+                <el-option v-for="c in currencies" :key="c.currencyCode" :label="`${c.currencyCode} ${c.currencyName}`" :value="c.currencyCode" />
+                <el-option v-if="!currencies.length" label="CNY 人民币" value="CNY" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="汇率">
+              <el-input v-model="form.exchangeRate" />
+            </el-form-item>
+            <el-form-item label="整单备注" class="md:col-span-2">
+              <el-input v-model="form.remark" placeholder="备注说明" />
             </el-form-item>
           </div>
         </el-form>
       </template>
 
-      <template #header-tab-extra>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-            <el-form-item label="来源渠道">
-              <el-tag size="small" :type="metaOf(SOURCE_CHANNEL_OPTIONS, currentOrder?.sourceChannel || 'manual').type">
-                {{ metaOf(SOURCE_CHANNEL_OPTIONS, currentOrder?.sourceChannel || 'manual').label }}
-              </el-tag>
-            </el-form-item>
-            <el-form-item v-if="currentOrder?.closed" label="关闭原因" class="md:col-span-2">
-              <span class="text-xs text-gray-600">{{ currentOrder.closeReason || '无' }}</span>
-            </el-form-item>
-            <el-form-item label="整单备注" class="md:col-span-3">
-              <el-input v-model="form.remark" placeholder="备注说明" />
-            </el-form-item>
-          </div>
-        </el-form>
+      <template v-if="currentOrder" #status-bar-extra>
+        <span>来源：<b class="font-medium text-gray-700">{{ metaOf(SOURCE_CHANNEL_OPTIONS, currentOrder.sourceChannel || 'manual').label }}</b></span>
       </template>
 
       <template #detail-toolbar>
@@ -1302,9 +1271,12 @@ const {
           <el-button v-if="canViewStockDetail" size="small" plain @click="openStockPage()">
             库存查询
           </el-button>
-          <span class="text-xs text-gray-500">
-            计价模式：{{ form.taxIncluded ? '含税单价录入' : '未税单价录入' }} · 币种 {{ form.currencyCode }}
-          </span>
+          <TaxModeSwitch
+            v-model="form.taxIncluded"
+            :disabled="drawerMode === 'view'"
+            @change="(_, prev) => syncPricesOnTaxModeChange(form.items, prev, undefined, form.exchangeRate)"
+          />
+          <span class="text-xs text-gray-400">· 币种 {{ form.currencyCode }}</span>
         </div>
         <DocColumnSelector
           v-model="lineVisibleKeys"
@@ -1427,7 +1399,7 @@ const {
             <span v-else class="tabular-nums">{{ row.expectedDate || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice" label="底价" width="95" align="right">
+        <el-table-column v-if="canViewSalPrice" label="底价(未税)" width="95" align="right">
           <template #default="{ row }">
             <span class="font-mono text-gray-400">{{ row.floorPrice && Number(row.floorPrice) > 0 ? formatPrice(row.floorPrice) : '-' }}</span>
           </template>
@@ -1513,20 +1485,20 @@ const {
             <div class="mt-1 text-base font-bold tabular-nums">¥{{ formatMoney(currentOrder.estRevenue) }}</div>
           </div>
           <div>
-            <div class="text-xs text-gray-500">预估成本 / 预估毛利</div>
+            <div class="text-xs text-gray-500">预估成本(未税) / 预估毛利(未税)</div>
             <div class="mt-1 text-base font-semibold tabular-nums text-blue-700">
               ¥{{ formatMoney(currentOrder.estCost) }} / ¥{{ formatMoney(currentOrder.estProfit) }}
             </div>
             <div class="text-xs text-gray-400">毛利率 {{ Number(currentOrder.estMarginRate || 0).toFixed(2) }}%</div>
           </div>
           <div>
-            <div class="text-xs text-gray-500">实际净收入 / 实际成本</div>
+            <div class="text-xs text-gray-500">实际净收入(未税) / 实际成本(未税)</div>
             <div class="mt-1 text-base font-semibold tabular-nums text-amber-700">
               ¥{{ formatMoney(currentOrder.actualNetRevenue) }} / ¥{{ formatMoney(currentOrder.actualNetCost) }}
             </div>
           </div>
           <div>
-            <div class="text-xs text-gray-500">实际净毛利 / 较预估偏差</div>
+            <div class="text-xs text-gray-500">实际净毛利(未税) / 较预估偏差</div>
             <div class="mt-1 text-base font-bold tabular-nums text-emerald-700">
               ¥{{ formatMoney(currentOrder.actualNetProfit) }}
               <span class="ml-1 text-xs">({{ Number(currentOrder.profitVariance || 0) >= 0 ? '+' : '' }}{{ formatMoney(currentOrder.profitVariance) }})</span>

@@ -2,9 +2,8 @@ package mfg
 
 import (
 	billapi "base-admin/modules/bill/api"
-	impexpapi "base-admin/modules/impexp/api"
 	mdmapi "base-admin/modules/mdm/api"
-	msgapi "base-admin/modules/message/api"
+	platformapi "base-admin/modules/platform/api"
 	invapi "base-admin/modules/scm/inv/api"
 	mfgapi "base-admin/modules/scm/mfg/api"
 	"base-admin/modules/scm/mfg/internal/handler"
@@ -15,6 +14,7 @@ import (
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/schema"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 )
 
 // Module ERP 生产管理模块（WP-16 + WP-17：生产订单、预扣与缺料联动、领料/退料/完工入库与工单成本核算）。
@@ -22,7 +22,7 @@ type Module struct {
 	svc       *service.Service
 	h         *handler.Handler
 	billSvc   billapi.Service
-	impexpReg impexpapi.Registry
+	impexpReg erpimpexp.Registry
 }
 
 // New 创建 mfg 模块实例，可选传入 impexpRegistry 注册生产订单导入导出。
@@ -31,10 +31,10 @@ func New(
 	billSvc billapi.Service,
 	invSvc invapi.Service,
 	purSvc purapi.Service,
-	msgSender msgapi.Sender,
-	impexpReg ...impexpapi.Registry,
+	msgSender platformapi.Sender,
+	impexpReg ...erpimpexp.Registry,
 ) *Module {
-	var reg impexpapi.Registry
+	var reg erpimpexp.Registry
 	if len(impexpReg) > 0 {
 		reg = impexpReg[0]
 	}
@@ -50,7 +50,7 @@ func New(
 func (m *Module) Name() string { return "mfg" }
 
 func (m *Module) DependsOn() []string {
-	return []string{"core", "bill", "mdm", "inv", "pur", "message"}
+	return []string{"core", "bill", "mdm", "inv", "pur", "platform"}
 }
 
 // API 返回供 plan/fin/mcp 等跨模块调用的 mfg/api.Service。

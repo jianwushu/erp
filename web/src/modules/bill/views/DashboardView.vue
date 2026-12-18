@@ -172,12 +172,12 @@ onMounted(load)
       </el-card>
 
       <el-card shadow="never" class="kpi-card cursor-pointer" @click="router.push('/sal/order')">
-        <div class="text-xs text-slate-500">本月销售额 / 毛利率</div>
+        <div class="text-xs text-slate-500">本月销售额(含税) / 毛利率</div>
         <div class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
           ¥ {{ fmtMoney(salMod.monthAmount, salMod.priceMasked) }}
         </div>
         <div class="text-xs text-slate-400 mt-2 flex justify-between">
-          <span>毛利 ¥ {{ fmtMoney(salMod.monthProfit, salMod.marginMasked) }}</span>
+          <span>毛利(未税) ¥ {{ fmtMoney(salMod.monthProfit, salMod.marginMasked) }}</span>
           <span class="tabular-nums">
             {{ salMod.marginMasked ? '***' : `${salMod.monthMarginRate ?? '0.00'}%` }}
           </span>
@@ -203,7 +203,7 @@ onMounted(load)
         <el-card shadow="never">
           <template #header>
             <div class="flex items-center justify-between">
-              <span class="font-medium text-slate-700">近 6 个月采销金额趋势</span>
+              <span class="font-medium text-slate-700">近 6 个月采销金额趋势（含税）</span>
               <div class="flex items-center gap-3 text-xs text-slate-500">
                 <span class="inline-flex items-center gap-1">
                   <span class="w-2.5 h-2.5 rounded-sm bg-blue-500 inline-block" /> 采购额

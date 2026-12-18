@@ -13,6 +13,8 @@ func registerBuiltinI18n(b *i18n.Bundle) {
 		"deadlock":         "并发更新冲突，请重试",
 		"internal_error":   "系统内部错误",
 		"invalid_id":       "无效的 ID",
+		"invalid_params":   "请求参数无效",
+		"read_only":        "目标数据源为只读，禁止写操作",
 	})
 	b.Add("en-US", "appkit", map[string]string{
 		"unauthorized":     "Please sign in first",
@@ -24,5 +26,7 @@ func registerBuiltinI18n(b *i18n.Bundle) {
 		"deadlock":         "Concurrent update conflict, please retry",
 		"internal_error":   "Internal server error",
 		"invalid_id":       "Invalid ID",
+		"invalid_params":   "Invalid request parameters",
+		"read_only":        "Target data source is read-only",
 	})
 }

@@ -10,11 +10,11 @@
 | 新增/修改模块、扩展点、前端模块 | `docs/02-模块集成规范.md` |
 | 租户相关 | `docs/03-租户隔离设计.md` |
 | 认证、缓存、权限、数据、接口、日志、前端约定 | `docs/04-基础技术规范.md` |
-| 新增业务模块的完整步骤 | `.agents/skills/module-dev/SKILL.md`（以 `server/modules/notice` 为样板） |
+| 新增业务模块的完整步骤 | `.agents/skills/module-dev/SKILL.md`（模块结构可参考 `server/modules/platform/message`） |
 
 ## 核心规则（违反即视为错误）
 
-1. **模块化**：新功能一律做成模块（`server/modules/<name>` + `web/src/modules/<name>`），在 `server/modules/registry.go` 注册即启用；不存在 enabled 开关配置。**库存/采购/销售/生产已合并为单一供应链模块 `scm`**（`server/modules/scm/{inv,pur,sal,mfg}` + `web/src/modules/scm/`），新增供应链功能放到对应子域，不要另起一级模块。
+1. **模块化**：新功能一律做成模块（`server/modules/<name>` + `web/src/modules/<name>`），在 `server/modules/registry.go` 注册即启用；不存在 enabled 开关配置。**库存/采购/销售/生产已合并为单一供应链模块 `scm`**（`server/modules/scm/{inv,pur,sal,mfg}` + `web/src/modules/scm/`），新增供应链功能放到对应子域，不要另起一级模块。**通用附件/消息通知/导入导出已合并为平台能力模块 `platform`**（`server/modules/platform/{file,message,impexp}` + `web/src/modules/platform/`），附件与消息契约走 `server/modules/platform/api`，导入导出纯引擎与 Provider 契约在 `server/pkg/appkit/impexp`；**通知公告已并入 `core`**（`server/modules/core/internal/notice` + `web/src/modules/system/views/notice`）。
 2. **不改底座**：禁止修改 `server/pkg/appkit/`、`server/modules/core/`、`web/src/kernel/`、`web/src/layout/`。需要增强时使用扩展点（docs/02 §5）、插槽或 `web/src/overrides/`；确需改底座时先说明原因并征得用户同意。
 3. **依赖方向**：内核不得 import 模块；模块之间只能 import 对方的 `api` 子包，不得访问对方的表。
 4. **数据库**：只支持 PostgreSQL。**禁止自动建表/自动迁移**（不得调用 `AutoMigrate`）；表结构写在模块 `sql/schema.sql`，菜单/权限/字典写在 `sql/seed.sql`（可重复执行），由用户人工执行。
@@ -67,3 +67,4 @@ pnpm build
 5. **模块目录分包与公共资源复用**：
    - 仅含单个实体的轻量模块（如 `notice`）可根包平铺；多实体的 ERP 业务模块（`bill/mdm/inv/pur/sal/plan/mfg/fin`）统一参照 `core` / `workflow` 分包：`module.go`、`perms.go`、`api/`、`model/`（按实体/域拆文件）、`internal/service/`、`internal/handler/`、`internal/impexp/`、`locales/`、`sql/`。
    - 不强制所有表都嵌套 `pgdb.BaseModel`（如不可变流水表、无软删除关联/余额表可按需显式声明字段），但**无特殊需求时优先统一复用 `pgdb.BaseModel`**，避免重复手写主键/审计/软删除字段及钩子。
+6. **跨模块下拉/引用选项（聚合只读）**：前端业务页面不得为下拉选项直接调用其他模块受权限码保护的列表接口（如 `mdm:supplier:list` / `mdm:tax_rate:list` / `mdm:currency:list`），否则无该权限的业务角色（如仓库主管、成品仓管员）打开页面会触发全局 403 提示且选项为空。数据归属模块在 `api` 子包提供启用状态的**精简只读选项方法**（仅 id/编码/名称/必要业务字段，禁止返回联系人、银行、税号等敏感列），使用方模块聚合到本模块的 options 接口（如 `GET /pur/org-options`）供前端一次拉取；前端统一从本模块 options 接口取值，不直接调用基础资料列表接口。

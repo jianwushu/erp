@@ -643,18 +643,26 @@ func (s *Service) AuditPick(ctx context.Context, id uuid.UUID) (*PickDetailResp,
 			}
 		}
 
-		// 回写明细成本、工单 BOM issued_qty/reserved_qty、累加 actual_material_cost
+		// 回写明细成本（未税 + 税率/税额/含税同步回写）、工单 BOM issued_qty/reserved_qty、累加 actual_material_cost
 		totalCost := decimal.Zero
+		totalTax := decimal.Zero
+		totalCostWT := decimal.Zero
 		now := time.Now()
 		for _, it := range items {
 			lg := costByLine[it.ID]
 			uCost := lg.UnitCost
 			amt := lg.Amount
 			totalCost = totalCost.Add(amt)
+			totalTax = totalTax.Add(lg.TaxAmount)
+			totalCostWT = totalCostWT.Add(lg.AmountWithTax)
 			if err := db.Model(&model.MfgPickItem{}).Where("id = ?", it.ID).Updates(map[string]any{
-				"cost_unit_price": uCost,
-				"cost_amount":     amt,
-				"updated_at":      now,
+				"cost_unit_price":          uCost,
+				"cost_amount":              amt,
+				"tax_rate":                 lg.TaxRate,
+				"cost_unit_price_with_tax": lg.UnitCostWithTax,
+				"tax_amount":               lg.TaxAmount,
+				"cost_amount_with_tax":     lg.AmountWithTax,
+				"updated_at":               now,
 			}).Error; err != nil {
 				return err
 			}
@@ -677,10 +685,12 @@ func (s *Service) AuditPick(ctx context.Context, id uuid.UUID) (*PickDetailResp,
 
 		uid := currentUserID(txCtx)
 		if err := db.Model(&head).Updates(map[string]any{
-			"doc_status":        docstate.Approved,
-			"post_seq":          nextSeq,
-			"total_cost_amount": totalCost,
-			"approved_by":       uid,
+			"doc_status":                 docstate.Approved,
+			"post_seq":                   nextSeq,
+			"total_cost_amount":          totalCost,
+			"total_tax_amount":           money.RoundAmount(totalTax),
+			"total_cost_amount_with_tax": money.RoundAmount(totalCostWT),
+			"approved_by":                uid,
 			"approved_at":       &now,
 			"updated_by":        uid,
 			"updated_at":        now,

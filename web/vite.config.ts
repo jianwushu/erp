@@ -1,45 +1,58 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
 
-const apiTarget = 'http://127.0.0.1:8070'
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  const apiTarget = env.VITE_API_TARGET || 'http://127.0.0.1:8070'
+  // 支持部署到子路径：构建时设置 VITE_BASE=/admin/ 即可
+  let base = (env.VITE_BASE || '/').trim()
+  if (!base.startsWith('/')) base = `/${base}`
+  if (!base.endsWith('/')) base = `${base}/`
+  // MCP 协议端点不经过前端代理，外部 Agent 直连后端；开发环境默认指向后端直连地址。
+  const mcpFallback =
+    env.VITE_MCP_ENDPOINT || (mode === 'development' ? `${apiTarget.replace(/\/$/, '')}/mcp` : '')
 
-// `/mcp` 既是 MCP 协议端点（POST /mcp），又是前端路由前缀（/mcp/tokens）。
-// 浏览器直接访问或刷新 /mcp/tokens 属于 HTML 导航请求，必须交给 Vite 的 SPA fallback，
-// 否则会被代理到后端，由 gin 返回纯文本 "404 page not found"。
-// 注意：Vite 的 bypass 返回 false 是直接吐 404，只有返回 string 才会 next() 给 SPA fallback。
-const isHtmlNavigation = (accept?: string) => !!accept && accept.includes('text/html')
+  const proxy: Record<string, any> = {
+    '/api': {
+      target: apiTarget,
+      changeOrigin: true,
+    },
+    '/openapi.json': {
+      target: apiTarget,
+      changeOrigin: true,
+    },
+    '/docs': {
+      target: apiTarget,
+      changeOrigin: true,
+    },
+  }
+  // 子路径部署（如 VITE_BASE=/admin/）时，前端请求会带 /admin 前缀，开发代理需同步剥离前缀。
+  if (base !== '/') {
+    const prefix = base.replace(/\/$/, '')
+    proxy[`${prefix}/api`] = {
+      target: apiTarget,
+      changeOrigin: true,
+      rewrite: (p: string) => p.slice(prefix.length),
+    }
+  }
 
-export default defineConfig({
-  plugins: [vue(), tailwindcss()],
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
+  return {
+    base,
+    define: {
+      __BA_MCP_FALLBACK__: JSON.stringify(mcpFallback),
     },
-  },
-  server: {
-    host: "0.0.0.0",
-    port: 5173,
-    proxy: {
-      '/api': {
-        target: apiTarget,
-        changeOrigin: true,
-      },
-      '/mcp': {
-        target: apiTarget,
-        changeOrigin: true,
-        // MCP 客户端的 Accept 是 application/json / text/event-stream，不受影响
-        bypass: (req) => (isHtmlNavigation(req.headers.accept) ? req.url : undefined),
-      },
-      '/openapi.json': {
-        target: apiTarget,
-        changeOrigin: true,
-      },
-      '/docs': {
-        target: apiTarget,
-        changeOrigin: true,
+    plugins: [vue(), tailwindcss()],
+    resolve: {
+      alias: {
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
       },
     },
-  },
+    server: {
+      host: '0.0.0.0',
+      port: 5173,
+      proxy,
+    },
+  }
 })

@@ -31,16 +31,19 @@ type InitItemReq struct {
 	ProdDate    *time.Time      `json:"prodDate"`
 	ExpiryDate  *time.Time      `json:"expiryDate"`
 	StockStatus string          `json:"stockStatus"`
-	Qty         decimal.Decimal `json:"qty"`
-	UnitCost    decimal.Decimal `json:"unitCost"`
-	Amount      decimal.Decimal `json:"amount"`
-	SerialNos   []string        `json:"serialNos"`
+	Qty             decimal.Decimal `json:"qty"`
+	UnitCost        decimal.Decimal `json:"unitCost"`
+	UnitCostWithTax decimal.Decimal `json:"unitCostWithTax"`
+	TaxRate         decimal.Decimal `json:"taxRate"`
+	Amount          decimal.Decimal `json:"amount"`
+	SerialNos       []string        `json:"serialNos"`
 	Remark      string          `json:"remark"`
 }
 
 type SaveInitReq struct {
 	BillDate      time.Time     `json:"billDate"`
 	WarehouseID   uuid.UUID     `json:"warehouseId" binding:"required"`
+	TaxIncluded   bool          `json:"taxIncluded"`
 	DocStatus     string        `json:"docStatus"` // draft | pending
 	SourceChannel string        `json:"sourceChannel"`
 	Remark        string        `json:"remark"`
@@ -145,29 +148,40 @@ func (s *Service) CreateInit(ctx context.Context, req SaveInitReq) (*InitDetailR
 
 	totalQty := decimal.Zero
 	totalAmt := decimal.Zero
+	totalTaxAmt := decimal.Zero
+	totalAmtWT := decimal.Zero
 	items := make([]model.InvInitItem, 0, len(req.Items))
 	for i, it := range req.Items {
 		if it.Qty.LessThanOrEqual(decimal.Zero) {
 			return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行数量必须大于 0", i+1))
 		}
-		uc, amt := calcLineCostAndAmount(it.Qty, it.UnitCost, it.Amount)
+		pr, err := calcInvLinePricing(it.Qty, it.UnitCost, it.UnitCostWithTax, it.TaxRate, it.Amount, req.TaxIncluded)
+		if err != nil {
+			return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行价税参数非法: %v", i+1, err))
+		}
 		totalQty = totalQty.Add(it.Qty)
-		totalAmt = totalAmt.Add(amt)
+		totalAmt = totalAmt.Add(pr.Amount)
+		totalTaxAmt = totalTaxAmt.Add(pr.TaxAmount)
+		totalAmtWT = totalAmtWT.Add(pr.AmountWithTax)
 		items = append(items, model.InvInitItem{
-			ID:          pgdb.NewID(),
-			InitID:      docID,
-			LineNo:      i + 1,
-			ItemID:      it.ItemID,
-			LocationID:  it.LocationID,
-			BatchNo:     strings.TrimSpace(it.BatchNo),
-			ProdDate:    it.ProdDate,
-			ExpiryDate:  it.ExpiryDate,
-			StockStatus: NormalizeStockStatus(it.StockStatus),
-			Qty:         it.Qty,
-			UnitCost:    uc,
-			Amount:      amt,
-			SerialNos:   model.StringList(it.SerialNos),
-			Remark:      strings.TrimSpace(it.Remark),
+			ID:              pgdb.NewID(),
+			InitID:          docID,
+			LineNo:          i + 1,
+			ItemID:          it.ItemID,
+			LocationID:      it.LocationID,
+			BatchNo:         strings.TrimSpace(it.BatchNo),
+			ProdDate:        it.ProdDate,
+			ExpiryDate:      it.ExpiryDate,
+			StockStatus:     NormalizeStockStatus(it.StockStatus),
+			Qty:             it.Qty,
+			UnitCost:        pr.UnitCost,
+			Amount:          pr.Amount,
+			TaxRate:         pr.TaxRate,
+			UnitCostWithTax: pr.UnitCostWithTax,
+			TaxAmount:       pr.TaxAmount,
+			AmountWithTax:   pr.AmountWithTax,
+			SerialNos:       model.StringList(it.SerialNos),
+			Remark:          strings.TrimSpace(it.Remark),
 		})
 	}
 
@@ -179,14 +193,17 @@ func (s *Service) CreateInit(ctx context.Context, req SaveInitReq) (*InitDetailR
 			CreatedAt: now,
 			UpdatedAt: now,
 		},
-		BillNo:        billNo,
-		BillDate:      billDate,
-		WarehouseID:   req.WarehouseID,
-		DocStatus:     normalizeDocStatus(req.DocStatus),
-		PostSeq:       0,
-		TotalQty:      totalQty,
-		TotalAmount:   money.RoundAmount(totalAmt),
-		SourceChannel: normalizeSourceChannel(req.SourceChannel),
+		BillNo:             billNo,
+		BillDate:           billDate,
+		WarehouseID:        req.WarehouseID,
+		DocStatus:          normalizeDocStatus(req.DocStatus),
+		PostSeq:            0,
+		TotalQty:           totalQty,
+		TotalAmount:        money.RoundAmount(totalAmt),
+		TaxIncluded:        req.TaxIncluded,
+		TotalTaxAmount:     money.RoundAmount(totalTaxAmt),
+		TotalAmountWithTax: money.RoundAmount(totalAmtWT),
+		SourceChannel:      normalizeSourceChannel(req.SourceChannel),
 		Remark:        strings.TrimSpace(req.Remark),
 		Version:       1,
 	}
@@ -235,29 +252,40 @@ func (s *Service) UpdateInit(ctx context.Context, id uuid.UUID, req SaveInitReq)
 		}
 		totalQty := decimal.Zero
 		totalAmt := decimal.Zero
+		totalTaxAmt := decimal.Zero
+		totalAmtWT := decimal.Zero
 		items := make([]model.InvInitItem, 0, len(req.Items))
 		for i, it := range req.Items {
 			if it.Qty.LessThanOrEqual(decimal.Zero) {
 				return httpx.BadRequest(fmt.Sprintf("第 %d 行数量必须大于 0", i+1))
 			}
-			uc, amt := calcLineCostAndAmount(it.Qty, it.UnitCost, it.Amount)
+			pr, err := calcInvLinePricing(it.Qty, it.UnitCost, it.UnitCostWithTax, it.TaxRate, it.Amount, req.TaxIncluded)
+			if err != nil {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行价税参数非法: %v", i+1, err))
+			}
 			totalQty = totalQty.Add(it.Qty)
-			totalAmt = totalAmt.Add(amt)
+			totalAmt = totalAmt.Add(pr.Amount)
+			totalTaxAmt = totalTaxAmt.Add(pr.TaxAmount)
+			totalAmtWT = totalAmtWT.Add(pr.AmountWithTax)
 			items = append(items, model.InvInitItem{
-				ID:          pgdb.NewID(),
-				InitID:      id,
-				LineNo:      i + 1,
-				ItemID:      it.ItemID,
-				LocationID:  it.LocationID,
-				BatchNo:     strings.TrimSpace(it.BatchNo),
-				ProdDate:    it.ProdDate,
-				ExpiryDate:  it.ExpiryDate,
-				StockStatus: NormalizeStockStatus(it.StockStatus),
-				Qty:         it.Qty,
-				UnitCost:    uc,
-				Amount:      amt,
-				SerialNos:   model.StringList(it.SerialNos),
-				Remark:      strings.TrimSpace(it.Remark),
+				ID:              pgdb.NewID(),
+				InitID:          id,
+				LineNo:          i + 1,
+				ItemID:          it.ItemID,
+				LocationID:      it.LocationID,
+				BatchNo:         strings.TrimSpace(it.BatchNo),
+				ProdDate:        it.ProdDate,
+				ExpiryDate:      it.ExpiryDate,
+				StockStatus:     NormalizeStockStatus(it.StockStatus),
+				Qty:             it.Qty,
+				UnitCost:        pr.UnitCost,
+				Amount:          pr.Amount,
+				TaxRate:         pr.TaxRate,
+				UnitCostWithTax: pr.UnitCostWithTax,
+				TaxAmount:       pr.TaxAmount,
+				AmountWithTax:   pr.AmountWithTax,
+				SerialNos:       model.StringList(it.SerialNos),
+				Remark:          strings.TrimSpace(it.Remark),
 			})
 		}
 		if err := db.Where("init_id = ?", id).Delete(&model.InvInitItem{}).Error; err != nil {
@@ -274,8 +302,11 @@ func (s *Service) UpdateInit(ctx context.Context, id uuid.UUID, req SaveInitReq)
 			"bill_date":    billDate,
 			"warehouse_id": req.WarehouseID,
 			"doc_status":   nextStatus,
-			"total_qty":    totalQty,
-			"total_amount": money.RoundAmount(totalAmt),
+			"total_qty":             totalQty,
+			"total_amount":          money.RoundAmount(totalAmt),
+			"tax_included":          req.TaxIncluded,
+			"total_tax_amount":      money.RoundAmount(totalTaxAmt),
+			"total_amount_with_tax": money.RoundAmount(totalAmtWT),
 			"remark":       strings.TrimSpace(req.Remark),
 			"version":      gorm.Expr("version + 1"),
 			"updated_by":   uid,
@@ -351,9 +382,13 @@ func (s *Service) AuditInit(ctx context.Context, id uuid.UUID) (*InitDetailResp,
 				ExpiryDate:  it.ExpiryDate,
 				StockStatus: it.StockStatus,
 				Qty:         it.Qty,
-				UnitCost:    it.UnitCost,
-				Amount:      it.Amount,
-				SerialNos:   []string(it.SerialNos),
+				UnitCost:        it.UnitCost,
+				Amount:          it.Amount,
+				TaxRate:         it.TaxRate,
+				UnitCostWithTax: it.UnitCostWithTax,
+				TaxAmount:       it.TaxAmount,
+				AmountWithTax:   it.AmountWithTax,
+				SerialNos:       []string(it.SerialNos),
 				Remark:      it.Remark,
 			})
 		}

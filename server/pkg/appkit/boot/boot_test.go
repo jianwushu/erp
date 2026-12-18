@@ -11,10 +11,10 @@ type stubMod struct {
 	deps []string
 }
 
-func (s *stubMod) Name() string          { return s.name }
-func (s *stubMod) Setup(*Kernel) error   { return nil }
-func (s *stubMod) Routes(*Router)        {}
-func (s *stubMod) DependsOn() []string   { return s.deps }
+func (s *stubMod) Name() string        { return s.name }
+func (s *stubMod) Setup(*Kernel) error { return nil }
+func (s *stubMod) Routes(*Router)      {}
+func (s *stubMod) DependsOn() []string { return s.deps }
 
 func TestResolveModules(t *testing.T) {
 	// 1. 正常拓扑排序，core 始终排第一
@@ -50,6 +50,74 @@ func TestResolveModules(t *testing.T) {
 		&stubMod{name: "a", deps: []string{"missing"}},
 	}); err == nil {
 		t.Fatal("expected error on missing dependency")
+	}
+}
+
+func TestSubModuleDependencyConsistency(t *testing.T) {
+	parent := &stubParent{stubMod: stubMod{name: "agg", deps: []string{"core", "a"}}}
+	sub1 := &stubMod{name: "s1", deps: []string{"core", "a"}}
+	sub2 := &stubMod{name: "s2", deps: []string{"core", "s1"}} // s1 为内部依赖
+	parent.subs = []Module{sub1, sub2}
+
+	// 1. 父模块 DependsOn 等于子域外部依赖并集：通过
+	if err := ValidateModules([]Module{&stubMod{name: "core"}, &stubMod{name: "a"}, parent}); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+
+	// 2. 父模块漏声明子域外部依赖：报错
+	missing := &stubParent{stubMod: stubMod{name: "agg", deps: []string{"core"}}}
+	missing.subs = []Module{&stubMod{name: "s1", deps: []string{"core", "a"}}}
+	if err := ValidateModules([]Module{&stubMod{name: "core"}, &stubMod{name: "a"}, missing}); err == nil {
+		t.Fatal("expected error when parent misses sub-module external dependency")
+	}
+
+	// 3. 父模块声明了子域未声明的多余依赖：报错
+	extra := &stubParent{stubMod: stubMod{name: "agg", deps: []string{"core", "a", "b"}}}
+	extra.subs = []Module{&stubMod{name: "s1", deps: []string{"core", "a"}}}
+	if err := ValidateModules([]Module{
+		&stubMod{name: "core"}, &stubMod{name: "a"}, &stubMod{name: "b"}, extra,
+	}); err == nil {
+		t.Fatal("expected error when parent declares extra dependency")
+	}
+
+	// 4. 子域内部依赖拼写错误（非已声明子域、非已注册模块）：报错
+	typo := &stubParent{stubMod: stubMod{name: "agg", deps: []string{"core"}}}
+	typo.subs = []Module{&stubMod{name: "s1", deps: []string{"core", "s2"}}}
+	if err := ValidateModules([]Module{&stubMod{name: "core"}, typo}); err == nil {
+		t.Fatal("expected error when sub-module depends on unknown internal module")
+	}
+}
+
+type stubParent struct {
+	stubMod
+	subs []Module
+}
+
+func (s *stubParent) SubModules() []Module { return s.subs }
+
+func TestMaskConfigMap(t *testing.T) {
+	in := map[string]any{
+		"driver":  "local",
+		"secret":  "s3cr3t",
+		"auth":    map[string]any{"apiKey": "k1", "issuer": "base-admin"},
+		"dsn":     "postgres://user:pass@host/db",
+		"targets": []any{map[string]any{"token": "t1", "name": "n1"}},
+	}
+	out := maskConfigMap(in)
+	if out["secret"] != "***" || out["dsn"] != "***" {
+		t.Fatalf("sensitive top-level keys not masked: %#v", out)
+	}
+	if out["driver"] != "local" {
+		t.Fatalf("non-sensitive value changed: %#v", out["driver"])
+	}
+	auth := out["auth"].(map[string]any)
+	if auth["apiKey"] != "***" || auth["issuer"] != "base-admin" {
+		t.Fatalf("nested masking unexpected: %#v", auth)
+	}
+	targets := out["targets"].([]any)
+	item := targets[0].(map[string]any)
+	if item["token"] != "***" || item["name"] != "n1" {
+		t.Fatalf("slice masking unexpected: %#v", item)
 	}
 }
 

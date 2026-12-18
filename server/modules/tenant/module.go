@@ -8,6 +8,7 @@ import (
 	"base-admin/pkg/appkit/ext"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/schema"
+	"gorm.io/gorm"
 )
 
 type Module struct {
@@ -39,7 +40,10 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	m.k = k
 
 	m.tables = newTenantTableRegistry()
-	registerTenantCallbacks(k.DB.Raw(), m.tables)
+	// 主库与所有开启 rls 的扩展数据源都必须注册租户回调，避免扩展源跨租户读写。
+	k.DB.ForEachRLSSource(func(_ string, raw *gorm.DB) {
+		registerTenantCallbacks(raw, m.tables)
+	})
 
 	m.scope = newCallbackDBScope()
 	runner := newCallbackTenantRunner(k.DB, k.Logger)

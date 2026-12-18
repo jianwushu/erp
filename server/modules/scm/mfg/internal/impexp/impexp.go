@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	impexpapi "base-admin/modules/impexp/api"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/modules/scm/mfg/internal/service"
 	"base-admin/modules/scm/mfg/model"
@@ -24,7 +24,7 @@ type Perms struct {
 }
 
 // Register 向 impexp 中台注册 mfg.order 导入导出 Provider。
-func Register(reg impexpapi.Registry, svc *service.Service, perms Perms) {
+func Register(reg erpimpexp.Registry, svc *service.Service, perms Perms) {
 	if reg == nil {
 		return
 	}
@@ -46,8 +46,8 @@ func (p *orderProvider) Name() string           { return "生产订单" }
 func (p *orderProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *orderProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *orderProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *orderProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "itemCode", Title: "产成品物料编码", Required: true, Example: "FG-001", Width: 18},
 		{Key: "planQty", Title: "计划产量", Required: true, Example: "100", Width: 12},
 		{Key: "planStartDate", Title: "计划开工日", Example: "2026-12-15", Width: 14},
@@ -60,26 +60,26 @@ func (p *orderProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows)}
+func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows)}
 	mdmSvc := p.svc.MDM()
 	itemCache := make(map[string]*mdmapi.ItemInfo)
 
 	for _, r := range rows {
 		code := strings.TrimSpace(r.Values["itemCode"])
 		if code == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "产成品物料编码不能为空"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "产成品物料编码不能为空"})
 			continue
 		}
 		itemInfo, ok := itemCache[code]
 		if !ok {
 			if mdmSvc == nil {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "基础资料服务未就绪"})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "基础资料服务未就绪"})
 				continue
 			}
 			info, err := mdmSvc.GetItemByCode(ctx, code)
 			if err != nil || info == nil {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "未找到物料编码: " + code})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "未找到物料编码: " + code})
 				continue
 			}
 			itemCache[code] = info
@@ -88,7 +88,7 @@ func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.
 
 		qty, err := decimal.NewFromString(strings.TrimSpace(r.Values["planQty"]))
 		if err != nil || !qty.IsPositive() {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "planQty", Message: "计划产量必须为正数"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "planQty", Message: "计划产量必须为正数"})
 			continue
 		}
 
@@ -121,7 +121,7 @@ func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.
 			Remark:        strings.TrimSpace(r.Values["remark"]),
 		})
 		if err != nil {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: err.Error()})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: err.Error()})
 			continue
 		}
 		res.SuccessRows++
@@ -130,7 +130,7 @@ func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.
 	return res, nil
 }
 
-func (p *orderProvider) Export(ctx context.Context, _ map[string]any, w impexpapi.RowWriter) error {
+func (p *orderProvider) Export(ctx context.Context, _ map[string]any, w erpimpexp.RowWriter) error {
 	var rows []model.MfgOrder
 	if err := pgdb.DB(ctx).Order("created_at DESC").Limit(2000).Find(&rows).Error; err != nil {
 		return err

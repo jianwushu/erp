@@ -14,12 +14,17 @@ import {
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
-  type DocTabItem,
   type DocTotalItem,
 } from '@/erp-kit'
-import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
+import { listItems, listWarehouses, unwrapList, type MdmItem, type MdmWarehouse } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
+import {
+  formatLocationLabel,
+  normalizeLocationId,
+  toPayloadLocationId,
+  useWarehouseLocations,
+} from '../../../components/useWarehouseLocations'
 import {
   auditMfgReceipt,
   createMfgReceipt,
@@ -32,7 +37,6 @@ import {
   getMfgReceipt,
   listMfgOrders,
   listMfgReceipts,
-  listWarehousesSimple,
   metaOf,
   toSerialList,
   todayStr,
@@ -46,9 +50,26 @@ const router = useRouter()
 const { canViewInvCost } = useFieldPerm()
 
 const orders = ref<MfgOrderView[]>([])
-const warehouses = ref<Array<{ id: string; whCode: string; whName: string }>>([])
+const warehouses = ref<MdmWarehouse[]>([])
 const items = ref<MdmItem[]>([])
 const itemMap = computed(() => new Map(items.value.map((it) => [it.id, it])))
+const {
+  loadLocations,
+  isLocationEnabled,
+  getWarehouseLocations,
+  formatLocation,
+} = useWarehouseLocations(warehouses)
+
+const anyLineLocEnabled = computed(
+  () => drawerMode.value === 'view' || form.items.some((r) => isLocationEnabled(r.warehouseId)),
+)
+
+function handleRowWhChange(row: ReceiptFormLine) {
+  const validIds = new Set(getWarehouseLocations(row.warehouseId).map((l) => l.id))
+  if (row.locationId && !validIds.has(row.locationId)) {
+    row.locationId = ''
+  }
+}
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } = useTable<MfgReceiptView>(
   listMfgReceipts,
@@ -58,11 +79,12 @@ const { list: rows, total, loading, page, pageSize, query, load: refresh, search
 async function loadRefs() {
   const [oRes, wRes, iRes] = await Promise.all([
     listMfgOrders({ page: 1, pageSize: 200 }),
-    listWarehousesSimple(),
+    listWarehouses(),
     listItems({ page: 1, pageSize: 500 }),
+    loadLocations(),
   ])
   orders.value = oRes.list || []
-  warehouses.value = wRes || []
+  warehouses.value = unwrapList<MdmWarehouse>(wRes)
   items.value = unwrapList<MdmItem>(iRes)
 }
 
@@ -135,7 +157,6 @@ const form = reactive({
   items: [] as ReceiptFormLine[],
 })
 
-const headerTabs: DocTabItem[] = [{ name: 'extra', label: '入库说明与备注' }]
 
 const orderOptions = computed(() =>
   drawerMode.value === 'create'
@@ -238,7 +259,7 @@ async function openDetail(row: MfgReceiptView, mode: 'edit' | 'view') {
         itemName: it.itemName || '',
         trackMode: it.trackMode || '',
         warehouseId: it.warehouseId,
-        locationId: it.locationId,
+        locationId: normalizeLocationId(it.locationId),
         goodQty: String(it.goodQty ?? '0'),
         scrapQty: String(it.scrapQty ?? '0'),
         batchNo: it.batchNo || '',
@@ -288,7 +309,7 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
     { label: '不良报废量', value: formatQty(totalScrapQty.value), muted: totalScrapQty.value === 0 },
   ]
   if (canViewInvCost.value && currentDoc.value?.totalCostAmount != null) {
-    arr.push({ label: '入库成本金额', value: `¥${formatMoney(currentDoc.value.totalCostAmount)}`, highlight: true })
+    arr.push({ label: '入库成本金额(未税)', value: `¥${formatMoney(currentDoc.value.totalCostAmount)}`, highlight: true })
   }
   return arr
 })
@@ -309,6 +330,10 @@ async function handleSave() {
   }
   for (let i = 0; i < validLines.length; i += 1) {
     const line = validLines[i]
+    if (isLocationEnabled(line.warehouseId) && Number(line.goodQty || 0) > 0 && !normalizeLocationId(line.locationId)) {
+      ElMessage.warning(`第 ${i + 1} 行：所选入库仓库已启用库位管理，请选择入库库位`)
+      return
+    }
     const mode = trackModeOf(line)
     const goodQty = Number(line.goodQty || 0)
     const serials = line.serialNos || []
@@ -341,7 +366,7 @@ async function handleSave() {
         goodQty: String(l.goodQty || '0'),
         scrapQty: String(l.scrapQty || '0'),
         warehouseId: l.warehouseId,
-        locationId: l.locationId,
+        locationId: toPayloadLocationId(l.locationId),
         batchNo: (l.batchNo || '').trim(),
         serialNos: (l.serialNos || []).join(','),
         remark: l.remark || '',
@@ -405,7 +430,7 @@ const allListColumns: ColumnDef[] = [
   { key: 'orderBillNo', label: '生产单号' },
   { key: 'totalGoodQty', label: '合格入库量' },
   { key: 'totalScrapQty', label: '不良报废量' },
-  { key: 'totalCostAmount', label: '入库成本金额' },
+  { key: 'totalCostAmount', label: '入库成本金额(未税)' },
   { key: 'docStatus', label: '状态' },
   { key: 'remark', label: '备注' },
 ]
@@ -546,7 +571,7 @@ function handleMoreCommand(row: MfgReceiptView, cmd: string | number | Record<st
       <el-table-column v-if="isListColVisible('totalScrapQty')" label="不良报废量" width="110" align="right">
         <template #default="{ row }">{{ formatQty(row.totalScrapQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" label="入库成本金额" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" label="入库成本金额(未税)" width="125" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.totalCostAmount) }}</template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
@@ -615,7 +640,6 @@ function handleMoreCommand(row: MfgReceiptView, cmd: string | number | Record<st
         :bill-id="currentDoc?.id || ''"
         :bill-no="currentDoc?.billNo || ''"
         :doc-status="currentDoc?.docStatus || ''"
-        :header-tabs="headerTabs"
         detail-tab-label="入库明细"
         :totals="totalBarItems"
         :audit-doc="currentDoc"
@@ -671,7 +695,7 @@ function handleMoreCommand(row: MfgReceiptView, cmd: string | number | Record<st
         </template>
 
         <template #header>
-          <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
+          <el-form :model="form" label-width="84px" size="small" :disabled="drawerMode === 'view'">
             <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
               <el-form-item label="生产订单" required class="md:col-span-2">
                 <el-select
@@ -700,14 +724,7 @@ function handleMoreCommand(row: MfgReceiptView, cmd: string | number | Record<st
                 </span>
                 <span v-else class="text-xs text-gray-400">选择生产订单后自动带出</span>
               </el-form-item>
-            </div>
-          </el-form>
-        </template>
-
-        <template #header-tab-extra>
-          <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-              <el-form-item label="整单备注" class="md:col-span-3">
+              <el-form-item label="整单备注" class="md:col-span-4">
                 <el-input v-model="form.remark" placeholder="入库说明" />
               </el-form-item>
             </div>
@@ -741,10 +758,33 @@ function handleMoreCommand(row: MfgReceiptView, cmd: string | number | Record<st
           </el-table-column>
           <el-table-column v-if="isColVisible('warehouse')" label="入库仓库" width="150">
             <template #default="{ row }">
-              <el-select v-if="drawerMode !== 'view'" v-model="row.warehouseId" size="small" style="width: 100%">
+              <el-select v-if="drawerMode !== 'view'" v-model="row.warehouseId" size="small" style="width: 100%" @change="handleRowWhChange(row)">
                 <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
               </el-select>
               <span v-else>{{ warehouseNameOf(row.warehouseId) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="isColVisible('warehouse') && anyLineLocEnabled" label="库位" width="165">
+            <template #default="{ row }">
+              <span v-if="drawerMode === 'view' || !isLocationEnabled(row.warehouseId)" class="text-gray-500">
+                {{ formatLocation(row.locationId) }}
+              </span>
+              <el-select
+                v-else
+                v-model="row.locationId"
+                filterable
+                clearable
+                placeholder="选择库位"
+                size="small"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="loc in getWarehouseLocations(row.warehouseId)"
+                  :key="loc.id"
+                  :label="formatLocationLabel(loc)"
+                  :value="loc.id"
+                />
+              </el-select>
             </template>
           </el-table-column>
           <el-table-column label="合格量" width="105" align="right">
@@ -789,7 +829,7 @@ function handleMoreCommand(row: MfgReceiptView, cmd: string | number | Record<st
           </el-table-column>
           <el-table-column
             v-if="drawerMode === 'view' && canViewInvCost && isColVisible('costUnitPrice')"
-            label="成本单价"
+            label="成本单价(未税)"
             width="110"
             align="right"
           >
@@ -797,7 +837,7 @@ function handleMoreCommand(row: MfgReceiptView, cmd: string | number | Record<st
           </el-table-column>
           <el-table-column
             v-if="drawerMode === 'view' && canViewInvCost && isColVisible('costAmount')"
-            label="成本金额"
+            label="成本金额(未税)"
             width="110"
             align="right"
           >

@@ -4,4 +4,7 @@ cannot_delete_self: Cannot delete the currently signed-in account
 cannot_delete_admin: Cannot delete built-in super admin account
 cannot_modify_admin: Not allowed to modify built-in super admin account
 cannot_assign_admin: Only super admin can assign built-in admin role
+cannot_assign_role: Cannot assign roles that exceed your own permissions
+cannot_remove_last_admin: Cannot remove the last active super admin
+role_not_found: Role does not exist
 forbidden_scope: Access denied to target user

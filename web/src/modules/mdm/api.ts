@@ -77,6 +77,22 @@ export const BOM_DOC_STATUS_OPTIONS = [
   { value: 'voided', label: '已作废', tagType: 'info' },
 ] as const
 
+export const BOM_ITEM_ROLE_OPTIONS = [
+  { value: 'required', label: '必选件', tagType: 'primary' },
+  { value: 'optional', label: '可选件', tagType: 'warning' },
+  { value: 'phantom', label: '虚拟件', tagType: 'info' },
+] as const
+
+export const BOM_SUB_TYPE_OPTIONS = [
+  { value: 'replace', label: '完全替代' },
+  { value: 'partial', label: '部分替代' },
+] as const
+
+export const BOM_SUB_STATUS_OPTIONS = [
+  { value: 'active', label: '启用' },
+  { value: 'disabled', label: '停用' },
+] as const
+
 export function labelOf(
   options: readonly { value: string; label: string }[],
   val?: string,
@@ -222,6 +238,10 @@ export interface MdmItem {
   extAttrs?: Record<string, any>
   status: string
   remark?: string
+  bomCount?: number
+  defaultBomId?: string | null
+  defaultBomCode?: string
+  defaultBomVersion?: string
   uoms?: MdmItemUom[]
   images?: MdmItemImage[]
   createdAt?: string
@@ -538,6 +558,10 @@ export interface MdmBomSubstitute {
   subUnitName?: string
   conversionRate: string | number
   priority: number
+  subType?: string
+  groupNo?: string
+  status?: string
+  refCost?: string | number | null
   remark?: string
 }
 
@@ -559,6 +583,9 @@ export interface MdmBomItem {
   scrapRate: string | number
   positionNo?: string
   isKey: boolean
+  itemRole?: string
+  optionGroup?: string
+  sort?: number
   issueWhId?: string | null
   issueWhName?: string
   childBomId?: string | null
@@ -597,8 +624,12 @@ export interface MdmBom {
   effectiveTo?: string | null
   docStatus: string
   coverFileId?: string | null
+  sourceBomId?: string | null
+  sourceBomCode?: string
+  customAttrs?: Record<string, any>
   remark?: string
   itemCount: number
+  substituteCount?: number
   imageCount: number
   estCostExclTax?: string | number | null
   estCostInclTax?: string | number | null
@@ -606,6 +637,120 @@ export interface MdmBom {
   updatedAt?: string
   items?: MdmBomItem[]
   images?: MdmBomImage[]
+}
+
+export interface BomMindMapSubRef {
+  id: string
+  bomCode: string
+  bomName: string
+  bomType: string
+  version: string
+  isDefault: boolean
+  docStatus: string
+  usedByCount?: number
+}
+
+export interface BomMindMapSubstituteNode {
+  id: string
+  subItemId: string
+  subItemCode: string
+  subItemName: string
+  subSpec: string
+  subUnitName: string
+  conversionRate: string | number
+  priority: number
+  subType: string
+  groupNo: string
+  status: string
+  refCost?: string | number | null
+  remark: string
+}
+
+export interface BomMindMapItemNode {
+  id: string
+  bomId: string
+  ownerBomCode?: string
+  ownerBomName?: string
+  ownerBomVersion?: string
+  ownerParentItemId?: string | null
+  lineNo: number
+  level: number
+  childItemId: string
+  itemCode: string
+  itemName: string
+  spec: string
+  itemType: string
+  supplyType: string
+  coverFileId?: string | null
+  unitId: string
+  unitName: string
+  qty: string | number
+  scrapRate: string | number
+  positionNo: string
+  isKey: boolean
+  itemRole: string
+  optionGroup: string
+  issueWhId?: string | null
+  issueWhName?: string
+  childBomId?: string | null
+  activeChildBomId?: string | null
+  activeChildBomCode?: string
+  activeChildBomName?: string
+  activeChildBomVersion?: string
+  activeChildBomDocStatus?: string
+  activeChildBomUsedByCount?: number
+  availableChildBoms?: BomMindMapSubRef[]
+  refCost?: string | number | null
+  remark: string
+  cycleDetected?: boolean
+  substitutes?: BomMindMapSubstituteNode[]
+  children?: BomMindMapItemNode[]
+}
+
+export interface BomMindMapBomBranch {
+  id: string
+  bomCode: string
+  bomName: string
+  bomType: string
+  version: string
+  isDefault: boolean
+  docStatus: string
+  baseQty: string | number
+  coverFileId?: string | null
+  sourceBomId?: string | null
+  sourceBomCode?: string
+  customAttrs?: Record<string, any>
+  itemCount: number
+  substituteCount: number
+  estCostExclTax?: string | number | null
+  estCostInclTax?: string | number | null
+  remark: string
+  children: BomMindMapItemNode[]
+}
+
+export interface BomMindMapResp {
+  itemId: string
+  itemCode: string
+  itemName: string
+  spec: string
+  model: string
+  itemType: string
+  supplyType: string
+  baseUnitName: string
+  coverFileId?: string | null
+  bomCount: number
+  defaultBomId?: string | null
+  boms: BomMindMapBomBranch[]
+}
+
+export interface CloneBomPayload {
+  bomCode?: string
+  bomName?: string
+  bomType?: string
+  version?: string
+  isDefault?: boolean
+  customAttrs?: Record<string, any>
+  remark?: string
 }
 
 export interface BomExplodeLine {
@@ -752,3 +897,27 @@ export const explodeBom = (
 
 export const whereUsedBom = (itemId: string) =>
   request<BomWhereUsedItem[]>({ url: `/mdm/boms/where-used/${itemId}`, method: 'GET' })
+
+export const getItemBomMindMap = (
+  itemId: string,
+  params?: {
+    bomId?: string
+    maxDepth?: number
+    includeVoided?: boolean
+    includeSubstitutes?: boolean
+    childBomOverrides?: string
+  },
+) => request<BomMindMapResp>({ url: `/mdm/boms/mindmap/by-item/${itemId}`, method: 'GET', params })
+
+export const getBomMindMap = (
+  id: string,
+  params?: {
+    maxDepth?: number
+    includeVoided?: boolean
+    includeSubstitutes?: boolean
+    childBomOverrides?: string
+  },
+) => request<BomMindMapResp>({ url: `/mdm/boms/${id}/mindmap`, method: 'GET', params })
+
+export const cloneBom = (id: string, data?: CloneBomPayload) =>
+  request<MdmBom>({ url: `/mdm/boms/${id}/clone`, method: 'POST', data: data || {} })

@@ -44,6 +44,7 @@ func (h *Handler) ListOrders(c *gin.Context) {
 		MfgStatus:   c.Query("mfgStatus"),
 		PlanTrackNo: c.Query("planTrackNo"),
 		ItemID:      c.Query("itemId"),
+		Status:      c.Query("status"),
 		Page:        page,
 		PageSize:    pageSize,
 	})

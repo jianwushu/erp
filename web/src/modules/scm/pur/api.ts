@@ -17,9 +17,37 @@ export interface PurOrgDept {
   name: string
 }
 
+export interface PurSupplierOption {
+  id: string
+  supplierCode: string
+  supplierName: string
+  shortName?: string
+  currencyCode?: string
+}
+
+export interface PurTaxRateOption {
+  id: string
+  taxCode: string
+  taxName: string
+  rate: string | number
+  isDefault: boolean
+}
+
+export interface PurCurrencyOption {
+  id: string
+  currencyCode: string
+  currencyName: string
+  symbol: string
+  exchangeRate: string | number
+  isBase: boolean
+}
+
 export interface PurOrgOptions {
   users: PurOrgUser[]
   depts: PurOrgDept[]
+  suppliers: PurSupplierOption[]
+  taxRates: PurTaxRateOption[]
+  currencies: PurCurrencyOption[]
 }
 
 export const listPurOrgOptions = () =>
@@ -333,6 +361,10 @@ export interface PurRequisition {
   execStatus: string
   /** 采购进度：pending_order 待下单 / ordered 已转订单 / received 已到货 */
   execStage?: string
+  /** 统一状态（只读投影） */
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   /** 剩余可下推量 */
   remainQty?: string | number
   /** 已入库量 */
@@ -385,9 +417,6 @@ export const deletePriceList = (id: string) =>
 export const submitPriceList = (id: string, comment?: string) =>
   request<PurPriceList>({ url: `/pur/price-lists/${id}/submit`, method: 'POST', data: { comment } })
 
-export const auditPriceList = (id: string) =>
-  request<PurPriceList>({ url: `/pur/price-lists/${id}/audit`, method: 'POST' })
-
 export const closePriceList = (
   id: string,
   data?: { effectiveTo?: string | null; immediate?: boolean; reason?: string },
@@ -426,9 +455,6 @@ export const deletePriceChange = (id: string) =>
 export const submitPriceChange = (id: string, comment?: string) =>
   request<PurPriceChange>({ url: `/pur/price-changes/${id}/submit`, method: 'POST', data: { comment } })
 
-export const auditPriceChange = (id: string) =>
-  request<PurPriceChange>({ url: `/pur/price-changes/${id}/audit`, method: 'POST' })
-
 // 2. 采购申请单
 export const listRequisitions = (params?: {
   billNo?: string
@@ -438,6 +464,7 @@ export const listRequisitions = (params?: {
   docStatus?: string
   execStatus?: string
   execStage?: string
+  status?: string
   closed?: boolean | ''
   page?: number
   pageSize?: number
@@ -458,14 +485,14 @@ export const deleteRequisition = (id: string) =>
 export const submitRequisition = (id: string, comment?: string) =>
   request<PurRequisition>({ url: `/pur/requisitions/${id}/submit`, method: 'POST', data: { comment } })
 
-export const auditRequisition = (id: string) =>
-  request<void>({ url: `/pur/requisitions/${id}/audit`, method: 'POST' })
-
 export const unauditRequisition = (id: string) =>
   request<void>({ url: `/pur/requisitions/${id}/unaudit`, method: 'POST' })
 
 export const closeRequisition = (id: string, data?: { reason?: string }) =>
   request<void>({ url: `/pur/requisitions/${id}/close`, method: 'POST', data })
+
+export const reopenRequisition = (id: string) =>
+  request<PurRequisition>({ url: `/pur/requisitions/${id}/reopen`, method: 'POST' })
 
 export const pushRequisitionToOrder = (id: string, data: Record<string, any>) =>
   request<PurOrder>({ url: `/pur/requisitions/${id}/push-po`, method: 'POST', data })
@@ -539,6 +566,10 @@ export interface PurOrder {
   docStatus: string
   execStatus: string
   closed: boolean
+  /** 统一状态（只读投影） */
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   closeReason?: string
   totalQty: string | number
   totalAmount?: string | number | null
@@ -573,6 +604,7 @@ export const listOrders = (params?: {
   buyerId?: string
   docStatus?: string
   execStatus?: string
+  status?: string
   closed?: boolean | ''
   page?: number
   pageSize?: number
@@ -592,9 +624,6 @@ export const deleteOrder = (id: string) =>
 
 export const submitOrder = (id: string, comment?: string) =>
   request<PurOrder>({ url: `/pur/orders/${id}/submit`, method: 'POST', data: { comment } })
-
-export const auditOrder = (id: string) =>
-  request<PurOrder>({ url: `/pur/orders/${id}/audit`, method: 'POST' })
 
 export const unauditOrder = (id: string) =>
   request<PurOrder>({ url: `/pur/orders/${id}/unaudit`, method: 'POST' })
@@ -656,6 +685,7 @@ export interface PurReceipt {
   warehouseId: string
   warehouseName?: string
   orderId?: string | null
+  orderBillNo?: string
   currencyCode: string
   exchangeRate: string | number
   taxIncluded: boolean
@@ -753,7 +783,9 @@ export interface PurReturn {
   warehouseId: string
   warehouseName?: string
   receiptId?: string | null
+  receiptBillNo?: string
   orderId?: string | null
+  orderBillNo?: string
   currencyCode: string
   exchangeRate: string | number
   taxIncluded: boolean
@@ -872,9 +904,6 @@ export const deleteOrderChange = (id: string) =>
 export const submitOrderChange = (id: string, comment?: string) =>
   request<PurOrderChange>({ url: `/pur/order-changes/${id}/submit`, method: 'POST', data: { comment } })
 
-export const auditOrderChange = (id: string) =>
-  request<PurOrderChange>({ url: `/pur/order-changes/${id}/audit`, method: 'POST' })
-
 // ==================== 上游单据行变更明细（下钻） ====================
 
 export interface PurLineChange {
@@ -919,3 +948,403 @@ export const listLineChanges = (
         method: 'GET',
         params: { srcType, srcLineId },
       })
+
+// ==================== 11. 采购询价单 & 比价定标 ====================
+
+export const RFQ_STATUS_OPTIONS: readonly OptionMeta[] = [
+  { value: 'draft', label: '草稿', tagType: 'info' },
+  { value: 'inquiring', label: '询价中', tagType: 'primary' },
+  { value: 'evaluating', label: '评标中', tagType: 'warning' },
+  { value: 'awarded', label: '已定标', tagType: 'success' },
+  { value: 'closed', label: '已关闭', tagType: 'danger' },
+]
+
+export const QUOTE_STATUS_OPTIONS: readonly OptionMeta[] = [
+  { value: 'draft', label: '草稿', tagType: 'info' },
+  { value: 'confirmed', label: '已确认', tagType: 'primary' },
+  { value: 'awarded', label: '已中标', tagType: 'success' },
+  { value: 'rejected', label: '已退回', tagType: 'danger' },
+  { value: 'expired', label: '已过期', tagType: 'warning' },
+]
+
+export interface PurRFQItem {
+  id?: string
+  rfqId?: string
+  lineNo?: number
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitId?: string
+  unitName?: string
+  qty: string | number
+  requiredDate?: string | null
+  targetPrice?: string | number | null
+  srcType?: string
+  srcId?: string | null
+  srcLineId?: string | null
+  awardedQuoteItemId?: string | null
+  awardedSupplierId?: string | null
+  awardedSupplierName?: string
+  awardedPrice?: string | number | null
+  remark?: string
+}
+
+export interface PurRFQSupplier {
+  id?: string
+  rfqId?: string
+  supplierId: string
+  supplierCode?: string
+  supplierName?: string
+  inviteStatus?: string
+  quoteId?: string | null
+  quoteBillNo?: string
+  quoteStatus?: string
+  quoteAmountWithTax?: string | number | null
+  quotedAt?: string | null
+  contactName?: string
+  contactPhone?: string
+  remark?: string
+}
+
+export interface PurRFQ {
+  id: string
+  billNo: string
+  title: string
+  billDate: string
+  deadlineAt?: string | null
+  buyerId?: string | null
+  deptId?: string | null
+  currencyCode: string
+  taxIncluded: boolean
+  sourcePrId?: string | null
+  sourcePrNo?: string
+  docStatus: string
+  rfqStatus: string
+  awardedAt?: string | null
+  awardReason?: string
+  closed: boolean
+  closedAt?: string | null
+  closeReason?: string
+  itemCount?: number
+  supplierCount?: number
+  quotedCount?: number
+  pushedOrderNos?: string[]
+  remark?: string
+  approvedAt?: string | null
+  createdAt?: string
+  updatedAt?: string
+  items?: PurRFQItem[]
+  suppliers?: PurRFQSupplier[]
+}
+
+export interface CompareMatrixQuoteCell {
+  quoteId: string
+  quoteBillNo: string
+  quoteItemId: string
+  supplierId: string
+  supplierCode: string
+  supplierName: string
+  currencyCode: string
+  minQty: string | number
+  price?: string | number | null
+  taxRate: string | number
+  priceWithTax?: string | number | null
+  amountWithTax?: string | number | null
+  leadTimeDays: number
+  meetsMoq?: boolean
+  isMatchedTier?: boolean
+  isLowest: boolean
+  isWinner: boolean
+  winQty: string | number
+  diffFromLowest?: string | number | null
+  diffFromLowestPct?: string
+  diffFromRefPct?: string
+  remark?: string
+}
+
+export interface CompareMatrixRow {
+  rfqItemId: string
+  lineNo: number
+  itemId: string
+  itemCode: string
+  itemName: string
+  spec: string
+  unitName: string
+  qty: string | number
+  targetPrice?: string | number | null
+  currentListPrice?: string | number | null
+  lowestPriceWithTax?: string | number | null
+  awardedQuoteItemId?: string | null
+  awardedSupplierId?: string | null
+  quotes: CompareMatrixQuoteCell[]
+}
+
+export interface RFQCompareMatrix {
+  rfqId: string
+  billNo: string
+  title: string
+  rfqStatus: string
+  taxIncluded: boolean
+  closed?: boolean
+  awardedAt?: string | null
+  awardReason: string
+  supplierCount?: number
+  quotedCount?: number
+  pushedOrderNos?: string[]
+  rows: CompareMatrixRow[]
+}
+
+export interface PushRFQResult {
+  createdIds: string[]
+  createdBillNos: string[]
+  targetType: string
+}
+
+export const listRFQs = (params?: {
+  billNo?: string
+  title?: string
+  docStatus?: string
+  rfqStatus?: string
+  buyerId?: string
+  page?: number
+  pageSize?: number
+}) => request<PageResult<PurRFQ>>({ url: '/pur/rfqs', method: 'GET', params })
+
+export const getRFQ = (id: string) => request<PurRFQ>({ url: `/pur/rfqs/${id}`, method: 'GET' })
+export const createRFQ = (data: Record<string, any>) => request<PurRFQ>({ url: '/pur/rfqs', method: 'POST', data })
+export const updateRFQ = (id: string, data: Record<string, any>) => request<PurRFQ>({ url: `/pur/rfqs/${id}`, method: 'PUT', data })
+export const deleteRFQ = (id: string) => request<void>({ url: `/pur/rfqs/${id}`, method: 'DELETE' })
+export const submitRFQ = (id: string, comment?: string) => request<PurRFQ>({ url: `/pur/rfqs/${id}/submit`, method: 'POST', data: { comment } })
+export const closeRFQ = (id: string, reason?: string) => request<PurRFQ>({ url: `/pur/rfqs/${id}/close`, method: 'POST', data: { reason } })
+export const reopenRFQ = (id: string) => request<PurRFQ>({ url: `/pur/rfqs/${id}/reopen`, method: 'POST' })
+export const getRFQCompareMatrix = (id: string) => request<RFQCompareMatrix>({ url: `/pur/rfqs/${id}/compare`, method: 'GET' })
+export const awardRFQ = (id: string, data: { awardReason?: string; lines: { rfqItemId: string; quoteItemId: string; winQty?: string | number }[] }) =>
+  request<PurRFQ>({ url: `/pur/rfqs/${id}/award`, method: 'POST', data })
+export const pushRFQToPriceList = (id: string, data?: { mode?: 'new' | 'change'; effectiveFrom?: string; effectiveTo?: string | null; remark?: string }) =>
+  request<PushRFQResult>({ url: `/pur/rfqs/${id}/push-price-list`, method: 'POST', data })
+export const pushRFQToOrder = (id: string, data?: { remark?: string }) =>
+  request<PushRFQResult>({ url: `/pur/rfqs/${id}/push-po`, method: 'POST', data })
+export const pushRequisitionToRFQ = (id: string, data?: { title?: string; supplierIds?: string[] }) =>
+  request<PurRFQ>({ url: `/pur/requisitions/${id}/push-rfq`, method: 'POST', data })
+
+// ==================== 12. 供应商报价单 ====================
+
+export interface PurQuoteItem {
+  id?: string
+  quoteId?: string
+  rfqItemId?: string | null
+  lineNo?: number
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitId?: string
+  unitName?: string
+  qty: string | number
+  minQty: string | number
+  price?: string | number | null
+  taxRate: string | number
+  priceWithTax?: string | number | null
+  amount?: string | number | null
+  taxAmount?: string | number | null
+  amountWithTax?: string | number | null
+  leadTimeDays: number
+  isWinner?: boolean
+  winQty?: string | number
+  remark?: string
+}
+
+export interface PurQuote {
+  id: string
+  billNo: string
+  rfqId?: string | null
+  rfqBillNo?: string
+  supplierId: string
+  supplierCode?: string
+  supplierName?: string
+  quoteDate: string
+  validFrom: string
+  validTo?: string | null
+  currencyCode: string
+  exchangeRate: string | number
+  taxIncluded: boolean
+  docStatus: string
+  quoteStatus: string
+  itemCount?: number
+  totalAmount?: string | number | null
+  totalTaxAmount?: string | number | null
+  totalAmountWithTax?: string | number | null
+  remark?: string
+  approvedAt?: string | null
+  createdAt?: string
+  updatedAt?: string
+  items?: PurQuoteItem[]
+}
+
+export const listQuotes = (params?: {
+  billNo?: string
+  rfqId?: string
+  supplierId?: string
+  quoteStatus?: string
+  docStatus?: string
+  page?: number
+  pageSize?: number
+}) => request<PageResult<PurQuote>>({ url: '/pur/quotes', method: 'GET', params })
+
+export const getQuote = (id: string) => request<PurQuote>({ url: `/pur/quotes/${id}`, method: 'GET' })
+export const createQuote = (data: Record<string, any>) => request<PurQuote>({ url: '/pur/quotes', method: 'POST', data })
+export const updateQuote = (id: string, data: Record<string, any>) => request<PurQuote>({ url: `/pur/quotes/${id}`, method: 'PUT', data })
+export const deleteQuote = (id: string) => request<void>({ url: `/pur/quotes/${id}`, method: 'DELETE' })
+export const confirmQuote = (id: string) => request<PurQuote>({ url: `/pur/quotes/${id}/confirm`, method: 'POST' })
+export const rejectQuote = (id: string, reason?: string) => request<PurQuote>({ url: `/pur/quotes/${id}/reject`, method: 'POST', data: { reason } })
+
+// ==================== 13. 价格趋势、历史采购价格对比与采购成本分析 ====================
+
+export interface PriceTrendPoint {
+  date: string
+  price?: string | number | null
+  billNo?: string
+  billType?: string
+  billId?: string
+}
+
+export interface PriceTrendSeries {
+  key: string
+  supplierId: string
+  supplierName: string
+  source: string
+  sourceLabel: string
+  points: PriceTrendPoint[]
+}
+
+export interface PriceTrendRecord {
+  date: string
+  supplierId: string
+  supplierName: string
+  source: string
+  sourceLabel: string
+  billNo: string
+  billType: string
+  billId: string
+  price?: string | number | null
+  momPct?: string
+}
+
+export interface PriceTrendResp {
+  itemId: string
+  itemCode: string
+  itemName: string
+  spec: string
+  unitName: string
+  dates: string[]
+  summary: {
+    latestPrice?: string | number | null
+    avgPrice?: string | number | null
+    minPrice?: string | number | null
+    maxPrice?: string | number | null
+    changePct: string
+    sampleCount: number
+  }
+  series: PriceTrendSeries[]
+  records: PriceTrendRecord[]
+}
+
+export interface PriceCompareRow {
+  itemId: string
+  itemCode: string
+  itemName: string
+  spec: string
+  unitName: string
+  supplierId: string
+  supplierCode: string
+  supplierName: string
+  currentListPrice?: string | number | null
+  lastPoPrice?: string | number | null
+  lastPoDate?: string
+  lastPoBillNo?: string
+  weightedAvgPrice?: string | number | null
+  minPoPrice?: string | number | null
+  maxPoPrice?: string | number | null
+  latestQuotePrice?: string | number | null
+  poCount: number
+  totalQty: string | number
+  benchmarkLowestPrice?: string | number | null
+  diffAmount?: string | number | null
+  diffPct?: string
+  isHighWarning: boolean
+}
+
+export interface CostAnalysisResp {
+  basis: string
+  groupBy: string
+  taxIncluded: boolean
+  dateFrom: string
+  dateTo: string
+  kpi: {
+    totalCost?: string | number | null
+    grossAmount?: string | number | null
+    returnAmount?: string | number | null
+    prevTotalCost?: string | number | null
+    momPct: string
+    yoyTotalCost?: string | number | null
+    yoyPct: string
+    totalPpv?: string | number | null
+    docCount: number
+  }
+  monthlyTrend: {
+    month: string
+    grossAmount?: string | number | null
+    returnAmount?: string | number | null
+    netAmount?: string | number | null
+    momPct?: string
+  }[]
+  breakdown: {
+    id: string
+    code: string
+    name: string
+    amount?: string | number | null
+    sharePct: string
+    cumSharePct: string
+    abcClass: string
+  }[]
+  ppvItems: {
+    itemId: string
+    itemCode: string
+    itemName: string
+    spec: string
+    unitName: string
+    qty: string | number
+    currentAvgPrice?: string | number | null
+    baselinePrice?: string | number | null
+    baselineSource: string
+    priceDiff?: string | number | null
+    costImpact?: string | number | null
+  }[]
+}
+
+export const getPriceTrend = (params: {
+  itemId: string
+  supplierIds?: string
+  dateFrom?: string
+  dateTo?: string
+  granularity?: 'day' | 'week' | 'month'
+  taxIncluded?: boolean
+  sources?: string
+}) => request<PriceTrendResp>({ url: '/pur/analytics/price-trend', method: 'GET', params })
+
+export const getPriceCompare = (params?: {
+  itemId?: string
+  supplierId?: string
+  dateFrom?: string
+  dateTo?: string
+  taxIncluded?: boolean
+}) => request<{ list: PriceCompareRow[]; total: number }>({ url: '/pur/analytics/price-compare', method: 'GET', params })
+
+export const getCostAnalysis = (params?: {
+  dateFrom?: string
+  dateTo?: string
+  basis?: 'receipt_net' | 'order'
+  groupBy?: 'supplier' | 'item'
+  taxIncluded?: boolean
+}) => request<CostAnalysisResp>({ url: '/pur/analytics/cost-analysis', method: 'GET', params })

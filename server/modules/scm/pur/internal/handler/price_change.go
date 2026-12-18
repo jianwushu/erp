@@ -105,17 +105,3 @@ func (h *Handler) SubmitPriceChange(c *gin.Context) {
 	}
 	httpx.OK(c, resp)
 }
-
-func (h *Handler) AuditPriceChange(c *gin.Context) {
-	id, err := parsePathUUID(c, "id")
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	resp, err := h.svc.AuditPriceChange(c.Request.Context(), id)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, resp)
-}

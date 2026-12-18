@@ -8,6 +8,8 @@ import { useAuthStore } from '@/kernel/stores/auth'
 import { useTable } from '@/kernel/composables/useTable'
 import {
   calcDocPricing,
+  syncPricesOnTaxModeChange,
+  TaxModeSwitch,
   DocColumnSelector,
   DocFormDrawer,
   DocTraceDrawer,
@@ -16,7 +18,7 @@ import {
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
-  type DocTabItem,
+  type DocBadgeItem,
   type DocTotalItem,
 } from '@/erp-kit'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
@@ -162,10 +164,14 @@ const form = reactive({
   items: [] as FormLine[],
 })
 
-const headerTabs: DocTabItem[] = [
-  { name: 'finance', label: '财务与币种' },
-  { name: 'extra', label: '备注与状态信息' },
-]
+const quotationBadges = computed<DocBadgeItem[]>(() => {
+  const d = currentDetail.value
+  if (!d) return []
+  const list: DocBadgeItem[] = []
+  if (d.belowFloorPrice) list.push({ label: '破底价', type: 'danger' })
+  if (d.lowMargin) list.push({ label: '低毛利', type: 'warning' })
+  return list
+})
 
 function emptyLine(): FormLine {
   return {
@@ -425,7 +431,7 @@ const allListColumns: ColumnDef[] = [
   { key: 'validRange', label: '有效期' },
   { key: 'totalQty', label: '数量' },
   { key: 'totalAmountWithTax', label: '含税总额' },
-  { key: 'estProfit', label: '预估毛利(率)' },
+  { key: 'estProfit', label: '预估毛利(未税)' },
   { key: 'risk', label: '风控' },
   { key: 'docStatus', label: '审批状态' },
   { key: 'execStatus', label: '执行状态' },
@@ -604,7 +610,7 @@ onMounted(() => {
       <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" label="含税总额" width="135" align="right">
         <template #default="{ row }"><span class="font-medium tabular-nums">¥{{ formatMoney(row.totalAmountWithTax) }}</span></template>
       </el-table-column>
-      <el-table-column v-if="canViewMargin && isListColVisible('estProfit')" label="预估毛利(率)" min-width="150" align="right">
+      <el-table-column v-if="canViewMargin && isListColVisible('estProfit')" label="预估毛利(未税)" min-width="150" align="right">
         <template #default="{ row }">
           ¥{{ formatMoney(row.estProfit) }} ({{ Number(row.estMarginRate || 0).toFixed(1) }}%)
         </template>
@@ -688,7 +694,8 @@ onMounted(() => {
       :bill-no="currentDetail?.billNo || ''"
       :doc-status="currentDetail?.docStatus || ''"
       :closed="Boolean(currentDetail?.closed)"
-      :header-tabs="headerTabs"
+      :close-reason="currentDetail?.closeReason || ''"
+      :badges="quotationBadges"
       :totals="totalBarItems"
       :audit-doc="currentDetail"
       size="92%"
@@ -746,7 +753,7 @@ onMounted(() => {
       </template>
 
       <template #header>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
+        <el-form :model="form" label-width="84px" size="small" :disabled="drawerMode === 'view'">
           <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
             <el-form-item label="客户" required>
               <el-select v-model="form.customerId" filterable placeholder="选择客户" style="width: 100%" @change="onCustomerChange">
@@ -762,65 +769,40 @@ onMounted(() => {
             <el-form-item label="有效期至">
               <el-date-picker v-model="form.validTo" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
             </el-form-item>
-          </div>
-          <div class="mt-0.5 border-t border-dashed border-gray-100 pt-3">
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-              <el-form-item label="销售部门">
-                <el-select v-model="form.deptId" filterable clearable placeholder="选择销售部门" style="width: 100%">
-                  <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="销售员">
-                <el-select v-model="form.ownerId" filterable clearable placeholder="默认当前用户" style="width: 100%">
-                  <el-option v-for="u in orgUsers" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="风控标记">
-                <el-tag v-if="currentDetail?.belowFloorPrice" type="danger" size="small" class="mr-1">破底价</el-tag>
-                <el-tag v-if="currentDetail?.lowMargin" type="warning" size="small" class="mr-1">低毛利</el-tag>
-                <span v-if="!currentDetail" class="text-xs text-gray-400">保存后生效</span>
-              </el-form-item>
-              <el-form-item label="来源渠道">
-                <el-tag size="small" :type="metaOf(SOURCE_CHANNEL_OPTIONS, currentDetail?.sourceChannel || 'manual').type">
-                  {{ metaOf(SOURCE_CHANNEL_OPTIONS, currentDetail?.sourceChannel || 'manual').label }}
-                </el-tag>
-              </el-form-item>
-            </div>
-          </div>
-        </el-form>
-      </template>
-
-      <template #header-tab-finance>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
+            <el-form-item label="销售部门">
+              <el-select v-model="form.deptId" filterable clearable placeholder="选择销售部门" style="width: 100%">
+                <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="销售员">
+              <el-select v-model="form.ownerId" filterable clearable placeholder="默认当前用户" style="width: 100%">
+                <el-option v-for="u in orgUsers" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
+              </el-select>
+            </el-form-item>
             <el-form-item label="币种">
               <el-select v-model="form.currencyCode" style="width: 100%">
                 <el-option v-for="c in currencies" :key="c.currencyCode" :label="`${c.currencyCode} ${c.currencyName}`" :value="c.currencyCode" />
                 <el-option v-if="!currencies.length" label="CNY 人民币" value="CNY" />
               </el-select>
             </el-form-item>
-            <el-form-item label="汇率"><el-input v-model="form.exchangeRate" /></el-form-item>
-            <el-form-item label="计价口径"><el-switch v-model="form.taxIncluded" active-text="含税" inactive-text="未税" /></el-form-item>
-            <el-form-item label="预估毛利">
-              <span class="text-xs text-gray-600">
-                成本 ¥{{ formatMoney(currentDetail?.estCost) }} / 毛利 ¥{{ formatMoney(currentDetail?.estProfit) }} ({{ Number(currentDetail?.estMarginRate || 0).toFixed(2) }}%)
-              </span>
+            <el-form-item label="汇率">
+              <el-input v-model="form.exchangeRate" />
+            </el-form-item>
+            <el-form-item label="整单备注" class="md:col-span-4">
+              <el-input v-model="form.remark" placeholder="备注说明" />
             </el-form-item>
           </div>
         </el-form>
       </template>
 
-      <template #header-tab-extra>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-            <el-form-item v-if="currentDetail?.closed" label="关闭原因" class="md:col-span-2">
-              <span class="text-xs text-gray-600">{{ currentDetail.closeReason || '无' }}</span>
-            </el-form-item>
-            <el-form-item label="整单备注" class="md:col-span-3">
-              <el-input v-model="form.remark" placeholder="备注说明" />
-            </el-form-item>
-          </div>
-        </el-form>
+      <template v-if="currentDetail" #status-bar-extra>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span>来源：<b class="font-medium text-gray-700">{{ metaOf(SOURCE_CHANNEL_OPTIONS, currentDetail.sourceChannel || 'manual').label }}</b></span>
+          <span class="tabular-nums">
+            预估毛利(未税)：<b class="font-medium text-gray-700">¥{{ formatMoney(currentDetail.estProfit) }}</b>
+            ({{ Number(currentDetail.estMarginRate || 0).toFixed(2) }}%，成本 ¥{{ formatMoney(currentDetail.estCost) }})
+          </span>
+        </div>
       </template>
 
       <template #detail-toolbar>
@@ -828,7 +810,12 @@ onMounted(() => {
           <el-button v-if="drawerMode !== 'view'" size="small" type="primary" plain @click="form.items.push(emptyLine())">
             + 添加明细行
           </el-button>
-          <span class="text-xs text-gray-500">选料自动按 4 级销售取价带出单价与底价</span>
+          <TaxModeSwitch
+            v-model="form.taxIncluded"
+            :disabled="drawerMode === 'view'"
+            @change="(_, prev) => syncPricesOnTaxModeChange(form.items, prev, undefined, form.exchangeRate)"
+          />
+          <span class="text-xs text-gray-400">· 币种 {{ form.currencyCode }}</span>
         </div>
         <DocColumnSelector
           v-model="lineVisibleKeys"
@@ -861,7 +848,7 @@ onMounted(() => {
             <span v-else class="tabular-nums">{{ row.deliveryDate || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice" label="底价" width="95" align="right">
+        <el-table-column v-if="canViewSalPrice" label="底价(未税)" width="95" align="right">
           <template #default="{ row }">
             <span class="font-mono text-gray-400">{{ row.floorPrice && Number(row.floorPrice) > 0 ? formatPrice(row.floorPrice) : '-' }}</span>
           </template>

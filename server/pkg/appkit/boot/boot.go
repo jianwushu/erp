@@ -39,6 +39,10 @@ type Module interface {
 
 // 可选契约接口。
 type Dependent interface{ DependsOn() []string }
+
+// SubModules 由聚合模块（如 platform、scm）实现，暴露其内部子域模块。
+// 启动装配会校验聚合模块的 DependsOn 与子域外部依赖声明一致，避免两处声明漂移。
+type SubModules interface{ SubModules() []Module }
 type SchemaDeclarer interface{ Schema() schema.Requirement }
 type PermDeclarer interface{ Perms() []authz.Perm }
 type Lifecycle interface {
@@ -211,6 +215,15 @@ func resolveModules(mods []Module) ([]Module, map[string]bool, []string, error) 
 		return nil, nil, nil, errors.New("必须注册 core 模块")
 	}
 
+	// 聚合模块与子域的依赖声明一致性校验（DependsOn 与 SubModules 两处不得漂移）
+	for _, m := range mods {
+		if sm, ok := m.(SubModules); ok {
+			if err := checkSubModuleDeps(m.Name(), sm.SubModules(), byName); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+	}
+
 	// Kahn / DFS 拓扑排序（保持注册顺序作为稳定次序，core 始终最前）
 	visited := make(map[string]int) // 0未访问 1访问中 2已完成
 	var sorted []Module
@@ -256,6 +269,79 @@ func resolveModules(mods []Module) ([]Module, map[string]bool, []string, error) 
 		names = append(names, m.Name())
 	}
 	return sorted, regMap, names, nil
+}
+
+// ValidateModules 执行模块装配校验（core 必选、名称唯一、依赖存在无环、聚合模块与子域依赖声明一致），不连接数据库。
+func ValidateModules(mods []Module) error {
+	_, _, _, err := resolveModules(mods)
+	return err
+}
+
+// checkSubModuleDeps 校验聚合模块的 DependsOn 等于其子域声明的外部依赖并集。
+// 子域之间的内部依赖（如 pur -> inv）不要求出现在聚合模块的 DependsOn 中，但必须指向已声明的子域。
+func checkSubModuleDeps(parent string, subs []Module, byName map[string]Module) error {
+	if len(subs) == 0 {
+		return fmt.Errorf("聚合模块 %q 的 SubModules() 不能为空", parent)
+	}
+	subNames := make(map[string]bool, len(subs))
+	for _, s := range subs {
+		n := strings.TrimSpace(s.Name())
+		if n == "" {
+			return fmt.Errorf("聚合模块 %q 存在名称为空的子域模块", parent)
+		}
+		if n == parent {
+			return fmt.Errorf("聚合模块 %q 的子域不能与自身同名", parent)
+		}
+		if subNames[n] {
+			return fmt.Errorf("聚合模块 %q 子域模块名称重复: %q", parent, n)
+		}
+		subNames[n] = true
+	}
+
+	want := make(map[string]bool) // 子域声明的外部依赖并集
+	for _, s := range subs {
+		dep, ok := s.(Dependent)
+		if !ok {
+			continue
+		}
+		for _, raw := range dep.DependsOn() {
+			d := strings.TrimSpace(raw)
+			if d == "" || d == parent || subNames[d] {
+				continue
+			}
+			if _, exists := byName[d]; !exists {
+				return fmt.Errorf("聚合模块 %q 的子域 %q 依赖未知模块 %q", parent, s.Name(), d)
+			}
+			want[d] = true
+		}
+	}
+
+	declared := make(map[string]bool)
+	if dep, ok := byName[parent].(Dependent); ok {
+		for _, raw := range dep.DependsOn() {
+			if d := strings.TrimSpace(raw); d != "" {
+				declared[d] = true
+			}
+		}
+	}
+
+	var missing, extra []string
+	for d := range want {
+		if !declared[d] {
+			missing = append(missing, d)
+		}
+	}
+	for d := range declared {
+		if !want[d] {
+			extra = append(extra, d)
+		}
+	}
+	if len(missing) > 0 || len(extra) > 0 {
+		sort.Strings(missing)
+		sort.Strings(extra)
+		return fmt.Errorf("聚合模块 %q 的 DependsOn 与子域声明不一致：缺少 %v，多余 %v（应以子域 DependsOn 的外部依赖并集为准）", parent, missing, extra)
+	}
+	return nil
 }
 
 // setupAll 执行第 3 阶段：依次调用模块 Setup。
@@ -394,10 +480,26 @@ func (a *App) Close() {
 }
 
 func (a *App) mountRoutes(declaredPerms map[string]bool) {
+	maxBodyBytes := int64(a.Kernel.Config.Server.MaxBodyMB) * 1024 * 1024
+	if maxBodyBytes <= 0 {
+		maxBodyBytes = 32 * 1024 * 1024
+	}
 	a.Engine.Use(
-		gin.Recovery(),
-		httpx.CORS(),
 		httpx.TraceAndLog(a.Kernel.Logger, a.Kernel.DB, a.Kernel.I18n, a.Kernel.Metrics),
+		httpx.BodyLimit(maxBodyBytes),
+		httpx.CORS(),
+		gin.CustomRecovery(func(c *gin.Context, rec any) {
+			a.Kernel.Logger.Error("panic recovered",
+				zap.Any("panic", rec),
+				zap.Stack("stack"),
+				zap.String("method", c.Request.Method),
+				zap.String("path", c.Request.URL.Path),
+			)
+			if !c.Writer.Written() {
+				httpx.Fail(c, httpx.InternalKey("appkit.internal_error", nil))
+			}
+			c.Abort()
+		}),
 		func(c *gin.Context) {
 			c.Request = c.Request.WithContext(tenant.WithRunner(c.Request.Context(), a.Kernel.Ext.TenantRunner.Get()))
 			c.Next()

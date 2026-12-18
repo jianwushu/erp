@@ -20,6 +20,7 @@ import (
 	"base-admin/pkg/appkit/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -80,7 +81,7 @@ func (s *Service) Login(ctx context.Context, req LoginReq, ip, ua string) (*auth
 	if lockMins <= 0 {
 		lockMins = 15
 	}
-	failKey := loginFailPrefix + req.Username
+	failKey := loginFailPrefix + req.Username + "|" + ip
 	if maxRetry > 0 {
 		if cntStr, err := s.k.Cache.Get(ctx, failKey); err == nil {
 			if cnt, _ := strconv.Atoi(cntStr); cnt >= maxRetry {
@@ -539,14 +540,20 @@ func (s *Service) ChangePassword(ctx context.Context, oldPwd, newPwd string) err
 
 func (s *Service) bumpTokenVersion(ctx context.Context, userID uuid.UUID) error {
 	var user model.SysUser
-	if err := pgdb.DB(ctx).Select("id", "token_version").Where("id = ?", userID).First(&user).Error; err != nil {
+	// 行锁保证并发更新下 token_version 自增不丢失。
+	if err := pgdb.DB(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id", "token_version").Where("id = ?", userID).First(&user).Error; err != nil {
 		return err
 	}
 	nextVer := user.TokenVersion + 1
 	if err := pgdb.DB(ctx).Model(&model.SysUser{}).Where("id = ?", userID).Update("token_version", nextVer).Error; err != nil {
 		return err
 	}
-	_ = s.k.Cache.Set(ctx, tokenVerPrefix+userID.String(), strconv.Itoa(nextVer), s.k.JWT.RefreshTTL())
+	key := tokenVerPrefix + userID.String()
+	if err := s.k.Cache.Set(ctx, key, strconv.Itoa(nextVer), s.k.JWT.RefreshTTL()); err != nil {
+		// 缓存写入失败时删除旧版本缓存，让后续会话校验回源数据库（Fail-Closed）。
+		_ = s.k.Cache.Del(ctx, key)
+	}
 	return nil
 }
 

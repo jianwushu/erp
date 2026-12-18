@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	msgapi "base-admin/modules/platform/api"
 	wfapi "base-admin/modules/workflow/api"
 	"base-admin/modules/workflow/internal/engine"
 	"base-admin/modules/workflow/model"
@@ -367,6 +368,13 @@ func (s *Service) WithdrawInstance(ctx context.Context, id uuid.UUID, comment st
 			return httpx.ConflictKey("workflow.conflict")
 		}
 
+		var pendingTasks []model.WfTask
+		if err := pgdb.DB(txCtx).
+			Where("instance_id = ? AND status = ?", inst.ID, wfapi.TaskPending).
+			Find(&pendingTasks).Error; err != nil {
+			return err
+		}
+
 		if err := pgdb.DB(txCtx).Model(&model.WfTask{}).
 			Where("instance_id = ? AND status IN ?", inst.ID, []string{wfapi.TaskPending, wfapi.TaskWaiting}).
 			Updates(map[string]any{
@@ -392,6 +400,19 @@ func (s *Service) WithdrawInstance(ctx context.Context, id uuid.UUID, comment st
 		// 同事务同步调用业务回调，失败则回滚整个撤回事务
 		if err := s.invokeBizHandler(txCtx, &inst, wfapi.StatusWithdrawn, comment); err != nil {
 			return err
+		}
+
+		// 通知尚未处理的审批人该流程已撤回，无需继续处理
+		for i := range pendingTasks {
+			s.enqueueNotify(txCtx, notifyEvent{
+				UserIDs:   []uuid.UUID{pendingTasks[i].AssigneeID},
+				Title:     "【审批撤回】" + inst.Title,
+				Content:   approvalContent(&inst, pendingTasks[i].NodeName, "发起人已撤回该审批，无需继续处理"),
+				ActionURL: notifyURLTodo,
+				DedupKey:  "wf:withdraw:" + inst.ID.String() + ":" + pendingTasks[i].ID.String(),
+				Level:     msgapi.LevelWarn,
+				BizID:     instanceBizID(&inst),
+			})
 		}
 
 		s.publishCompleted(txCtx, &inst, wfapi.StatusWithdrawn, comment)

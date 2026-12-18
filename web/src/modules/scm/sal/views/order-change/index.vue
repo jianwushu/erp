@@ -391,7 +391,7 @@ function getRowActionLayout(row: SalOrderChange): {
     candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
   }
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:order_change:audit')) {
-    candidates.push({ key: 'audit', label: '直审生效', type: 'success' })
+    candidates.push({ key: 'audit', label: '直审', type: 'success' })
   }
   candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
   if (row.docStatus === 'draft' && hasPerm('sal:order_change:remove')) {
@@ -580,7 +580,7 @@ onMounted(async () => {
       </template>
 
       <template #header>
-        <el-form :model="form" label-width="92px" size="small">
+        <el-form :model="form" label-width="84px" size="small">
           <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
             <el-form-item label="原销售订单" required>
               <el-select v-model="form.orderId" filterable placeholder="选择已审核未关闭的销售订单" style="width: 100%" @change="onSelectOrder">
@@ -596,16 +596,12 @@ onMounted(async () => {
             <el-form-item label="原含税总额">
               <el-input :model-value="`¥${formatMoney(selectedOrder?.totalAmountWithTax)}`" disabled />
             </el-form-item>
-          </div>
-          <div class="mt-0.5 border-t border-dashed border-gray-100 pt-3">
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-              <el-form-item label="变更原因" required>
-                <el-input v-model="form.changeReason" placeholder="如：客户追加数量 / 调整交期" />
-              </el-form-item>
-              <el-form-item label="备注">
-                <el-input v-model="form.remark" placeholder="备注说明" />
-              </el-form-item>
-            </div>
+            <el-form-item label="变更原因" required class="md:col-span-2">
+              <el-input v-model="form.changeReason" placeholder="如：客户追加数量 / 调整交期" />
+            </el-form-item>
+            <el-form-item label="变更备注" class="md:col-span-2">
+              <el-input v-model="form.remark" placeholder="备注说明" />
+            </el-form-item>
           </div>
         </el-form>
       </template>
@@ -670,9 +666,16 @@ onMounted(async () => {
             <span class="tabular-nums text-gray-500">{{ row.changeType === 'add' ? '-' : formatPrice(row.oldPriceWithTax) }}</span>
           </template>
         </el-table-column>
+        <el-table-column v-if="canViewSalPrice" label="新未税单价" width="115" align="right">
+          <template #default="{ row, $index }">
+            <el-input v-if="selectedOrder && !selectedOrder.taxIncluded" v-model="row.newPrice" size="small" />
+            <span v-else class="tabular-nums text-gray-600">{{ formatPrice(createPricing?.lines[$index]?.price ?? row.newPrice) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column v-if="canViewSalPrice && isColVisible('newPriceWithTax')" label="新含税单价" width="120" align="right">
-          <template #default="{ row }">
-            <el-input v-model="row.newPriceWithTax" size="small" />
+          <template #default="{ row, $index }">
+            <el-input v-if="!selectedOrder || selectedOrder.taxIncluded" v-model="row.newPriceWithTax" size="small" />
+            <span v-else class="tabular-nums text-gray-600">{{ formatPrice(createPricing?.lines[$index]?.priceWithTax ?? row.newPriceWithTax) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="新税率%" width="90" align="right">
@@ -734,7 +737,7 @@ onMounted(async () => {
             type="success"
             @click="handleAudit(currentDetail)"
           >
-            直审生效
+            直审
           </el-button>
           <el-button v-if="currentDetail.docStatus === 'draft'" v-perm="'sal:order_change:remove'" size="small" type="danger" plain @click="handleDelete(currentDetail)">
             删除
@@ -758,6 +761,7 @@ onMounted(async () => {
             ¥{{ formatMoney(currentDetail.oldAmountWithTax) }} → ¥{{ formatMoney(currentDetail.newAmountWithTax) }}
           </el-descriptions-item>
           <el-descriptions-item label="变更原因" :span="2">{{ currentDetail.changeReason || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="变更备注" :span="2">{{ currentDetail.remark || '-' }}</el-descriptions-item>
         </el-descriptions>
       </template>
 

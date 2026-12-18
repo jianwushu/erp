@@ -128,7 +128,9 @@ type ReturnView struct {
 	WarehouseID        uuid.UUID        `json:"warehouseId"`
 	WarehouseName      string           `json:"warehouseName,omitempty"`
 	ReceiptID          *uuid.UUID       `json:"receiptId,omitempty"`
+	ReceiptBillNo      string           `json:"receiptBillNo,omitempty"`
 	OrderID            *uuid.UUID       `json:"orderId,omitempty"`
+	OrderBillNo        string           `json:"orderBillNo,omitempty"`
 	CurrencyCode       string           `json:"currencyCode"`
 	ExchangeRate       decimal.Decimal  `json:"exchangeRate"`
 	TaxIncluded        bool             `json:"taxIncluded"`
@@ -231,15 +233,54 @@ func (s *Service) ListReturns(ctx context.Context, q ReturnQuery) ([]ReturnView,
 	}
 	supplierIDs := make([]uuid.UUID, 0, len(rows))
 	whIDs := make([]uuid.UUID, 0, len(rows))
+	receiptIDs := make([]uuid.UUID, 0, len(rows))
+	orderIDs := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		supplierIDs = append(supplierIDs, r.SupplierID)
 		whIDs = append(whIDs, r.WarehouseID)
+		if r.ReceiptID != nil && *r.ReceiptID != uuid.Nil {
+			receiptIDs = append(receiptIDs, *r.ReceiptID)
+		}
+		if r.OrderID != nil && *r.OrderID != uuid.Nil {
+			orderIDs = append(orderIDs, *r.OrderID)
+		}
 	}
 	supMap := s.prefetchSuppliers(ctx, supplierIDs)
 	whMap := s.prefetchWarehouses(ctx, whIDs)
+	receiptNoMap := make(map[uuid.UUID]string, len(receiptIDs))
+	if len(receiptIDs) > 0 {
+		var recs []struct {
+			ID     uuid.UUID
+			BillNo string
+		}
+		if err := pgdb.DB(ctx).Model(&model.PurReceipt{}).Select("id, bill_no").Where("id IN ?", receiptIDs).Find(&recs).Error; err == nil {
+			for _, rec := range recs {
+				receiptNoMap[rec.ID] = rec.BillNo
+			}
+		}
+	}
+	orderNoMap := make(map[uuid.UUID]string, len(orderIDs))
+	if len(orderIDs) > 0 {
+		var orders []struct {
+			ID     uuid.UUID
+			BillNo string
+		}
+		if err := pgdb.DB(ctx).Model(&model.PurOrder{}).Select("id, bill_no").Where("id IN ?", orderIDs).Find(&orders).Error; err == nil {
+			for _, o := range orders {
+				orderNoMap[o.ID] = o.BillNo
+			}
+		}
+	}
 	out := make([]ReturnView, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, s.toReturnView(r, supMap, whMap))
+		v := s.toReturnView(r, supMap, whMap)
+		if r.ReceiptID != nil {
+			v.ReceiptBillNo = receiptNoMap[*r.ReceiptID]
+		}
+		if r.OrderID != nil {
+			v.OrderBillNo = orderNoMap[*r.OrderID]
+		}
+		out = append(out, v)
 	}
 	mask.Apply(ctx, &out)
 	return out, total, nil
@@ -271,6 +312,38 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailRes
 		ReturnView: s.toReturnView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), s.prefetchWarehouses(ctx, []uuid.UUID{head.WarehouseID})),
 		Names:      auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:      make([]ReturnItemView, 0, len(items)),
+	}
+	srcRecID := head.ReceiptID
+	if srcRecID == nil {
+		for _, it := range items {
+			if it.ReceiptID != nil && *it.ReceiptID != uuid.Nil {
+				srcRecID = it.ReceiptID
+				break
+			}
+		}
+	}
+	if srcRecID != nil && *srcRecID != uuid.Nil {
+		var rec struct{ BillNo string }
+		if err := db.Model(&model.PurReceipt{}).Select("bill_no").Where("id = ?", *srcRecID).Take(&rec).Error; err == nil {
+			resp.ReceiptID = srcRecID
+			resp.ReceiptBillNo = rec.BillNo
+		}
+	}
+	srcOrderID := head.OrderID
+	if srcOrderID == nil {
+		for _, it := range items {
+			if it.PoID != nil && *it.PoID != uuid.Nil {
+				srcOrderID = it.PoID
+				break
+			}
+		}
+	}
+	if srcOrderID != nil && *srcOrderID != uuid.Nil {
+		var po struct{ BillNo string }
+		if err := db.Model(&model.PurOrder{}).Select("bill_no").Where("id = ?", *srcOrderID).Take(&po).Error; err == nil {
+			resp.OrderID = srcOrderID
+			resp.OrderBillNo = po.BillNo
+		}
 	}
 	for _, it := range items {
 		info := itemMap[it.ItemID]
@@ -905,15 +978,22 @@ func (s *Service) onReturnApprove(txCtx context.Context, id uuid.UUID) error {
 				Remark:      it.Remark,
 			})
 		}
-		if _, err := s.inv.Post(txCtx, invapi.PostCmd{
+		ledgers, err := s.inv.Post(txCtx, invapi.PostCmd{
 			BillType: billtype.PurReturn,
 			BillID:   head.ID,
 			BillNo:   head.BillNo,
 			BillDate: head.BillDate,
 			PostSeq:  nextSeq,
 			Lines:    postLines,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
+		}
+		for _, lg := range ledgers {
+			_ = db.Model(&model.PurReturnItem{}).Where("id = ?", lg.BillLineID).Updates(map[string]any{
+				"inv_unit_cost": lg.UnitCost,
+				"inv_amount":    lg.Amount,
+			}).Error
 		}
 	}
 

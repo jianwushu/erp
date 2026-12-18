@@ -6,13 +6,14 @@ import (
 	"strconv"
 	"strings"
 
-	impexpapi "base-admin/modules/impexp/api"
 	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/modules/mdm/internal/service"
 	"base-admin/modules/mdm/model"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	"base-admin/pkg/appkit/authz"
 	"base-admin/pkg/appkit/pgdb"
 	"base-admin/pkg/erpkit/mask"
+
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
@@ -35,7 +36,7 @@ type Perms struct {
 	BomExport       authz.Perm
 }
 
-func Register(reg impexpapi.Registry, svc *service.Service, perms Perms) {
+func Register(reg erpimpexp.Registry, svc *service.Service, perms Perms) {
 	if reg == nil {
 		return
 	}
@@ -101,8 +102,8 @@ func (p *unitProvider) Name() string           { return "计量单位" }
 func (p *unitProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *unitProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *unitProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *unitProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "unitCode", Title: "单位编码", Required: true, Example: "PCS", Width: 16},
 		{Key: "unitName", Title: "单位名称", Required: true, Example: "个", Width: 16},
 		{Key: "precision", Title: "小数精度", Example: "2", Width: 12},
@@ -111,8 +112,8 @@ func (p *unitProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *unitProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
+func (p *unitProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
 	type parsedRow struct {
 		rowNum int
 		req    service.SaveUnitReq
@@ -124,17 +125,17 @@ func (p *unitProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 		code := strings.TrimSpace(r.Values["unitCode"])
 		name := strings.TrimSpace(r.Values["unitName"])
 		if code == "" || name == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Message: "单位编码与单位名称不能为空"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Message: "单位编码与单位名称不能为空"})
 			continue
 		}
 		if _, dup := seen[code]; dup {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "unitCode", Message: "导入文件内单位编码重复: " + code})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "unitCode", Message: "导入文件内单位编码重复: " + code})
 			continue
 		}
 		seen[code] = struct{}{}
 		prec, err := parseIntCell(r.Values["precision"])
 		if err != nil || prec < 0 || prec > 6 {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "precision", Message: "小数精度必须为 0~6 的整数"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "precision", Message: "小数精度必须为 0~6 的整数"})
 			continue
 		}
 		valid = append(valid, parsedRow{
@@ -168,7 +169,7 @@ func (p *unitProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 					if opts.Mode == "atomic" {
 						return uErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: uErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: uErr.Error()})
 					continue
 				}
 			} else {
@@ -176,7 +177,7 @@ func (p *unitProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 					if opts.Mode == "atomic" {
 						return cErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: cErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: cErr.Error()})
 					continue
 				}
 			}
@@ -189,7 +190,7 @@ func (p *unitProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 		if err := p.svc.InTx(ctx, apply); err != nil {
 			res.SuccessRows = 0
 			res.FailedRows = len(rows)
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: 1, Message: err.Error()})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: 1, Message: err.Error()})
 			return res, nil
 		}
 	} else {
@@ -199,7 +200,7 @@ func (p *unitProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 	return res, nil
 }
 
-func (p *unitProvider) Export(ctx context.Context, query map[string]any, w impexpapi.RowWriter) error {
+func (p *unitProvider) Export(ctx context.Context, query map[string]any, w erpimpexp.RowWriter) error {
 	list, err := p.svc.ListUnits(ctx, queryStr(query, "keyword"), queryStr(query, "status"))
 	if err != nil {
 		return err
@@ -227,8 +228,8 @@ func (p *categoryProvider) Name() string           { return "物料分类" }
 func (p *categoryProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *categoryProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *categoryProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *categoryProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "catCode", Title: "分类编码", Required: true, Example: "CAT-01", Width: 18},
 		{Key: "catName", Title: "分类名称", Required: true, Example: "原材料", Width: 20},
 		{Key: "parentCode", Title: "上级分类编码", Example: "", Width: 18},
@@ -238,8 +239,8 @@ func (p *categoryProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
+func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
 	var existingList []model.Category
 	_ = pgdb.DB(ctx).Find(&existingList).Error
 	codeToID := make(map[string]uuid.UUID, len(existingList))
@@ -259,17 +260,17 @@ func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 		code := strings.TrimSpace(r.Values["catCode"])
 		name := strings.TrimSpace(r.Values["catName"])
 		if code == "" || name == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Message: "分类编码与分类名称不能为空"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Message: "分类编码与分类名称不能为空"})
 			continue
 		}
 		if _, dup := seen[code]; dup {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "catCode", Message: "导入文件内分类编码重复: " + code})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "catCode", Message: "导入文件内分类编码重复: " + code})
 			continue
 		}
 		seen[code] = struct{}{}
 		sortVal, err := parseIntCell(r.Values["sort"])
 		if err != nil {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "sort", Message: "排序必须为整数"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "sort", Message: "排序必须为整数"})
 			continue
 		}
 		valid = append(valid, parsedRow{
@@ -305,7 +306,7 @@ func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 					if opts.Mode == "atomic" {
 						return fmt.Errorf("第 %d 行: %s", item.rowNum, errMsg)
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Field: "parentCode", Message: errMsg})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Field: "parentCode", Message: errMsg})
 					continue
 				}
 				req.ParentID = &pid
@@ -315,7 +316,7 @@ func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 					if opts.Mode == "atomic" {
 						return uErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: uErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: uErr.Error()})
 					continue
 				}
 			} else {
@@ -324,7 +325,7 @@ func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 					if opts.Mode == "atomic" {
 						return cErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: cErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: cErr.Error()})
 					continue
 				}
 				codeToID[created.CatCode] = created.ID
@@ -338,7 +339,7 @@ func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 		if err := p.svc.InTx(ctx, apply); err != nil {
 			res.SuccessRows = 0
 			res.FailedRows = len(rows)
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: 1, Message: err.Error()})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: 1, Message: err.Error()})
 			return res, nil
 		}
 	} else {
@@ -348,7 +349,7 @@ func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 	return res, nil
 }
 
-func (p *categoryProvider) Export(ctx context.Context, query map[string]any, w impexpapi.RowWriter) error {
+func (p *categoryProvider) Export(ctx context.Context, query map[string]any, w erpimpexp.RowWriter) error {
 	list, err := p.svc.ListCategories(ctx, queryStr(query, "keyword"), true)
 	if err != nil {
 		return err
@@ -384,8 +385,8 @@ func (p *itemProvider) Name() string           { return "物料档案" }
 func (p *itemProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *itemProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *itemProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *itemProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "itemCode", Title: "物料编码", Required: true, Example: "MAT-001", Width: 18},
 		{Key: "itemName", Title: "物料名称", Required: true, Example: "304不锈钢板", Width: 24},
 		{Key: "spec", Title: "规格", Example: "2mm*1220*2440", Width: 20},
@@ -403,8 +404,8 @@ func (p *itemProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *itemProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
+func (p *itemProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
 
 	var units []model.Unit
 	_ = pgdb.DB(ctx).Find(&units).Error
@@ -432,25 +433,25 @@ func (p *itemProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 		name := strings.TrimSpace(r.Values["itemName"])
 		unitCode := strings.TrimSpace(r.Values["baseUnitCode"])
 		if code == "" || name == "" || unitCode == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Message: "物料编码、名称与基本单位编码不能为空"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Message: "物料编码、名称与基本单位编码不能为空"})
 			continue
 		}
 		if _, dup := seen[code]; dup {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "导入文件内物料编码重复: " + code})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "导入文件内物料编码重复: " + code})
 			continue
 		}
 		seen[code] = struct{}{}
 
 		unitID, ok := unitCodeMap[unitCode]
 		if !ok {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "baseUnitCode", Message: "计量单位不存在: " + unitCode})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "baseUnitCode", Message: "计量单位不存在: " + unitCode})
 			continue
 		}
 		var catID *uuid.UUID
 		if cc := strings.TrimSpace(r.Values["categoryCode"]); cc != "" {
 			cid, ok := catCodeMap[cc]
 			if !ok {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "categoryCode", Message: "物料分类不存在: " + cc})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "categoryCode", Message: "物料分类不存在: " + cc})
 				continue
 			}
 			catID = &cid
@@ -458,17 +459,17 @@ func (p *itemProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 
 		refPur, err := parseDecCell(r.Values["refPurPrice"])
 		if err != nil {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "refPurPrice", Message: "参考采购价格式无效"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "refPurPrice", Message: "参考采购价格式无效"})
 			continue
 		}
 		refSal, err := parseDecCell(r.Values["refSalPrice"])
 		if err != nil {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "refSalPrice", Message: "参考销售价格式无效"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "refSalPrice", Message: "参考销售价格式无效"})
 			continue
 		}
 		stdCost, err := parseDecCell(r.Values["stdCost"])
 		if err != nil {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "stdCost", Message: "标准成本格式无效"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "stdCost", Message: "标准成本格式无效"})
 			continue
 		}
 
@@ -512,7 +513,7 @@ func (p *itemProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 					if opts.Mode == "atomic" {
 						return uErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: uErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: uErr.Error()})
 					continue
 				}
 			} else {
@@ -520,7 +521,7 @@ func (p *itemProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 					if opts.Mode == "atomic" {
 						return cErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: cErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: cErr.Error()})
 					continue
 				}
 			}
@@ -533,7 +534,7 @@ func (p *itemProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 		if err := p.svc.InTx(ctx, apply); err != nil {
 			res.SuccessRows = 0
 			res.FailedRows = len(rows)
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: 1, Message: err.Error()})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: 1, Message: err.Error()})
 			return res, nil
 		}
 	} else {
@@ -543,7 +544,7 @@ func (p *itemProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.R
 	return res, nil
 }
 
-func (p *itemProvider) Export(ctx context.Context, query map[string]any, w impexpapi.RowWriter) error {
+func (p *itemProvider) Export(ctx context.Context, query map[string]any, w erpimpexp.RowWriter) error {
 	db := pgdb.DB(ctx).Model(&model.Item{})
 	if kw := queryStr(query, "keyword"); kw != "" {
 		like := "%" + kw + "%"
@@ -602,8 +603,8 @@ func (p *supplierProvider) Name() string           { return "供应商档案" }
 func (p *supplierProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *supplierProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *supplierProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *supplierProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "supplierCode", Title: "供应商编码", Required: true, Example: "SUP-001", Width: 18},
 		{Key: "supplierName", Title: "供应商名称", Required: true, Example: "华东精密材料有限公司", Width: 26},
 		{Key: "shortName", Title: "简称", Width: 16},
@@ -618,8 +619,8 @@ func (p *supplierProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *supplierProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
+func (p *supplierProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
 	type parsedRow struct {
 		rowNum int
 		req    service.SaveSupplierReq
@@ -631,11 +632,11 @@ func (p *supplierProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 		code := strings.TrimSpace(r.Values["supplierCode"])
 		name := strings.TrimSpace(r.Values["supplierName"])
 		if code == "" || name == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Message: "供应商编码与名称不能为空"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Message: "供应商编码与名称不能为空"})
 			continue
 		}
 		if _, dup := seen[code]; dup {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "supplierCode", Message: "导入文件内供应商编码重复: " + code})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "supplierCode", Message: "导入文件内供应商编码重复: " + code})
 			continue
 		}
 		seen[code] = struct{}{}
@@ -676,7 +677,7 @@ func (p *supplierProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 					if opts.Mode == "atomic" {
 						return uErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: uErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: uErr.Error()})
 					continue
 				}
 			} else {
@@ -684,7 +685,7 @@ func (p *supplierProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 					if opts.Mode == "atomic" {
 						return cErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: cErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: cErr.Error()})
 					continue
 				}
 			}
@@ -697,7 +698,7 @@ func (p *supplierProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 		if err := p.svc.InTx(ctx, apply); err != nil {
 			res.SuccessRows = 0
 			res.FailedRows = len(rows)
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: 1, Message: err.Error()})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: 1, Message: err.Error()})
 			return res, nil
 		}
 	} else {
@@ -707,7 +708,7 @@ func (p *supplierProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 	return res, nil
 }
 
-func (p *supplierProvider) Export(ctx context.Context, query map[string]any, w impexpapi.RowWriter) error {
+func (p *supplierProvider) Export(ctx context.Context, query map[string]any, w erpimpexp.RowWriter) error {
 	db := pgdb.DB(ctx).Model(&model.Supplier{})
 	if kw := queryStr(query, "keyword"); kw != "" {
 		like := "%" + kw + "%"
@@ -746,8 +747,8 @@ func (p *customerProvider) Name() string           { return "客户档案" }
 func (p *customerProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *customerProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *customerProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *customerProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "customerCode", Title: "客户编码", Required: true, Example: "CUS-001", Width: 18},
 		{Key: "customerName", Title: "客户名称", Required: true, Example: "星辰智能装备有限公司", Width: 26},
 		{Key: "shortName", Title: "简称", Width: 16},
@@ -764,8 +765,8 @@ func (p *customerProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *customerProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
+func (p *customerProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
 	type parsedRow struct {
 		rowNum int
 		req    service.SaveCustomerReq
@@ -777,22 +778,22 @@ func (p *customerProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 		code := strings.TrimSpace(r.Values["customerCode"])
 		name := strings.TrimSpace(r.Values["customerName"])
 		if code == "" || name == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Message: "客户编码与名称不能为空"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Message: "客户编码与名称不能为空"})
 			continue
 		}
 		if _, dup := seen[code]; dup {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "customerCode", Message: "导入文件内客户编码重复: " + code})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "customerCode", Message: "导入文件内客户编码重复: " + code})
 			continue
 		}
 		seen[code] = struct{}{}
 		creditLimit, err := parseDecCell(r.Values["creditLimit"])
 		if err != nil {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "creditLimit", Message: "信用额度格式无效"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "creditLimit", Message: "信用额度格式无效"})
 			continue
 		}
 		creditDays, err := parseIntCell(r.Values["creditDays"])
 		if err != nil || creditDays < 0 {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "creditDays", Message: "信用账期必须为非负整数"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "creditDays", Message: "信用账期必须为非负整数"})
 			continue
 		}
 		valid = append(valid, parsedRow{
@@ -834,7 +835,7 @@ func (p *customerProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 					if opts.Mode == "atomic" {
 						return uErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: uErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: uErr.Error()})
 					continue
 				}
 			} else {
@@ -842,7 +843,7 @@ func (p *customerProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 					if opts.Mode == "atomic" {
 						return cErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: cErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: cErr.Error()})
 					continue
 				}
 			}
@@ -855,7 +856,7 @@ func (p *customerProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 		if err := p.svc.InTx(ctx, apply); err != nil {
 			res.SuccessRows = 0
 			res.FailedRows = len(rows)
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: 1, Message: err.Error()})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: 1, Message: err.Error()})
 			return res, nil
 		}
 	} else {
@@ -865,7 +866,7 @@ func (p *customerProvider) ValidateAndImport(ctx context.Context, rows []impexpa
 	return res, nil
 }
 
-func (p *customerProvider) Export(ctx context.Context, query map[string]any, w impexpapi.RowWriter) error {
+func (p *customerProvider) Export(ctx context.Context, query map[string]any, w erpimpexp.RowWriter) error {
 	db := pgdb.DB(ctx).Model(&model.Customer{})
 	if kw := queryStr(query, "keyword"); kw != "" {
 		like := "%" + kw + "%"
@@ -905,8 +906,8 @@ func (p *warehouseProvider) Name() string           { return "仓库档案" }
 func (p *warehouseProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *warehouseProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *warehouseProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *warehouseProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "whCode", Title: "仓库编码", Required: true, Example: "WH-01", Width: 16},
 		{Key: "whName", Title: "仓库名称", Required: true, Example: "主成品仓", Width: 20},
 		{Key: "whType", Title: "仓库类型", Options: []string{"normal", "defect", "transit", "virtual"}, Example: "normal", Width: 14},
@@ -919,8 +920,8 @@ func (p *warehouseProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *warehouseProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
+func (p *warehouseProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows), TotalDocs: len(rows)}
 	type parsedRow struct {
 		rowNum int
 		req    service.SaveWarehouseReq
@@ -932,11 +933,11 @@ func (p *warehouseProvider) ValidateAndImport(ctx context.Context, rows []impexp
 		code := strings.TrimSpace(r.Values["whCode"])
 		name := strings.TrimSpace(r.Values["whName"])
 		if code == "" || name == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Message: "仓库编码与仓库名称不能为空"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Message: "仓库编码与仓库名称不能为空"})
 			continue
 		}
 		if _, dup := seen[code]; dup {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "whCode", Message: "导入文件内仓库编码重复: " + code})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "whCode", Message: "导入文件内仓库编码重复: " + code})
 			continue
 		}
 		seen[code] = struct{}{}
@@ -980,7 +981,7 @@ func (p *warehouseProvider) ValidateAndImport(ctx context.Context, rows []impexp
 					if opts.Mode == "atomic" {
 						return uErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: uErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: uErr.Error()})
 					continue
 				}
 			} else {
@@ -988,7 +989,7 @@ func (p *warehouseProvider) ValidateAndImport(ctx context.Context, rows []impexp
 					if opts.Mode == "atomic" {
 						return cErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: item.rowNum, Message: cErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: item.rowNum, Message: cErr.Error()})
 					continue
 				}
 			}
@@ -1001,7 +1002,7 @@ func (p *warehouseProvider) ValidateAndImport(ctx context.Context, rows []impexp
 		if err := p.svc.InTx(ctx, apply); err != nil {
 			res.SuccessRows = 0
 			res.FailedRows = len(rows)
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: 1, Message: err.Error()})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: 1, Message: err.Error()})
 			return res, nil
 		}
 	} else {
@@ -1011,7 +1012,7 @@ func (p *warehouseProvider) ValidateAndImport(ctx context.Context, rows []impexp
 	return res, nil
 }
 
-func (p *warehouseProvider) Export(ctx context.Context, query map[string]any, w impexpapi.RowWriter) error {
+func (p *warehouseProvider) Export(ctx context.Context, query map[string]any, w erpimpexp.RowWriter) error {
 	list, err := p.svc.ListWarehouses(ctx, queryStr(query, "keyword"), queryStr(query, "whType"), queryStr(query, "status"), false)
 	if err != nil {
 		return err
@@ -1043,8 +1044,8 @@ func (p *bomProvider) Name() string           { return "BOM 物料清单" }
 func (p *bomProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *bomProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *bomProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *bomProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "bomCode", Title: "BOM编码", Required: true, Example: "BOM-FG001-V1", Width: 20},
 		{Key: "parentItemCode", Title: "成品/母件编码", Required: true, Example: "FG-001", Width: 18},
 		{Key: "bomName", Title: "BOM名称", Required: true, Example: "标准版装配件BOM", Width: 24},
@@ -1061,8 +1062,8 @@ func (p *bomProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *bomProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows)}
+func (p *bomProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows)}
 
 	var items []model.Item
 	_ = pgdb.DB(ctx).Find(&items).Error
@@ -1092,27 +1093,27 @@ func (p *bomProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Ro
 		bomName := strings.TrimSpace(r.Values["bomName"])
 		childCode := strings.TrimSpace(r.Values["childItemCode"])
 		if bomCode == "" || parentCode == "" || bomName == "" || childCode == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Message: "BOM编码、成品编码、BOM名称、子件编码不能为空"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Message: "BOM编码、成品编码、BOM名称、子件编码不能为空"})
 			continue
 		}
 		parent, ok := itemByCode[parentCode]
 		if !ok {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "parentItemCode", Message: "成品/母件物料不存在: " + parentCode})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "parentItemCode", Message: "成品/母件物料不存在: " + parentCode})
 			continue
 		}
 		child, ok := itemByCode[childCode]
 		if !ok {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "childItemCode", Message: "子件物料不存在: " + childCode})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "childItemCode", Message: "子件物料不存在: " + childCode})
 			continue
 		}
 		qty, err := parseDecCell(r.Values["qty"])
 		if err != nil || !qty.GreaterThan(decimal.Zero) {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "qty", Message: "子件用量必须为大于 0 的数字"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "qty", Message: "子件用量必须为大于 0 的数字"})
 			continue
 		}
 		baseQty, err := parseDecCell(r.Values["baseQty"])
 		if err != nil || baseQty.IsNegative() {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "baseQty", Message: "基准产出量格式无效"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "baseQty", Message: "基准产出量格式无效"})
 			continue
 		}
 		if baseQty.IsZero() {
@@ -1120,14 +1121,14 @@ func (p *bomProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Ro
 		}
 		scrapRate, err := parseDecCell(r.Values["scrapRate"])
 		if err != nil || scrapRate.IsNegative() {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "scrapRate", Message: "损耗率格式无效"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "scrapRate", Message: "损耗率格式无效"})
 			continue
 		}
 		unitID := child.BaseUnitID
 		if uc := strings.TrimSpace(r.Values["unitCode"]); uc != "" {
 			uid, ok := unitByCode[uc]
 			if !ok {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "unitCode", Message: "计量单位不存在: " + uc})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "unitCode", Message: "计量单位不存在: " + uc})
 				continue
 			}
 			unitID = uid
@@ -1154,7 +1155,7 @@ func (p *bomProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Ro
 			groups[bomCode] = grp
 			order = append(order, bomCode)
 		} else if grp.req.ParentItemID != parent.ID {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "parentItemCode", Message: "同一 BOM 编码下的成品编码不一致: " + bomCode})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "parentItemCode", Message: "同一 BOM 编码下的成品编码不一致: " + bomCode})
 			continue
 		}
 		grp.rowNums = append(grp.rowNums, r.RowNum)
@@ -1192,7 +1193,7 @@ func (p *bomProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Ro
 					if opts.Mode == "atomic" {
 						return uErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: grp.firstRow, Message: uErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: grp.firstRow, Message: uErr.Error()})
 					continue
 				}
 			} else {
@@ -1200,7 +1201,7 @@ func (p *bomProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Ro
 					if opts.Mode == "atomic" {
 						return cErr
 					}
-					res.Errors = append(res.Errors, impexpapi.RowError{RowNum: grp.firstRow, Message: cErr.Error()})
+					res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: grp.firstRow, Message: cErr.Error()})
 					continue
 				}
 			}
@@ -1213,7 +1214,7 @@ func (p *bomProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Ro
 		if err := p.svc.InTx(ctx, apply); err != nil {
 			res.SuccessRows = 0
 			res.FailedRows = len(rows)
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: 1, Message: err.Error()})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: 1, Message: err.Error()})
 			return res, nil
 		}
 	} else {
@@ -1223,7 +1224,7 @@ func (p *bomProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Ro
 	return res, nil
 }
 
-func (p *bomProvider) Export(ctx context.Context, query map[string]any, w impexpapi.RowWriter) error {
+func (p *bomProvider) Export(ctx context.Context, query map[string]any, w erpimpexp.RowWriter) error {
 	db := pgdb.DB(ctx).Model(&model.Bom{})
 	if kw := queryStr(query, "keyword"); kw != "" {
 		like := "%" + kw + "%"

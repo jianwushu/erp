@@ -10,6 +10,8 @@ VALUES
   ('00000099-0000-7000-8000-000200010001', '00000000-0000-7000-8000-000000000099', 'pur_requisition',  '采购申请单',     'PR',  'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010005', '00000000-0000-7000-8000-000000000099', 'pur_price_list',   '采购价目表',     'PPL', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010038', '00000000-0000-7000-8000-000000000099', 'pur_price_change', '采购价目变更单', 'PPC', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
+  ('00000099-0000-7000-8000-000200010039', '00000000-0000-7000-8000-000000000099', 'pur_rfq',          '采购询价单',     'RFQ', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
+  ('00000099-0000-7000-8000-000200010040', '00000000-0000-7000-8000-000000000099', 'pur_quote',        '供应商报价单',   'PQ',  'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010006', '00000000-0000-7000-8000-000000000099', 'pur_order',        '采购订单',       'PO',  'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010034', '00000000-0000-7000-8000-000000000099', 'pur_order_change', '采购订单变更单', 'POC', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010007', '00000000-0000-7000-8000-000000000099', 'pur_receipt',      '采购入库单',     'GRN', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
@@ -66,7 +68,7 @@ VALUES
   ('00000099-0000-7000-8000-000200030010', '00000000-0000-7000-8000-000000000099', 'erp.mcp.max_sensitivity',          'erp',  'MCP 最大返回敏感级别',       'enum',    'S1',      '["S0","S1","S2","S3"]'::jsonb, '默认脱敏至 S1')
 ON CONFLICT (id) DO NOTHING;
 
--- 4. 7 条可视化 DAG 审批流定义（wf_definition，无预设运行实例）
+-- 4. 9 条可视化 DAG 审批流定义（wf_definition，无预设运行实例）
 --    审批节点统一开启 dedupeInitiator：审批人与制单人相同时自动跳过，杜绝自审自批。
 INSERT INTO wf_definition (id, tenant_id, code, name, category, description, nodes, graph, settings, form_schema, status, version, created_by)
 VALUES
@@ -74,27 +76,32 @@ VALUES
     '00000099-0000-7000-8000-000200060001',
     '00000000-0000-7000-8000-000000000099',
     'pur_order',
-    '采购订单分级审批（金额分流）',
+    '采购订单分级审批（已批申请未超预算简化/金额分流）',
     'pur',
-    '含税金额 <= 50,000 由采购经理审批；> 50,000 由采购经理与总经理并行会签',
+    '来自已审核采购申请且金额未超剩余预算（fromApprovedPr=true 且 prAmountExceedPct<=0）由采购经理单签复核；其余订单（手工单、手工询价单、超申请预算单）含税金额 <= 50,000 由采购经理审批，> 50,000 由采购经理与总经理并行会签',
     '[
-      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003"]},
-      {"key":"exec_countersign","name":"采购经理与总经理会签","approveMode":"all","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003","00000099-0000-7000-8000-000100020001"]}
+      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]},
+      {"key":"exec_countersign","name":"采购经理与总经理会签","approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
     ]'::jsonb,
     '{
       "nodes":[
-        {"id":"start","type":"start","name":"发起采购订单","x":80,"y":160},
-        {"id":"cond_amt","type":"exclusive_gateway","name":"金额分流(>5万)","x":260,"y":160},
-        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":480,"y":80,"approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003"],"dedupeInitiator":true},
-        {"id":"n_countersign","type":"approval","name":"采购经理+总经理会签","x":480,"y":240,"approveMode":"all","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003","00000099-0000-7000-8000-000100020001"],"dedupeInitiator":true},
-        {"id":"end","type":"end","name":"审批完成","x":740,"y":160}
+        {"id":"start","type":"start","name":"发起采购订单","x":60,"y":180},
+        {"id":"cond_src","type":"exclusive_gateway","name":"已批申请且未超预算?","x":220,"y":180},
+        {"id":"n_pr_mgr","type":"approval","name":"采购经理单签复核(已批申请)","x":440,"y":60,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
+        {"id":"cond_amt","type":"exclusive_gateway","name":"金额分流(>5万)","x":420,"y":300},
+        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":640,"y":220,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
+        {"id":"n_countersign","type":"approval","name":"采购经理+总经理会签","x":640,"y":380,"approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"审批完成","x":900,"y":180}
       ],
       "edges":[
-        {"id":"e1","from":"start","to":"cond_amt","priority":1},
-        {"id":"e2","from":"cond_amt","to":"n_pur_mgr","label":"<= 50000","priority":1,"conditions":[{"field":"totalAmountWithTax","operator":"lte","value":50000}]},
-        {"id":"e3","from":"cond_amt","to":"n_countersign","label":"> 50000","priority":2,"conditions":[{"field":"totalAmountWithTax","operator":"gt","value":50000}]},
-        {"id":"e4","from":"n_pur_mgr","to":"end","priority":1},
-        {"id":"e5","from":"n_countersign","to":"end","priority":1}
+        {"id":"e1","from":"start","to":"cond_src","priority":1},
+        {"id":"e_pr","from":"cond_src","to":"n_pr_mgr","label":"已批申请未超预算","priority":1,"conditions":[{"field":"fromApprovedPr","operator":"eq","value":true},{"field":"prAmountExceedPct","operator":"lte","value":0}]},
+        {"id":"e_norm","from":"cond_src","to":"cond_amt","label":"无申请或超预算","priority":2,"isDefault":true},
+        {"id":"e_low","from":"cond_amt","to":"n_pur_mgr","label":"<= 50000","priority":1,"conditions":[{"field":"totalAmountWithTax","operator":"lte","value":50000}]},
+        {"id":"e_high","from":"cond_amt","to":"n_countersign","label":"> 50000","priority":2,"conditions":[{"field":"totalAmountWithTax","operator":"gt","value":50000}]},
+        {"id":"e_pr_end","from":"n_pr_mgr","to":"end","priority":1},
+        {"id":"e_low_end","from":"n_pur_mgr","to":"end","priority":1},
+        {"id":"e_high_end","from":"n_countersign","to":"end","priority":1}
       ]
     }'::jsonb,
     '{"allowWithdrawAfterFirstApprove":true}'::jsonb,
@@ -111,15 +118,15 @@ VALUES
     'sal',
     '常规订单由销售经理审批；超信用或低毛利订单追加总经理特批',
     '[
-      {"key":"sal_mgr_approve","name":"销售经理审批","approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020005"]},
-      {"key":"ceo_special","name":"总经理特批","approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020001"]}
+      {"key":"sal_mgr_approve","name":"销售经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"]},
+      {"key":"ceo_special","name":"总经理特批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"]}
     ]'::jsonb,
     '{
       "nodes":[
         {"id":"start","type":"start","name":"提交销售订单","x":80,"y":160},
-        {"id":"n_sal_mgr","type":"approval","name":"销售经理审批","x":280,"y":160,"approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020005"]},
+        {"id":"n_sal_mgr","type":"approval","name":"销售经理审批","x":280,"y":160,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"]},
         {"id":"cond_risk","type":"exclusive_gateway","name":"超信用或低毛利?","x":480,"y":160},
-        {"id":"n_ceo","type":"approval","name":"总经理特批","x":680,"y":80,"approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020001"]},
+        {"id":"n_ceo","type":"approval","name":"总经理特批","x":680,"y":80,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"]},
         {"id":"end","type":"end","name":"锁库生效","x":880,"y":160}
       ],
       "edges":[
@@ -144,12 +151,12 @@ VALUES
     'inv',
     '盘点差异单经租户管理员复核后过账生效',
     '[
-      {"key":"admin_check","name":"管理员复核","approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020001"]}
+      {"key":"admin_check","name":"管理员复核","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"]}
     ]'::jsonb,
     '{
       "nodes":[
         {"id":"start","type":"start","name":"提交盘盈亏单","x":80,"y":140},
-        {"id":"n_admin","type":"approval","name":"管理员复核","x":320,"y":140,"approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020001"]},
+        {"id":"n_admin","type":"approval","name":"管理员复核","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"]},
         {"id":"end","type":"end","name":"过账生效","x":560,"y":140}
       ],
       "edges":[
@@ -171,12 +178,12 @@ VALUES
     'mdm',
     'BOM 变更经生产主管审核后正式启用',
     '[
-      {"key":"mfg_lead_approve","name":"生产主管审核","approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020007"]}
+      {"key":"mfg_lead_approve","name":"生产主管审核","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010007"]}
     ]'::jsonb,
     '{
       "nodes":[
         {"id":"start","type":"start","name":"提交 BOM 变更","x":80,"y":140},
-        {"id":"n_mfg","type":"approval","name":"生产主管审核","x":320,"y":140,"approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020007"]},
+        {"id":"n_mfg","type":"approval","name":"生产主管审核","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010007"]},
         {"id":"end","type":"end","name":"BOM 生效","x":560,"y":140}
       ],
       "edges":[
@@ -196,23 +203,23 @@ VALUES
     'pur_requisition',
     '采购申请分级审批（金额分流）',
     'pur',
-    '含税预估金额 <= 30,000 由采购经理审批；> 30,000 由采购经理与总经理会签；制单人自动跳过',
+    '预估含税金额 <= 50,000 由采购经理审批；> 50,000 由采购经理与总经理会签；制单人自动跳过',
     '[
-      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003"]},
-      {"key":"req_countersign","name":"采购经理与总经理会签","approveMode":"all","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003","00000099-0000-7000-8000-000100020001"]}
+      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]},
+      {"key":"req_countersign","name":"采购经理与总经理会签","approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
     ]'::jsonb,
     '{
       "nodes":[
         {"id":"start","type":"start","name":"发起采购申请","x":80,"y":160},
-        {"id":"cond_amt","type":"exclusive_gateway","name":"金额分流(>3万)","x":260,"y":160},
-        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":480,"y":80,"approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003"],"dedupeInitiator":true},
-        {"id":"n_countersign","type":"approval","name":"采购经理+总经理会签","x":480,"y":240,"approveMode":"all","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003","00000099-0000-7000-8000-000100020001"],"dedupeInitiator":true},
+        {"id":"cond_amt","type":"exclusive_gateway","name":"金额分流(>5万)","x":260,"y":160},
+        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":480,"y":80,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
+        {"id":"n_countersign","type":"approval","name":"采购经理+总经理会签","x":480,"y":240,"approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true},
         {"id":"end","type":"end","name":"审批完成","x":740,"y":160}
       ],
       "edges":[
         {"id":"e1","from":"start","to":"cond_amt","priority":1},
-        {"id":"e2","from":"cond_amt","to":"n_pur_mgr","label":"<= 30000","priority":1,"conditions":[{"field":"totalAmountWithTax","operator":"lte","value":30000}]},
-        {"id":"e3","from":"cond_amt","to":"n_countersign","label":"> 30000","priority":2,"conditions":[{"field":"totalAmountWithTax","operator":"gt","value":30000}]},
+        {"id":"e2","from":"cond_amt","to":"n_pur_mgr","label":"<= 50000","priority":1,"conditions":[{"field":"totalAmountWithTax","operator":"lte","value":50000}]},
+        {"id":"e3","from":"cond_amt","to":"n_countersign","label":"> 50000","priority":2,"conditions":[{"field":"totalAmountWithTax","operator":"gt","value":50000}]},
         {"id":"e4","from":"n_pur_mgr","to":"end","priority":1},
         {"id":"e5","from":"n_countersign","to":"end","priority":1}
       ]
@@ -231,12 +238,12 @@ VALUES
     'pur',
     '供应商协议价生效前由采购经理复核，防止越权定价',
     '[
-      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003"]}
+      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]}
     ]'::jsonb,
     '{
       "nodes":[
         {"id":"start","type":"start","name":"提交价目表","x":80,"y":140},
-        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":320,"y":140,"approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003"],"dedupeInitiator":true},
+        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
         {"id":"end","type":"end","name":"价目表生效","x":560,"y":140}
       ],
       "edges":[
@@ -254,21 +261,27 @@ VALUES
     '00000099-0000-7000-8000-000200060007',
     '00000000-0000-7000-8000-000000000099',
     'pur_order_change',
-    '采购订单变更审批',
+    '采购订单变更分级审批（增额超阈值会签）',
     'pur',
-    '已审核采购订单的数量/价格/交期变更需经采购经理审批后原子生效',
+    '已审核采购订单的数量/价格/交期变更：变更后含税金额 > 50,000 且金额增加（amountDiff > 0）由采购经理与总经理会签，其余由采购经理单签审批后原子生效',
     '[
-      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003"]}
+      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]},
+      {"key":"chg_countersign","name":"采购经理与总经理会签","approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
     ]'::jsonb,
     '{
       "nodes":[
-        {"id":"start","type":"start","name":"提交订单变更","x":80,"y":140},
-        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":320,"y":140,"approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003"],"dedupeInitiator":true},
-        {"id":"end","type":"end","name":"变更生效","x":560,"y":140}
+        {"id":"start","type":"start","name":"提交订单变更","x":80,"y":160},
+        {"id":"cond_amt","type":"exclusive_gateway","name":"增额且>5万?","x":260,"y":160},
+        {"id":"n_countersign","type":"approval","name":"采购经理+总经理会签","x":480,"y":80,"approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true},
+        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":480,"y":240,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"变更生效","x":740,"y":160}
       ],
       "edges":[
-        {"id":"e1","from":"start","to":"n_pur_mgr","priority":1},
-        {"id":"e2","from":"n_pur_mgr","to":"end","priority":1}
+        {"id":"e1","from":"start","to":"cond_amt","priority":1},
+        {"id":"e2","from":"cond_amt","to":"n_countersign","label":"增额且>50000","priority":1,"conditions":[{"field":"totalAmountWithTax","operator":"gt","value":50000},{"field":"amountDiff","operator":"gt","value":0}]},
+        {"id":"e3","from":"cond_amt","to":"n_pur_mgr","label":"其余变更","priority":2,"isDefault":true},
+        {"id":"e4","from":"n_countersign","to":"end","priority":1},
+        {"id":"e5","from":"n_pur_mgr","to":"end","priority":1}
       ]
     }'::jsonb,
     '{"allowWithdrawAfterFirstApprove":true}'::jsonb,
@@ -285,13 +298,40 @@ VALUES
     'pur',
     '已审核价目表的调价/增行/停用需经采购经理审批后生效',
     '[
-      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003"]}
+      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]}
     ]'::jsonb,
     '{
       "nodes":[
         {"id":"start","type":"start","name":"提交价目变更","x":80,"y":140},
-        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":320,"y":140,"approveMode":"any","approverType":"user","approverIds":["00000099-0000-7000-8000-000100020003"],"dedupeInitiator":true},
+        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
         {"id":"end","type":"end","name":"调价生效","x":560,"y":140}
+      ],
+      "edges":[
+        {"id":"e1","from":"start","to":"n_pur_mgr","priority":1},
+        {"id":"e2","from":"n_pur_mgr","to":"end","priority":1}
+      ]
+    }'::jsonb,
+    '{"allowWithdrawAfterFirstApprove":true}'::jsonb,
+    '[]'::jsonb,
+    1,
+    1,
+    '00000099-0000-7000-8000-000100020001'
+  ),
+  (
+    '00000099-0000-7000-8000-000200060009',
+    '00000000-0000-7000-8000-000000000099',
+    'pur_rfq',
+    '采购询价审批',
+    'pur',
+    '采购询价单发布前由采购经理审批；制单人自动跳过',
+    '[
+      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]}
+    ]'::jsonb,
+    '{
+      "nodes":[
+        {"id":"start","type":"start","name":"提交采购询价","x":80,"y":140},
+        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"询价发布","x":560,"y":140}
       ],
       "edges":[
         {"id":"e1","from":"start","to":"n_pur_mgr","priority":1},
@@ -333,9 +373,190 @@ SET graph = jsonb_set(
       ELSE d.nodes
     END,
     updated_at = now()
-WHERE d.code IN ('pur_order', 'pur_requisition', 'pur_price_list', 'pur_price_change', 'pur_order_change')
+WHERE d.code IN ('pur_order', 'pur_requisition', 'pur_rfq', 'pur_price_list', 'pur_price_change', 'pur_order_change')
   AND jsonb_typeof(d.graph->'nodes') = 'array'
   AND EXISTS (
     SELECT 1 FROM jsonb_array_elements(d.graph->'nodes') AS n
     WHERE n->>'type' = 'approval' AND n->'dedupeInitiator' IS NULL
   );
+
+-- ============================================================================
+-- 6. 幂等修正：审批节点由「指定用户」改为「按角色」（approverType = 'role'，approverIds 存 sys_role.id）
+--    目的：人员变动/换岗只需调整用户角色，无需修改流程定义。
+--    第 4 步新库已直接写入角色；因 ON CONFLICT DO NOTHING 不更新历史库，
+--    本步将历史库中仍为 approverType='user' 的审批节点一次性替换为对应角色，执行后条件不再命中，可重复执行。
+--    角色口径：采购经理=000100010003、租户管理员(兼总经理)=000100010001、销售经理=000100010005、生产主管=000100010007。
+-- ============================================================================
+WITH role_map(kind, node_key, role_ids) AS (
+  VALUES
+    -- graph.nodes 以 id 标识节点
+    ('g', 'n_pur_mgr',     '["00000099-0000-7000-8000-000100010003"]'::jsonb),
+    ('g', 'n_countersign', '["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]'::jsonb),
+    ('g', 'n_sal_mgr',     '["00000099-0000-7000-8000-000100010005"]'::jsonb),
+    ('g', 'n_ceo',         '["00000099-0000-7000-8000-000100010001"]'::jsonb),
+    ('g', 'n_admin',       '["00000099-0000-7000-8000-000100010001"]'::jsonb),
+    ('g', 'n_mfg',         '["00000099-0000-7000-8000-000100010007"]'::jsonb),
+    -- nodes 数组以 key 标识节点
+    ('n', 'pur_mgr_approve',  '["00000099-0000-7000-8000-000100010003"]'::jsonb),
+    ('n', 'exec_countersign', '["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]'::jsonb),
+    ('n', 'req_countersign',  '["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]'::jsonb),
+    ('n', 'sal_mgr_approve',  '["00000099-0000-7000-8000-000100010005"]'::jsonb),
+    ('n', 'ceo_special',      '["00000099-0000-7000-8000-000100010001"]'::jsonb),
+    ('n', 'admin_check',      '["00000099-0000-7000-8000-000100010001"]'::jsonb),
+    ('n', 'mfg_lead_approve', '["00000099-0000-7000-8000-000100010007"]'::jsonb)
+),
+target AS (
+  SELECT d.id
+  FROM wf_definition d
+  WHERE d.tenant_id = '00000000-0000-7000-8000-000000000099'
+    AND d.id IN (
+      '00000099-0000-7000-8000-000200060001', '00000099-0000-7000-8000-000200060002',
+      '00000099-0000-7000-8000-000200060003', '00000099-0000-7000-8000-000200060004',
+      '00000099-0000-7000-8000-000200060005', '00000099-0000-7000-8000-000200060006',
+      '00000099-0000-7000-8000-000200060007', '00000099-0000-7000-8000-000200060008',
+      '00000099-0000-7000-8000-000200060009'
+    )
+    AND (
+      d.graph @> '{"nodes":[{"approverType":"user"}]}'::jsonb
+      OR (jsonb_typeof(d.nodes) = 'array' AND d.nodes @> '[{"approverType":"user"}]'::jsonb)
+    )
+)
+UPDATE wf_definition d
+SET graph = jsonb_set(d.graph, '{nodes}', (
+      SELECT jsonb_agg(
+               CASE WHEN mg.node_key IS NOT NULL
+                    THEN n || jsonb_build_object('approverType', 'role', 'approverIds', mg.role_ids)
+                    ELSE n END ORDER BY e.ord)
+      FROM jsonb_array_elements(d.graph->'nodes') WITH ORDINALITY AS e(n, ord)
+      LEFT JOIN role_map mg ON mg.kind = 'g' AND mg.node_key = n->>'id'
+    )),
+    nodes = CASE WHEN jsonb_typeof(d.nodes) = 'array' AND jsonb_array_length(d.nodes) > 0 THEN (
+      SELECT jsonb_agg(
+               CASE WHEN mn.node_key IS NOT NULL
+                    THEN n || jsonb_build_object('approverType', 'role', 'approverIds', mn.role_ids)
+                    ELSE n END ORDER BY e.ord)
+      FROM jsonb_array_elements(d.nodes) WITH ORDINALITY AS e(n, ord)
+      LEFT JOIN role_map mn ON mn.kind = 'n' AND mn.node_key = n->>'key'
+    ) ELSE d.nodes END,
+    updated_at = now()
+WHERE d.id IN (SELECT id FROM target);
+
+-- ============================================================================
+-- 7. 幂等修正：统一采购申请、采购订单与采购订单变更单的审批阈值（50,000）及简化条件
+--    - pur_requisition：<= 50,000 采购经理单签，> 50,000 采购经理 + 总经理会签；
+--    - pur_order：来自已批采购申请且未超剩余预算（fromApprovedPr=true 且 prAmountExceedPct<=0）走采购经理单签复核，
+--                 其余订单（手工单/手工询价单/超预算单）按 50,000 分流；
+--    - pur_order_change：增额且变更后含税金额 > 50,000 走会签，其余走采购经理单签。
+--    第 4 步为 ON CONFLICT DO NOTHING，历史库不会自动更新，故此处覆盖 graph/nodes。
+-- ============================================================================
+UPDATE wf_definition d
+SET name = '采购申请分级审批（金额分流）',
+    description = '预估含税金额 <= 50,000 由采购经理审批；> 50,000 由采购经理与总经理会签；制单人自动跳过',
+    graph = '{
+      "nodes":[
+        {"id":"start","type":"start","name":"发起采购申请","x":80,"y":160},
+        {"id":"cond_amt","type":"exclusive_gateway","name":"金额分流(>5万)","x":260,"y":160},
+        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":480,"y":80,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
+        {"id":"n_countersign","type":"approval","name":"采购经理+总经理会签","x":480,"y":240,"approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"审批完成","x":740,"y":160}
+      ],
+      "edges":[
+        {"id":"e1","from":"start","to":"cond_amt","priority":1},
+        {"id":"e2","from":"cond_amt","to":"n_pur_mgr","label":"<= 50000","priority":1,"conditions":[{"field":"totalAmountWithTax","operator":"lte","value":50000}]},
+        {"id":"e3","from":"cond_amt","to":"n_countersign","label":"> 50000","priority":2,"conditions":[{"field":"totalAmountWithTax","operator":"gt","value":50000}]},
+        {"id":"e4","from":"n_pur_mgr","to":"end","priority":1},
+        {"id":"e5","from":"n_countersign","to":"end","priority":1}
+      ]
+    }'::jsonb,
+    nodes = '[
+      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]},
+      {"key":"req_countersign","name":"采购经理与总经理会签","approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
+    ]'::jsonb,
+    updated_at = now()
+WHERE d.tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND d.code = 'pur_requisition';
+
+UPDATE wf_definition d
+SET name = '采购订单分级审批（已批申请未超预算简化/金额分流）',
+    description = '来自已审核采购申请且金额未超剩余预算（fromApprovedPr=true 且 prAmountExceedPct<=0）由采购经理单签复核；其余订单（手工单、手工询价单、超申请预算单）含税金额 <= 50,000 由采购经理审批，> 50,000 由采购经理与总经理并行会签',
+    graph = '{
+      "nodes":[
+        {"id":"start","type":"start","name":"发起采购订单","x":60,"y":180},
+        {"id":"cond_src","type":"exclusive_gateway","name":"已批申请且未超预算?","x":220,"y":180},
+        {"id":"n_pr_mgr","type":"approval","name":"采购经理单签复核(已批申请)","x":440,"y":60,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
+        {"id":"cond_amt","type":"exclusive_gateway","name":"金额分流(>5万)","x":420,"y":300},
+        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":640,"y":220,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
+        {"id":"n_countersign","type":"approval","name":"采购经理+总经理会签","x":640,"y":380,"approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"审批完成","x":900,"y":180}
+      ],
+      "edges":[
+        {"id":"e1","from":"start","to":"cond_src","priority":1},
+        {"id":"e_pr","from":"cond_src","to":"n_pr_mgr","label":"已批申请未超预算","priority":1,"conditions":[{"field":"fromApprovedPr","operator":"eq","value":true},{"field":"prAmountExceedPct","operator":"lte","value":0}]},
+        {"id":"e_norm","from":"cond_src","to":"cond_amt","label":"无申请或超预算","priority":2,"isDefault":true},
+        {"id":"e_low","from":"cond_amt","to":"n_pur_mgr","label":"<= 50000","priority":1,"conditions":[{"field":"totalAmountWithTax","operator":"lte","value":50000}]},
+        {"id":"e_high","from":"cond_amt","to":"n_countersign","label":"> 50000","priority":2,"conditions":[{"field":"totalAmountWithTax","operator":"gt","value":50000}]},
+        {"id":"e_pr_end","from":"n_pr_mgr","to":"end","priority":1},
+        {"id":"e_low_end","from":"n_pur_mgr","to":"end","priority":1},
+        {"id":"e_high_end","from":"n_countersign","to":"end","priority":1}
+      ]
+    }'::jsonb,
+    nodes = '[
+      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]},
+      {"key":"exec_countersign","name":"采购经理与总经理会签","approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
+    ]'::jsonb,
+    updated_at = now()
+WHERE d.tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND d.code = 'pur_order';
+
+UPDATE wf_definition d
+SET name = '采购订单变更分级审批（增额超阈值会签）',
+    description = '已审核采购订单的数量/价格/交期变更：变更后含税金额 > 50,000 且金额增加（amountDiff > 0）由采购经理与总经理会签，其余由采购经理单签审批后原子生效',
+    graph = '{
+      "nodes":[
+        {"id":"start","type":"start","name":"提交订单变更","x":80,"y":160},
+        {"id":"cond_amt","type":"exclusive_gateway","name":"增额且>5万?","x":260,"y":160},
+        {"id":"n_countersign","type":"approval","name":"采购经理+总经理会签","x":480,"y":80,"approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true},
+        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":480,"y":240,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"变更生效","x":740,"y":160}
+      ],
+      "edges":[
+        {"id":"e1","from":"start","to":"cond_amt","priority":1},
+        {"id":"e2","from":"cond_amt","to":"n_countersign","label":"增额且>50000","priority":1,"conditions":[{"field":"totalAmountWithTax","operator":"gt","value":50000},{"field":"amountDiff","operator":"gt","value":0}]},
+        {"id":"e3","from":"cond_amt","to":"n_pur_mgr","label":"其余变更","priority":2,"isDefault":true},
+        {"id":"e4","from":"n_countersign","to":"end","priority":1},
+        {"id":"e5","from":"n_pur_mgr","to":"end","priority":1}
+      ]
+    }'::jsonb,
+    nodes = '[
+      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]},
+      {"key":"chg_countersign","name":"采购经理与总经理会签","approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
+    ]'::jsonb,
+    updated_at = now()
+WHERE d.tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND d.code = 'pur_order_change';
+
+-- ============================================================================
+-- 8. 幂等清理：移除 6 类走审批流采购单据的废弃直审按钮权限（保留 pur_receipt/pur_return 审核过账）
+-- ============================================================================
+DELETE FROM sys_role_menu
+WHERE menu_id IN (
+  SELECT id FROM sys_menu
+  WHERE perms IN (
+    'pur:price_list:audit',
+    'pur:price_change:audit',
+    'pur:requisition:audit',
+    'pur:rfq:audit',
+    'pur:order:audit',
+    'pur:order_change:audit'
+  )
+);
+
+DELETE FROM sys_menu
+WHERE perms IN (
+  'pur:price_list:audit',
+  'pur:price_change:audit',
+  'pur:requisition:audit',
+  'pur:rfq:audit',
+  'pur:order:audit',
+  'pur:order_change:audit'
+);

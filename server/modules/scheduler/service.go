@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -67,6 +68,7 @@ type Service struct {
 	entryIDs map[string]cron.EntryID
 	baseCtx  context.Context
 	cancel   context.CancelFunc
+	stopping bool
 	wg       sync.WaitGroup
 }
 
@@ -94,6 +96,7 @@ func (s *Service) Start(ctx context.Context) error {
 	c := cron.New(cron.WithLocation(s.loc), cron.WithParser(newCronParser()))
 
 	s.mu.Lock()
+	s.stopping = false
 	s.baseCtx = baseCtx
 	s.cancel = cancel
 	s.cron = c
@@ -167,6 +170,9 @@ func (s *Service) Start(ctx context.Context) error {
 // Stop 停止 Cron 调度器并等待正在执行的任务结束。
 func (s *Service) Stop(ctx context.Context) error {
 	s.mu.Lock()
+	// 置 stopping 后禁止 TriggerJob 再 Add，保证后续 wg.Wait 不会与 Add 并发。
+	s.stopping = true
+	s.baseCtx = nil
 	c := s.cron
 	cancel := s.cancel
 	s.mu.Unlock()
@@ -297,6 +303,8 @@ func (s *Service) executeJob(parentCtx context.Context, jobKey, jobName, trigger
 		defer cancel()
 		if _, err := conn.ExecContext(unlockCtx, "SELECT pg_advisory_unlock($1)", lockID); err != nil {
 			s.logger.Warn("scheduler: pg_advisory_unlock failed", zap.String("jobKey", jobKey), zap.Error(err))
+			// 解锁失败时丢弃该物理连接，避免带着会话级 advisory lock 回到连接池导致后续任务永久跳过。
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		}
 	}()
 
@@ -371,7 +379,7 @@ func (s *Service) ListJobs(ctx context.Context, q httpx.PageQuery, keyword strin
 	db := pgdb.DB(ctx).Model(&JobDefinition{})
 	if kw := strings.TrimSpace(keyword); kw != "" {
 		like := "%" + kw + "%"
-		db = db.Where("job_key ILIKE ? OR name ILIKE ?", like, like)
+		db = db.Where("(job_key ILIKE ? OR name ILIKE ?)", like, like)
 	}
 	if status != nil {
 		db = db.Where("status = ?", *status)
@@ -443,13 +451,16 @@ func (s *Service) TriggerJob(ctx context.Context, id uuid.UUID) error {
 	}
 
 	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return httpx.BadRequestKey("scheduler.unavailable")
+	}
 	parent := s.baseCtx
-	s.mu.Unlock()
 	if parent == nil {
 		parent = context.WithoutCancel(ctx)
 	}
-
 	s.wg.Add(1)
+	s.mu.Unlock()
 	go func() {
 		defer s.wg.Done()
 		s.executeJob(parent, def.JobKey, def.Name, TriggerManual)

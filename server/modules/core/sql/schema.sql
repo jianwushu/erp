@@ -176,3 +176,20 @@ CREATE TABLE IF NOT EXISTS sys_oper_log (
     created_at timestamptz  NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_sys_oper_log_time ON sys_oper_log (created_at DESC);
+
+-- ==================== 通知公告（原 notice 模块并入 core） ====================
+
+CREATE TABLE IF NOT EXISTS notice_item (
+    id         uuid         PRIMARY KEY,
+    title      varchar(128) NOT NULL,
+    type       varchar(32)  NOT NULL DEFAULT 'notice', -- notice通知 announcement公告
+    content    text         NOT NULL DEFAULT '',
+    status     smallint     NOT NULL DEFAULT 1,        -- 1发布 0草稿
+    version    int          NOT NULL DEFAULT 1,        -- 乐观锁
+    created_by uuid,
+    created_at timestamptz  NOT NULL DEFAULT now(),
+    updated_by uuid,
+    updated_at timestamptz  NOT NULL DEFAULT now(),
+    deleted_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_notice_item_status ON notice_item (status, created_at DESC) WHERE deleted_at IS NULL;

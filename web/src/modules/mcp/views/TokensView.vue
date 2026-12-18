@@ -7,6 +7,8 @@ import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
+import { appPath } from '@/utils/base'
+import { useAuthStore } from '@/kernel/stores/auth'
 import {
   createManagedToken,
   createMyToken,
@@ -23,6 +25,7 @@ import {
 } from '../api'
 
 const { t } = useI18n()
+const auth = useAuthStore()
 const canManageAll = computed(() => hasPerm('mcp:token:manage'))
 const activeTab = ref<'my' | 'all' | 'tools'>('my')
 const innerShowSearch = ref(true)
@@ -39,7 +42,7 @@ const myColumnDefs: ColumnDef[] = [
   { key: 'name', label: t('mcp.name'), locked: true },
   { key: 'tokenPrefix', label: t('mcp.prefix') },
   { key: 'mode', label: t('mcp.mode') },
-  { key: 'maxSensitivity', label: '敏感上限' },
+  { key: 'maxSensitivity', label: t('mcp.maxSensitivity') },
   { key: 'allowedTools', label: t('mcp.allowedTools') },
   { key: 'expiresAt', label: t('mcp.expiresAt') },
 ]
@@ -49,7 +52,7 @@ const allColumnDefs: ColumnDef[] = [
   { key: 'userId', label: t('mcp.userId') },
   { key: 'tokenPrefix', label: t('mcp.prefix') },
   { key: 'mode', label: t('mcp.mode') },
-  { key: 'maxSensitivity', label: '敏感上限' },
+  { key: 'maxSensitivity', label: t('mcp.maxSensitivity') },
   { key: 'status', label: t('common.status') },
 ]
 
@@ -176,7 +179,13 @@ function openClientConfig(plain = '') {
   createdDlg.value = true
 }
 
-const mcpEndpoint = computed(() => `${window.location.origin}/mcp`)
+// MCP 端点直连后端：优先使用后端 mcp.publicEndpoint 配置（绝对地址），其次使用构建/开发环境配置的直连地址。
+const mcpEndpoint = computed(() => {
+  const configured = auth.capabilities.config?.mcp?.endpoint
+  if (typeof configured === 'string' && /^https?:\/\//i.test(configured)) return configured
+  if (typeof __BA_MCP_FALLBACK__ === 'string' && __BA_MCP_FALLBACK__) return __BA_MCP_FALLBACK__
+  return `${window.location.origin}${appPath('/mcp')}`
+})
 const clientConfigSnippet = computed(() =>
   JSON.stringify(
     {
@@ -413,7 +422,7 @@ onMounted(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isMyColVisible('maxSensitivity')" label="敏感上限" width="100" align="center">
+      <el-table-column v-if="isMyColVisible('maxSensitivity')" :label="t('mcp.maxSensitivity')" width="100" align="center">
         <template #default="{ row }">
           <el-tag :type="row.maxSensitivity === 'S2' ? 'danger' : row.maxSensitivity === 'S0' ? 'info' : 'primary'" size="small">
             {{ row.maxSensitivity || 'S1' }}
@@ -455,7 +464,7 @@ onMounted(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isAllColVisible('maxSensitivity')" label="敏感上限" width="95" align="center">
+      <el-table-column v-if="isAllColVisible('maxSensitivity')" :label="t('mcp.maxSensitivity')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="row.maxSensitivity === 'S2' ? 'danger' : row.maxSensitivity === 'S0' ? 'info' : 'primary'" size="small">
             {{ row.maxSensitivity || 'S1' }}
@@ -512,13 +521,13 @@ onMounted(() => {
             <el-switch v-model="form.allowWrite" />
             <span class="ml-2 text-xs text-slate-400">{{ t('mcp.allowWriteHint') }}</span>
           </el-form-item>
-          <el-form-item label="敏感上限">
+          <el-form-item :label="t('mcp.maxSensitivity')">
             <el-select v-model="form.maxSensitivity" class="w-full">
-              <el-option label="S0 — 公开基础数据（物料编码/名称/规格）" value="S0" />
-              <el-option label="S1 — 业务脱敏数据（数量/状态/交期/等级，默认）" value="S1" />
-              <el-option label="S2 — 含价格/成本/毛利（仍需账号拥有对应字段权限）" value="S2" />
+              <el-option :label="t('mcp.sensitivityS0')" value="S0" />
+              <el-option :label="t('mcp.sensitivityS1')" value="S1" />
+              <el-option :label="t('mcp.sensitivityS2')" value="S2" />
             </el-select>
-            <div class="text-xs text-slate-400 mt-1">注：S3（手机/银行账号/税号等）永久禁止经 MCP 返回</div>
+            <div class="text-xs text-slate-400 mt-1">{{ t('mcp.sensitivityNote') }}</div>
           </el-form-item>
           <el-form-item :label="t('mcp.allowedTools')">
             <el-select v-model="form.allowedTools" multiple filterable clearable :placeholder="t('mcp.allowedToolsPlaceholder')" class="w-full">

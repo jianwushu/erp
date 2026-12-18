@@ -31,7 +31,16 @@ const (
 )
 
 type Config struct {
-	RateLimitPerMin int `mapstructure:"rateLimitPerMin"`
+	RateLimitPerMin int    `mapstructure:"rateLimitPerMin"`
+	PublicEndpoint  string `mapstructure:"publicEndpoint"` // 前端展示给外部 MCP 客户端的后端直连地址（绝对 URL），留空返回相对路径 /mcp
+}
+
+// PublicEndpoint 返回暴露给前端的 MCP 直连端点。
+func (s *Service) PublicEndpoint() string {
+	if ep := strings.TrimSpace(s.cfg.PublicEndpoint); ep != "" {
+		return ep
+	}
+	return "/mcp"
 }
 
 // tokenPolicyCtxKey 在通过 PAT 认证时将令牌级收窄策略写入 ctx。
@@ -200,10 +209,6 @@ func (s *Service) UpdateToken(ctx context.Context, id uuid.UUID, req UpdateToken
 		}
 		db = db.Where("user_id = ?", me.UserID)
 	}
-	allowedTools := req.AllowedTools
-	if allowedTools == nil {
-		allowedTools = []string{}
-	}
 	if !api.IsValidSensitivity(req.MaxSensitivity) {
 		return httpx.BadRequest("maxSensitivity 仅允许 S0 / S1 / S2，禁止 S3")
 	}
@@ -211,8 +216,10 @@ func (s *Service) UpdateToken(ctx context.Context, id uuid.UUID, req UpdateToken
 		"name":            req.Name,
 		"allow_write":     req.AllowWrite,
 		"max_sensitivity": api.NormalizeSensitivity(req.MaxSensitivity),
-		"allowed_tools":   StringList(allowedTools),
 		"remark":          req.Remark,
+	}
+	if req.AllowedTools != nil {
+		updates["allowed_tools"] = StringList(req.AllowedTools)
 	}
 	if req.AllowedPerms != nil {
 		updates["allowed_perms"] = StringList(req.AllowedPerms)
@@ -291,8 +298,14 @@ func (s *Service) authenticateJWT(ctx context.Context, tokenStr string) (context
 			}
 		}
 	}
-	if s.k.HasModule("tenant") && tid == uuid.Nil {
-		return ctx, httpx.UnauthorizedKey("tenant.context_missing")
+	if s.k.HasModule("tenant") {
+		if tid == uuid.Nil {
+			return ctx, httpx.UnauthorizedKey("tenant.context_missing")
+		}
+		// /mcp 挂在根路由，不经过 authedAPI 的 AuthTenantMiddleware，这里必须显式校验租户状态与有效期。
+		if err := s.k.Ext.TenantRunner.Get().Validate(ctx, tid); err != nil {
+			return ctx, err
+		}
 	}
 	ctx = appkitTenant.WithID(ctx, tid)
 	ctx = auth.IntoCtx(ctx, id)
@@ -673,10 +686,7 @@ func (s *Service) recordAudit(ctx context.Context, toolName string, rawArgs json
 	if pol, ok := policyFromCtx(ctx); ok && pol.TokenName != "" {
 		title = fmt.Sprintf("MCP[%s]:%s", pol.TokenName, toolName)
 	}
-	body := string(rawArgs)
-	if len(body) > 2000 {
-		body = body[:2000] + "...(truncated)"
-	}
+	body := httpx.SanitizeBody(string(rawArgs))
 	sink.Record(ctx, httpx.OperLogRecord{
 		Title:     title,
 		OpType:    "MCP",

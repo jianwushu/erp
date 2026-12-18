@@ -259,3 +259,152 @@ func TestCompareBomsMatrixAndMasking(t *testing.T) {
 		t.Fatalf("expected cell est cost to be masked nil without inv_cost perm")
 	}
 }
+
+func TestBuildBomMindMapMultiBomSubstitutesAndOverrides(t *testing.T) {
+	pcsID := uuid.New()
+	units := map[uuid.UUID]model.Unit{
+		pcsID: {UnitCode: "PCS", UnitName: "个", Precision: 2},
+	}
+	tax13ID := uuid.New()
+	taxRates := map[uuid.UUID]decimal.Decimal{
+		tax13ID: decimal.NewFromInt(13),
+	}
+
+	fgID := uuid.New()
+	semiID := uuid.New()
+	rawMainID := uuid.New()
+	rawAltID := uuid.New()
+	rawProID := uuid.New()
+
+	items := map[uuid.UUID]model.Item{
+		fgID:      {ItemCode: "FG-X1", ItemName: "智能终端 X1", ItemType: "finished", SupplyType: "make", BaseUnitID: pcsID},
+		semiID:    {ItemCode: "SEMI-MB", ItemName: "主板组件", ItemType: "semi", SupplyType: "make", BaseUnitID: pcsID},
+		rawMainID: {ItemCode: "RAW-CPU1", ItemName: "主控芯片 A", ItemType: "raw", SupplyType: "buy", BaseUnitID: pcsID, StdCost: decimal.NewFromInt(80), DefaultTaxRateID: &tax13ID},
+		rawAltID:  {ItemCode: "RAW-CPU2", ItemName: "替代芯片 B", ItemType: "raw", SupplyType: "buy", BaseUnitID: pcsID, StdCost: decimal.NewFromInt(75), DefaultTaxRateID: &tax13ID},
+		rawProID:  {ItemCode: "RAW-PRO", ItemName: "增强模块", ItemType: "raw", SupplyType: "buy", BaseUnitID: pcsID, StdCost: decimal.NewFromInt(120), DefaultTaxRateID: &tax13ID},
+	}
+	for id, it := range items {
+		it.ID = id
+		items[id] = it
+	}
+
+	bomStdID := uuid.New()
+	bomCustID := uuid.New()
+	semiBomV1ID := uuid.New()
+	semiBomV2ID := uuid.New()
+
+	allBoms := []model.Bom{
+		{BaseModel: items[fgID].BaseModel, BomCode: "BOM-X1-V1", BomName: "标准版", ParentItemID: fgID, BomType: model.BomTypeStandard, Version: "V1.0", IsDefault: true, BaseQty: decimal.NewFromInt(1), DocStatus: "approved"},
+		{BaseModel: items[fgID].BaseModel, BomCode: "BOM-X1-CUST", BomName: "客户定制版", ParentItemID: fgID, BomType: model.BomTypeCustomer, Version: "V1.0-C", IsDefault: false, BaseQty: decimal.NewFromInt(1), DocStatus: "draft", SourceBomID: &bomStdID},
+		{BaseModel: items[semiID].BaseModel, BomCode: "BOM-MB-V1", BomName: "主板标准版", ParentItemID: semiID, BomType: model.BomTypeStandard, Version: "V1.0", IsDefault: true, BaseQty: decimal.NewFromInt(1), DocStatus: "approved"},
+		{BaseModel: items[semiID].BaseModel, BomCode: "BOM-MB-V2", BomName: "主板高配版", ParentItemID: semiID, BomType: model.BomTypeEngineering, Version: "V2.0", IsDefault: false, BaseQty: decimal.NewFromInt(1), DocStatus: "approved"},
+	}
+	allBoms[0].ID = bomStdID
+	allBoms[1].ID = bomCustID
+	allBoms[2].ID = semiBomV1ID
+	allBoms[3].ID = semiBomV2ID
+
+	lineFgSemiID := uuid.New()
+	lineSemiCpuID := uuid.New()
+	bomItems := map[uuid.UUID][]model.BomItem{
+		bomStdID: {
+			{ID: lineFgSemiID, BomID: bomStdID, LineNo: 1, ChildItemID: semiID, UnitID: pcsID, Qty: decimal.NewFromInt(1), ItemRole: model.BomItemRoleRequired},
+		},
+		bomCustID: {
+			{ID: uuid.New(), BomID: bomCustID, LineNo: 1, ChildItemID: semiID, UnitID: pcsID, Qty: decimal.NewFromInt(1), ChildBomID: &semiBomV2ID, ItemRole: model.BomItemRoleRequired, OptionGroup: "主板方案"},
+		},
+		semiBomV1ID: {
+			{ID: lineSemiCpuID, BomID: semiBomV1ID, LineNo: 1, ChildItemID: rawMainID, UnitID: pcsID, Qty: decimal.NewFromInt(1), IsKey: true},
+		},
+		semiBomV2ID: {
+			{ID: uuid.New(), BomID: semiBomV2ID, LineNo: 1, ChildItemID: rawProID, UnitID: pcsID, Qty: decimal.NewFromInt(2), IsKey: true},
+		},
+	}
+	subsByItem := map[uuid.UUID][]model.BomSubstitute{
+		lineSemiCpuID: {
+			{ID: uuid.New(), BomID: semiBomV1ID, BomItemID: lineSemiCpuID, SubItemID: rawAltID, ConversionRate: decimal.NewFromInt(1), Priority: 1, SubType: model.BomSubTypeReplace, Status: model.BomSubStatusActive},
+		},
+	}
+
+	// 1. 同一物料多 BOM + 多层展开 + 替代料验证
+	res := buildBomMindMapCore(
+		items[fgID],
+		BomMindMapOpts{MaxDepth: 6, IncludeSubstitutes: true},
+		allBoms, bomItems, subsByItem, items, units, map[uuid.UUID]string{},
+		map[itemUnitKey]decimal.Decimal{}, taxRates, decimal.NewFromInt(13),
+	)
+	if res.BomCount != 2 || len(res.Boms) != 2 {
+		t.Fatalf("expected 2 BOM branches for FG-X1, got bomCount=%d len=%d", res.BomCount, len(res.Boms))
+	}
+	if res.DefaultBomID == nil || *res.DefaultBomID != bomStdID {
+		t.Fatalf("expected defaultBomID=%s, got %v", bomStdID, res.DefaultBomID)
+	}
+	// 默认分支展开 semiBomV1，且包含替代料 RAW-CPU2
+	stdBranch := res.Boms[0]
+	if stdBranch.ID != bomStdID || len(stdBranch.Children) != 1 {
+		t.Fatalf("unexpected stdBranch: %+v", stdBranch)
+	}
+	semiNode := stdBranch.Children[0]
+	if len(semiNode.AvailableChildBoms) != 2 {
+		t.Fatalf("expected 2 available child BOMs on SEMI-MB, got %d", len(semiNode.AvailableChildBoms))
+	}
+	if semiNode.ActiveChildBomID == nil || *semiNode.ActiveChildBomID != semiBomV1ID {
+		t.Fatalf("expected active child bom %s, got %v", semiBomV1ID, semiNode.ActiveChildBomID)
+	}
+	if semiNode.ActiveChildBomUsedByCount != 1 {
+		t.Fatalf("expected semiBomV1 usedByCount=1, got %d", semiNode.ActiveChildBomUsedByCount)
+	}
+	if len(semiNode.Children) != 1 || len(semiNode.Children[0].Substitutes) != 1 {
+		t.Fatalf("expected 1 child with 1 substitute under semiBomV1, got %+v", semiNode.Children)
+	}
+	if semiNode.Children[0].OwnerBomCode != "BOM-MB-V1" || semiNode.Children[0].OwnerParentItemID == nil || *semiNode.Children[0].OwnerParentItemID != semiID {
+		t.Fatalf("expected child node owner info from semiBomV1, got code=%s parent=%v", semiNode.Children[0].OwnerBomCode, semiNode.Children[0].OwnerParentItemID)
+	}
+	if semiNode.Children[0].Substitutes[0].SubItemCode != "RAW-CPU2" {
+		t.Fatalf("unexpected substitute code: %s", semiNode.Children[0].Substitutes[0].SubItemCode)
+	}
+
+	// 定制分支显式绑定 semiBomV2，且记录 SourceBomCode
+	custBranch := res.Boms[1]
+	if custBranch.SourceBomCode != "BOM-X1-V1" {
+		t.Fatalf("expected sourceBomCode=BOM-X1-V1, got %s", custBranch.SourceBomCode)
+	}
+	if len(custBranch.Children) != 1 || custBranch.Children[0].ActiveChildBomID == nil || *custBranch.Children[0].ActiveChildBomID != semiBomV2ID {
+		t.Fatalf("expected custom branch to expand semiBomV2")
+	}
+	if len(custBranch.Children[0].Children) != 1 || custBranch.Children[0].Children[0].ItemCode != "RAW-PRO" {
+		t.Fatalf("expected RAW-PRO under semiBomV2, got %+v", custBranch.Children[0].Children)
+	}
+
+	// 2. 前端动态切换子件子 BOM（ChildBomOverrides）
+	resOverride := buildBomMindMapCore(
+		items[fgID],
+		BomMindMapOpts{
+			BomID:              &bomStdID,
+			MaxDepth:           6,
+			IncludeSubstitutes: true,
+			ChildBomOverrides:  map[uuid.UUID]uuid.UUID{lineFgSemiID: semiBomV2ID},
+		},
+		allBoms, bomItems, subsByItem, items, units, map[uuid.UUID]string{},
+		map[itemUnitKey]decimal.Decimal{}, taxRates, decimal.NewFromInt(13),
+	)
+	if len(resOverride.Boms) != 1 || len(resOverride.Boms[0].Children) != 1 {
+		t.Fatalf("unexpected override result: %+v", resOverride)
+	}
+	if *resOverride.Boms[0].Children[0].ActiveChildBomID != semiBomV2ID {
+		t.Fatalf("expected childBom override to switch to semiBomV2")
+	}
+	if resOverride.Boms[0].Children[0].Children[0].ItemCode != "RAW-PRO" {
+		t.Fatalf("expected overridden child to expand RAW-PRO")
+	}
+
+	// 3. 成本字段脱敏验证
+	noPermCtx := authz.IntoCtx(context.Background(), &authz.Scope{
+		UserID:      uuid.New(),
+		Permissions: map[string]struct{}{},
+	})
+	mask.Apply(noPermCtx, res)
+	if res.Boms[0].EstCostExclTax != nil || res.Boms[0].Children[0].Children[0].RefCost != nil || res.Boms[0].Children[0].Children[0].Substitutes[0].RefCost != nil {
+		t.Fatalf("expected mindmap cost fields to be masked nil without inv_cost perm")
+	}
+}

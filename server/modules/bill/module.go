@@ -8,7 +8,7 @@ import (
 	"base-admin/modules/bill/internal/handler"
 	"base-admin/modules/bill/internal/service"
 	"base-admin/modules/bill/locales"
-	msgapi "base-admin/modules/message/api"
+	msgapi "base-admin/modules/platform/api"
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/schema"

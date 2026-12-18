@@ -85,6 +85,10 @@ function openDialog(row?: SysTenant) {
 }
 
 async function submit() {
+  if (!editingId.value && form.adminPassword.trim().length < 6) {
+    ElMessage.warning(t('tenant.list.adminPasswordRequired'))
+    return
+  }
   saving.value = true
   try {
     const payload = {
@@ -97,7 +101,7 @@ async function submit() {
       expireAt: form.expireAt || null,
       status: form.status,
       remark: form.remark,
-      adminPassword: editingId.value ? undefined : form.adminPassword || undefined,
+      adminPassword: editingId.value ? undefined : form.adminPassword.trim(),
     }
     if (editingId.value) {
       await updateTenant(editingId.value, payload)

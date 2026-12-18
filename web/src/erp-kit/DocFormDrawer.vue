@@ -54,12 +54,10 @@ const props = withDefaults(
     changeTagType?: StatusTagType
     /** 是否已关闭 */
     closed?: boolean
+    /** 关闭/截止原因（仅在 closed 为 true 且非空时自动展示） */
+    closeReason?: string
     /** 额外状态徽标 */
     badges?: DocBadgeItem[]
-    /** 可折叠表头页签定义 */
-    headerTabs?: DocTabItem[]
-    /** 表头页签默认是否展开 */
-    headerTabsDefaultOpen?: boolean
     /** 表体明细页签标题 */
     detailTabLabel?: string
     /** 额外的表体页签定义 */
@@ -88,9 +86,8 @@ const props = withDefaults(
     changeLabel: '',
     changeTagType: 'warning',
     closed: false,
+    closeReason: '',
     badges: () => [],
-    headerTabs: () => [],
-    headerTabsDefaultOpen: false,
     detailTabLabel: '单据明细',
     bodyTabs: () => [],
     totals: () => [],
@@ -111,8 +108,6 @@ const visible = computed({
   set: (v: boolean) => emit('update:modelValue', v),
 })
 
-const headerTabExpanded = ref(props.headerTabsDefaultOpen)
-const activeHeaderTab = ref('')
 const activeBodyTab = ref('items')
 
 watch(
@@ -120,8 +115,6 @@ watch(
   ([open]) => {
     if (open) {
       activeBodyTab.value = 'items'
-      headerTabExpanded.value = props.headerTabsDefaultOpen
-      activeHeaderTab.value = props.headerTabs[0]?.name || ''
     }
   },
   { immediate: true },
@@ -141,15 +134,6 @@ const docStatusMeta = computed(() => {
 })
 
 const hasExistingDoc = computed(() => Boolean(props.billType && props.billId && props.mode !== 'create'))
-
-function selectHeaderTab(name: string) {
-  if (activeHeaderTab.value === name && headerTabExpanded.value) {
-    headerTabExpanded.value = false
-  } else {
-    activeHeaderTab.value = name
-    headerTabExpanded.value = true
-  }
-}
 
 function handleBodyTabChange(name: string | number) {
   emit('tabChange', String(name))
@@ -227,24 +211,33 @@ function handleBodyTabChange(name: string | number) {
         </div>
       </div>
 
-      <!-- ==================== 中部滚动主体（段 2 + 段 3 + 段 4 + 段 5） ==================== -->
+      <!-- ==================== 中部滚动主体（段 2 表头 + 段 3 表体 + 段 4 合计） ==================== -->
       <div class="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
-        <!-- 段 2：表头核心字段区（整单唯一的核心字段 + 源单/审计信息） -->
+        <!-- 段 2：表头区（整单字段 + 可选关闭原因提示 + 源单/审计条） -->
         <div
-          v-if="$slots.header || auditDoc || sourceRef || $slots['status-bar-extra']"
-          class="rounded-lg border border-gray-200 bg-white px-4 pt-4 pb-3"
+          v-if="$slots.header || (closed && closeReason) || auditDoc || sourceRef || $slots['status-bar-extra']"
+          class="rounded-lg border border-gray-200 bg-white px-4 pt-3.5 pb-3"
         >
+          <div
+            v-if="closed && closeReason"
+            class="mb-3 flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs text-amber-900"
+          >
+            <span class="shrink-0 font-semibold text-amber-700">关闭原因</span>
+            <span class="min-w-0 break-all">{{ closeReason }}</span>
+          </div>
+
           <template v-if="$slots.header">
-            <div class="mb-2.5 flex items-center justify-between">
-              <span class="text-xs font-semibold tracking-wide text-gray-500">表头核心信息</span>
+            <div v-if="$slots['header-extra']" class="mb-2 flex items-center justify-end">
               <slot name="header-extra" />
             </div>
-            <slot name="header" />
+            <div class="erp-doc-header-form">
+              <slot name="header" />
+            </div>
           </template>
 
           <div
             v-if="auditDoc || sourceRef || $slots['status-bar-extra']"
-            :class="$slots.header ? 'mt-2 border-t border-gray-100 pt-2.5' : ''"
+            :class="$slots.header ? 'mt-1.5 border-t border-gray-100 pt-2.5' : ''"
             class="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-xs text-gray-500"
           >
             <div class="flex flex-wrap items-center gap-x-5 gap-y-1">
@@ -282,40 +275,7 @@ function handleBodyTabChange(name: string | number) {
           </div>
         </div>
 
-        <!-- 段 3：表头页签（不常用但必须有，折叠起来不占地方） -->
-        <div v-if="headerTabs.length" class="rounded-lg border border-gray-200 bg-white">
-          <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-            <div class="flex flex-wrap items-center gap-1">
-              <button
-                v-for="tab in headerTabs"
-                :key="tab.name"
-                type="button"
-                class="rounded px-2.5 py-1 text-xs font-medium transition"
-                :class="
-                  headerTabExpanded && activeHeaderTab === tab.name
-                    ? 'bg-blue-50 text-blue-700'
-                    : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
-                "
-                @click="selectHeaderTab(tab.name)"
-              >
-                {{ tab.label }}
-              </button>
-            </div>
-            <el-button link type="primary" size="small" @click="headerTabExpanded = !headerTabExpanded">
-              {{ headerTabExpanded ? '收起扩展信息' : '展开扩展信息' }}
-            </el-button>
-          </div>
-
-          <div v-show="headerTabExpanded" class="border-t border-gray-100 px-4 pt-3 pb-2">
-            <template v-for="tab in headerTabs" :key="tab.name">
-              <div v-show="activeHeaderTab === tab.name">
-                <slot :name="`header-tab-${tab.name}`" />
-              </div>
-            </template>
-          </div>
-        </div>
-
-        <!-- 段 4：表体页签 + 明细 -->
+        <!-- 段 3：表体页签 + 明细 -->
         <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
           <el-tabs v-model="activeBodyTab" class="erp-doc-body-tabs" @tab-change="handleBodyTabChange">
             <el-tab-pane :label="detailTabLabel" name="items">
@@ -396,6 +356,9 @@ function handleBodyTabChange(name: string | number) {
 :deep(.el-drawer__body) {
   padding: 0;
   overflow: hidden;
+}
+.erp-doc-header-form :deep(.el-form-item) {
+  margin-bottom: 10px;
 }
 .erp-doc-body-tabs :deep(.el-tabs__header) {
   margin-bottom: 12px;

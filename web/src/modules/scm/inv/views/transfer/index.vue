@@ -5,7 +5,7 @@ import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
-  DocAuditInfo,
+  DocFormDrawer,
   ListPageLayout,
   toRfc3339Date,
   useActionColWidth,
@@ -23,6 +23,12 @@ import {
   type MdmWarehouse,
 } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
+import {
+  formatLocationLabel,
+  normalizeLocationId,
+  toPayloadLocationId,
+  useWarehouseLocations,
+} from '../../../components/useWarehouseLocations'
 import {
   auditTransfer,
   createTransfer,
@@ -48,6 +54,35 @@ const { canViewInvCost } = useFieldPerm()
 
 const warehouses = ref<MdmWarehouse[]>([])
 const items = ref<MdmItem[]>([])
+const {
+  loadLocations,
+  isLocationEnabled,
+  getWarehouseLocations,
+  formatLocation,
+} = useWarehouseLocations(warehouses)
+
+const fromLocEnabled = computed(() => isLocationEnabled(form.fromWarehouseId))
+const toLocEnabled = computed(() => isLocationEnabled(form.toWarehouseId))
+const fromLocations = computed(() => getWarehouseLocations(form.fromWarehouseId, false))
+const toLocations = computed(() => getWarehouseLocations(form.toWarehouseId, true))
+
+function handleFromWhChange() {
+  const validIds = new Set(getWarehouseLocations(form.fromWarehouseId, false).map((l) => l.id))
+  for (const row of form.items) {
+    if (row.fromLocationId && !validIds.has(row.fromLocationId)) {
+      row.fromLocationId = ''
+    }
+  }
+}
+
+function handleToWhChange() {
+  const validIds = new Set(getWarehouseLocations(form.toWarehouseId, true).map((l) => l.id))
+  for (const row of form.items) {
+    if (row.toLocationId && !validIds.has(row.toLocationId)) {
+      row.toLocationId = ''
+    }
+  }
+}
 
 const whMap = computed(() => {
   const m = new Map<string, string>()
@@ -130,7 +165,7 @@ const form = reactive({
 })
 
 function emptyLine(): InvTransferLine {
-  return { itemId: '', batchNo: '', serialNos: [], qty: '1', remark: '' }
+  return { itemId: '', fromLocationId: '', toLocationId: '', batchNo: '', serialNos: [], qty: '1', remark: '' }
 }
 
 function openCreate() {
@@ -164,7 +199,13 @@ async function openDetail(row: InvTransferDoc, readonly: boolean) {
     toWarehouseId: detail.toWhId || detail.toWarehouseId || '',
     bizDate: formatDate(detail.billDate || detail.bizDate) === '-' ? todayStr() : formatDate(detail.billDate || detail.bizDate),
     remark: detail.remark || '',
-    items: rawLines.map((l) => ({ ...l, serialNos: toSerialList(l.serialNos), qty: String(l.qty ?? '0') })),
+    items: rawLines.map((l) => ({
+      ...l,
+      fromLocationId: normalizeLocationId(l.fromLocationId),
+      toLocationId: normalizeLocationId(l.toLocationId),
+      serialNos: toSerialList(l.serialNos),
+      qty: String(l.qty ?? '0'),
+    })),
   })
   if (!form.items.length && !readonly) form.items.push(emptyLine())
   await ensureItemMeta(form.items.map((l) => l.itemId))
@@ -185,14 +226,26 @@ async function handleSave() {
     ElMessage.warning('请选择调出仓库与调入仓库')
     return
   }
-  if (form.fromWarehouseId === form.toWarehouseId) {
-    ElMessage.warning('调出仓库与调入仓库不能相同')
-    return
-  }
   const validItems = form.items.filter((l) => l.itemId && toNumber(l.qty) > 0)
   if (!validItems.length) {
     ElMessage.warning('请至少录入一条有效调拨明细')
     return
+  }
+  if (form.fromWarehouseId === form.toWarehouseId) {
+    for (let i = 0; i < validItems.length; i += 1) {
+      const fromLoc = normalizeLocationId(validItems[i].fromLocationId)
+      const toLoc = normalizeLocationId(validItems[i].toLocationId)
+      if (!fromLoc || !toLoc || fromLoc === toLoc) {
+        ElMessage.warning(`第 ${i + 1} 行：同仓移库必须指定不同的调出库位与调入库位`)
+        return
+      }
+    }
+  } else if (toLocEnabled.value) {
+    const missingIdx = validItems.findIndex((l) => !normalizeLocationId(l.toLocationId))
+    if (missingIdx >= 0) {
+      ElMessage.warning(`第 ${missingIdx + 1} 行：调入仓库已启用库位管理，请选择调入库位`)
+      return
+    }
   }
   const trackErr = validateTracking(validItems)
   if (trackErr) {
@@ -209,6 +262,8 @@ async function handleSave() {
       remark: form.remark,
       items: validItems.map((l) => ({
         itemId: l.itemId,
+        fromLocationId: toPayloadLocationId(l.fromLocationId),
+        toLocationId: toPayloadLocationId(l.toLocationId),
         batchNo: l.batchNo || '',
         serialNos: toSerialList(l.serialNos),
         qty: String(l.qty),
@@ -269,6 +324,7 @@ async function loadOptions() {
   const [whRes, itemRes] = await Promise.all([
     listWarehouses(),
     listItems({ page: 1, pageSize: 500 }),
+    loadLocations(),
   ])
   warehouses.value = unwrapList(whRes)
   items.value = unwrapList(itemRes)
@@ -289,7 +345,7 @@ const allListColumns: ColumnDef[] = [
   { key: 'docStatus', label: '单据状态' },
   { key: 'execStatus', label: '在途/接收' },
   { key: 'totalQty', label: '总数量' },
-  { key: 'totalAmount', label: '调拨金额' },
+  { key: 'totalAmount', label: '调拨金额(未税成本)' },
 ]
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
@@ -322,7 +378,7 @@ function getRowActions(row: InvTransferDoc): { inline: RowActionItem[]; more: Ro
     candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
   }
   if ((row.docStatus === 'draft' || row.docStatus === 'pending') && hasPerm('inv:transfer:audit')) {
-    candidates.push({ key: 'audit', label: '审核', type: 'success' })
+    candidates.push({ key: 'audit', label: '审核过账', type: 'success' })
   }
   if (
     row.transferMode === 'two_step' &&
@@ -496,7 +552,7 @@ const actionColWidth = useActionColWidth(list, (row) => {
           <span class="tabular-nums font-medium">{{ formatQty(row.totalQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" label="调拨金额" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" label="调拨金额(未税成本)" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.totalAmount) }}</span>
         </template>
@@ -543,67 +599,81 @@ const actionColWidth = useActionColWidth(list, (row) => {
 
     <template #extra>
 
-    <el-drawer
+    <DocFormDrawer
       v-model="drawerVisible"
-      :title="readonlyMode ? `调拨单详情 ${form.billNo}` : isEdit ? `编辑调拨单 ${form.billNo}` : '新增库存调拨单'"
-      size="820px"
+      title="库存调拨单"
+      :mode="readonlyMode ? 'view' : isEdit ? 'edit' : 'create'"
+      bill-type="inv_transfer"
+      :bill-id="currentDetail?.id || ''"
+      :bill-no="form.billNo || currentDetail?.billNo || ''"
+      :doc-status="currentDetail?.docStatus || ''"
+      detail-tab-label="调拨明细"
+      :audit-doc="currentDetail"
+      size="90%"
     >
-      <el-form :model="form" label-width="90px" :disabled="readonlyMode" class="space-y-2">
-        <el-form-item label="调拨模式" required>
-          <el-radio-group v-model="form.transferMode">
-            <el-radio-button value="one_step">一步调拨（审核即双边过账）</el-radio-button>
-            <el-radio-button value="two_step">两步在途调拨（先调出在途，再调入确认）</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
-          <el-form-item label="调出仓库" required>
-            <el-select v-model="form.fromWarehouseId" filterable placeholder="选择调出仓" class="w-full">
-              <el-option
-                v-for="w in warehouses"
-                :key="w.id"
-                :label="`${w.whCode} ${w.whName}`"
-                :value="w.id"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="调入仓库" required>
-            <el-select v-model="form.toWarehouseId" filterable placeholder="选择调入仓" class="w-full">
-              <el-option
-                v-for="w in warehouses"
-                :key="w.id"
-                :label="`${w.whCode} ${w.whName}`"
-                :value="w.id"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="业务日期" required>
-            <el-date-picker
-              v-model="form.bizDate"
-              type="date"
-              value-format="YYYY-MM-DD"
-              class="!w-full"
-            />
-          </el-form-item>
-        </div>
-        <el-form-item label="备注">
-          <el-input v-model="form.remark" placeholder="可选备注" />
-        </el-form-item>
-      </el-form>
+      <template #toolbar>
+        <el-button v-if="!readonlyMode" size="small" type="primary" :loading="saving" @click="handleSave">
+          保存草稿
+        </el-button>
+      </template>
 
-      <div class="mt-4 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-sm font-medium text-gray-700">调拨明细</span>
-          <el-button
-            v-if="!readonlyMode"
-            type="primary"
-            link
-            size="small"
-            @click="form.items.push(emptyLine())"
-          >
-            + 添加明细行
-          </el-button>
-        </div>
-        <el-table :data="form.items" border size="small">
+      <template #header>
+        <el-form :model="form" label-width="84px" size="small" :disabled="readonlyMode">
+          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
+            <el-form-item label="调拨模式" required class="md:col-span-4">
+              <el-radio-group v-model="form.transferMode">
+                <el-radio-button value="one_step">一步调拨（审核即双边过账）</el-radio-button>
+                <el-radio-button value="two_step">两步在途调拨（先调出在途，再调入确认）</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item label="调出仓库" required>
+              <el-select v-model="form.fromWarehouseId" filterable placeholder="选择调出仓" class="w-full" @change="handleFromWhChange">
+                <el-option
+                  v-for="w in warehouses"
+                  :key="w.id"
+                  :label="`${w.whCode} ${w.whName}`"
+                  :value="w.id"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="调入仓库" required>
+              <el-select v-model="form.toWarehouseId" filterable placeholder="选择调入仓" class="w-full" @change="handleToWhChange">
+                <el-option
+                  v-for="w in warehouses"
+                  :key="w.id"
+                  :label="`${w.whCode} ${w.whName}`"
+                  :value="w.id"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="业务日期" required>
+              <el-date-picker
+                v-model="form.bizDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                class="!w-full"
+              />
+            </el-form-item>
+            <el-form-item label="整单备注">
+              <el-input v-model="form.remark" placeholder="可选备注" />
+            </el-form-item>
+          </div>
+        </el-form>
+      </template>
+
+      <template #detail-toolbar>
+        <el-button
+          v-if="!readonlyMode"
+          type="primary"
+          plain
+          size="small"
+          @click="form.items.push(emptyLine())"
+        >
+          + 添加明细行
+        </el-button>
+      </template>
+
+      <el-table :data="form.items" border stripe size="small">
           <el-table-column label="物料" min-width="220">
             <template #default="{ row }">
               <el-select
@@ -619,6 +689,48 @@ const actionColWidth = useActionColWidth(list, (row) => {
                   :key="it.id"
                   :label="`${it.itemCode} ${it.itemName}`"
                   :value="it.id"
+                />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="fromLocEnabled || readonlyMode" label="调出库位" width="165">
+            <template #default="{ row }">
+              <span v-if="readonlyMode">{{ formatLocation(row.fromLocationId) }}</span>
+              <el-select
+                v-else
+                v-model="row.fromLocationId"
+                filterable
+                clearable
+                placeholder="自动匹配或指定"
+                size="small"
+                class="w-full"
+              >
+                <el-option
+                  v-for="loc in fromLocations"
+                  :key="loc.id"
+                  :label="formatLocationLabel(loc)"
+                  :value="loc.id"
+                />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="toLocEnabled || readonlyMode" label="调入库位" width="165">
+            <template #default="{ row }">
+              <span v-if="readonlyMode">{{ formatLocation(row.toLocationId) }}</span>
+              <el-select
+                v-else
+                v-model="row.toLocationId"
+                filterable
+                clearable
+                placeholder="选择调入库位"
+                size="small"
+                class="w-full"
+              >
+                <el-option
+                  v-for="loc in toLocations"
+                  :key="loc.id"
+                  :label="formatLocationLabel(loc)"
+                  :value="loc.id"
                 />
               </el-select>
             </template>
@@ -668,18 +780,8 @@ const actionColWidth = useActionColWidth(list, (row) => {
               </el-button>
             </template>
           </el-table-column>
-        </el-table>
-      </div>
-
-      <DocAuditInfo v-if="readonlyMode && currentDetail" :doc="currentDetail" />
-
-      <template #footer>
-        <el-button @click="drawerVisible = false">关闭</el-button>
-        <el-button v-if="!readonlyMode" type="primary" :loading="saving" @click="handleSave">
-          保存草稿
-        </el-button>
-      </template>
-    </el-drawer>
+      </el-table>
+    </DocFormDrawer>
     </template>
   </ListPageLayout>
 </template>

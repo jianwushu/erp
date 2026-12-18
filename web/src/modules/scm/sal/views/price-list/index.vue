@@ -6,15 +6,17 @@ import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
   calcDocPricing,
+  calcUnitPricePair,
   DocColumnSelector,
   DocFormDrawer,
   ImpExpDialog,
   ListPageLayout,
+  syncPricesOnTaxModeChange,
+  TaxModeSwitch,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
-  type DocTabItem,
   type DocTotalItem,
 } from '@/erp-kit'
 import {
@@ -24,7 +26,7 @@ import {
   type MdmCustomer,
   type MdmItem,
 } from '@/modules/mdm/api'
-import { exportProvider } from '@/modules/impexp/api'
+import { exportProvider } from '@/modules/platform/api'
 import {
   addDaysStr,
   auditPriceList,
@@ -121,7 +123,6 @@ const form = reactive({
   items: [] as FormLine[],
 })
 
-const headerTabs: DocTabItem[] = [{ name: 'extra', label: '备注与状态信息' }]
 
 function emptyLine(): FormLine {
   return {
@@ -141,8 +142,22 @@ function onItemChange(line: FormLine) {
   const it = itemMap.value.get(line.itemId)
   if (it) {
     line.unitId = it.baseUnitId
-    if (!Number(line.priceWithTax) && it.refSalPrice) line.priceWithTax = String(it.refSalPrice)
+    // 物料主档参考销售价统一为未税口径，按税率同步反算含税售价
+    if (!Number(line.price) && !Number(line.priceWithTax) && it.refSalPrice) {
+      const pair = calcUnitPricePair(it.refSalPrice, 0, line.taxRate || '13', false)
+      line.price = pair.price
+      line.priceWithTax = pair.priceWithTax
+    }
   }
+}
+
+function onTaxModeChange(_next: boolean, prev: boolean) {
+  syncPricesOnTaxModeChange(form.items, prev, { qtyKey: 'minQty', priceKey: 'price', priceWithTaxKey: 'priceWithTax', taxRateKey: 'taxRate' })
+  syncPricesOnTaxModeChange(form.items, prev, { qtyKey: 'minQty', priceKey: 'floorPrice', priceWithTaxKey: 'floorPriceWithTax', taxRateKey: 'taxRate' })
+}
+
+function floorPair(row: FormLine) {
+  return calcUnitPricePair(row.floorPrice, row.floorPriceWithTax, row.taxRate || '0', form.taxIncluded)
 }
 
 function openCreate() {
@@ -559,7 +574,7 @@ onMounted(() => {
       :bill-no="currentDetail?.billNo || ''"
       :doc-status="currentDetail?.docStatus || ''"
       :closed="Boolean(currentDetail?.closed)"
-      :header-tabs="headerTabs"
+      :close-reason="currentDetail?.closeReason || ''"
       :totals="totalBarItems"
       :audit-doc="currentDetail"
       :show-trace-tab="false"
@@ -606,7 +621,7 @@ onMounted(() => {
       </template>
 
       <template #header>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
+        <el-form :model="form" label-width="84px" size="small" :disabled="drawerMode === 'view'">
           <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
             <el-form-item label="价目表名称">
               <el-input v-model="form.name" placeholder="如 2026 年 VIP 客户价" />
@@ -622,33 +637,16 @@ onMounted(() => {
             <el-form-item label="币种">
               <el-input v-model="form.currencyCode" />
             </el-form-item>
-          </div>
-          <div class="mt-0.5 border-t border-dashed border-gray-100 pt-3">
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-              <el-form-item label="生效日期">
-                <el-date-picker v-model="form.effectiveFrom" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-              </el-form-item>
-              <el-form-item label="失效日期">
-                <el-date-picker v-model="form.effectiveTo" type="date" value-format="YYYY-MM-DD" clearable style="width: 100%" />
-              </el-form-item>
-              <el-form-item label="计价口径">
-                <el-switch v-model="form.taxIncluded" active-text="含税" inactive-text="未税" />
-              </el-form-item>
-              <el-form-item label="状态说明">
-                <span class="text-xs text-gray-500">审核后生效；调价请新建下期价目表并截止旧表</span>
-              </el-form-item>
-            </div>
-          </div>
-        </el-form>
-      </template>
-
-      <template #header-tab-extra>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-            <el-form-item v-if="currentDetail?.closed" label="截止原因" class="md:col-span-2">
-              <span class="text-xs text-gray-600">{{ currentDetail.closeReason || '无' }}</span>
+            <el-form-item label="生效日期">
+              <el-date-picker v-model="form.effectiveFrom" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
             </el-form-item>
-            <el-form-item label="整单备注" class="md:col-span-3">
+            <el-form-item label="失效日期">
+              <el-date-picker v-model="form.effectiveTo" type="date" value-format="YYYY-MM-DD" clearable style="width: 100%" />
+            </el-form-item>
+            <el-form-item label="计价口径">
+              <TaxModeSwitch v-model="form.taxIncluded" :disabled="drawerMode === 'view'" label="" @change="onTaxModeChange" />
+            </el-form-item>
+            <el-form-item label="整单备注">
               <el-input v-model="form.remark" placeholder="备注说明" />
             </el-form-item>
           </div>
@@ -707,14 +705,14 @@ onMounted(() => {
         </el-table-column>
         <el-table-column v-if="canViewSalPrice && isColVisible('floorPrice')" label="未税底价" width="115" align="right">
           <template #default="{ row }">
-            <el-input v-if="drawerMode !== 'view'" v-model="row.floorPrice" size="small" />
-            <span v-else class="tabular-nums text-red-600">{{ formatPrice(row.floorPrice) }}</span>
+            <el-input v-if="!form.taxIncluded && drawerMode !== 'view'" v-model="row.floorPrice" size="small" />
+            <span v-else class="tabular-nums text-red-600">{{ formatPrice(floorPair(row).price) }}</span>
           </template>
         </el-table-column>
         <el-table-column v-if="canViewSalPrice && isColVisible('floorPriceWithTax')" label="含税底价" width="115" align="right">
           <template #default="{ row }">
-            <el-input v-if="drawerMode !== 'view'" v-model="row.floorPriceWithTax" size="small" />
-            <span v-else class="tabular-nums">{{ formatPrice(row.floorPriceWithTax) }}</span>
+            <el-input v-if="form.taxIncluded && drawerMode !== 'view'" v-model="row.floorPriceWithTax" size="small" />
+            <span v-else class="tabular-nums text-gray-600">{{ formatPrice(floorPair(row).priceWithTax) }}</span>
           </template>
         </el-table-column>
         <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="130">

@@ -147,7 +147,7 @@ onMounted(async () => {
           <div class="text-xs text-slate-500">期初结存合计</div>
           <div class="mt-1 text-lg font-bold tabular-nums text-slate-800">{{ formatQty(totals.beginQty) }}</div>
           <div v-if="canViewInvCost" class="mt-0.5 text-xs text-slate-500 tabular-nums">
-            金额：¥ {{ formatMoney(totals.beginAmount) }}
+            未税成本金额：¥ {{ formatMoney(totals.beginAmount) }}
           </div>
         </div>
         <div class="rounded border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
@@ -156,7 +156,7 @@ onMounted(async () => {
             +{{ formatQty(totals.inQty) }}
           </div>
           <div v-if="canViewInvCost" class="mt-0.5 text-xs text-slate-500 tabular-nums">
-            金额：¥ {{ formatMoney(totals.inAmount) }}
+            未税成本金额：¥ {{ formatMoney(totals.inAmount) }}
           </div>
         </div>
         <div class="rounded border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
@@ -165,7 +165,7 @@ onMounted(async () => {
             -{{ formatQty(totals.outQty) }}
           </div>
           <div v-if="canViewInvCost" class="mt-0.5 text-xs text-slate-500 tabular-nums">
-            金额：¥ {{ formatMoney(totals.outAmount) }}
+            未税成本金额：¥ {{ formatMoney(totals.outAmount) }}
           </div>
         </div>
         <div class="rounded border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
@@ -174,7 +174,7 @@ onMounted(async () => {
             {{ formatQty(totals.endQty) }}
           </div>
           <div v-if="canViewInvCost" class="mt-0.5 text-xs text-slate-500 tabular-nums">
-            金额：¥ {{ formatMoney(totals.endAmount) }}
+            未税成本金额：¥ {{ formatMoney(totals.endAmount) }}
           </div>
         </div>
       </div>
@@ -202,7 +202,7 @@ onMounted(async () => {
             <span class="tabular-nums">{{ formatQty(row.beginQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="金额" width="110" align="right">
+        <el-table-column v-if="canViewInvCost" label="未税成本金额" width="120" align="right">
           <template #default="{ row }">
             <span class="tabular-nums">{{ formatMoney(row.beginAmount) }}</span>
           </template>
@@ -215,7 +215,7 @@ onMounted(async () => {
             <span class="tabular-nums text-emerald-700">{{ formatQty(row.inQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="金额" width="110" align="right">
+        <el-table-column v-if="canViewInvCost" label="未税成本金额" width="120" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-emerald-700">{{ formatMoney(row.inAmount) }}</span>
           </template>
@@ -228,7 +228,7 @@ onMounted(async () => {
             <span class="tabular-nums text-amber-600">{{ formatQty(row.outQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="金额" width="110" align="right">
+        <el-table-column v-if="canViewInvCost" label="未税成本金额" width="120" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-amber-600">{{ formatMoney(row.outAmount) }}</span>
           </template>
@@ -243,7 +243,7 @@ onMounted(async () => {
             </span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="金额" width="115" align="right">
+        <el-table-column v-if="canViewInvCost" label="未税成本金额" width="125" align="right">
           <template #default="{ row }">
             <span class="tabular-nums font-semibold text-blue-700">
               {{ formatMoney(row.endAmount) }}

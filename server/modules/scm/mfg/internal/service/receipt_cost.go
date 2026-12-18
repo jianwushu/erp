@@ -451,19 +451,26 @@ func (s *Service) AuditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetai
 
 		now := time.Now()
 		for _, it := range items {
+			amt := lineAmt[it.ID]
 			_ = db.Model(&model.MfgReceiptItem{}).Where("id = ?", it.ID).Updates(map[string]any{
-				"cost_unit_price": unitCost,
-				"cost_amount":     lineAmt[it.ID],
-				"updated_at":      now,
+				"cost_unit_price":          unitCost,
+				"cost_amount":              amt,
+				"tax_rate":                 decimal.Zero,
+				"cost_unit_price_with_tax": unitCost,
+				"tax_amount":               decimal.Zero,
+				"cost_amount_with_tax":     amt,
+				"updated_at":               now,
 			}).Error
 		}
 
 		uid := currentUserID(txCtx)
 		if err := db.Model(&head).Updates(map[string]any{
-			"doc_status":        docstate.Approved,
-			"post_seq":          nextSeq,
-			"total_cost_amount": totalCost,
-			"approved_by":       uid,
+			"doc_status":                 docstate.Approved,
+			"post_seq":                   nextSeq,
+			"total_cost_amount":          totalCost,
+			"total_tax_amount":           decimal.Zero,
+			"total_cost_amount_with_tax": totalCost,
+			"approved_by":                uid,
 			"approved_at":       &now,
 			"updated_by":        uid,
 			"updated_at":        now,

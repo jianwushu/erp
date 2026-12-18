@@ -85,3 +85,11 @@ func TestAllModulesTenantSQLAndUniqueIndexes(t *testing.T) {
 		}
 	}
 }
+
+// TestAllModulesDependencyDeclaration 校验实际模块装配清单的依赖声明一致性
+// （含 platform/scm 聚合模块 DependsOn 与子域外部依赖并集的校验，不连接数据库）。
+func TestAllModulesDependencyDeclaration(t *testing.T) {
+	if err := boot.ValidateModules(All()); err != nil {
+		t.Fatalf("模块依赖声明不一致: %v", err)
+	}
+}

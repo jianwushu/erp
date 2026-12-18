@@ -331,3 +331,27 @@ CREATE TABLE IF NOT EXISTS mfg_order_change_item (
 );
 CREATE INDEX IF NOT EXISTS idx_mfg_order_change_item_head ON mfg_order_change_item (change_id, line_no);
 
+-- ============================================================================
+-- 增量升级（可重复执行）：生产领料/退料/完工入库同步存储价税四元组
+-- ============================================================================
+ALTER TABLE mfg_pick ADD COLUMN IF NOT EXISTS total_tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_pick ADD COLUMN IF NOT EXISTS total_cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS cost_unit_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE mfg_return ADD COLUMN IF NOT EXISTS total_tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_return ADD COLUMN IF NOT EXISTS total_cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS cost_unit_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE mfg_receipt ADD COLUMN IF NOT EXISTS total_tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_receipt ADD COLUMN IF NOT EXISTS total_cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS cost_unit_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
+

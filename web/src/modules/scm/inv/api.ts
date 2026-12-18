@@ -201,6 +201,9 @@ export interface StockView {
   projectedAvailableQty?: string | number
   avgCost?: string | number | null
   stockAmount?: string | number | null
+  avgCostWithTax?: string | number | null
+  stockTaxAmount?: string | number | null
+  stockAmountWithTax?: string | number | null
   updatedAt?: string
 }
 
@@ -259,6 +262,8 @@ export interface LedgerView {
   warehouseId: string
   whName?: string
   locationId?: string
+  locCode?: string
+  locName?: string
   itemId: string
   itemCode?: string
   itemName?: string
@@ -276,6 +281,10 @@ export interface LedgerView {
   afterQty: string | number
   unitCost?: string | number | null
   amount?: string | number | null
+  taxRate?: string | number | null
+  unitCostWithTax?: string | number | null
+  taxAmount?: string | number | null
+  amountWithTax?: string | number | null
   costMethod?: string
   reversalOf?: string | null
   remark?: string
@@ -351,7 +360,11 @@ export interface InvInitLine {
   expiryDate?: string | null
   qty: string | number
   unitCost: string | number
+  unitCostWithTax?: string | number
+  taxRate?: string | number
   amount?: string | number
+  taxAmount?: string | number
+  amountWithTax?: string | number
   remark?: string
 }
 
@@ -363,8 +376,11 @@ export interface InvInitDoc {
   billDate?: string
   bizDate?: string
   docStatus: string
+  taxIncluded?: boolean
   totalQty?: string | number
   totalAmount?: string | number | null
+  totalTaxAmount?: string | number | null
+  totalAmountWithTax?: string | number | null
   remark?: string
   items?: InvInitLine[]
   lines?: InvInitLine[]
@@ -383,7 +399,11 @@ export interface InvOtherInLine {
   serialNos?: string[]
   qty: string | number
   unitCost: string | number
+  unitCostWithTax?: string | number
+  taxRate?: string | number
   amount?: string | number
+  taxAmount?: string | number
+  amountWithTax?: string | number
   remark?: string
 }
 
@@ -396,8 +416,11 @@ export interface InvOtherInDoc {
   bizDate?: string
   reasonCode: string
   docStatus: string
+  taxIncluded?: boolean
   totalQty?: string | number
   totalAmount?: string | number | null
+  totalTaxAmount?: string | number | null
+  totalAmountWithTax?: string | number | null
   remark?: string
   items?: InvOtherInLine[]
   lines?: InvOtherInLine[]
@@ -504,6 +527,7 @@ export interface InvCountItem {
   itemName?: string
   locationId?: string
   locCode?: string
+  locName?: string
   batchId?: string
   batchNo?: string
   bookQty?: string | number | null
@@ -676,6 +700,7 @@ export const listStocks = (params?: {
 // 2. 库存流水
 export const listLedgers = (params?: {
   warehouseId?: string
+  locationId?: string
   itemId?: string
   batchId?: string
   billType?: string

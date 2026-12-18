@@ -22,6 +22,10 @@ import {
 } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import {
+  formatLocationLabel,
+  useWarehouseLocations,
+} from '../../../components/useWarehouseLocations'
+import {
   auditCountDiff,
   COUNT_PLAN_STATUS_OPTIONS,
   COUNT_STATUS_OPTIONS,
@@ -53,6 +57,13 @@ const activeTab = ref<'plan' | 'count' | 'diff'>('plan')
 const warehouses = ref<MdmWarehouse[]>([])
 const categories = ref<MdmCategory[]>([])
 const items = ref<MdmItem[]>([])
+const {
+  loadLocations,
+  getWarehouseLocations,
+  formatLocation,
+} = useWarehouseLocations(warehouses)
+
+const planLocations = computed(() => getWarehouseLocations(planForm.warehouseId, false))
 
 const whMap = computed(() => {
   const m = new Map<string, string>()
@@ -98,6 +109,7 @@ const planForm = reactive({
   movedDays: 30,
   categoryId: '',
   itemIds: [] as string[],
+  locationIds: [] as string[],
   remark: '',
 })
 
@@ -139,6 +151,7 @@ function openCreatePlan() {
     movedDays: 30,
     categoryId: '',
     itemIds: [],
+    locationIds: [],
     remark: '',
   })
   planDialogVisible.value = true
@@ -158,6 +171,9 @@ async function handleCreatePlan() {
     }
     if (planForm.countType === 'spot' && planForm.itemIds.length) {
       filterConfig.itemIds = planForm.itemIds
+    }
+    if (planForm.countType === 'location' && planForm.locationIds.length) {
+      filterConfig.locationIds = planForm.locationIds
     }
     await createCountPlan({
       planName: planForm.planName || undefined,
@@ -302,6 +318,7 @@ async function loadOptions() {
     hasPerm('mdm:item:list')
       ? listItems({ page: 1, pageSize: 200 }).catch(() => [] as MdmItem[])
       : Promise.resolve([] as MdmItem[]),
+    loadLocations(),
   ])
   warehouses.value = unwrapList(whRes)
   categories.value = unwrapList(catRes)
@@ -342,7 +359,7 @@ const allDiffColumnDefs: ColumnDef[] = [
   { key: 'docStatus', label: '状态' },
   { key: 'gainQty', label: '盘盈数量' },
   { key: 'lossQty', label: '盘亏数量' },
-  { key: 'netAmount', label: '净盈亏金额' },
+  { key: 'netAmount', label: '净盈亏金额(未税成本)' },
   { key: 'createdAt', label: '创建时间' },
 ]
 
@@ -735,7 +752,7 @@ function resetActiveColumns() {
           <span class="tabular-nums text-red-600">-{{ formatQty(row.lossQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && diffCols.isVisible('netAmount')" label="净盈亏金额" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && diffCols.isVisible('netAmount')" label="净盈亏金额(未税成本)" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatMoney(row.netAmount) }}</span>
         </template>
@@ -770,7 +787,12 @@ function resetActiveColumns() {
           <el-input v-model="planForm.planName" placeholder="例如：2026年Q4主仓全盘" />
         </el-form-item>
         <el-form-item label="盘点仓库" required>
-          <el-select v-model="planForm.warehouseId" filterable class="w-full">
+          <el-select
+            v-model="planForm.warehouseId"
+            filterable
+            class="w-full"
+            @change="planForm.locationIds = []"
+          >
             <el-option
               v-for="w in warehouses"
               :key="w.id"
@@ -809,6 +831,22 @@ function resetActiveColumns() {
               :key="it.id"
               :label="`${it.itemCode} ${it.itemName}`"
               :value="it.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="planForm.countType === 'location'" label="盘点库位">
+          <el-select
+            v-model="planForm.locationIds"
+            multiple
+            filterable
+            placeholder="留空表示该仓全部库位"
+            class="w-full"
+          >
+            <el-option
+              v-for="loc in planLocations"
+              :key="loc.id"
+              :label="formatLocationLabel(loc)"
+              :value="loc.id"
             />
           </el-select>
         </el-form-item>
@@ -859,6 +897,9 @@ function resetActiveColumns() {
             <div class="font-medium">{{ row.itemName || row.itemId }}</div>
             <div v-if="row.itemCode" class="text-xs text-gray-400">{{ row.itemCode }}</div>
           </template>
+        </el-table-column>
+        <el-table-column label="库位" width="135" show-overflow-tooltip>
+          <template #default="{ row }">{{ formatLocation(row.locationId, row.locCode, row.locName) }}</template>
         </el-table-column>
         <el-table-column prop="batchNo" label="批次" width="110">
           <template #default="{ row }">{{ row.batchNo || '-' }}</template>
@@ -1003,7 +1044,7 @@ function resetActiveColumns() {
           <el-table-column label="序列号" min-width="180" show-overflow-tooltip>
             <template #default="{ row }">{{ toItemSerialList(row.serialNos).join(', ') || '-' }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewInvCost" label="差异金额" width="110" align="right">
+          <el-table-column v-if="canViewInvCost" label="差异金额(未税成本)" width="110" align="right">
             <template #default="{ row }">{{ formatMoney(row.diffAmount) }}</template>
           </el-table-column>
         </el-table>

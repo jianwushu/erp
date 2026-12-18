@@ -6,6 +6,7 @@ import { request } from '@/kernel/http'
 import { useAuthStore } from '@/kernel/stores/auth'
 import { useDict } from '@/kernel/composables/useDict'
 import { resolveDictLabel } from '@/kernel/i18n'
+import { appPath } from '@/utils/base'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -55,7 +56,7 @@ async function savePassword() {
     })
     ElMessage.success(t('profile.passwordChanged'))
     auth.clearSession()
-    window.location.href = '/login'
+    window.location.href = appPath('/login')
   } finally {
     savingPwd.value = false
   }

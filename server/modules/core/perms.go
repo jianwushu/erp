@@ -1,6 +1,9 @@
 package core
 
-import "base-admin/pkg/appkit/authz"
+import (
+	"base-admin/modules/core/internal/notice"
+	"base-admin/pkg/appkit/authz"
+)
 
 // 权限码唯一声明处，路由与启动自检均引用此处变量。
 var (
@@ -42,7 +45,7 @@ var (
 )
 
 func (m *Module) Perms() []authz.Perm {
-	return []authz.Perm{
+	out := []authz.Perm{
 		PermUserList, PermUserAdd, PermUserEdit, PermUserRemove, PermUserResetPwd,
 		PermRoleList, PermRoleAdd, PermRoleEdit, PermRoleRemove,
 		PermMenuList, PermMenuAdd, PermMenuEdit, PermMenuRemove,
@@ -52,4 +55,7 @@ func (m *Module) Perms() []authz.Perm {
 		PermOnlineList, PermOnlineForce,
 		PermLogList,
 	}
+	// 通知公告（原 notice 模块）并入 core 后的权限码，唯一来源仍在内核 internal/notice/perms.go。
+	out = append(out, notice.New().Perms()...)
+	return out
 }

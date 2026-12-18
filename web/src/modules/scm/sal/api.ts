@@ -388,6 +388,10 @@ export interface SalOrder extends SalAuditFields {
   docStatus: string
   execStatus: string
   closed: boolean
+  /** 统一状态（只读投影） */
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   closeReason?: string
   changed?: boolean
   lastChangeBillNo?: string
@@ -430,6 +434,7 @@ export interface SalOutboundItem {
   linkedQty?: string
   returnedQty?: string
   warehouseId: string
+  locationId?: string | null
   batchNo?: string
   serialNos?: string
   price?: string
@@ -452,6 +457,7 @@ export interface SalOutbound extends SalAuditFields {
   warehouseId: string
   warehouseName?: string
   orderId?: string | null
+  orderBillNo?: string
   currencyCode: string
   exchangeRate: string
   taxIncluded: boolean
@@ -506,6 +512,7 @@ export interface SalReturnItem {
   unitName?: string
   qty: string
   warehouseId: string
+  locationId?: string | null
   batchNo?: string
   serialNos?: string
   price?: string
@@ -528,6 +535,9 @@ export interface SalReturn extends SalAuditFields {
   warehouseName?: string
   returnType: string
   outboundId?: string | null
+  outboundBillNo?: string
+  orderId?: string | null
+  orderBillNo?: string
   currencyCode: string
   exchangeRate: string
   taxIncluded: boolean

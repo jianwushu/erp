@@ -5,7 +5,7 @@ import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
-  DocAuditInfo,
+  DocFormDrawer,
   ListPageLayout,
   toRfc3339Date,
   useActionColWidth,
@@ -23,6 +23,12 @@ import {
   type MdmWarehouse,
 } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
+import {
+  formatLocationLabel,
+  normalizeLocationId,
+  toPayloadLocationId,
+  useWarehouseLocations,
+} from '../../../components/useWarehouseLocations'
 import {
   auditOtherOutDoc,
   createOtherOutDoc,
@@ -46,6 +52,24 @@ const { canViewInvCost } = useFieldPerm()
 
 const warehouses = ref<MdmWarehouse[]>([])
 const items = ref<MdmItem[]>([])
+const {
+  loadLocations,
+  isLocationEnabled,
+  getWarehouseLocations,
+  formatLocation,
+} = useWarehouseLocations(warehouses)
+
+const formLocEnabled = computed(() => isLocationEnabled(form.warehouseId))
+const formLocations = computed(() => getWarehouseLocations(form.warehouseId, false))
+
+function handleFormWhChange() {
+  const validIds = new Set(getWarehouseLocations(form.warehouseId, false).map((l) => l.id))
+  for (const row of form.items) {
+    if (row.locationId && !validIds.has(row.locationId)) {
+      row.locationId = ''
+    }
+  }
+}
 
 const whMap = computed(() => {
   const m = new Map<string, string>()
@@ -120,7 +144,7 @@ const form = reactive({
 })
 
 function emptyLine(): InvOtherOutLine {
-  return { itemId: '', batchNo: '', serialNos: [], qty: '1', remark: '' }
+  return { itemId: '', locationId: '', batchNo: '', serialNos: [], qty: '1', remark: '' }
 }
 
 function openCreate() {
@@ -154,6 +178,7 @@ async function openDetail(row: InvOtherOutDoc, readonly: boolean) {
     remark: detail.remark || '',
     items: rawLines.map((l) => ({
       ...l,
+      locationId: normalizeLocationId(l.locationId),
       serialNos: toSerialList(l.serialNos),
       qty: String(l.qty ?? '0'),
     })),
@@ -195,6 +220,7 @@ async function handleSave() {
       remark: form.remark,
       items: validItems.map((l) => ({
         itemId: l.itemId,
+        locationId: toPayloadLocationId(l.locationId),
         batchNo: l.batchNo || '',
         serialNos: toSerialList(l.serialNos),
         qty: String(l.qty),
@@ -244,6 +270,7 @@ async function loadOptions() {
   const [whRes, itemRes] = await Promise.all([
     listWarehouses(),
     listItems({ page: 1, pageSize: 500 }),
+    loadLocations(),
   ])
   warehouses.value = unwrapList(whRes)
   items.value = unwrapList(itemRes)
@@ -263,7 +290,7 @@ const allListColumns: ColumnDef[] = [
   { key: 'bizDate', label: '业务日期' },
   { key: 'docStatus', label: '状态' },
   { key: 'totalQty', label: '总数量' },
-  { key: 'totalAmount', label: '出库成本金额' },
+  { key: 'totalAmount', label: '出库成本金额(未税)' },
   { key: 'remark', label: '备注' },
 ]
 
@@ -297,7 +324,7 @@ function getRowActions(row: InvOtherOutDoc): { inline: RowActionItem[]; more: Ro
     candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
   }
   if ((row.docStatus === 'draft' || row.docStatus === 'pending') && hasPerm('inv:other_out:audit')) {
-    candidates.push({ key: 'audit', label: '审核', type: 'success' })
+    candidates.push({ key: 'audit', label: '审核过账', type: 'success' })
   }
   if (row.docStatus === 'approved' && hasPerm('inv:other_out:unaudit')) {
     candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
@@ -429,7 +456,7 @@ const actionColWidth = useActionColWidth(list, (row) => {
           <span class="tabular-nums font-medium">{{ formatQty(row.totalQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" label="出库成本金额" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" label="出库成本金额(未税)" width="125" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.totalAmount) }}</span>
         </template>
@@ -477,61 +504,78 @@ const actionColWidth = useActionColWidth(list, (row) => {
 
     <template #extra>
 
-    <el-drawer
+    <DocFormDrawer
       v-model="drawerVisible"
-      :title="readonlyMode ? `其他出库单详情 ${form.billNo}` : isEdit ? `编辑其他出库单 ${form.billNo}` : '新增其他出库单'"
-      size="820px"
+      title="其他出库单"
+      :mode="readonlyMode ? 'view' : isEdit ? 'edit' : 'create'"
+      bill-type="inv_other_out"
+      :bill-id="currentDetail?.id || ''"
+      :bill-no="form.billNo || currentDetail?.billNo || ''"
+      :doc-status="currentDetail?.docStatus || ''"
+      detail-tab-label="出库明细"
+      :audit-doc="currentDetail"
+      size="90%"
     >
-      <el-form :model="form" label-width="90px" :disabled="readonlyMode" class="space-y-2">
-        <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
-          <el-form-item label="出库仓库" required>
-            <el-select v-model="form.warehouseId" filterable placeholder="选择仓库" class="w-full">
-              <el-option
-                v-for="w in warehouses"
-                :key="w.id"
-                :label="`${w.whCode} ${w.whName}`"
-                :value="w.id"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="出库原因" required>
-            <el-select v-model="form.reasonCode" class="w-full">
-              <el-option
-                v-for="opt in OTHER_OUT_REASON_OPTIONS"
-                :key="opt.value"
-                :label="opt.label"
-                :value="opt.value"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="业务日期" required>
-            <el-date-picker
-              v-model="form.bizDate"
-              type="date"
-              value-format="YYYY-MM-DD"
-              class="!w-full"
-            />
-          </el-form-item>
-        </div>
-        <el-form-item label="备注">
-          <el-input v-model="form.remark" placeholder="可选备注（出库单价由系统按移动均价自动计算）" />
-        </el-form-item>
-      </el-form>
+      <template #toolbar>
+        <el-button v-if="!readonlyMode" size="small" type="primary" :loading="saving" @click="handleSave">
+          保存草稿
+        </el-button>
+      </template>
 
-      <div class="mt-4 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-sm font-medium text-gray-700">出库明细</span>
+      <template #header>
+        <el-form :model="form" label-width="84px" size="small" :disabled="readonlyMode">
+          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
+            <el-form-item label="出库仓库" required>
+              <el-select v-model="form.warehouseId" filterable placeholder="选择仓库" class="w-full" @change="handleFormWhChange">
+                <el-option
+                  v-for="w in warehouses"
+                  :key="w.id"
+                  :label="`${w.whCode} ${w.whName}`"
+                  :value="w.id"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="出库原因" required>
+              <el-select v-model="form.reasonCode" class="w-full">
+                <el-option
+                  v-for="opt in OTHER_OUT_REASON_OPTIONS"
+                  :key="opt.value"
+                  :label="opt.label"
+                  :value="opt.value"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="业务日期" required>
+              <el-date-picker
+                v-model="form.bizDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                class="!w-full"
+              />
+            </el-form-item>
+            <el-form-item label="整单备注">
+              <el-input v-model="form.remark" placeholder="可选备注（出库均价由系统自动计算）" />
+            </el-form-item>
+          </div>
+        </el-form>
+      </template>
+
+      <template #detail-toolbar>
+        <div class="flex items-center gap-2">
           <el-button
             v-if="!readonlyMode"
             type="primary"
-            link
+            plain
             size="small"
             @click="form.items.push(emptyLine())"
           >
             + 添加明细行
           </el-button>
+          <span class="text-xs text-gray-500">出库单价由系统按移动加权均价自动计算</span>
         </div>
-        <el-table :data="form.items" border size="small">
+      </template>
+
+      <el-table :data="form.items" border stripe size="small">
           <el-table-column label="物料" min-width="220">
             <template #default="{ row }">
               <el-select
@@ -547,6 +591,27 @@ const actionColWidth = useActionColWidth(list, (row) => {
                   :key="it.id"
                   :label="`${it.itemCode} ${it.itemName}`"
                   :value="it.id"
+                />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="formLocEnabled || readonlyMode" label="库位" width="170">
+            <template #default="{ row }">
+              <span v-if="readonlyMode">{{ formatLocation(row.locationId) }}</span>
+              <el-select
+                v-else
+                v-model="row.locationId"
+                filterable
+                clearable
+                placeholder="自动匹配或指定"
+                size="small"
+                class="w-full"
+              >
+                <el-option
+                  v-for="loc in formLocations"
+                  :key="loc.id"
+                  :label="formatLocationLabel(loc)"
+                  :value="loc.id"
                 />
               </el-select>
             </template>
@@ -584,12 +649,12 @@ const actionColWidth = useActionColWidth(list, (row) => {
               <el-input v-model="row.qty" :disabled="readonlyMode" size="small" />
             </template>
           </el-table-column>
-          <el-table-column v-if="readonlyMode && canViewInvCost" label="出库均价" width="105" align="right">
+          <el-table-column v-if="readonlyMode && canViewInvCost" label="出库均价(未税成本)" width="140" align="right">
             <template #default="{ row }">
               <span class="tabular-nums">{{ formatMoney(row.unitCost) }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="readonlyMode && canViewInvCost" label="金额" width="105" align="right">
+          <el-table-column v-if="readonlyMode && canViewInvCost" label="未税成本金额" width="120" align="right">
             <template #default="{ row }">
               <span class="tabular-nums">{{ formatMoney(row.amount) }}</span>
             </template>
@@ -606,18 +671,8 @@ const actionColWidth = useActionColWidth(list, (row) => {
               </el-button>
             </template>
           </el-table-column>
-        </el-table>
-      </div>
-
-      <DocAuditInfo v-if="readonlyMode && currentDetail" :doc="currentDetail" />
-
-      <template #footer>
-        <el-button @click="drawerVisible = false">关闭</el-button>
-        <el-button v-if="!readonlyMode" type="primary" :loading="saving" @click="handleSave">
-          保存草稿
-        </el-button>
-      </template>
-    </el-drawer>
+      </el-table>
+    </DocFormDrawer>
     </template>
   </ListPageLayout>
 </template>

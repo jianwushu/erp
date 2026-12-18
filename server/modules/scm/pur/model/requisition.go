@@ -24,7 +24,9 @@ type PurRequisition struct {
 	CloseReason      string          `gorm:"column:close_reason;size:500;not null" json:"closeReason"`
 	SourceChannel    string          `gorm:"column:source_channel;size:16;not null" json:"sourceChannel"`
 	TotalQty         decimal.Decimal `gorm:"column:total_qty;type:numeric(20,6);not null" json:"totalQty"`
+	TaxIncluded      bool            `gorm:"column:tax_included;not null;default:true" json:"taxIncluded"`
 	EstAmount        decimal.Decimal `gorm:"column:est_amount;type:numeric(20,2);not null" json:"estAmount" mask:"erp:field:pur_price" sens:"S2"`
+	EstTaxAmount     decimal.Decimal `gorm:"column:est_tax_amount;type:numeric(20,2);not null" json:"estTaxAmount" mask:"erp:field:pur_price" sens:"S2"`
 	EstAmountWithTax decimal.Decimal `gorm:"column:est_amount_with_tax;type:numeric(20,2);not null" json:"estAmountWithTax" mask:"erp:field:pur_price" sens:"S2"`
 	Remark           string          `gorm:"column:remark;size:500;not null" json:"remark"`
 	Version          int             `gorm:"column:version;not null;default:1" json:"version"`
@@ -50,6 +52,7 @@ type PurRequisitionItem struct {
 	TaxRate             decimal.Decimal `gorm:"column:tax_rate;type:numeric(10,4);not null" json:"taxRate"`
 	EstPriceWithTax     decimal.Decimal `gorm:"column:est_price_with_tax;type:numeric(20,6);not null" json:"estPriceWithTax" mask:"erp:field:pur_price" sens:"S2"`
 	EstAmount           decimal.Decimal `gorm:"column:est_amount;type:numeric(20,2);not null" json:"estAmount" mask:"erp:field:pur_price" sens:"S2"`
+	EstTaxAmount        decimal.Decimal `gorm:"column:est_tax_amount;type:numeric(20,2);not null" json:"estTaxAmount" mask:"erp:field:pur_price" sens:"S2"`
 	EstAmountWithTax    decimal.Decimal `gorm:"column:est_amount_with_tax;type:numeric(20,2);not null" json:"estAmountWithTax" mask:"erp:field:pur_price" sens:"S2"`
 	RequiredDate        *time.Time      `gorm:"column:required_date;type:date" json:"requiredDate,omitempty"`
 	Closed              bool            `gorm:"column:closed;not null;default:false" json:"closed"`

@@ -320,6 +320,29 @@ type SaveTaxRateReq struct {
 	Remark    string          `json:"remark"`
 }
 
+// ListActiveTaxRates 返回启用中的税率精简选项（供业务模块聚合下拉选项）。
+func (s *Service) ListActiveTaxRates(ctx context.Context) ([]mdmapi.TaxRateInfo, error) {
+	var rows []model.TaxRate
+	if err := pgdb.DB(ctx).Model(&model.TaxRate{}).
+		Select("id, tax_code, tax_name, rate, is_default").
+		Where("status = ?", "active").
+		Order("is_default DESC, rate ASC, tax_code ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]mdmapi.TaxRateInfo, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mdmapi.TaxRateInfo{
+			ID:        r.ID,
+			TaxCode:   r.TaxCode,
+			TaxName:   r.TaxName,
+			Rate:      r.Rate,
+			IsDefault: r.IsDefault,
+		})
+	}
+	return out, nil
+}
+
 func (s *Service) ListTaxRates(ctx context.Context, keyword, status string) ([]model.TaxRate, error) {
 	q := pgdb.DB(ctx).Model(&model.TaxRate{})
 	if kw := strings.TrimSpace(keyword); kw != "" {
@@ -438,6 +461,30 @@ type SaveCurrencyReq struct {
 	IsBase       bool            `json:"isBase"`
 	Status       string          `json:"status"`
 	Remark       string          `json:"remark"`
+}
+
+// ListActiveCurrencies 返回启用中的币种精简选项（供业务模块聚合下拉选项）。
+func (s *Service) ListActiveCurrencies(ctx context.Context) ([]mdmapi.CurrencyInfo, error) {
+	var rows []model.Currency
+	if err := pgdb.DB(ctx).Model(&model.Currency{}).
+		Select("id, currency_code, currency_name, symbol, exchange_rate, is_base").
+		Where("status = ?", "active").
+		Order("is_base DESC, currency_code ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]mdmapi.CurrencyInfo, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mdmapi.CurrencyInfo{
+			ID:           r.ID,
+			CurrencyCode: r.CurrencyCode,
+			CurrencyName: r.CurrencyName,
+			Symbol:       r.Symbol,
+			ExchangeRate: r.ExchangeRate,
+			IsBase:       r.IsBase,
+		})
+	}
+	return out, nil
 }
 
 func (s *Service) ListCurrencies(ctx context.Context, keyword, status string) ([]model.Currency, error) {

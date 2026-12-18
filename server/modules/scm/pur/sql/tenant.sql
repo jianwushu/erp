@@ -13,6 +13,11 @@ SELECT tenant_enable('pur_receipt');
 SELECT tenant_enable('pur_receipt_item');
 SELECT tenant_enable('pur_return');
 SELECT tenant_enable('pur_return_item');
+SELECT tenant_enable('pur_rfq');
+SELECT tenant_enable('pur_rfq_item');
+SELECT tenant_enable('pur_rfq_supplier');
+SELECT tenant_enable('pur_quote');
+SELECT tenant_enable('pur_quote_item');
 
 -- 唯一索引改造为租户内唯一
 DROP INDEX IF EXISTS ux_pur_price_list_bill_no;
@@ -42,3 +47,15 @@ CREATE UNIQUE INDEX ux_pur_receipt_bill_no
 DROP INDEX IF EXISTS ux_pur_return_bill_no;
 CREATE UNIQUE INDEX ux_pur_return_bill_no
     ON pur_return (tenant_id, bill_no) WHERE deleted_at IS NULL;
+
+DROP INDEX IF EXISTS ux_pur_rfq_bill_no;
+CREATE UNIQUE INDEX ux_pur_rfq_bill_no
+    ON pur_rfq (tenant_id, bill_no) WHERE deleted_at IS NULL;
+
+DROP INDEX IF EXISTS ux_pur_rfq_supplier_pair;
+CREATE UNIQUE INDEX ux_pur_rfq_supplier_pair
+    ON pur_rfq_supplier (tenant_id, rfq_id, supplier_id);
+
+DROP INDEX IF EXISTS ux_pur_quote_bill_no;
+CREATE UNIQUE INDEX ux_pur_quote_bill_no
+    ON pur_quote (tenant_id, bill_no) WHERE deleted_at IS NULL;

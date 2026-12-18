@@ -37,6 +37,7 @@ func (h *Handler) ListRequisitions(c *gin.Context) {
 		DocStatus:        strings.TrimSpace(c.Query("docStatus")),
 		ExecStatus:       strings.TrimSpace(c.Query("execStatus")),
 		ExecStage:        strings.TrimSpace(c.Query("execStage")),
+		Status:           strings.TrimSpace(c.Query("status")),
 		Closed:           closed,
 		Page:             page,
 		PageSize:         pageSize,
@@ -124,20 +125,6 @@ func (h *Handler) SubmitRequisition(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
-func (h *Handler) AuditRequisition(c *gin.Context) {
-	id, err := parsePathUUID(c, "id")
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	resp, err := h.svc.AuditRequisition(c.Request.Context(), id)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, resp)
-}
-
 func (h *Handler) UnauditRequisition(c *gin.Context) {
 	id, err := parsePathUUID(c, "id")
 	if err != nil {
@@ -161,6 +148,20 @@ func (h *Handler) CloseRequisition(c *gin.Context) {
 	var req service.CloseRequisitionReq
 	_ = c.ShouldBindJSON(&req)
 	resp, err := h.svc.CloseRequisition(c.Request.Context(), id, req.Reason)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, resp)
+}
+
+func (h *Handler) ReopenRequisition(c *gin.Context) {
+	id, err := parsePathUUID(c, "id")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	resp, err := h.svc.ReopenRequisition(c.Request.Context(), id)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

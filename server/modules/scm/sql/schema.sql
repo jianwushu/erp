@@ -967,6 +967,135 @@ CREATE TABLE IF NOT EXISTS pur_price_change_item (
 
 CREATE INDEX IF NOT EXISTS ix_pur_price_change_item_head ON pur_price_change_item (change_id, line_no);
 
+-- 采购询价 / 报价管理（5 张表）
+CREATE TABLE IF NOT EXISTS pur_rfq (
+  id             UUID PRIMARY KEY,
+  bill_no        VARCHAR(40)  NOT NULL,
+  title          VARCHAR(128) NOT NULL DEFAULT '',
+  bill_date      DATE         NOT NULL,
+  deadline_at    TIMESTAMPTZ,
+  buyer_id       UUID,
+  dept_id        UUID,
+  currency_code  VARCHAR(10)  NOT NULL DEFAULT 'CNY',
+  tax_included   BOOLEAN      NOT NULL DEFAULT TRUE,
+  source_pr_id   UUID,
+  doc_status     VARCHAR(16)  NOT NULL DEFAULT 'draft',
+  rfq_status     VARCHAR(16)  NOT NULL DEFAULT 'draft',
+  awarded_at     TIMESTAMPTZ,
+  award_reason   VARCHAR(500) NOT NULL DEFAULT '',
+  closed         BOOLEAN      NOT NULL DEFAULT FALSE,
+  closed_by      UUID,
+  closed_at      TIMESTAMPTZ,
+  close_reason   VARCHAR(500) NOT NULL DEFAULT '',
+  remark         VARCHAR(500) NOT NULL DEFAULT '',
+  version        INT          NOT NULL DEFAULT 1,
+  wf_instance_id UUID,
+  approved_by    UUID,
+  approved_at    TIMESTAMPTZ,
+  created_by     UUID,
+  updated_by     UUID,
+  created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  updated_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  deleted_at     TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_pur_rfq_bill_no ON pur_rfq (bill_no) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_rfq_status ON pur_rfq (doc_status, rfq_status, closed) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS pur_rfq_item (
+  id                    UUID PRIMARY KEY,
+  rfq_id                UUID          NOT NULL REFERENCES pur_rfq(id) ON DELETE CASCADE,
+  line_no               INT           NOT NULL,
+  item_id               UUID          NOT NULL,
+  unit_id               UUID          NOT NULL,
+  qty                   NUMERIC(20,6) NOT NULL DEFAULT 0,
+  required_date         DATE,
+  target_price          NUMERIC(20,6) NOT NULL DEFAULT 0,
+  src_type              VARCHAR(40)   NOT NULL DEFAULT '',
+  src_id                UUID,
+  src_line_id           UUID,
+  awarded_quote_item_id UUID,
+  awarded_supplier_id   UUID,
+  awarded_price         NUMERIC(20,6),
+  remark                VARCHAR(500)  NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS ix_pur_rfq_item_head ON pur_rfq_item (rfq_id, line_no);
+CREATE INDEX IF NOT EXISTS ix_pur_rfq_item_item ON pur_rfq_item (item_id);
+
+CREATE TABLE IF NOT EXISTS pur_rfq_supplier (
+  id            UUID PRIMARY KEY,
+  rfq_id        UUID         NOT NULL REFERENCES pur_rfq(id) ON DELETE CASCADE,
+  supplier_id   UUID         NOT NULL,
+  invite_status VARCHAR(16)  NOT NULL DEFAULT 'invited',
+  quote_id      UUID,
+  quoted_at     TIMESTAMPTZ,
+  contact_name  VARCHAR(64)  NOT NULL DEFAULT '',
+  contact_phone VARCHAR(64)  NOT NULL DEFAULT '',
+  remark        VARCHAR(255) NOT NULL DEFAULT ''
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_pur_rfq_supplier_pair ON pur_rfq_supplier (rfq_id, supplier_id);
+
+CREATE TABLE IF NOT EXISTS pur_quote (
+  id                    UUID PRIMARY KEY,
+  bill_no               VARCHAR(40)   NOT NULL,
+  rfq_id                UUID,
+  rfq_bill_no           VARCHAR(40)   NOT NULL DEFAULT '',
+  supplier_id           UUID          NOT NULL,
+  quote_date            DATE          NOT NULL,
+  valid_from            DATE          NOT NULL,
+  valid_to              DATE,
+  currency_code         VARCHAR(10)   NOT NULL DEFAULT 'CNY',
+  exchange_rate         NUMERIC(18,8) NOT NULL DEFAULT 1,
+  tax_included          BOOLEAN       NOT NULL DEFAULT TRUE,
+  doc_status            VARCHAR(16)   NOT NULL DEFAULT 'draft',
+  quote_status          VARCHAR(16)   NOT NULL DEFAULT 'draft',
+  total_amount          NUMERIC(20,2) NOT NULL DEFAULT 0,
+  total_tax_amount      NUMERIC(20,2) NOT NULL DEFAULT 0,
+  total_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0,
+  base_amount           NUMERIC(20,2) NOT NULL DEFAULT 0,
+  base_amount_with_tax  NUMERIC(20,2) NOT NULL DEFAULT 0,
+  remark                VARCHAR(500)  NOT NULL DEFAULT '',
+  version               INT           NOT NULL DEFAULT 1,
+  wf_instance_id        UUID,
+  approved_by           UUID,
+  approved_at           TIMESTAMPTZ,
+  created_by            UUID,
+  updated_by            UUID,
+  created_at            TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at            TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  deleted_at            TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_pur_quote_bill_no ON pur_quote (bill_no) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_quote_rfq ON pur_quote (rfq_id, supplier_id, quote_status) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_quote_supplier ON pur_quote (supplier_id, quote_date DESC) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS pur_quote_item (
+  id              UUID PRIMARY KEY,
+  quote_id        UUID          NOT NULL REFERENCES pur_quote(id) ON DELETE CASCADE,
+  rfq_item_id     UUID,
+  line_no         INT           NOT NULL,
+  item_id         UUID          NOT NULL,
+  unit_id         UUID          NOT NULL,
+  qty             NUMERIC(20,6) NOT NULL DEFAULT 0,
+  min_qty         NUMERIC(20,6) NOT NULL DEFAULT 1,
+  price           NUMERIC(20,6) NOT NULL DEFAULT 0,
+  tax_rate        NUMERIC(10,4) NOT NULL DEFAULT 13,
+  price_with_tax  NUMERIC(20,6) NOT NULL DEFAULT 0,
+  amount          NUMERIC(20,2) NOT NULL DEFAULT 0,
+  tax_amount      NUMERIC(20,2) NOT NULL DEFAULT 0,
+  amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0,
+  lead_time_days  INT           NOT NULL DEFAULT 0,
+  is_winner       BOOLEAN       NOT NULL DEFAULT FALSE,
+  win_qty         NUMERIC(20,6) NOT NULL DEFAULT 0,
+  remark          VARCHAR(500)  NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS ix_pur_quote_item_head ON pur_quote_item (quote_id, line_no);
+CREATE INDEX IF NOT EXISTS ix_pur_quote_item_item ON pur_quote_item (item_id);
+
 
 -- ==================== sal/schema.sql ====================
 -- ============================================================================

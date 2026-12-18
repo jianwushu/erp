@@ -4,7 +4,7 @@ import (
 	"context"
 
 	billapi "base-admin/modules/bill/api"
-	impexpapi "base-admin/modules/impexp/api"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	invapi "base-admin/modules/scm/inv/api"
 	"base-admin/modules/scm/inv/internal/handler"
 	invimpexp "base-admin/modules/scm/inv/internal/impexp"
@@ -21,12 +21,12 @@ type Module struct {
 	svc       *service.Service
 	h         *handler.Handler
 	billSvc   billapi.Service
-	impexpReg impexpapi.Registry
+	impexpReg erpimpexp.Registry
 }
 
 // New 创建 inv 模块实例，依赖 mdm 与 bill 对外服务接口；可选传入 impexp.Registry 注册期初导入导出。
-func New(mdmSvc mdmapi.Service, billSvc billapi.Service, impexpReg ...impexpapi.Registry) *Module {
-	var reg impexpapi.Registry
+func New(mdmSvc mdmapi.Service, billSvc billapi.Service, impexpReg ...erpimpexp.Registry) *Module {
+	var reg erpimpexp.Registry
 	if len(impexpReg) > 0 {
 		reg = impexpReg[0]
 	}

@@ -13,9 +13,6 @@ import (
 // PlatformTenantID 系统内置平台租户固定 ID（不可删除、不可停用）。
 var PlatformTenantID = uuid.MustParse("00000000-0000-7000-8000-000000000001")
 
-// PlatformTenantCode 平台租户默认编码。
-const PlatformTenantCode = "platform"
-
 // UUIDArray 映射 PostgreSQL uuid[] 列。
 type UUIDArray []uuid.UUID
 
@@ -93,8 +90,3 @@ type SysTenant struct {
 }
 
 func (SysTenant) TableName() string { return "sys_tenant" }
-
-// IsPlatform 判断是否为平台内置租户。
-func (t *SysTenant) IsPlatform() bool {
-	return t != nil && t.ID == PlatformTenantID
-}

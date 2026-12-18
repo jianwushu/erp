@@ -762,6 +762,11 @@ func (p *quotationSourceProvider) Summary(ctx context.Context, billID uuid.UUID)
 		}
 		return nil, err
 	}
+	proj := docstate.Project(billtype.SalQuotation, docstate.Facts{
+		DocStatus:  hdr.DocStatus,
+		ExecStatus: hdr.ExecStatus,
+		Closed:     hdr.Closed,
+	})
 	return &billapi.DocSummary{
 		BillType:      billtype.SalQuotation,
 		BillID:        hdr.ID.String(),
@@ -769,6 +774,9 @@ func (p *quotationSourceProvider) Summary(ctx context.Context, billID uuid.UUID)
 		DocStatus:     hdr.DocStatus,
 		ExecStatus:    hdr.ExecStatus,
 		Closed:        hdr.Closed,
+		Status:        string(proj.Status),
+		StatusLabel:   proj.Label,
+		StatusTag:     proj.Tag,
 		BillDate:      hdr.BillDate.Format("2006-01-02"),
 		AmountWithTax: hdr.TotalAmountWithTax.StringFixed(2),
 		TotalQty:      hdr.TotalQty.String(),

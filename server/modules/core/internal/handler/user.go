@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"io"
+
 	"base-admin/modules/core/internal/service"
 	"base-admin/pkg/appkit/httpx"
 	"github.com/gin-gonic/gin"
@@ -75,7 +77,10 @@ func (h *Handler) ResetPassword(c *gin.Context) {
 	var req struct {
 		Password string `json:"password"`
 	}
-	_ = c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil && err != io.EOF {
+		httpx.Fail(c, httpx.BadRequestKey("core.user.invalid_params"))
+		return
+	}
 	if err := h.svc.ResetUserPassword(c.Request.Context(), id, req.Password); err != nil {
 		httpx.Fail(c, err)
 		return

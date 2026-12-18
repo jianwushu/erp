@@ -24,6 +24,21 @@ const (
 	BomImageTagLabel     = "label"     // 包装标签
 )
 
+// BOM 子件角色常量。
+const (
+	BomItemRoleRequired = "required" // 必选件
+	BomItemRoleOptional = "optional" // 可选件
+	BomItemRolePhantom  = "phantom"  // 虚拟件
+)
+
+// BOM 替代料类型与状态常量。
+const (
+	BomSubTypeReplace    = "replace"  // 完全替代
+	BomSubTypePartial    = "partial"  // 部分替代
+	BomSubStatusActive   = "active"   // 启用
+	BomSubStatusDisabled = "disabled" // 停用
+)
+
 // Bom BOM 主表（mdm_bom）。
 type Bom struct {
 	pgdb.BaseModel
@@ -38,6 +53,8 @@ type Bom struct {
 	EffectiveTo   *time.Time      `gorm:"type:timestamptz" json:"effectiveTo,omitempty"`
 	DocStatus     string          `gorm:"size:16;not null;default:'draft'" json:"docStatus"`
 	CoverFileID   *uuid.UUID      `gorm:"type:uuid" json:"coverFileId,omitempty"`
+	SourceBomID   *uuid.UUID      `gorm:"type:uuid" json:"sourceBomId,omitempty"`
+	CustomAttrs   JSONMap         `gorm:"type:jsonb;not null;default:'{}'" json:"customAttrs"`
 	Remark        string          `gorm:"size:500;not null;default:''" json:"remark"`
 }
 
@@ -54,6 +71,9 @@ type BomItem struct {
 	ScrapRate   decimal.Decimal `gorm:"type:numeric(7,4);not null;default:0" json:"scrapRate"`
 	PositionNo  string          `gorm:"size:64;not null;default:''" json:"positionNo"`
 	IsKey       bool            `gorm:"not null;default:false" json:"isKey"`
+	ItemRole    string          `gorm:"size:16;not null;default:'required'" json:"itemRole"`
+	OptionGroup string          `gorm:"size:64;not null;default:''" json:"optionGroup"`
+	Sort        int             `gorm:"not null;default:0" json:"sort"`
 	IssueWhID   *uuid.UUID      `gorm:"type:uuid" json:"issueWhId,omitempty"`
 	ChildBomID  *uuid.UUID      `gorm:"type:uuid" json:"childBomId,omitempty"`
 	Remark      string          `gorm:"size:255;not null;default:''" json:"remark"`
@@ -71,6 +91,9 @@ type BomSubstitute struct {
 	SubItemID      uuid.UUID       `gorm:"type:uuid;not null" json:"subItemId"`
 	ConversionRate decimal.Decimal `gorm:"type:numeric(20,6);not null;default:1" json:"conversionRate"`
 	Priority       int             `gorm:"not null;default:1" json:"priority"`
+	SubType        string          `gorm:"size:16;not null;default:'replace'" json:"subType"`
+	GroupNo        string          `gorm:"size:32;not null;default:''" json:"groupNo"`
+	Status         string          `gorm:"size:16;not null;default:'active'" json:"status"`
 	Remark         string          `gorm:"size:255;not null;default:''" json:"remark"`
 	CreatedAt      time.Time       `gorm:"autoCreateTime" json:"createdAt"`
 	UpdatedAt      time.Time       `gorm:"autoUpdateTime" json:"updatedAt"`

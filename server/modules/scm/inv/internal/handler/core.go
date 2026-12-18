@@ -78,6 +78,11 @@ func (h *Handler) ListLedgers(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	locID, err := parseOptionalUUID(c.Query("locationId"), "locationId")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	itemID, err := parseOptionalUUID(c.Query("itemId"), "itemId")
 	if err != nil {
 		httpx.Fail(c, err)
@@ -102,6 +107,7 @@ func (h *Handler) ListLedgers(c *gin.Context) {
 
 	items, total, err := h.svc.ListLedgers(c.Request.Context(), service.LedgerQuery{
 		WarehouseID: whID,
+		LocationID:  locID,
 		ItemID:      itemID,
 		BatchID:     batchID,
 		BillType:    strings.TrimSpace(c.Query("billType")),

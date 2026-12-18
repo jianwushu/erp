@@ -116,10 +116,14 @@ type PostLine struct {
 	ExpiryDate      *time.Time      `json:"expiryDate,omitempty"`
 	SupplierID      *uuid.UUID      `json:"supplierId,omitempty"`
 	StockStatus     string          `json:"stockStatus,omitempty"` // 默认 normal
-	Qty             decimal.Decimal `json:"qty"`                   // 正数基本单位数量
-	UnitCost        decimal.Decimal `json:"unitCost"`              // 入库单价（若 Amount 为 0 则按 UnitCost*Qty 计算）
-	Amount          decimal.Decimal `json:"amount"`                // 入库金额（本位币未税金额，优先于 UnitCost）
-	SerialNos       []string        `json:"serialNos,omitempty"`   // 序列号管理物料必填
+	Qty             decimal.Decimal `json:"qty"`                       // 正数基本单位数量
+	UnitCost        decimal.Decimal `json:"unitCost"`                  // 入库未税单价（若 Amount 为 0 则按 UnitCost*Qty 计算）
+	Amount          decimal.Decimal `json:"amount"`                    // 入库未税金额（本位币未税金额，优先于 UnitCost）
+	TaxRate         decimal.Decimal `json:"taxRate,omitempty"`         // 税率(%)，可选
+	UnitCostWithTax decimal.Decimal `json:"unitCostWithTax,omitempty"` // 入库含税单价，可选
+	TaxAmount       decimal.Decimal `json:"taxAmount,omitempty"`       // 入库税额（本位币），可选
+	AmountWithTax   decimal.Decimal `json:"amountWithTax,omitempty"`   // 入库含税金额（本位币），可选
+	SerialNos       []string        `json:"serialNos,omitempty"`       // 序列号管理物料必填
 	ReserveBillType string          `json:"reserveBillType,omitempty"`
 	ReserveBillID   uuid.UUID       `json:"reserveBillId,omitempty"`
 	ReserveLineID   uuid.UUID       `json:"reserveLineId,omitempty"`
@@ -151,9 +155,13 @@ type LedgerResult struct {
 	Qty         decimal.Decimal `json:"qty"`
 	BeforeQty   decimal.Decimal `json:"beforeQty"`
 	AfterQty    decimal.Decimal `json:"afterQty"`
-	UnitCost    decimal.Decimal `json:"unitCost"`
-	Amount      decimal.Decimal `json:"amount"`
-	CostMethod  string          `json:"costMethod"`
+	UnitCost        decimal.Decimal `json:"unitCost"`
+	Amount          decimal.Decimal `json:"amount"`
+	TaxRate         decimal.Decimal `json:"taxRate"`
+	UnitCostWithTax decimal.Decimal `json:"unitCostWithTax"`
+	TaxAmount       decimal.Decimal `json:"taxAmount"`
+	AmountWithTax   decimal.Decimal `json:"amountWithTax"`
+	CostMethod      string          `json:"costMethod"`
 	ReversalOf  *uuid.UUID      `json:"reversalOf,omitempty"`
 	PostedAt    time.Time       `json:"postedAt"`
 }

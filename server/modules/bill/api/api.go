@@ -51,6 +51,9 @@ type DocSummary struct {
 	DocStatus     string            `json:"docStatus"`
 	ExecStatus    string            `json:"execStatus,omitempty"`
 	Closed        bool              `json:"closed,omitempty"`
+	Status        string            `json:"status,omitempty"`
+	StatusLabel   string            `json:"statusLabel,omitempty"`
+	StatusTag     string            `json:"statusTag,omitempty"`
 	BillDate      string            `json:"billDate"`
 	AmountWithTax string            `json:"amountWithTax"`
 	TotalQty      string            `json:"totalQty,omitempty"`
@@ -92,6 +95,9 @@ type TraceNode struct {
 	DocStatus     string            `json:"docStatus"`
 	ExecStatus    string            `json:"execStatus,omitempty"`
 	Closed        bool              `json:"closed,omitempty"`
+	Status        string            `json:"status,omitempty"`
+	StatusLabel   string            `json:"statusLabel,omitempty"`
+	StatusTag     string            `json:"statusTag,omitempty"`
 	BillDate      string            `json:"billDate"`
 	AmountWithTax string            `json:"amountWithTax"`
 	TotalQty      string            `json:"totalQty,omitempty"`

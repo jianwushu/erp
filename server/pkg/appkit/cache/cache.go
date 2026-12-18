@@ -39,8 +39,7 @@ type Client struct {
 	Store
 	Locker
 	PubSub
-	Mode   string // memory | redis
-	keyer  *ext.SingleSlot[ext.CacheKeyer]
+	Mode string // memory | redis
 }
 
 // New 根据 Redis 配置自动选择 memory 或 redis 实现。
@@ -52,7 +51,6 @@ func New(cfg config.RedisConfig, keyer *ext.SingleSlot[ext.CacheKeyer]) (*Client
 			Locker: &prefixedLocker{inner: mem, keyer: keyer},
 			PubSub: mem,
 			Mode:   "memory",
-			keyer:  keyer,
 		}, nil
 	}
 	rdb, err := newRedisBackend(cfg)
@@ -64,7 +62,6 @@ func New(cfg config.RedisConfig, keyer *ext.SingleSlot[ext.CacheKeyer]) (*Client
 		Locker: &prefixedLocker{inner: rdb, keyer: keyer},
 		PubSub: rdb,
 		Mode:   "redis",
-		keyer:  keyer,
 	}, nil
 }
 

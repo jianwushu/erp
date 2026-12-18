@@ -10,6 +10,8 @@ import (
 // 字段级权限码（对齐 docs/10-核心机制/14-权限与数据安全.md §3.1）。
 const (
 	PermPurPrice       = "erp:field:pur_price"
+	// PermPurEstPrice 采购申请预估金额（需求预算，区别于采购价目表/订单成交价）。
+	PermPurEstPrice    = "erp:field:pur_est_price"
 	PermSalPrice       = "erp:field:sal_price"
 	PermInvCost        = "erp:field:inv_cost"
 	PermMargin         = "erp:field:margin"
@@ -19,6 +21,7 @@ const (
 // AllFieldPerms 返回全部字段权限码。
 var AllFieldPerms = []string{
 	PermPurPrice,
+	PermPurEstPrice,
 	PermSalPrice,
 	PermInvCost,
 	PermMargin,

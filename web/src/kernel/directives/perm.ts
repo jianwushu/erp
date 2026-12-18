@@ -10,11 +10,21 @@ export function hasPerm(code: string | string[]): boolean {
   return auth.permissions.includes(code)
 }
 
+function applyPerm(el: HTMLElement, binding: { value?: string | string[] }) {
+  if (!binding.value) return
+  const allowed = hasPerm(binding.value)
+  if (el.dataset.baPermDisplay === undefined) {
+    el.dataset.baPermDisplay = el.style.display
+  }
+  el.style.display = allowed ? el.dataset.baPermDisplay : 'none'
+}
+
 const permDirective: Directive<HTMLElement, string | string[]> = {
   mounted(el, binding) {
-    if (binding.value && !hasPerm(binding.value)) {
-      el.parentNode?.removeChild(el)
-    }
+    applyPerm(el, binding)
+  },
+  updated(el, binding) {
+    applyPerm(el, binding)
   },
 }
 

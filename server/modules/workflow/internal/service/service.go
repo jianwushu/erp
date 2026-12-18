@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	msgapi "base-admin/modules/platform/api"
 	wfapi "base-admin/modules/workflow/api"
 	"base-admin/modules/workflow/model"
 	"base-admin/pkg/appkit/boot"
@@ -15,6 +16,7 @@ import (
 type Service struct {
 	k   *boot.Kernel
 	org OrgResolver
+	msg msgapi.Sender
 
 	mu                sync.RWMutex
 	bizHandlers       map[string]wfapi.BizHandler
@@ -22,10 +24,15 @@ type Service struct {
 	approverResolvers map[string]wfapi.ApproverResolverFunc
 }
 
-func New(k *boot.Kernel) *Service {
+func New(k *boot.Kernel, senders ...msgapi.Sender) *Service {
+	var sender msgapi.Sender
+	if len(senders) > 0 {
+		sender = senders[0]
+	}
 	return &Service{
 		k:                 k,
 		org:               newDBOrgResolver(),
+		msg:               sender,
 		bizHandlers:       make(map[string]wfapi.BizHandler),
 		approverResolvers: make(map[string]wfapi.ApproverResolverFunc),
 	}
@@ -33,8 +40,8 @@ func New(k *boot.Kernel) *Service {
 
 // 编译期断言 Service 满足内核审批网关与 V2 扩展注册契约。
 var (
-	_ ext.ApprovalGateway          = (*Service)(nil)
-	_ wfapi.BizHandlerRegistry     = (*Service)(nil)
+	_ ext.ApprovalGateway            = (*Service)(nil)
+	_ wfapi.BizHandlerRegistry       = (*Service)(nil)
 	_ wfapi.ApproverResolverRegistry = (*Service)(nil)
 )
 

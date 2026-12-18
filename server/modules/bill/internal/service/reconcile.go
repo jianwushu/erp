@@ -10,7 +10,7 @@ import (
 
 	"base-admin/modules/bill/api"
 	"base-admin/modules/bill/model"
-	msgapi "base-admin/modules/message/api"
+	msgapi "base-admin/modules/platform/api"
 	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"

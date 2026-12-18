@@ -89,6 +89,8 @@ type CountItemView struct {
 	ItemName    string           `json:"itemName,omitempty"`
 	Spec        string           `json:"spec,omitempty"`
 	LocationID  uuid.UUID        `json:"locationId"`
+	LocCode     string           `json:"locCode,omitempty"`
+	LocName     string           `json:"locName,omitempty"`
 	BatchID     uuid.UUID        `json:"batchId"`
 	StockStatus string           `json:"stockStatus"`
 	BookQty     *decimal.Decimal `json:"bookQty,omitempty"`
@@ -536,6 +538,17 @@ func (s *Service) GetCount(ctx context.Context, id uuid.UUID) (*CountDetailResp,
 	}
 	itemMap := make(map[uuid.UUID]mdmapi.ItemInfo)
 	var whName string
+	locIDs := make([]uuid.UUID, 0, len(rawItems))
+	locSeen := make(map[uuid.UUID]struct{})
+	for _, r := range rawItems {
+		if r.LocationID != invapi.ZeroUUID {
+			if _, ok := locSeen[r.LocationID]; !ok {
+				locSeen[r.LocationID] = struct{}{}
+				locIDs = append(locIDs, r.LocationID)
+			}
+		}
+	}
+	locMap := make(map[uuid.UUID]mdmapi.LocationInfo)
 	if s.mdm != nil {
 		if wh, err := s.mdm.GetWarehouse(ctx, cnt.WarehouseID); err == nil && wh != nil {
 			whName = wh.WhName
@@ -545,12 +558,18 @@ func (s *Service) GetCount(ctx context.Context, id uuid.UUID) (*CountDetailResp,
 				itemMap = m
 			}
 		}
+		if len(locIDs) > 0 {
+			if m, err := s.mdm.GetLocations(ctx, locIDs); err == nil {
+				locMap = m
+			}
+		}
 	}
 
 	views := make([]CountItemView, 0, len(rawItems))
 	for _, r := range rawItems {
 		bq, dq, dr, uc, da := r.BookQty, r.DiffQty, r.DiffRate, r.UnitCost, r.DiffAmount
 		it := itemMap[r.ItemID]
+		loc := locMap[r.LocationID]
 		views = append(views, CountItemView{
 			ID:          r.ID,
 			CountID:     r.CountID,
@@ -560,6 +579,8 @@ func (s *Service) GetCount(ctx context.Context, id uuid.UUID) (*CountDetailResp,
 			ItemName:    it.ItemName,
 			Spec:        it.Spec,
 			LocationID:  r.LocationID,
+			LocCode:     loc.LocCode,
+			LocName:     loc.LocName,
 			BatchID:     r.BatchID,
 			StockStatus: r.StockStatus,
 			BookQty:     &bq,
@@ -951,9 +972,13 @@ func (s *Service) AuditCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffD
 				BatchID:     it.BatchID,
 				StockStatus: it.StockStatus,
 				Qty:         it.Qty,
-				UnitCost:    it.UnitCost,
-				Amount:      it.Amount,
-				SerialNos:   splitSerialNos(it.SerialNos),
+				UnitCost:        it.UnitCost,
+				Amount:          it.Amount,
+				TaxRate:         it.TaxRate,
+				UnitCostWithTax: it.UnitCostWithTax,
+				TaxAmount:       it.TaxAmount,
+				AmountWithTax:   it.AmountWithTax,
+				SerialNos:       splitSerialNos(it.SerialNos),
 				Remark:      it.Remark,
 			})
 		}
@@ -970,16 +995,25 @@ func (s *Service) AuditCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffD
 			return err
 		}
 
-		profitAmt, lossAmt := decimal.Zero, decimal.Zero
+		profitAmt, profitTax, profitWT := decimal.Zero, decimal.Zero, decimal.Zero
+		lossAmt, lossTax, lossWT := decimal.Zero, decimal.Zero, decimal.Zero
 		for _, l := range ledgers {
 			if l.Direction == invapi.DirectionIn {
 				profitAmt = profitAmt.Add(l.Amount)
+				profitTax = profitTax.Add(l.TaxAmount)
+				profitWT = profitWT.Add(l.AmountWithTax)
 			} else {
 				lossAmt = lossAmt.Add(l.Amount)
+				lossTax = lossTax.Add(l.TaxAmount)
+				lossWT = lossWT.Add(l.AmountWithTax)
 			}
 			_ = db.Model(&model.InvCountDiffItem{}).Where("id = ?", l.BillLineID).Updates(map[string]any{
-				"unit_cost": l.UnitCost,
-				"amount":    l.Amount,
+				"unit_cost":          l.UnitCost,
+				"amount":             l.Amount,
+				"tax_rate":           l.TaxRate,
+				"unit_cost_with_tax": l.UnitCostWithTax,
+				"tax_amount":         l.TaxAmount,
+				"amount_with_tax":    l.AmountWithTax,
 			}).Error
 		}
 
@@ -987,11 +1021,15 @@ func (s *Service) AuditCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffD
 		fromSt = diff.DocStatus
 
 		if err := db.Model(&diff).Updates(map[string]any{
-			"doc_status":    docstate.Approved,
-			"post_seq":      nextSeq,
-			"profit_amount": money.RoundAmount(profitAmt),
-			"loss_amount":   money.RoundAmount(lossAmt),
-			"approved_by":   uid,
+			"doc_status":             docstate.Approved,
+			"post_seq":               nextSeq,
+			"profit_amount":          money.RoundAmount(profitAmt),
+			"profit_tax_amount":      money.RoundAmount(profitTax),
+			"profit_amount_with_tax": money.RoundAmount(profitWT),
+			"loss_amount":            money.RoundAmount(lossAmt),
+			"loss_tax_amount":        money.RoundAmount(lossTax),
+			"loss_amount_with_tax":   money.RoundAmount(lossWT),
+			"approved_by":            uid,
 			"approved_at":   now,
 			"version":       gorm.Expr("version + 1"),
 			"updated_by":    uid,

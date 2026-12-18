@@ -163,14 +163,18 @@ func normalizeTransferMode(mode string) string {
 }
 
 func (s *Service) CreateTransfer(ctx context.Context, req SaveTransferReq) (*TransferDetailResp, error) {
-	if req.FromWhID == req.ToWhID {
-		return nil, httpx.BadRequest("调出仓库与调入仓库不能相同")
-	}
 	if err := s.checkWarehousePerm(ctx, req.FromWhID); err != nil {
 		return nil, err
 	}
 	if len(req.Items) == 0 {
 		return nil, httpx.BadRequest("调拨单明细不能为空")
+	}
+	if req.FromWhID == req.ToWhID {
+		for i, it := range req.Items {
+			if it.FromLocationID == uuid.Nil || it.ToLocationID == uuid.Nil || it.FromLocationID == it.ToLocationID {
+				return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行同仓移库必须指定不同的调出库位与调入库位", i+1))
+			}
+		}
 	}
 	billDate := req.BillDate
 	if billDate.IsZero() {
@@ -249,14 +253,18 @@ func (s *Service) CreateTransfer(ctx context.Context, req SaveTransferReq) (*Tra
 }
 
 func (s *Service) UpdateTransfer(ctx context.Context, id uuid.UUID, req SaveTransferReq) (*TransferDetailResp, error) {
-	if req.FromWhID == req.ToWhID {
-		return nil, httpx.BadRequest("调出仓库与调入仓库不能相同")
-	}
 	if err := s.checkWarehousePerm(ctx, req.FromWhID); err != nil {
 		return nil, err
 	}
 	if len(req.Items) == 0 {
 		return nil, httpx.BadRequest("调拨单明细不能为空")
+	}
+	if req.FromWhID == req.ToWhID {
+		for i, it := range req.Items {
+			if it.FromLocationID == uuid.Nil || it.ToLocationID == uuid.Nil || it.FromLocationID == it.ToLocationID {
+				return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行同仓移库必须指定不同的调出库位与调入库位", i+1))
+			}
+		}
 	}
 	uid := currentUserID(ctx)
 	now := time.Now()
@@ -407,22 +415,32 @@ func (s *Service) AuditTransfer(ctx context.Context, id uuid.UUID) (*TransferDet
 		}
 
 		totalAmt := decimal.Zero
+		totalTaxAmt := decimal.Zero
+		totalAmtWT := decimal.Zero
 		for _, l := range outLedgers {
 			totalAmt = totalAmt.Add(l.Amount)
+			totalTaxAmt = totalTaxAmt.Add(l.TaxAmount)
+			totalAmtWT = totalAmtWT.Add(l.AmountWithTax)
 			if err := db.Model(&model.InvTransferItem{}).Where("id = ?", l.BillLineID).Updates(map[string]any{
-				"unit_cost": l.UnitCost,
-				"amount":    l.Amount,
-				"batch_id":  l.BatchID,
+				"unit_cost":          l.UnitCost,
+				"amount":             l.Amount,
+				"tax_rate":           l.TaxRate,
+				"unit_cost_with_tax": l.UnitCostWithTax,
+				"tax_amount":         l.TaxAmount,
+				"amount_with_tax":    l.AmountWithTax,
+				"batch_id":           l.BatchID,
 			}).Error; err != nil {
 				return httpx.Internal("回填调拨出库成本失败", err)
 			}
 		}
 
 		updates := map[string]any{
-			"doc_status":   docstate.Approved,
-			"post_seq":     outSeq,
-			"total_amount": money.RoundAmount(totalAmt),
-			"approved_by":  uid,
+			"doc_status":            docstate.Approved,
+			"post_seq":              outSeq,
+			"total_amount":          money.RoundAmount(totalAmt),
+			"total_tax_amount":      money.RoundAmount(totalTaxAmt),
+			"total_amount_with_tax": money.RoundAmount(totalAmtWT),
+			"approved_by":           uid,
 			"approved_at":  now,
 			"version":      gorm.Expr("version + 1"),
 			"updated_by":   uid,
@@ -465,9 +483,13 @@ func (s *Service) AuditTransfer(ctx context.Context, id uuid.UUID) (*TransferDet
 					BatchNo:     it.BatchNo,
 					StockStatus: it.StockStatus,
 					Qty:         l.Qty,
-					UnitCost:    l.UnitCost,
-					Amount:      l.Amount,
-					SerialNos:   []string(it.SerialNos),
+					UnitCost:        l.UnitCost,
+					Amount:          l.Amount,
+					TaxRate:         l.TaxRate,
+					UnitCostWithTax: l.UnitCostWithTax,
+					TaxAmount:       l.TaxAmount,
+					AmountWithTax:   l.AmountWithTax,
+					SerialNos:       []string(it.SerialNos),
 					Remark:      it.Remark,
 				})
 			}
@@ -533,9 +555,13 @@ func (s *Service) ReceiveTransfer(ctx context.Context, id uuid.UUID) (*TransferD
 				BatchNo:     it.BatchNo,
 				StockStatus: it.StockStatus,
 				Qty:         it.Qty,
-				UnitCost:    it.UnitCost,
-				Amount:      it.Amount,
-				SerialNos:   []string(it.SerialNos),
+				UnitCost:        it.UnitCost,
+				Amount:          it.Amount,
+				TaxRate:         it.TaxRate,
+				UnitCostWithTax: it.UnitCostWithTax,
+				TaxAmount:       it.TaxAmount,
+				AmountWithTax:   it.AmountWithTax,
+				SerialNos:       []string(it.SerialNos),
 				Remark:      it.Remark,
 			})
 			deltas = append(deltas, inTransitDelta{

@@ -9,6 +9,7 @@ menu:
   order: 采购订单
   receipt: 采购入库
   return: 采购退料
+  analytics: 价格与成本分析
 error:
   supplier_blocked: 供应商处于冻结或黑名单状态，禁止操作
   doc_not_editable: 当前单据状态不允许修改或删除

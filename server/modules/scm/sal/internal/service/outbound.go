@@ -112,6 +112,7 @@ type OutboundDTO struct {
 	WarehouseID        uuid.UUID         `json:"warehouseId"`
 	WarehouseName      string            `json:"warehouseName,omitempty"`
 	OrderID            *uuid.UUID        `json:"orderId,omitempty"`
+	OrderBillNo        string            `json:"orderBillNo,omitempty"`
 	CurrencyCode       string            `json:"currencyCode"`
 	ExchangeRate       decimal.Decimal   `json:"exchangeRate"`
 	TaxIncluded        bool              `json:"taxIncluded"`
@@ -773,6 +774,22 @@ func (s *Service) toOutboundDTO(ctx context.Context, hdr *model.SalOutbound, wit
 			dto.WarehouseName = w.WhName
 		}
 	}
+	srcOrderID := hdr.OrderID
+	if srcOrderID == nil && withItems {
+		for _, it := range hdr.Items {
+			if it.SOID != nil && *it.SOID != uuid.Nil {
+				srcOrderID = it.SOID
+				break
+			}
+		}
+	}
+	if srcOrderID != nil && *srcOrderID != uuid.Nil {
+		var so struct{ BillNo string }
+		if err := pgdb.DB(ctx).Model(&model.SalOrder{}).Select("bill_no").Where("id = ?", *srcOrderID).Take(&so).Error; err == nil {
+			dto.OrderID = srcOrderID
+			dto.OrderBillNo = so.BillNo
+		}
+	}
 	if withItems && len(hdr.Items) > 0 {
 		ids := make([]uuid.UUID, 0, len(hdr.Items))
 		for _, it := range hdr.Items {
@@ -879,12 +896,19 @@ func (p *outboundSourceProvider) Summary(ctx context.Context, billID uuid.UUID) 
 		}
 		return nil, err
 	}
+	// 出库单审核即过账，exec_status 仅记录退货回流进度，不参与统一状态（见 docs/供应链单据统一状态定义.md §4.5）
+	proj := docstate.Project(billtype.SalOutbound, docstate.Facts{
+		DocStatus: hdr.DocStatus,
+	})
 	return &billapi.DocSummary{
 		BillType:      billtype.SalOutbound,
 		BillID:        hdr.ID.String(),
 		BillNo:        hdr.BillNo,
 		DocStatus:     hdr.DocStatus,
 		ExecStatus:    hdr.ExecStatus,
+		Status:        string(proj.Status),
+		StatusLabel:   proj.Label,
+		StatusTag:     proj.Tag,
 		BillDate:      hdr.BillDate.Format("2006-01-02"),
 		AmountWithTax: hdr.TotalAmountWithTax.StringFixed(2),
 		TotalQty:      hdr.TotalQty.String(),

@@ -28,8 +28,9 @@ type I18nConfig struct {
 }
 
 type ServerConfig struct {
-	Addr string `mapstructure:"addr"`
-	Mode string `mapstructure:"mode"` // debug | release
+	Addr      string `mapstructure:"addr"`
+	Mode      string `mapstructure:"mode"`      // debug | release
+	MaxBodyMB int    `mapstructure:"maxBodyMB"` // 单请求体大小上限（MB），默认 32
 }
 
 type DatabaseConfig struct {
@@ -117,6 +118,7 @@ func Load(path string) (*Config, error) {
 func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.addr", ":8080")
 	v.SetDefault("server.mode", "release")
+	v.SetDefault("server.maxBodyMB", 32)
 	v.SetDefault("deploy", "single")
 	v.SetDefault("database.maxOpenConns", 50)
 	v.SetDefault("database.maxIdleConns", 10)
@@ -135,7 +137,7 @@ func setDefaults(v *viper.Viper) {
 
 func bindEnvKeys(v *viper.Viper) {
 	for _, k := range []string{
-		"server.addr", "server.mode", "deploy",
+		"server.addr", "server.mode", "server.maxBodyMB", "deploy",
 		"database.dsn", "database.maxOpenConns", "database.maxIdleConns", "database.logSQL",
 		"redis.addr", "redis.password", "redis.db",
 		"auth.secret", "auth.accessTTL", "auth.refreshTTL", "auth.issuer",
@@ -149,8 +151,13 @@ func bindEnvKeys(v *viper.Viper) {
 // Validate 启动时校验必填项与部署一致性。
 func (c *Config) Validate() error {
 	var errs []string
-	if c.Server.Mode != "" && c.Server.Mode != "debug" && c.Server.Mode != "release" && c.Server.Mode != "test" {
+	if c.Server.Mode == "" {
+		errs = append(errs, "server.mode 不能为空，必须为 debug、release 或 test")
+	} else if c.Server.Mode != "debug" && c.Server.Mode != "release" && c.Server.Mode != "test" {
 		errs = append(errs, fmt.Sprintf("server.mode 必须为 debug、release 或 test，当前为 %q", c.Server.Mode))
+	}
+	if c.Server.MaxBodyMB < 0 {
+		errs = append(errs, "server.maxBodyMB 不能为负数")
 	}
 	if c.Deploy != "single" && c.Deploy != "cluster" {
 		errs = append(errs, fmt.Sprintf("deploy 必须为 single 或 cluster，当前为 %q", c.Deploy))
@@ -161,7 +168,7 @@ func (c *Config) Validate() error {
 	secret := strings.TrimSpace(c.Auth.Secret)
 	if secret == "" {
 		errs = append(errs, "auth.secret 不能为空（可通过环境变量 BA_AUTH_SECRET 注入）")
-	} else if c.Server.Mode == "release" && (len(secret) < 16 || strings.Contains(secret, "change-me-in-production")) {
+	} else if c.Server.Mode != "debug" && c.Server.Mode != "test" && (len(secret) < 16 || strings.Contains(secret, "change-me-in-production")) {
 		errs = append(errs, "release 模式下 auth.secret 长度不得小于 16 且不可使用示例占位值")
 	}
 	if c.Auth.AccessTTL < 0 {

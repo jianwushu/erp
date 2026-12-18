@@ -520,19 +520,35 @@ func (s *Service) AuditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailR
 		}
 
 		totalCost := decimal.Zero
+		totalTax := decimal.Zero
+		totalCostWT := decimal.Zero
 		now := time.Now()
 		for _, it := range items {
 			uCost := unitCostByLine[it.ID]
 			amt := money.RoundAmount(it.BaseQty.Mul(uCost))
+			taxRate := decimal.Zero
+			uCostWT := uCost
+			taxAmt := decimal.Zero
+			amtWT := amt
 			if lg, ok := costByLine[it.ID]; ok {
 				uCost = lg.UnitCost
 				amt = lg.Amount
+				taxRate = lg.TaxRate
+				uCostWT = lg.UnitCostWithTax
+				taxAmt = lg.TaxAmount
+				amtWT = lg.AmountWithTax
 			}
 			totalCost = totalCost.Add(amt)
+			totalTax = totalTax.Add(taxAmt)
+			totalCostWT = totalCostWT.Add(amtWT)
 			_ = db.Model(&model.MfgReturnItem{}).Where("id = ?", it.ID).Updates(map[string]any{
-				"cost_unit_price": uCost,
-				"cost_amount":     amt,
-				"updated_at":      now,
+				"cost_unit_price":          uCost,
+				"cost_amount":              amt,
+				"tax_rate":                 taxRate,
+				"cost_unit_price_with_tax": uCostWT,
+				"tax_amount":               taxAmt,
+				"cost_amount_with_tax":     amtWT,
+				"updated_at":               now,
 			}).Error
 			if it.OrderBomID != nil && *it.OrderBomID != uuid.Nil {
 				_ = db.Model(&model.MfgOrderBom{}).Where("id = ?", *it.OrderBomID).
@@ -542,10 +558,12 @@ func (s *Service) AuditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailR
 
 		uid := currentUserID(txCtx)
 		if err := db.Model(&head).Updates(map[string]any{
-			"doc_status":        docstate.Approved,
-			"post_seq":          nextSeq,
-			"total_cost_amount": totalCost,
-			"approved_by":       uid,
+			"doc_status":                 docstate.Approved,
+			"post_seq":                   nextSeq,
+			"total_cost_amount":          totalCost,
+			"total_tax_amount":           money.RoundAmount(totalTax),
+			"total_cost_amount_with_tax": money.RoundAmount(totalCostWT),
+			"approved_by":                uid,
 			"approved_at":       &now,
 			"updated_by":        uid,
 			"updated_at":        now,

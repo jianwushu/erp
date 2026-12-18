@@ -7,7 +7,7 @@ import { ElMessageBox } from 'element-plus'
 import { Expand, Fold, HomeFilled, SwitchButton, User } from '@element-plus/icons-vue'
 import { useAuthStore, type MenuNode } from '@/kernel/stores/auth'
 import { resetDynamicRoutes } from '@/kernel/router'
-import { currentLocale, LOCALE_LABELS, resolveMenuTitle, setLocale, supportedLocales } from '@/kernel/i18n'
+import { currentLocale, LOCALE_LABELS, setLocale, supportedLocales } from '@/kernel/i18n'
 import SlotMount from '@/kernel/components/SlotMount.vue'
 import { overrides } from '@/overrides'
 
@@ -34,11 +34,6 @@ function filterVisible(nodes: MenuNode[]): MenuNode[] {
       ...n,
       children: n.children ? filterVisible(n.children) : undefined,
     }))
-}
-
-function joinPath(parent: string, child: string): string {
-  if (child.startsWith('/')) return child
-  return `${parent.replace(/\/$/, '')}/${child.replace(/^\//, '')}`
 }
 
 async function handleLogout() {

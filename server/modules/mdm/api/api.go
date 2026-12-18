@@ -111,6 +111,15 @@ type PartnerInfo struct {
 	DeptID           *uuid.UUID      `json:"deptId,omitempty"`
 }
 
+// SupplierOption 供应商下拉精简选项（仅业务引用所需字段，不含联系人/银行/税号等敏感信息）。
+type SupplierOption struct {
+	ID           uuid.UUID `json:"id"`
+	SupplierCode string    `json:"supplierCode"`
+	SupplierName string    `json:"supplierName"`
+	ShortName    string    `json:"shortName,omitempty"`
+	CurrencyCode string    `json:"currencyCode,omitempty"`
+}
+
 // WarehouseInfo 仓库只读摘要。
 type WarehouseInfo struct {
 	ID             uuid.UUID  `json:"id"`
@@ -279,8 +288,15 @@ type Service interface {
 	GetWarehouses(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]WarehouseInfo, error)
 	ListActiveWarehouses(ctx context.Context) ([]WarehouseInfo, error)
 	GetLocation(ctx context.Context, id uuid.UUID) (*LocationInfo, error)
+	GetLocations(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]LocationInfo, error)
 	GetTaxRate(ctx context.Context, id uuid.UUID) (*TaxRateInfo, error)
 	GetCurrency(ctx context.Context, code string) (*CurrencyInfo, error)
+
+	// 业务下拉精简只读选项（仅启用状态，字段最小化，不含联系人/银行等敏感信息）：
+	// 供业务模块聚合到本模块 options 接口，避免前端为下拉选项直接调用受权限码保护的基础资料列表接口。
+	ListActiveSuppliers(ctx context.Context) ([]SupplierOption, error)
+	ListActiveTaxRates(ctx context.Context) ([]TaxRateInfo, error)
+	ListActiveCurrencies(ctx context.Context) ([]CurrencyInfo, error)
 
 	// L4 仓库数据权限
 	UserWarehouses(ctx context.Context) (WarehouseScope, error)

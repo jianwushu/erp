@@ -69,11 +69,41 @@ func (m *stubMDM) GetWarehouses(_ context.Context, _ []uuid.UUID) (map[uuid.UUID
 func (m *stubMDM) GetLocation(_ context.Context, _ uuid.UUID) (*mdmapi.LocationInfo, error) {
 	return nil, nil
 }
+func (m *stubMDM) GetLocations(_ context.Context, _ []uuid.UUID) (map[uuid.UUID]mdmapi.LocationInfo, error) {
+	return map[uuid.UUID]mdmapi.LocationInfo{}, nil
+}
 func (m *stubMDM) GetTaxRate(_ context.Context, _ uuid.UUID) (*mdmapi.TaxRateInfo, error) {
 	return nil, nil
 }
 func (m *stubMDM) GetCurrency(_ context.Context, code string) (*mdmapi.CurrencyInfo, error) {
 	return m.currencies[code], nil
+}
+func (m *stubMDM) ListActiveSuppliers(_ context.Context) ([]mdmapi.SupplierOption, error) {
+	out := make([]mdmapi.SupplierOption, 0, len(m.partners))
+	for id, p := range m.partners {
+		if p == nil {
+			continue
+		}
+		out = append(out, mdmapi.SupplierOption{
+			ID:           id,
+			SupplierCode: p.Code,
+			SupplierName: p.Name,
+			CurrencyCode: p.CurrencyCode,
+		})
+	}
+	return out, nil
+}
+func (m *stubMDM) ListActiveTaxRates(_ context.Context) ([]mdmapi.TaxRateInfo, error) {
+	return []mdmapi.TaxRateInfo{}, nil
+}
+func (m *stubMDM) ListActiveCurrencies(_ context.Context) ([]mdmapi.CurrencyInfo, error) {
+	out := make([]mdmapi.CurrencyInfo, 0, len(m.currencies))
+	for _, c := range m.currencies {
+		if c != nil {
+			out = append(out, *c)
+		}
+	}
+	return out, nil
 }
 func (m *stubMDM) UserWarehouses(_ context.Context) (mdmapi.WarehouseScope, error) {
 	return mdmapi.WarehouseScope{All: m.allowWh}, nil

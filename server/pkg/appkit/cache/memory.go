@@ -110,13 +110,17 @@ func (m *memoryBackend) Incr(_ context.Context, key string, ttl time.Duration) (
 	defer m.mu.Unlock()
 	now := time.Now()
 	var n int64
+	var exp time.Time
 	if it, ok := m.items[key]; ok && (it.expireAt.IsZero() || now.Before(it.expireAt)) {
 		n, _ = strconv.ParseInt(it.val, 10, 64)
-	}
-	n++
-	var exp time.Time
-	if ttl > 0 {
-		exp = now.Add(ttl)
+		n++
+		exp = it.expireAt
+	} else {
+		// 与 Redis 实现保持一致：仅首次创建（或过期重建）时设置 TTL。
+		n = 1
+		if ttl > 0 {
+			exp = now.Add(ttl)
+		}
 	}
 	m.items[key] = memItem{val: strconv.FormatInt(n, 10), expireAt: exp}
 	return n, nil

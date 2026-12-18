@@ -36,8 +36,10 @@ type MfgPick struct {
 	DocStatus       string          `gorm:"type:varchar(20);not null;default:'draft'" json:"docStatus"`
 	PostSeq         int             `gorm:"not null;default:0" json:"postSeq"`
 	TotalQty        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"totalQty"`
-	TotalCostAmount decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"totalCostAmount"`
-	Remark          string          `gorm:"type:text;not null;default:''" json:"remark"`
+	TotalCostAmount        decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"totalCostAmount"`
+	TotalTaxAmount         decimal.Decimal `gorm:"column:total_tax_amount;type:numeric(20,2);not null;default:0" json:"totalTaxAmount"`
+	TotalCostAmountWithTax decimal.Decimal `gorm:"column:total_cost_amount_with_tax;type:numeric(20,2);not null;default:0" json:"totalCostAmountWithTax"`
+	Remark                 string          `gorm:"type:text;not null;default:''" json:"remark"`
 	Version         int             `gorm:"not null;default:1" json:"version"`
 	ApprovedBy      *uuid.UUID      `gorm:"type:uuid" json:"approvedBy,omitempty"`
 	ApprovedAt      *time.Time      `json:"approvedAt,omitempty"`
@@ -62,9 +64,13 @@ type MfgPickItem struct {
 	LocationID    *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo       string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
 	SerialNos     string          `gorm:"type:text;not null;default:''" json:"serialNos"`
-	CostUnitPrice decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
-	CostAmount    decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"costAmount"`
-	Remark        string          `gorm:"type:text;not null;default:''" json:"remark"`
+	CostUnitPrice        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
+	CostAmount           decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"costAmount"`
+	TaxRate              decimal.Decimal `gorm:"column:tax_rate;type:numeric(8,4);not null;default:0" json:"taxRate"`
+	CostUnitPriceWithTax decimal.Decimal `gorm:"column:cost_unit_price_with_tax;type:numeric(20,6);not null;default:0" json:"costUnitPriceWithTax"`
+	TaxAmount            decimal.Decimal `gorm:"column:tax_amount;type:numeric(20,2);not null;default:0" json:"taxAmount"`
+	CostAmountWithTax    decimal.Decimal `gorm:"column:cost_amount_with_tax;type:numeric(20,2);not null;default:0" json:"costAmountWithTax"`
+	Remark               string          `gorm:"type:text;not null;default:''" json:"remark"`
 	CreatedAt     time.Time       `json:"createdAt"`
 	UpdatedAt     time.Time       `json:"updatedAt"`
 }
@@ -93,8 +99,10 @@ type MfgReturn struct {
 	DocStatus       string          `gorm:"type:varchar(20);not null;default:'draft'" json:"docStatus"`
 	PostSeq         int             `gorm:"not null;default:0" json:"postSeq"`
 	TotalQty        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"totalQty"`
-	TotalCostAmount decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"totalCostAmount"`
-	Remark          string          `gorm:"type:text;not null;default:''" json:"remark"`
+	TotalCostAmount        decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"totalCostAmount"`
+	TotalTaxAmount         decimal.Decimal `gorm:"column:total_tax_amount;type:numeric(20,2);not null;default:0" json:"totalTaxAmount"`
+	TotalCostAmountWithTax decimal.Decimal `gorm:"column:total_cost_amount_with_tax;type:numeric(20,2);not null;default:0" json:"totalCostAmountWithTax"`
+	Remark                 string          `gorm:"type:text;not null;default:''" json:"remark"`
 	Version         int             `gorm:"not null;default:1" json:"version"`
 	ApprovedBy      *uuid.UUID      `gorm:"type:uuid" json:"approvedBy,omitempty"`
 	ApprovedAt      *time.Time      `json:"approvedAt,omitempty"`
@@ -118,9 +126,13 @@ type MfgReturnItem struct {
 	LocationID    *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo       string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
 	SerialNos     string          `gorm:"type:text;not null;default:''" json:"serialNos"`
-	CostUnitPrice decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
-	CostAmount    decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"costAmount"`
-	Remark        string          `gorm:"type:text;not null;default:''" json:"remark"`
+	CostUnitPrice        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
+	CostAmount           decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"costAmount"`
+	TaxRate              decimal.Decimal `gorm:"column:tax_rate;type:numeric(8,4);not null;default:0" json:"taxRate"`
+	CostUnitPriceWithTax decimal.Decimal `gorm:"column:cost_unit_price_with_tax;type:numeric(20,6);not null;default:0" json:"costUnitPriceWithTax"`
+	TaxAmount            decimal.Decimal `gorm:"column:tax_amount;type:numeric(20,2);not null;default:0" json:"taxAmount"`
+	CostAmountWithTax    decimal.Decimal `gorm:"column:cost_amount_with_tax;type:numeric(20,2);not null;default:0" json:"costAmountWithTax"`
+	Remark               string          `gorm:"type:text;not null;default:''" json:"remark"`
 	CreatedAt     time.Time       `json:"createdAt"`
 	UpdatedAt     time.Time       `json:"updatedAt"`
 }
@@ -148,8 +160,10 @@ type MfgReceipt struct {
 	PostSeq         int              `gorm:"not null;default:0" json:"postSeq"`
 	TotalGoodQty    decimal.Decimal  `gorm:"type:numeric(20,6);not null;default:0" json:"totalGoodQty"`
 	TotalScrapQty   decimal.Decimal  `gorm:"type:numeric(20,6);not null;default:0" json:"totalScrapQty"`
-	TotalCostAmount decimal.Decimal  `gorm:"type:numeric(20,2);not null;default:0" json:"totalCostAmount"`
-	Remark          string           `gorm:"type:text;not null;default:''" json:"remark"`
+	TotalCostAmount        decimal.Decimal  `gorm:"type:numeric(20,2);not null;default:0" json:"totalCostAmount"`
+	TotalTaxAmount         decimal.Decimal  `gorm:"column:total_tax_amount;type:numeric(20,2);not null;default:0" json:"totalTaxAmount"`
+	TotalCostAmountWithTax decimal.Decimal  `gorm:"column:total_cost_amount_with_tax;type:numeric(20,2);not null;default:0" json:"totalCostAmountWithTax"`
+	Remark                 string           `gorm:"type:text;not null;default:''" json:"remark"`
 	Version         int              `gorm:"not null;default:1" json:"version"`
 	ApprovedBy      *uuid.UUID       `gorm:"type:uuid" json:"approvedBy,omitempty"`
 	ApprovedAt      *time.Time       `json:"approvedAt,omitempty"`
@@ -172,9 +186,13 @@ type MfgReceiptItem struct {
 	LocationID    *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo       string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
 	SerialNos     string          `gorm:"type:text;not null;default:''" json:"serialNos"`
-	CostUnitPrice decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
-	CostAmount    decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"costAmount"`
-	Remark        string          `gorm:"type:text;not null;default:''" json:"remark"`
+	CostUnitPrice        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
+	CostAmount           decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"costAmount"`
+	TaxRate              decimal.Decimal `gorm:"column:tax_rate;type:numeric(8,4);not null;default:0" json:"taxRate"`
+	CostUnitPriceWithTax decimal.Decimal `gorm:"column:cost_unit_price_with_tax;type:numeric(20,6);not null;default:0" json:"costUnitPriceWithTax"`
+	TaxAmount            decimal.Decimal `gorm:"column:tax_amount;type:numeric(20,2);not null;default:0" json:"taxAmount"`
+	CostAmountWithTax    decimal.Decimal `gorm:"column:cost_amount_with_tax;type:numeric(20,2);not null;default:0" json:"costAmountWithTax"`
+	Remark               string          `gorm:"type:text;not null;default:''" json:"remark"`
 	CreatedAt     time.Time       `json:"createdAt"`
 	UpdatedAt     time.Time       `json:"updatedAt"`
 }

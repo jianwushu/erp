@@ -3,7 +3,7 @@ package impexp
 import (
 	"testing"
 
-	impexpapi "base-admin/modules/impexp/api"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	"base-admin/modules/mdm/internal/service"
 )
 
@@ -11,7 +11,7 @@ type fakeImpexpRegistry struct {
 	keys []string
 }
 
-func (f *fakeImpexpRegistry) RegisterProvider(p impexpapi.Provider) {
+func (f *fakeImpexpRegistry) RegisterProvider(p erpimpexp.Provider) {
 	f.keys = append(f.keys, p.Key())
 }
 

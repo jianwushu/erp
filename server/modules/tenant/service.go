@@ -166,13 +166,21 @@ func (s *Service) FilterMenus(ctx context.Context, items []ext.MenuItem) ([]ext.
 	}
 	if meta.PackageID != nil && *meta.PackageID != uuid.Nil {
 		var pkg SysTenantPackage
-		if err := pgdb.DB(s.runner.AsPlatform(ctx)).Where("id = ? AND status = 1", *meta.PackageID).First(&pkg).Error; err == nil {
-			allowedSet = make(map[uuid.UUID]bool, len(pkg.MenuIDs))
-			for _, mid := range pkg.MenuIDs {
-				allowedSet[mid] = true
+		err := pgdb.DB(s.runner.AsPlatform(ctx)).Where("id = ?", *meta.PackageID).First(&pkg).Error
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				// 套餐已被删除：不得回退为放行全部菜单，返回空菜单集合（失败即安全）。
+				return filterMenuItems(items, false, map[uuid.UUID]bool{}), nil
 			}
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
+		}
+		if pkg.Status != 1 {
+			// 套餐已停用：同样不放行任何菜单。
+			return filterMenuItems(items, false, map[uuid.UUID]bool{}), nil
+		}
+		allowedSet = make(map[uuid.UUID]bool, len(pkg.MenuIDs))
+		for _, mid := range pkg.MenuIDs {
+			allowedSet[mid] = true
 		}
 	}
 
@@ -378,8 +386,9 @@ func (s *Service) CreateTenant(ctx context.Context, req SaveTenantReq) (*SysTena
 	}
 	adminPwd := strings.TrimSpace(req.AdminPassword)
 	if adminPwd == "" {
-		adminPwd = "Admin@123"
-	} else if len(adminPwd) < 6 {
+		return nil, httpx.BadRequestKey("tenant.admin_password_required")
+	}
+	if len(adminPwd) < 6 {
 		return nil, httpx.BadRequestKey("tenant.password_too_short")
 	}
 	if req.PackageID != nil && *req.PackageID != uuid.Nil {

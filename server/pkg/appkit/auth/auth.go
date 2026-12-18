@@ -112,12 +112,12 @@ func (m *JWTManager) ParseAccess(tokenStr string) (*Identity, error) {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return m.secret, nil
-	}, jwt.WithIssuer(m.issuer))
+	}, jwt.WithIssuer(m.issuer), jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, err
 	}
 	c, ok := t.Claims.(*Claims)
-	if !ok || !t.Valid {
+	if !ok {
 		return nil, errors.New("invalid token claims")
 	}
 	uid, err := uuid.Parse(c.UserID)

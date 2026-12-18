@@ -56,4 +56,9 @@ export default {
   copyConfig: 'Copy MCP Client Config',
   copied: 'Copied to clipboard',
   savedAck: 'I have saved it',
+  maxSensitivity: 'Max Sensitivity',
+  sensitivityS0: 'S0 — Public basic data (codes / names / specs)',
+  sensitivityS1: 'S1 — Desensitized business data (qty / status / due date / grade, default)',
+  sensitivityS2: 'S2 — Price / cost / margin (requires matching field permissions)',
+  sensitivityNote: 'Note: S3 (phone / bank account / tax ID, etc.) is never allowed via MCP',
 }

@@ -12,6 +12,8 @@ import {
   DocTraceDrawer,
   ImpExpDialog,
   ListPageLayout,
+  UNIFIED_STATUS_OPTIONS,
+  unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
@@ -20,7 +22,7 @@ import {
   type DocTotalItem,
 } from '@/erp-kit'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
-import { exportProvider } from '@/modules/impexp/api'
+import { exportProvider } from '@/modules/platform/api'
 import {
   listItems,
   listBomsByParent,
@@ -94,20 +96,8 @@ const DOC_STATUS_OPTIONS = [
   { value: 'rejected', label: '已驳回', type: 'danger' as const },
   { value: 'voided', label: '已作废', type: 'info' as const },
 ]
-const MFG_STATUS_OPTIONS = [
-  { value: 'planned', label: '计划中' },
-  { value: 'released', label: '已下达' },
-  { value: 'started', label: '已开工' },
-  { value: 'finished', label: '已完工' },
-  { value: 'closed', label: '已结案' },
-]
-
 const docStatusMetaOf = (s?: string) =>
   DOC_STATUS_OPTIONS.find((o) => o.value === s) || { value: s || '', label: s || '-', type: 'info' as const }
-const mfgStatusLabel = (s: string) =>
-  ({ planned: '计划中', released: '已下达', started: '已开工', finished: '已完工', closed: '已结案' }[s] || s)
-const mfgStatusTag = (s: string): any =>
-  ({ planned: 'info', released: 'primary', started: 'warning', finished: 'success', closed: 'info' }[s] || 'info')
 const sourceChannelLabel = (s?: string) =>
   ({ manual: '人工录入', push: '上游下推', import: 'Excel 导入', mcp: 'AI/MCP', system: '系统自动' }[s || ''] || s || '-')
 const supplyTypeLabel = (t?: string) => ({ make: '自制', buy: '外购', outsource: '委外' }[t || ''] || '外购')
@@ -217,8 +207,7 @@ const {
   billNo: '',
   itemId: '',
   planTrackNo: '',
-  docStatus: '',
-  mfgStatus: '',
+  status: '',
 })
 
 useBillNoQuery(query, search)
@@ -353,8 +342,6 @@ const form = reactive({
   boms: [] as FormBomLine[],
 })
 
-const headerTabs: DocTabItem[] = [{ name: 'extra', label: '备注与来源' }]
-
 const bodyTabs = computed<DocTabItem[]>(() => {
   if (drawerMode.value === 'create' || !currentOrder.value) return []
   const tabs: DocTabItem[] = []
@@ -363,12 +350,10 @@ const bodyTabs = computed<DocTabItem[]>(() => {
   return tabs
 })
 
-const execStatusMeta = computed(() => {
-  if (!currentOrder.value) return { label: '', tagType: 'info' as any }
-  return {
-    label: `生产：${mfgStatusLabel(currentOrder.value.mfgStatus)}`,
-    tagType: mfgStatusTag(currentOrder.value.mfgStatus),
-  }
+const statusMeta = computed(() => {
+  if (!currentOrder.value) return { label: '', tagType: 'info' as const }
+  const m = unifiedStatusMeta(currentOrder.value.status, currentOrder.value.statusLabel, currentOrder.value.statusTag)
+  return { label: m.label, tagType: m.tagType }
 })
 
 const changeStatusMeta = computed(() => {
@@ -395,7 +380,7 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
       arr.push({ label: '库存状态', value: `${currentStockMeta.value.label}（${currentStockMeta.value.detail}）` })
     }
     if (canViewInvCost.value) {
-      arr.push({ label: '预计总成本', value: `¥${fmtMoney(currentOrder.value.estTotalCost)}`, highlight: true })
+      arr.push({ label: '预计总成本(未税)', value: `¥${fmtMoney(currentOrder.value.estTotalCost)}`, highlight: true })
     }
     return arr
   }
@@ -408,7 +393,7 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
 // ==================== 状态动作可用性 ====================
 
 function canSubmitDoc(row?: MfgOrderView | null) {
-  return !!row && (row.docStatus === 'draft' || row.docStatus === 'rejected')
+  return !!row && (row.status === 'draft' || row.status === 'rejected')
 }
 function canEditDoc(row?: MfgOrderView | null) {
   return canSubmitDoc(row)
@@ -416,36 +401,20 @@ function canEditDoc(row?: MfgOrderView | null) {
 function canUnauditOrder(row?: MfgOrderView | null) {
   return (
     !!row &&
-    row.docStatus === 'approved' &&
-    !row.closed &&
-    (row.mfgStatus === 'planned' || row.mfgStatus === 'released')
+    (row.status === 'approved' || (row.status === 'in_progress' && row.mfgStatus === 'released'))
   )
 }
 function canReleaseOrder(row?: MfgOrderView | null) {
-  return !!row && row.docStatus === 'approved' && !row.closed && row.mfgStatus === 'planned'
+  return !!row && row.status === 'approved' && row.mfgStatus === 'planned'
 }
 function canPushPick(row?: MfgOrderView | null) {
-  return (
-    !!row &&
-    row.docStatus === 'approved' &&
-    !row.closed &&
-    row.mfgStatus !== 'planned' &&
-    row.mfgStatus !== 'finished' &&
-    row.mfgStatus !== 'closed' &&
-    Number(row.remainPickQty || 0) > 0
-  )
+  return !!row && row.status === 'in_progress' && Number(row.remainPickQty || 0) > 0
 }
 function canContinueOrder(row?: MfgOrderView | null) {
-  return !!row && row.docStatus === 'approved' && !row.closed && row.mfgStatus !== 'finished' && row.mfgStatus !== 'closed'
+  return !!row && (row.status === 'approved' || row.status === 'in_progress')
 }
 function canOpenShortage(row?: MfgOrderView | null) {
-  return (
-    !!row &&
-    row.docStatus === 'approved' &&
-    !row.closed &&
-    (row.mfgStatus === 'released' || row.mfgStatus === 'started') &&
-    hasStockShortage(row)
-  )
+  return !!row && row.status === 'in_progress' && hasStockShortage(row)
 }
 function canReReserve(row?: MfgOrderView | null) {
   return !!row && !row.closed && row.mfgStatus === 'released' && hasStockShortage(row)
@@ -454,7 +423,7 @@ function canSubstitute(row?: MfgOrderView | null) {
   return canReReserve(row)
 }
 function canCloseOrder(row?: MfgOrderView | null) {
-  return !!row && row.docStatus === 'approved' && !row.closed
+  return !!row && (row.status === 'approved' || row.status === 'in_progress' || row.status === 'done')
 }
 
 // ==================== 打开 / 保存 ====================
@@ -1045,7 +1014,7 @@ async function handleApplySub(row: SubstituteCandidate) {
 
 const importVisible = ref(false)
 async function handleExport() {
-  await exportProvider('mfg.order', { docStatus: query.docStatus || '' })
+  await exportProvider('mfg.order', {})
   ElMessage.success('导出任务已完成')
 }
 
@@ -1058,8 +1027,7 @@ const listColumnDefs: ColumnDef[] = [
   { key: 'bomVersion', label: 'BOM版本' },
   { key: 'qty', label: '计划 / 完工' },
   { key: 'stockStatus', label: '库存状态' },
-  { key: 'docStatus', label: '审批状态' },
-  { key: 'mfgStatus', label: '生产状态' },
+  { key: 'status', label: '状态' },
 ]
 
 const {
@@ -1094,14 +1062,9 @@ const {
         <el-form-item label="跟踪号">
           <el-input v-model="query.planTrackNo" placeholder="MTO 跟踪号" clearable style="width: 140px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="审批状态">
-          <el-select v-model="query.docStatus" placeholder="全部" clearable style="width: 120px">
-            <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="生产状态">
-          <el-select v-model="query.mfgStatus" placeholder="全部" clearable style="width: 120px">
-            <el-option v-for="o in MFG_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        <el-form-item label="状态">
+          <el-select v-model="query.status" placeholder="全部" clearable style="width: 130px">
+            <el-option v-for="o in UNIFIED_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -1153,16 +1116,11 @@ const {
           <span v-else class="text-gray-400">—</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="审批状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('status')" label="状态" width="105" align="center">
         <template #default="{ row }">
-          <el-tag :type="docStatusMetaOf(row.docStatus).type" size="small">
-            {{ docStatusMetaOf(row.docStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="isListColVisible('mfgStatus')" label="生产状态" width="95" align="center">
-        <template #default="{ row }">
-          <el-tag :type="mfgStatusTag(row.mfgStatus)" size="small">{{ mfgStatusLabel(row.mfgStatus) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="操作" :width="actionColWidth" fixed="right">
@@ -1223,14 +1181,13 @@ const {
       bill-type="mfg_order"
       :bill-id="currentOrder?.id || ''"
       :bill-no="currentOrder?.billNo || ''"
-      :doc-status="currentOrder?.docStatus || ''"
-      :exec-label="execStatusMeta.label"
-      :exec-tag-type="execStatusMeta.tagType"
+      :doc-status="''"
+      :exec-label="currentOrder ? statusMeta.label : ''"
+      :exec-tag-type="statusMeta.tagType"
       :change-label="changeStatusMeta.label"
       :change-tag-type="changeStatusMeta.tagType"
       :closed="Boolean(currentOrder?.closed)"
-      :header-tabs="headerTabs"
-      :header-tabs-default-open="true"
+      :close-reason="currentOrder?.closeReason || ''"
       :body-tabs="bodyTabs"
       :totals="totalBarItems"
       :audit-doc="currentOrder"
@@ -1372,7 +1329,7 @@ const {
         </div>
       </template>
       <template #header>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
+        <el-form :model="form" label-width="84px" size="small" :disabled="drawerMode === 'view'">
           <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
             <el-form-item label="产成品" required>
               <el-select
@@ -1423,50 +1380,30 @@ const {
             <el-form-item label="跟踪号">
               <el-input v-model="form.planTrackNo" placeholder="MTO 计划跟踪号" />
             </el-form-item>
-          </div>
-          <div class="mt-0.5 border-t border-dashed border-gray-100 pt-3">
-            <div class="mb-2 text-xs font-medium text-gray-500">生产归属与计划信息</div>
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-              <el-form-item label="归属部门">
-                <el-select v-model="form.deptId" filterable clearable placeholder="选择部门" style="width: 100%">
-                  <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="生产负责人">
-                <el-select v-model="form.ownerId" filterable clearable placeholder="默认当前用户" style="width: 100%">
-                  <el-option
-                    v-for="u in orgUsers"
-                    :key="u.id"
-                    :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
-                    :value="u.id"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="来源渠道">
-                <el-tag size="small">{{ sourceChannelLabel(currentOrder?.sourceChannel || 'manual') }}</el-tag>
-              </el-form-item>
-              <el-form-item label="单据状态">
-                <el-tag :type="docStatusMetaOf(currentOrder?.docStatus || 'draft').type" size="small">
-                  {{ docStatusMetaOf(currentOrder?.docStatus || 'draft').label }}
-                </el-tag>
-              </el-form-item>
-            </div>
-          </div>
-        </el-form>
-      </template>
-
-      <!-- 段 3：表头页签 -->
-      <template #header-tab-extra>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-            <el-form-item v-if="currentOrder?.closed" label="结案原因" class="md:col-span-3">
-              <span class="text-xs text-gray-600">{{ currentOrder.closeReason || '无' }}</span>
+            <el-form-item label="归属部门">
+              <el-select v-model="form.deptId" filterable clearable placeholder="选择部门" style="width: 100%">
+                <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
+              </el-select>
             </el-form-item>
-            <el-form-item label="整单备注" class="md:col-span-3">
+            <el-form-item label="生产负责人">
+              <el-select v-model="form.ownerId" filterable clearable placeholder="默认当前用户" style="width: 100%">
+                <el-option
+                  v-for="u in orgUsers"
+                  :key="u.id"
+                  :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
+                  :value="u.id"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="整单备注" class="md:col-span-2">
               <el-input v-model="form.remark" placeholder="备注说明" />
             </el-form-item>
           </div>
         </el-form>
+      </template>
+
+      <template v-if="currentOrder" #status-bar-extra>
+        <span>来源：<b class="font-medium text-gray-700">{{ sourceChannelLabel(currentOrder.sourceChannel || 'manual') }}</b></span>
       </template>
 
       <!-- 段 4：表体明细工具栏 + 列筛选 -->
@@ -1663,30 +1600,30 @@ const {
       <template #body-tab-variance>
         <div v-if="currentOrder" class="grid grid-cols-2 gap-4 rounded-lg border border-gray-100 bg-gray-50 p-4 text-sm md:grid-cols-4">
           <div>
-            <div class="text-xs text-gray-500">预估材料成本</div>
+            <div class="text-xs text-gray-500">预估材料成本(未税)</div>
             <div class="mt-1 text-base font-semibold tabular-nums">¥{{ fmtMoney(currentOrder.estMaterialCost) }}</div>
           </div>
           <div>
-            <div class="text-xs text-gray-500">预估人工 / 制造费用</div>
+            <div class="text-xs text-gray-500">预估人工 / 制造费用(未税)</div>
             <div class="mt-1 text-base font-semibold tabular-nums text-blue-700">
               ¥{{ fmtMoney(currentOrder.estLaborCost) }} / ¥{{ fmtMoney(currentOrder.estOverheadCost) }}
             </div>
           </div>
           <div>
-            <div class="text-xs text-gray-500">预估总成本 / 单位成本</div>
+            <div class="text-xs text-gray-500">预估总成本 / 单位成本(未税)</div>
             <div class="mt-1 text-base font-bold tabular-nums text-blue-700">
               ¥{{ fmtMoney(currentOrder.estTotalCost) }} / ¥{{ fmtMoney(currentOrder.estUnitCost) }}
             </div>
           </div>
           <div>
-            <div class="text-xs text-gray-500">实际已归集总成本</div>
+            <div class="text-xs text-gray-500">实际已归集总成本(未税)</div>
             <div class="mt-1 text-base font-semibold tabular-nums text-amber-700">
               ¥{{ fmtMoney(currentOrder.actualTotalCost) }}
             </div>
             <div class="text-xs text-gray-400">
               材料 ¥{{ fmtMoney(currentOrder.actualMaterialCost) }} · 人工 ¥{{ fmtMoney(currentOrder.actualLaborCost) }} · 制费 ¥{{ fmtMoney(currentOrder.actualOverheadCost) }}
             </div>
-            <div class="text-xs text-gray-400">实际入库成本 ¥{{ fmtMoney(currentOrder.actualReceiptCost) }}</div>
+            <div class="text-xs text-gray-400">实际入库成本(未税) ¥{{ fmtMoney(currentOrder.actualReceiptCost) }}</div>
           </div>
         </div>
       </template>

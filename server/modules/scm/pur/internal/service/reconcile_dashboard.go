@@ -13,6 +13,7 @@ import (
 	"base-admin/pkg/erpkit/mask"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
 )
 
 const maxPurReconcileSamples = 50
@@ -156,6 +157,7 @@ func (s *Service) checkI8PurDocs(ctx context.Context) billapi.ReconcileCheckResu
 }
 
 // DashboardMetrics 返回采购模块驾驶舱指标（本月采购额、待入库 PO、待审数、AI 草稿数、近 6 月采购趋势）。
+// 工作台指标按单据归属叠加行级数据权限：采购申请按需求部门/申请人，采购订单按采购员部门/采购员。
 func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) {
 	db := pgdb.DB(ctx)
 	now := time.Now()
@@ -168,27 +170,55 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		OrderCount int64           `gorm:"column:cnt"`
 		Amount     decimal.Decimal `gorm:"column:amt"`
 	}
-	_ = db.Model(&model.PurOrder{}).
+	_ = applyDataScope(ctx, db.Model(&model.PurOrder{}), "dept_id", "buyer_id").
 		Select("COUNT(*) AS cnt, COALESCE(SUM(base_amount_with_tax), 0) AS amt").
 		Where("doc_status = ? AND bill_date >= ?", docstate.Approved, monthStart).
 		Scan(&monthStats).Error
 
+	// 实际采购额（入库口径）：本月已审核入库 - 本月已审核退料
+	var monthReceiptAgg, monthReturnAgg struct {
+		Amt decimal.Decimal `gorm:"column:amt"`
+	}
+	_ = db.Model(&model.PurReceipt{}).
+		Select("COALESCE(SUM(base_amount_with_tax), 0) AS amt").
+		Where("deleted_at IS NULL AND doc_status = ? AND bill_date >= ?", docstate.Approved, monthStart).
+		Scan(&monthReceiptAgg).Error
+	_ = db.Model(&model.PurReturn{}).
+		Select("COALESCE(SUM(base_amount_with_tax), 0) AS amt").
+		Where("deleted_at IS NULL AND doc_status = ? AND bill_date >= ?", docstate.Approved, monthStart).
+		Scan(&monthReturnAgg).Error
+	monthReceiptNet := monthReceiptAgg.Amt.Sub(monthReturnAgg.Amt).Round(2)
+
+	// 本月关闭订单的未执行金额（备查）：按关闭时的剩余数量（qty - executed_qty）折算含税金额
+	var closedUnexec struct {
+		Amt decimal.Decimal `gorm:"column:amt"`
+	}
+	_ = applyDataScope(ctx, db.Table("pur_order_item AS i").
+		Joins("JOIN pur_order AS h ON h.id = i.order_id"), "h.dept_id", "h.buyer_id").
+		Select("COALESCE(SUM(CASE WHEN i.qty > i.executed_qty AND i.qty > 0 THEN (i.qty - i.executed_qty) * i.base_amount_with_tax / i.qty ELSE 0 END), 0) AS amt").
+		Where("h.deleted_at IS NULL AND h.doc_status = ? AND h.closed = true AND h.closed_at >= ?", docstate.Approved, monthStart).
+		Scan(&closedUnexec).Error
+
 	var openReceiptPOs int64
-	_ = db.Model(&model.PurOrder{}).
+	_ = applyDataScope(ctx, db.Model(&model.PurOrder{}), "dept_id", "buyer_id").
 		Where("doc_status = ? AND closed = false AND exec_status <> ?", docstate.Approved, docstate.ExecDone).
 		Count(&openReceiptPOs).Error
 
 	var pendingCount int64
 	for _, tbl := range []string{"pur_requisition", "pur_price_list", "pur_price_change", "pur_order", "pur_order_change", "pur_receipt", "pur_return"} {
 		var c int64
-		_ = db.Table(tbl).Where("doc_status = ? AND deleted_at IS NULL", docstate.Pending).Count(&c).Error
+		q := db.Table(tbl).Where("doc_status = ? AND deleted_at IS NULL", docstate.Pending)
+		q = applyPurTableDataScope(ctx, q, tbl)
+		_ = q.Count(&c).Error
 		pendingCount += c
 	}
 
 	var aiDraftCount int64
 	for _, tbl := range []string{"pur_requisition", "pur_order"} {
 		var c int64
-		_ = db.Table(tbl).Where("source_channel = 'mcp' AND doc_status = ? AND deleted_at IS NULL", docstate.Draft).Count(&c).Error
+		q := db.Table(tbl).Where("source_channel = 'mcp' AND doc_status = ? AND deleted_at IS NULL", docstate.Draft)
+		q = applyPurTableDataScope(ctx, q, tbl)
+		_ = q.Count(&c).Error
 		aiDraftCount += c
 	}
 
@@ -197,7 +227,7 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		Amount decimal.Decimal `gorm:"column:amt" json:"-"`
 	}
 	var rawTrend []monthPoint
-	_ = db.Model(&model.PurOrder{}).
+	_ = applyDataScope(ctx, db.Model(&model.PurOrder{}), "dept_id", "buyer_id").
 		Select("TO_CHAR(bill_date, 'YYYY-MM') AS ym, COALESCE(SUM(base_amount_with_tax), 0) AS amt").
 		Where("doc_status = ? AND bill_date >= ?", docstate.Approved, sixMonthsAgo).
 		Group("TO_CHAR(bill_date, 'YYYY-MM')").
@@ -224,9 +254,25 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		"monthlyTrend":    trend,
 	}
 	if canSeePrice {
-		res["monthAmount"] = monthStats.Amount.StringFixed(2)
+		res["monthAmount"] = monthStats.Amount.StringFixed(2) // 下单额（含已关闭订单全额）
+		res["monthReceiptAmount"] = monthReceiptNet.StringFixed(2)
+		res["monthClosedUnexecutedAmount"] = closedUnexec.Amt.Round(2).StringFixed(2)
 	} else {
 		res["monthAmount"] = nil
+		res["monthReceiptAmount"] = nil
+		res["monthClosedUnexecutedAmount"] = nil
 	}
 	return res, nil
+}
+
+// applyPurTableDataScope 按采购单据表名应用对应的行级数据权限口径（无部门维度的单据维持权限码控制）。
+func applyPurTableDataScope(ctx context.Context, db *gorm.DB, table string) *gorm.DB {
+	switch table {
+	case "pur_requisition":
+		return applyDataScope(ctx, db, "dept_id", "applicant_id")
+	case "pur_order", "pur_rfq":
+		return applyDataScope(ctx, db, "dept_id", "buyer_id")
+	default:
+		return db
+	}
 }

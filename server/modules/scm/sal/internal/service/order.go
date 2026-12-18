@@ -7,8 +7,8 @@ import (
 	"time"
 
 	billapi "base-admin/modules/bill/api"
-	invapi "base-admin/modules/scm/inv/api"
 	mdmapi "base-admin/modules/mdm/api"
+	invapi "base-admin/modules/scm/inv/api"
 	salapi "base-admin/modules/scm/sal/api"
 	"base-admin/modules/scm/sal/model"
 	"base-admin/pkg/appkit/httpx"
@@ -37,8 +37,10 @@ type OrderFilter struct {
 	DocStatus  string
 	ExecStatus string
 	Closed     *bool
-	Page       int
-	PageSize   int
+	// Status 按统一状态过滤（见 erpkit/docstate.Status）
+	Status   string
+	Page     int
+	PageSize int
 }
 
 type OrderItemReq struct {
@@ -122,33 +124,37 @@ type OrderItemDTO struct {
 }
 
 type OrderDTO struct {
-	ID                         uuid.UUID        `json:"id"`
-	BillNo                     string           `json:"billNo"`
-	BillDate                   time.Time        `json:"billDate"`
-	CustomerID                 uuid.UUID        `json:"customerId"`
-	CustomerCode               string           `json:"customerCode,omitempty"`
-	CustomerName               string           `json:"customerName,omitempty"`
-	OwnerID                    *uuid.UUID       `json:"ownerId,omitempty"`
-	DeptID                     *uuid.UUID       `json:"deptId,omitempty"`
-	WarehouseID                *uuid.UUID       `json:"warehouseId,omitempty"`
-	WarehouseName              string           `json:"warehouseName,omitempty"`
-	CurrencyCode               string           `json:"currencyCode"`
-	ExchangeRate               decimal.Decimal  `json:"exchangeRate"`
-	TaxIncluded                bool             `json:"taxIncluded"`
-	PaymentTermID              *uuid.UUID       `json:"paymentTermId,omitempty"`
-	ExpectedDate               *time.Time       `json:"expectedDate,omitempty"`
-	SourceQuoteID              *uuid.UUID       `json:"sourceQuoteId,omitempty"`
-	SourceOppID                *uuid.UUID       `json:"sourceOppId,omitempty"`
-	PlanTrackNo                string           `json:"planTrackNo"`
-	CreditExceeded             bool             `json:"creditExceeded"`
-	CreditWarning              string           `json:"creditWarning"`
-	BelowFloorPrice            bool             `json:"belowFloorPrice"`
-	LowMargin                  bool             `json:"lowMargin"`
-	Reserved                   bool             `json:"reserved"`
-	SourceChannel              string           `json:"sourceChannel"`
-	DocStatus                  string           `json:"docStatus"`
-	ExecStatus                 string           `json:"execStatus"`
-	Closed                     bool             `json:"closed"`
+	ID              uuid.UUID       `json:"id"`
+	BillNo          string          `json:"billNo"`
+	BillDate        time.Time       `json:"billDate"`
+	CustomerID      uuid.UUID       `json:"customerId"`
+	CustomerCode    string          `json:"customerCode,omitempty"`
+	CustomerName    string          `json:"customerName,omitempty"`
+	OwnerID         *uuid.UUID      `json:"ownerId,omitempty"`
+	DeptID          *uuid.UUID      `json:"deptId,omitempty"`
+	WarehouseID     *uuid.UUID      `json:"warehouseId,omitempty"`
+	WarehouseName   string          `json:"warehouseName,omitempty"`
+	CurrencyCode    string          `json:"currencyCode"`
+	ExchangeRate    decimal.Decimal `json:"exchangeRate"`
+	TaxIncluded     bool            `json:"taxIncluded"`
+	PaymentTermID   *uuid.UUID      `json:"paymentTermId,omitempty"`
+	ExpectedDate    *time.Time      `json:"expectedDate,omitempty"`
+	SourceQuoteID   *uuid.UUID      `json:"sourceQuoteId,omitempty"`
+	SourceOppID     *uuid.UUID      `json:"sourceOppId,omitempty"`
+	PlanTrackNo     string          `json:"planTrackNo"`
+	CreditExceeded  bool            `json:"creditExceeded"`
+	CreditWarning   string          `json:"creditWarning"`
+	BelowFloorPrice bool            `json:"belowFloorPrice"`
+	LowMargin       bool            `json:"lowMargin"`
+	Reserved        bool            `json:"reserved"`
+	SourceChannel   string          `json:"sourceChannel"`
+	DocStatus       string          `json:"docStatus"`
+	ExecStatus      string          `json:"execStatus"`
+	Closed          bool            `json:"closed"`
+	// Status 统一状态（只读投影）：draft/pending/rejected/approved/in_progress/done/closed/voided
+	Status                     string           `json:"status"`
+	StatusLabel                string           `json:"statusLabel"`
+	StatusTag                  string           `json:"statusTag"`
 	CloseReason                string           `json:"closeReason,omitempty"`
 	TotalQty                   decimal.Decimal  `json:"totalQty"`
 	TotalAmount                *decimal.Decimal `json:"totalAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
@@ -173,17 +179,17 @@ type OrderDTO struct {
 	Remark                     string           `json:"remark"`
 	Version                    int              `json:"version"`
 	// Changed 该订单是否被已审核的变更单反写过（列表标记）。
-	Changed          bool                    `json:"changed"`
-	LastChangeBillNo string                  `json:"lastChangeBillNo,omitempty"`
-	LastChangeType   string                  `json:"lastChangeType,omitempty"`
+	Changed          bool            `json:"changed"`
+	LastChangeBillNo string          `json:"lastChangeBillNo,omitempty"`
+	LastChangeType   string          `json:"lastChangeType,omitempty"`
 	RemainQty        decimal.Decimal `json:"remainQty"`
 	WfInstanceID     *uuid.UUID      `json:"wfInstanceId,omitempty"`
-	ApprovedBy       *uuid.UUID              `json:"approvedBy,omitempty"`
-	ApprovedAt       *time.Time              `json:"approvedAt,omitempty"`
-	CreatedAt        time.Time               `json:"createdAt"`
-	UpdatedAt        time.Time               `json:"updatedAt"`
+	ApprovedBy       *uuid.UUID      `json:"approvedBy,omitempty"`
+	ApprovedAt       *time.Time      `json:"approvedAt,omitempty"`
+	CreatedAt        time.Time       `json:"createdAt"`
+	UpdatedAt        time.Time       `json:"updatedAt"`
 	auditmeta.Names
-	Items            []OrderItemDTO          `json:"items,omitempty"`
+	Items []OrderItemDTO `json:"items,omitempty"`
 }
 
 // OrderStockLookupResp 销售订单录单时的单行实时可用量（只读，来自 inv 库存核心）。
@@ -260,6 +266,13 @@ func (s *Service) ListOrders(ctx context.Context, f OrderFilter) ([]OrderDTO, in
 	}
 	if f.Closed != nil {
 		q = q.Where("closed = ?", *f.Closed)
+	}
+	if st := strings.TrimSpace(f.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.SalOrder, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		q = q.Where(cond)
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
@@ -1028,6 +1041,14 @@ func (s *Service) toOrderDTO(ctx context.Context, hdr *model.SalOrder, withItems
 		ApprovedAt:                 hdr.ApprovedAt,
 		CreatedAt:                  hdr.CreatedAt,
 	}
+	statusProj := docstate.Project(billtype.SalOrder, docstate.Facts{
+		DocStatus:  hdr.DocStatus,
+		ExecStatus: hdr.ExecStatus,
+		Closed:     hdr.Closed,
+	})
+	dto.Status = string(statusProj.Status)
+	dto.StatusLabel = statusProj.Label
+	dto.StatusTag = statusProj.Tag
 	if s.mdm != nil {
 		if c, err := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeCustomer, hdr.CustomerID); err == nil && c != nil {
 			dto.CustomerCode = c.Code
@@ -1165,6 +1186,11 @@ func (p *soSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 	if hdr.ExpectedDate != nil {
 		extra["预计交期"] = hdr.ExpectedDate.Format("2006-01-02")
 	}
+	proj := docstate.Project(billtype.SalOrder, docstate.Facts{
+		DocStatus:  hdr.DocStatus,
+		ExecStatus: hdr.ExecStatus,
+		Closed:     hdr.Closed,
+	})
 	return &billapi.DocSummary{
 		BillType:      billtype.SalOrder,
 		BillID:        hdr.ID.String(),
@@ -1172,10 +1198,12 @@ func (p *soSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 		DocStatus:     hdr.DocStatus,
 		ExecStatus:    hdr.ExecStatus,
 		Closed:        hdr.Closed,
+		Status:        string(proj.Status),
+		StatusLabel:   proj.Label,
+		StatusTag:     proj.Tag,
 		BillDate:      hdr.BillDate.Format("2006-01-02"),
 		AmountWithTax: hdr.TotalAmountWithTax.StringFixed(2),
 		TotalQty:      hdr.TotalQty.String(),
 		Extra:         extra,
 	}, nil
 }
-

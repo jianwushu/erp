@@ -44,6 +44,7 @@ func (h *Handler) ListOrders(c *gin.Context) {
 		BuyerID:          buyerID,
 		DocStatus:        strings.TrimSpace(c.Query("docStatus")),
 		ExecStatus:       strings.TrimSpace(c.Query("execStatus")),
+		Status:           strings.TrimSpace(c.Query("status")),
 		Closed:           closed,
 		Page:             page,
 		PageSize:         pageSize,
@@ -124,20 +125,6 @@ func (h *Handler) SubmitOrder(c *gin.Context) {
 	var req service.SubmitReq
 	_ = c.ShouldBindJSON(&req)
 	resp, err := h.svc.SubmitOrder(c.Request.Context(), id, req.Comment)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, resp)
-}
-
-func (h *Handler) AuditOrder(c *gin.Context) {
-	id, err := parsePathUUID(c, "id")
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	resp, err := h.svc.AuditOrder(c.Request.Context(), id)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

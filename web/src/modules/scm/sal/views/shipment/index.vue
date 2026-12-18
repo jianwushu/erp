@@ -164,7 +164,7 @@ const listColumnDefs: ColumnDef[] = [
   { key: 'outboundNos', label: '关联出库单' },
   { key: 'carrier', label: '承运商' },
   { key: 'trackingNo', label: '运单号' },
-  { key: 'freightAmount', label: '运费' },
+  { key: 'freightAmount', label: '运费(含税)' },
   { key: 'shipStatus', label: '物流状态' },
   { key: 'shipDate', label: '发运/签收日' },
 ]
@@ -307,7 +307,7 @@ onMounted(() => {
       <el-table-column v-if="isListColVisible('outboundNos')" prop="outboundNos" label="关联出库单" min-width="180" show-overflow-tooltip />
       <el-table-column v-if="isListColVisible('carrier')" prop="carrier" label="承运商" min-width="110" show-overflow-tooltip />
       <el-table-column v-if="isListColVisible('trackingNo')" prop="trackingNo" label="运单号" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('freightAmount')" label="运费" width="100" align="right">
+      <el-table-column v-if="isListColVisible('freightAmount')" label="运费(含税)" width="100" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.freightAmount) }}</template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('shipStatus')" label="物流状态" width="95" align="center">
@@ -390,7 +390,7 @@ onMounted(() => {
       </template>
 
       <template #header>
-        <el-form :model="form" label-width="90px" size="small" :disabled="drawerMode === 'view'">
+        <el-form :model="form" label-width="84px" size="small" :disabled="drawerMode === 'view'">
           <div class="grid grid-cols-1 gap-x-4 md:grid-cols-2">
             <el-form-item label="客户" required>
               <el-select v-model="form.customerId" filterable style="width: 100%">
@@ -412,7 +412,7 @@ onMounted(() => {
             <el-form-item label="运单号"><el-input v-model="form.trackingNo" placeholder="物流单号" /></el-form-item>
             <el-form-item label="收货人"><el-input v-model="form.receiverName" /></el-form-item>
             <el-form-item label="联系电话"><el-input v-model="form.receiverPhone" /></el-form-item>
-            <el-form-item label="运费"><el-input v-model="form.freightAmount" /></el-form-item>
+            <el-form-item label="运费(含税)"><el-input v-model="form.freightAmount" /></el-form-item>
             <el-form-item label="收货地址"><el-input v-model="form.shippingAddress" /></el-form-item>
             <el-form-item label="备注" class="md:col-span-2"><el-input v-model="form.remark" type="textarea" :rows="2" /></el-form-item>
             <template v-if="drawerMode === 'view' && currentDetail">

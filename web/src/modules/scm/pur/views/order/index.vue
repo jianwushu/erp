@@ -13,38 +13,35 @@ import {
   DocTraceDrawer,
   ImpExpDialog,
   ListPageLayout,
+  syncPricesOnTaxModeChange,
+  TaxModeSwitch,
+  UNIFIED_STATUS_OPTIONS,
+  unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
+  type DocSourceRef,
   type DocTabItem,
   type DocTotalItem,
 } from '@/erp-kit'
 import LineChangeDrawer from '../../components/LineChangeDrawer.vue'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
 import {
-  listCurrencies,
   listItems,
-  listSuppliers,
-  listTaxRates,
   listWarehouses,
   pickDefaultWarehouse,
   unwrapList,
-  type MdmCurrency,
   type MdmItem,
-  type MdmSupplier,
-  type MdmTaxRate,
   type MdmWarehouse,
 } from '@/modules/mdm/api'
-import { exportProvider } from '@/modules/impexp/api'
+import { exportProvider } from '@/modules/platform/api'
 import {
   addDaysStr,
-  auditOrder,
   closeOrder,
   createOrder,
   deleteOrder,
   DOC_STATUS_OPTIONS,
-  EXEC_STATUS_OPTIONS,
   formatDate,
   formatMoney,
   formatPrice,
@@ -63,21 +60,24 @@ import {
   todayStr,
   unauditOrder,
   updateOrder,
+  type PurCurrencyOption,
   type PurOrder,
   type PurOrderChange,
   type PurOrgDept,
   type PurOrgUser,
+  type PurSupplierOption,
+  type PurTaxRateOption,
 } from '../../api'
 
 const router = useRouter()
 const authStore = useAuthStore()
 const { canViewPurPrice } = useFieldPerm()
 
-const suppliers = ref<MdmSupplier[]>([])
+const suppliers = ref<PurSupplierOption[]>([])
 const warehouses = ref<MdmWarehouse[]>([])
 const items = ref<MdmItem[]>([])
-const currencies = ref<MdmCurrency[]>([])
-const taxRates = ref<MdmTaxRate[]>([])
+const currencies = ref<PurCurrencyOption[]>([])
+const taxRates = ref<PurTaxRateOption[]>([])
 const orgUsers = ref<PurOrgUser[]>([])
 const orgDepts = ref<PurOrgDept[]>([])
 
@@ -107,24 +107,20 @@ const {
   supplierId: '',
   requesterDeptId: '',
   requesterKeyword: '',
-  docStatus: '',
-  execStatus: '',
+  status: '',
 })
 
 async function loadRefs() {
-  const [supRes, whRes, itemRes, curRes, trRes, orgRes] = await Promise.all([
-    listSuppliers({ page: 1, pageSize: 500 }),
+  const [whRes, itemRes, orgRes] = await Promise.all([
     listWarehouses(),
     listItems({ page: 1, pageSize: 500 }),
-    listCurrencies(),
-    listTaxRates(),
-    listPurOrgOptions().catch(() => ({ users: [], depts: [] })),
+    listPurOrgOptions().catch(() => ({ users: [], depts: [], suppliers: [], taxRates: [], currencies: [] })),
   ])
-  suppliers.value = unwrapList<MdmSupplier>(supRes)
+  suppliers.value = orgRes?.suppliers || []
   warehouses.value = unwrapList<MdmWarehouse>(whRes)
   items.value = unwrapList<MdmItem>(itemRes)
-  currencies.value = unwrapList<MdmCurrency>(curRes)
-  taxRates.value = unwrapList<MdmTaxRate>(trRes)
+  currencies.value = orgRes?.currencies || []
+  taxRates.value = orgRes?.taxRates || []
   orgUsers.value = orgRes?.users || []
   orgDepts.value = orgRes?.depts || []
 }
@@ -231,10 +227,18 @@ function onRequesterChange(uid: string) {
   }
 }
 
-const headerTabs: DocTabItem[] = [
-  { name: 'finance', label: '财务与币种' },
-  { name: 'extra', label: '备注与状态信息' },
-]
+const sourceRef = computed<DocSourceRef | null>(() => {
+  const prNo = currentOrder.value?.sourcePrBillNo
+  if (!prNo) return null
+  return {
+    label: '采购申请',
+    billNo: prNo,
+    onClick: () => {
+      drawerVisible.value = false
+      router.push({ path: '/pur/requisition', query: { billNo: prNo } })
+    },
+  }
+})
 
 const bodyTabs = computed<DocTabItem[]>(() => {
   if (drawerMode.value === 'create' || !currentOrder.value) return []
@@ -266,20 +270,22 @@ const changeStatusMeta = computed(() => {
   return { label: '', type: 'info' as const }
 })
 
-const execStatusMeta = computed(() => {
+const statusMeta = computed(() => {
   if (!currentOrder.value) return { label: '', tagType: 'info' as const }
-  const m = metaOf(EXEC_STATUS_OPTIONS, currentOrder.value.execStatus)
-  return { label: `收货：${m.label}`, tagType: m.tagType || ('info' as const) }
+  const m = unifiedStatusMeta(currentOrder.value.status, currentOrder.value.statusLabel, currentOrder.value.statusTag)
+  return { label: m.label, tagType: m.tagType }
 })
 
-/** 已审核、未关闭且未执行完毕的采购订单才允许发起变更或手工关闭。 */
+/** 已审核、未关闭且未执行完毕（待收货/部分收货）的采购订单才允许发起变更或手工关闭。 */
 function canContinueOrder(order?: PurOrder | null): boolean {
-  return Boolean(order && order.docStatus === 'approved' && !order.closed && order.execStatus !== 'done')
+  return Boolean(order && (order.status === 'approved' || order.status === 'in_progress'))
 }
 
 /** 已审核、未关闭且仍有剩余可入库数量的采购订单允许下推入库。 */
 function canPushOrder(order?: PurOrder | null): boolean {
-  return Boolean(order && order.docStatus === 'approved' && !order.closed && Number(order.remainQty || 0) > 0)
+  return Boolean(
+    order && (order.status === 'approved' || order.status === 'in_progress') && Number(order.remainQty || 0) > 0,
+  )
 }
 
 function emptyLine(): FormLine {
@@ -545,14 +551,6 @@ async function handleSubmit(row: PurOrder) {
   await reloadCurrentIfOpen(row.id)
 }
 
-async function handleAudit(row: PurOrder) {
-  await ElMessageBox.confirm(`确认直接审核采购订单「${row.billNo}」？审核后将纳入在途供应。`, '审核确认')
-  await auditOrder(row.id)
-  ElMessage.success('审核成功')
-  refresh()
-  await reloadCurrentIfOpen(row.id)
-}
-
 async function handleUnaudit(row: PurOrder) {
   await ElMessageBox.confirm(`确认反审核采购订单「${row.billNo}」？`, '反审核确认')
   await unauditOrder(row.id)
@@ -562,9 +560,11 @@ async function handleUnaudit(row: PurOrder) {
 }
 
 async function handleClose(row: PurOrder) {
-  const { value } = await ElMessageBox.prompt('请输入关闭原因（选填）', `关闭采购订单 ${row.billNo}`, {
-    inputPlaceholder: '例如：供应商尾料不再交货',
-  })
+  const { value } = await ElMessageBox.prompt(
+    `请输入关闭原因（选填）。关闭后剩余未收货数量将不再接收，之后可重新打开。`,
+    `关闭采购订单 ${row.billNo}`,
+    { inputPlaceholder: '例如：供应商尾料不再交货' },
+  )
   await closeOrder(row.id, { reason: value || '' })
   ElMessage.success('订单已关闭')
   refresh()
@@ -572,6 +572,9 @@ async function handleClose(row: PurOrder) {
 }
 
 async function handleReopen(row: PurOrder) {
+  await ElMessageBox.confirm(`确认重新打开采购订单「${row.billNo}」？重新打开后剩余未收货数量可继续入库。`, '重新打开确认', {
+    type: 'warning',
+  })
   await reopenOrder(row.id)
   ElMessage.success('订单已重新打开')
   refresh()
@@ -677,7 +680,7 @@ function viewChangeBill(chg: PurOrderChange) {
 
 const importVisible = ref(false)
 async function handleExport() {
-  await exportProvider('pur.order', { docStatus: query.docStatus || '' })
+  await exportProvider('pur.order', {})
   ElMessage.success('导出任务已完成')
 }
 
@@ -692,9 +695,8 @@ const allListColumns: ColumnDef[] = [
   { key: 'currencyCode', label: '币种' },
   { key: 'totalQty', label: '总数量' },
   { key: 'estAmountWithTax', label: '预计总花费(含税)' },
-  { key: 'actualNetSpendWithTax', label: '实际净花费(入-退)' },
-  { key: 'docStatus', label: '审批状态' },
-  { key: 'execStatus', label: '收货进度' },
+  { key: 'actualNetSpendWithTax', label: '实际净花费(含税)' },
+  { key: 'status', label: '状态' },
   { key: 'changed', label: '变更' },
 ]
 
@@ -714,7 +716,6 @@ const {
 type RowActionKey =
   | 'edit'
   | 'submit'
-  | 'audit'
   | 'push'
   | 'change'
   | 'unaudit'
@@ -737,14 +738,12 @@ function getRowActionLayout(row: PurOrder): {
   more: RowActionItem[]
 } {
   const candidates: RowActionItem[] = []
-  if (row.docStatus === 'draft' && hasPerm('pur:order:edit')) {
+  const editable = row.status === 'draft' || row.status === 'rejected'
+  if (editable && hasPerm('pur:order:edit')) {
     candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
   }
-  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('pur:order:submit')) {
+  if (editable && hasPerm('pur:order:submit')) {
     candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
-  }
-  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('pur:order:audit')) {
-    candidates.push({ key: 'audit', label: '直审', type: 'success' })
   }
   if (canPushOrder(row) && hasPerm('pur:order:push')) {
     candidates.push({ key: 'push', label: '下推入库', type: 'primary' })
@@ -752,17 +751,17 @@ function getRowActionLayout(row: PurOrder): {
   if (canContinueOrder(row) && hasPerm('pur:order_change:add')) {
     candidates.push({ key: 'change', label: '发起变更', type: 'warning' })
   }
-  if (row.docStatus === 'approved' && row.execStatus === 'none' && hasPerm('pur:order:unaudit')) {
+  if (row.status === 'approved' && hasPerm('pur:order:unaudit')) {
     candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
   }
   if (canContinueOrder(row) && hasPerm('pur:order:close')) {
     candidates.push({ key: 'close', label: '关闭', type: 'info' })
   }
-  if (row.closed && hasPerm('pur:order:close')) {
-    candidates.push({ key: 'reopen', label: '反关闭', type: 'primary' })
+  if (row.status === 'closed' && hasPerm('pur:order:reopen')) {
+    candidates.push({ key: 'reopen', label: '重新打开', type: 'primary' })
   }
   candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
-  if (row.docStatus === 'draft' && hasPerm('pur:order:remove')) {
+  if (editable && hasPerm('pur:order:remove')) {
     candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
   }
 
@@ -797,9 +796,6 @@ function triggerRowAction(row: PurOrder, key: RowActionKey) {
       break
     case 'submit':
       void handleSubmit(row)
-      break
-    case 'audit':
-      void handleAudit(row)
       break
     case 'push':
       openPushReceipt(row)
@@ -866,14 +862,9 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
             @keyup.enter="search"
           />
         </el-form-item>
-        <el-form-item label="审批状态">
-          <el-select v-model="query.docStatus" placeholder="全部" clearable style="width: 120px">
-            <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="执行状态">
-          <el-select v-model="query.execStatus" placeholder="全部" clearable style="width: 120px">
-            <el-option v-for="o in EXEC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        <el-form-item label="状态">
+          <el-select v-model="query.status" placeholder="全部" clearable style="width: 130px">
+            <el-option v-for="o in UNIFIED_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -918,23 +909,15 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
           <span class="font-medium tabular-nums">¥{{ formatMoney(row.estAmountWithTax || row.baseAmountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('actualNetSpendWithTax')" label="实际净花费(入-退)" width="145" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('actualNetSpendWithTax')" label="实际净花费(含税)" width="145" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-emerald-700">¥{{ formatMoney(row.actualNetSpendWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="审批状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('status')" label="状态" width="105" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="isListColVisible('execStatus')" label="收货进度" width="95" align="center">
-        <template #default="{ row }">
-          <el-tag v-if="row.closed" type="info" size="small">已关闭</el-tag>
-          <el-tag v-else :type="metaOf(EXEC_STATUS_OPTIONS, row.execStatus).tagType" size="small">
-            {{ metaOf(EXEC_STATUS_OPTIONS, row.execStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -1007,16 +990,17 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
       bill-type="pur_order"
       :bill-id="currentOrder?.id || ''"
       :bill-no="currentOrder?.billNo || ''"
-      :doc-status="currentOrder?.docStatus || ''"
-      :exec-label="currentOrder ? execStatusMeta.label : ''"
-      :exec-tag-type="execStatusMeta.tagType"
+      :doc-status="''"
+      :exec-label="currentOrder ? statusMeta.label : ''"
+      :exec-tag-type="statusMeta.tagType"
       :change-label="changeStatusMeta.label"
       :change-tag-type="changeStatusMeta.type"
       :closed="Boolean(currentOrder?.closed)"
-      :header-tabs="headerTabs"
+      :close-reason="currentOrder?.closeReason || ''"
       :body-tabs="bodyTabs"
       :totals="totalBarItems"
       :audit-doc="currentOrder"
+      :source-ref="sourceRef"
       size="92%"
     >
       <!-- 段 1：工具栏动作 -->
@@ -1026,7 +1010,7 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
         </template>
         <template v-else-if="currentOrder">
           <el-button
-            v-if="currentOrder.docStatus === 'draft'"
+            v-if="currentOrder.status === 'draft' || currentOrder.status === 'rejected'"
             v-perm="'pur:order:edit'"
             size="small"
             type="primary"
@@ -1036,22 +1020,13 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
             编辑
           </el-button>
           <el-button
-            v-if="currentOrder.docStatus === 'draft' || currentOrder.docStatus === 'rejected'"
+            v-if="currentOrder.status === 'draft' || currentOrder.status === 'rejected'"
             v-perm="'pur:order:submit'"
             size="small"
             type="primary"
             @click="handleSubmit(currentOrder)"
           >
             提交审批
-          </el-button>
-          <el-button
-            v-if="currentOrder.docStatus === 'draft' || currentOrder.docStatus === 'rejected'"
-            v-perm="'pur:order:audit'"
-            size="small"
-            type="success"
-            @click="handleAudit(currentOrder)"
-          >
-            直审
           </el-button>
           <el-button
             v-if="canPushOrder(currentOrder)"
@@ -1072,7 +1047,7 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
             发起变更
           </el-button>
           <el-button
-            v-if="currentOrder.docStatus === 'approved' && currentOrder.execStatus === 'none'"
+            v-if="currentOrder.status === 'approved'"
             v-perm="'pur:order:unaudit'"
             size="small"
             type="warning"
@@ -1092,17 +1067,17 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
             关闭订单
           </el-button>
           <el-button
-            v-if="currentOrder.closed"
-            v-perm="'pur:order:close'"
+            v-if="currentOrder.status === 'closed'"
+            v-perm="'pur:order:reopen'"
             size="small"
             type="primary"
             plain
             @click="handleReopen(currentOrder)"
           >
-            反关闭
+            重新打开
           </el-button>
           <el-button
-            v-if="currentOrder.docStatus === 'draft'"
+            v-if="currentOrder.status === 'draft' || currentOrder.status === 'rejected'"
             v-perm="'pur:order:remove'"
             size="small"
             type="danger"
@@ -1116,7 +1091,7 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
 
       <!-- 段 2：表头核心字段区 -->
       <template #header>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
+        <el-form :model="form" label-width="84px" size="small" :disabled="drawerMode === 'view'">
           <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
             <el-form-item label="供应商" required>
               <el-select v-model="form.supplierId" filterable placeholder="选择供应商" style="width: 100%" @change="onSupplierChange">
@@ -1134,74 +1109,50 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
             <el-form-item label="预计交期">
               <el-date-picker v-model="form.expectedDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
             </el-form-item>
-          </div>
-          <div class="mt-0.5 border-t border-dashed border-gray-100 pt-3">
-            <div class="mb-2 text-xs font-medium text-gray-500">需求方与采购归属信息（采购部替业务部门采购）</div>
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-              <el-form-item label="需求部门">
-                <el-select
-                  v-model="form.requesterDeptId"
-                  filterable
-                  clearable
-                  placeholder="选择需求部门"
-                  style="width: 100%"
-                >
-                  <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="需求人">
-                <el-select
-                  v-model="form.requesterId"
-                  filterable
-                  clearable
-                  placeholder="选择需求人"
-                  style="width: 100%"
-                  @change="onRequesterChange"
-                >
-                  <el-option
-                    v-for="u in orgUsers"
-                    :key="u.id"
-                    :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
-                    :value="u.id"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="采购员">
-                <el-select
-                  v-model="form.buyerId"
-                  filterable
-                  clearable
-                  placeholder="默认当前采购员"
-                  style="width: 100%"
-                >
-                  <el-option
-                    v-for="u in orgUsers"
-                    :key="u.id"
-                    :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
-                    :value="u.id"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="来源申请单">
-                <el-link
-                  v-if="currentOrder?.sourcePrBillNo"
-                  type="primary"
-                  :disabled="false"
-                  @click="drawerVisible = false; router.push({ path: '/pur/requisition', query: { billNo: currentOrder.sourcePrBillNo } })"
-                >
-                  {{ currentOrder.sourcePrBillNo }}
-                </el-link>
-                <span v-else class="text-xs text-gray-400">直采 / 手工建单</span>
-              </el-form-item>
-            </div>
-          </div>
-        </el-form>
-      </template>
-
-      <!-- 段 3：表头页签（可折叠） -->
-      <template #header-tab-finance>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
+            <el-form-item label="需求部门">
+              <el-select
+                v-model="form.requesterDeptId"
+                filterable
+                clearable
+                placeholder="选择需求部门"
+                style="width: 100%"
+              >
+                <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="需求人">
+              <el-select
+                v-model="form.requesterId"
+                filterable
+                clearable
+                placeholder="选择需求人"
+                style="width: 100%"
+                @change="onRequesterChange"
+              >
+                <el-option
+                  v-for="u in orgUsers"
+                  :key="u.id"
+                  :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
+                  :value="u.id"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="采购员">
+              <el-select
+                v-model="form.buyerId"
+                filterable
+                clearable
+                placeholder="默认当前采购员"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="u in orgUsers"
+                  :key="u.id"
+                  :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
+                  :value="u.id"
+                />
+              </el-select>
+            </el-form-item>
             <el-form-item label="币种">
               <el-select v-model="form.currencyCode" style="width: 100%" @change="onCurrencyChange">
                 <el-option v-for="c in currencies" :key="c.currencyCode" :label="`${c.currencyCode} ${c.currencyName}`" :value="c.currencyCode" />
@@ -1211,32 +1162,18 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
             <el-form-item label="汇率">
               <el-input v-model="form.exchangeRate" />
             </el-form-item>
-            <el-form-item label="计价口径">
-              <el-switch v-model="form.taxIncluded" active-text="含税" inactive-text="未税" />
-            </el-form-item>
             <el-form-item label="运费/杂费">
-              <el-input v-model="form.extraFee" />
+              <el-input v-model="form.extraFee" placeholder="含税杂费" />
+            </el-form-item>
+            <el-form-item label="整单备注" class="md:col-span-2">
+              <el-input v-model="form.remark" placeholder="备注说明" />
             </el-form-item>
           </div>
         </el-form>
       </template>
 
-      <template #header-tab-extra>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-            <el-form-item label="来源渠道">
-              <el-tag size="small" :type="metaOf(SOURCE_CHANNEL_OPTIONS, currentOrder?.sourceChannel || 'manual').tagType">
-                {{ metaOf(SOURCE_CHANNEL_OPTIONS, currentOrder?.sourceChannel || 'manual').label }}
-              </el-tag>
-            </el-form-item>
-            <el-form-item v-if="currentOrder?.closed" label="关闭原因" class="md:col-span-2">
-              <span class="text-xs text-gray-600">{{ currentOrder.closeReason || '无' }}</span>
-            </el-form-item>
-            <el-form-item label="整单备注" class="md:col-span-3">
-              <el-input v-model="form.remark" placeholder="备注说明" />
-            </el-form-item>
-          </div>
-        </el-form>
+      <template v-if="currentOrder" #status-bar-extra>
+        <span>来源：<b class="font-medium text-gray-700">{{ metaOf(SOURCE_CHANNEL_OPTIONS, currentOrder.sourceChannel || 'manual').label }}</b></span>
       </template>
 
       <!-- 段 4：表体明细工具栏（含字段筛选器） -->
@@ -1251,9 +1188,12 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
           >
             + 添加明细行
           </el-button>
-          <span class="text-xs text-gray-500">
-            计价模式：{{ form.taxIncluded ? '含税单价录入' : '未税单价录入' }} · 币种 {{ form.currencyCode }}
-          </span>
+          <TaxModeSwitch
+            v-model="form.taxIncluded"
+            :disabled="drawerMode === 'view'"
+            @change="(_, prev) => syncPricesOnTaxModeChange(form.items, prev, undefined, form.exchangeRate)"
+          />
+          <span class="text-xs text-gray-400">· 币种 {{ form.currencyCode }}</span>
         </div>
         <DocColumnSelector
           v-model="lineVisibleKeys"
@@ -1325,7 +1265,7 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
             <span v-else class="tabular-nums">{{ row.expectedDate || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="参考采购价" width="100" align="right">
+        <el-table-column v-if="canViewPurPrice" label="参考采购价(未税)" width="100" align="right">
           <template #default="{ row }">
             <span class="font-mono text-gray-400">
               {{ itemMap.get(row.itemId)?.refPurPrice !== null && itemMap.get(row.itemId)?.refPurPrice !== undefined ? formatPrice(itemMap.get(row.itemId)?.refPurPrice) : '-' }}

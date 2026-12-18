@@ -12,6 +12,7 @@ import (
 	"base-admin/pkg/appkit/pgdb"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/money"
+	"base-admin/pkg/erpkit/pricing"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
@@ -88,6 +89,64 @@ func NormalizeStockStatus(st string) string {
 		return invapi.StockStatusNormal
 	}
 	return st
+}
+
+type invLinePricingResult struct {
+	UnitCost        decimal.Decimal
+	UnitCostWithTax decimal.Decimal
+	TaxRate         decimal.Decimal
+	Amount          decimal.Decimal
+	TaxAmount       decimal.Decimal
+	AmountWithTax   decimal.Decimal
+}
+
+func calcInvLinePricing(qty, unitCost, unitCostWithTax, taxRate, amount decimal.Decimal, taxIncluded bool) (invLinePricingResult, error) {
+	if taxIncluded {
+		res, err := pricing.CalcLine(pricing.LineInput{
+			Qty:          qty,
+			PriceWithTax: unitCostWithTax,
+			TaxRate:      taxRate,
+		}, true, money.One)
+		if err != nil {
+			return invLinePricingResult{}, err
+		}
+		return invLinePricingResult{
+			UnitCost:        res.Price,
+			UnitCostWithTax: res.PriceWithTax,
+			TaxRate:         res.TaxRate,
+			Amount:          res.Amount,
+			TaxAmount:       res.TaxAmount,
+			AmountWithTax:   res.AmountWithTax,
+		}, nil
+	}
+	// 未税口径：兼容仅传 amount 或仅传 unitCost 的历史调用方
+	uc, amt := calcLineCostAndAmount(qty, unitCost, amount)
+	if taxRate.IsZero() && unitCostWithTax.IsZero() {
+		return invLinePricingResult{
+			UnitCost:        uc,
+			UnitCostWithTax: uc,
+			TaxRate:         decimal.Zero,
+			Amount:          amt,
+			TaxAmount:       decimal.Zero,
+			AmountWithTax:   amt,
+		}, nil
+	}
+	res, err := pricing.CalcLine(pricing.LineInput{
+		Qty:     qty,
+		Price:   uc,
+		TaxRate: taxRate,
+	}, false, money.One)
+	if err != nil {
+		return invLinePricingResult{}, err
+	}
+	return invLinePricingResult{
+		UnitCost:        res.Price,
+		UnitCostWithTax: res.PriceWithTax,
+		TaxRate:         res.TaxRate,
+		Amount:          res.Amount,
+		TaxAmount:       res.TaxAmount,
+		AmountWithTax:   res.AmountWithTax,
+	}, nil
 }
 
 func calcLineCostAndAmount(qty, unitCost, amount decimal.Decimal) (decimal.Decimal, decimal.Decimal) {

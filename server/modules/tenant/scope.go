@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"base-admin/pkg/appkit/auth"
+	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
 	appkitTenant "base-admin/pkg/appkit/tenant"
 	"github.com/gin-gonic/gin"
@@ -56,7 +57,6 @@ func resolveTenantID(ctx context.Context) (uuid.UUID, bool) {
 type tenantTableRegistry struct {
 	mu     sync.RWMutex
 	tables map[string]bool
-	loaded bool
 }
 
 func newTenantTableRegistry() *tenantTableRegistry {
@@ -72,7 +72,6 @@ func (r *tenantTableRegistry) SetTables(names ...string) {
 	for _, n := range names {
 		r.tables[strings.ToLower(strings.TrimSpace(n))] = true
 	}
-	r.loaded = true
 }
 
 func (r *tenantTableRegistry) LoadFromDB(ctx context.Context, sqlDB *sql.DB) error {
@@ -100,7 +99,6 @@ func (r *tenantTableRegistry) LoadFromDB(ctx context.Context, sqlDB *sql.DB) err
 
 	r.mu.Lock()
 	r.tables = next
-	r.loaded = true
 	r.mu.Unlock()
 	return nil
 }
@@ -346,6 +344,23 @@ func (r *callbackTenantRunner) With(ctx context.Context, tenantID uuid.UUID, fn 
 
 func (r *callbackTenantRunner) AsPlatform(ctx context.Context) context.Context {
 	return withPlatformFlag(ctx, true)
+}
+
+// Validate 校验租户存在、启用且未过期；平台表 sys_tenant 需在平台上下文中查询。
+func (r *callbackTenantRunner) Validate(ctx context.Context, tenantID uuid.UUID) error {
+	if tenantID == uuid.Nil {
+		return ErrNoTenantContext
+	}
+	baseCtx := r.db.IntoCtx(ctx)
+	var t SysTenant
+	err := pgdb.DB(r.AsPlatform(baseCtx)).Where("id = ?", tenantID).First(&t).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return httpx.UnauthorizedKey("tenant.not_found")
+		}
+		return err
+	}
+	return checkTenantUsable(t.Status, t.ExpireAt)
 }
 
 // 全局缓存 Key 前缀（登录前或跨租户全局唯一，不加租户命名空间）。

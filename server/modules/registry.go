@@ -3,14 +3,11 @@ package modules
 import (
 	"base-admin/modules/bill"
 	"base-admin/modules/core"
-	"base-admin/modules/file"
-	"base-admin/modules/impexp"
 	"base-admin/modules/mcp"
 	"base-admin/modules/mdm"
-	"base-admin/modules/message"
-	"base-admin/modules/notice"
-	"base-admin/modules/scm"
+	"base-admin/modules/platform"
 	"base-admin/modules/scheduler"
+	"base-admin/modules/scm"
 	"base-admin/modules/tenant"
 	"base-admin/modules/workflow"
 	"base-admin/pkg/appkit/boot"
@@ -18,24 +15,21 @@ import (
 
 // All 是唯一的模块装配清单：注册即启用，不存在 enabled 开关配置。
 // 新增或移除模块只需在此增删一行并重新编译。
+// platform 统一承载通用附件（file）、消息通知与推送（message）、导入导出引擎（impexp）；
+// 通知公告（notice）已并入 core。
 func All() []boot.Module {
-	fileMod := file.New()
-	impexpMod := impexp.New(fileMod.API())
-	msgMod := message.New()
-	billMod := bill.New(msgMod.Sender())
-	mdmMod := mdm.New(impexpMod.Registry())
-	scmMod := scm.New(mdmMod.API(), billMod.API(), msgMod.Sender(), impexpMod.Registry())
+	platformMod := platform.New()
+	billMod := bill.New(platformMod.Sender())
+	mdmMod := mdm.New(platformMod.Registry())
+	scmMod := scm.New(mdmMod.API(), billMod.API(), platformMod.Sender(), platformMod.Registry())
 
 	return []boot.Module{
 		core.New(),
-		notice.New(),
+		platformMod,
 		mcp.New(),
 		tenant.New(),
-		workflow.New(),
+		workflow.New(platformMod.Sender()),
 		scheduler.New(),
-		msgMod,
-		fileMod,
-		impexpMod,
 		billMod,
 		mdmMod,
 		scmMod,

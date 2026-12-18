@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -10,26 +11,32 @@ import {
   DocFormDrawer,
   DocTraceDrawer,
   ListPageLayout,
+  syncPricesOnTaxModeChange,
+  TaxModeSwitch,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
   type DocBadgeItem,
-  type DocTabItem,
+  type DocSourceRef,
   type DocTotalItem,
 } from '@/erp-kit'
 import {
   listItems,
-  listSuppliers,
   listWarehouses,
   pickDefaultWarehouse,
   unwrapList,
   type MdmItem,
-  type MdmSupplier,
   type MdmWarehouse,
 } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
+import {
+  formatLocationLabel,
+  normalizeLocationId,
+  toPayloadLocationId,
+  useWarehouseLocations,
+} from '../../../components/useWarehouseLocations'
 import {
   auditReturn,
   createReturn,
@@ -40,19 +47,39 @@ import {
   formatPrice,
   formatQty,
   getReturn,
+  listPurOrgOptions,
   listReturns,
   metaOf,
   todayStr,
   unauditReturn,
   updateReturn,
   type PurReturn,
+  type PurSupplierOption,
 } from '../../api'
 
 const { canViewPurPrice } = useFieldPerm()
 
-const suppliers = ref<MdmSupplier[]>([])
+const suppliers = ref<PurSupplierOption[]>([])
 const warehouses = ref<MdmWarehouse[]>([])
 const items = ref<MdmItem[]>([])
+const {
+  loadLocations,
+  isLocationEnabled,
+  getWarehouseLocations,
+  formatLocation,
+} = useWarehouseLocations(warehouses)
+
+const formLocEnabled = computed(() => isLocationEnabled(form.warehouseId))
+const formLocations = computed(() => getWarehouseLocations(form.warehouseId, false))
+
+function handleFormWhChange() {
+  const validIds = new Set(getWarehouseLocations(form.warehouseId, false).map((l) => l.id))
+  for (const row of form.items) {
+    if (row.locationId && !validIds.has(row.locationId)) {
+      row.locationId = ''
+    }
+  }
+}
 
 const itemMap = computed(() => {
   const m = new Map<string, MdmItem>()
@@ -81,12 +108,13 @@ const { list: rows, total, loading, page, pageSize, query, load: refresh, search
 )
 
 async function loadRefs() {
-  const [supRes, whRes, itemRes] = await Promise.all([
-    listSuppliers({ page: 1, pageSize: 500 }),
+  const [orgRes, whRes, itemRes] = await Promise.all([
+    listPurOrgOptions().catch(() => ({ suppliers: [] })),
     listWarehouses(),
     listItems({ page: 1, pageSize: 500 }),
+    loadLocations(),
   ])
-  suppliers.value = unwrapList<MdmSupplier>(supRes)
+  suppliers.value = orgRes?.suppliers || []
   warehouses.value = unwrapList<MdmWarehouse>(whRes)
   items.value = unwrapList<MdmItem>(itemRes)
 }
@@ -115,17 +143,18 @@ const {
     { key: 'qty', label: '退料数量', group: '核心字段', locked: true },
     { key: 'batchNo', label: '批次号', group: '仓储信息', defaultVisible: true },
     { key: 'serialNos', label: '序列号', group: '仓储信息', defaultVisible: true },
-    { key: 'price', label: '单价', group: '价税财务', defaultVisible: true },
+    { key: 'price', label: '未税单价', group: '价税财务', defaultVisible: true },
+    { key: 'priceWithTax', label: '含税单价', group: '价税财务', defaultVisible: true },
     { key: 'taxRate', label: '税率(%)', group: '价税财务', defaultVisible: true },
     { key: 'amount', label: '未税金额', group: '价税财务', defaultVisible: true },
-    { key: 'taxAmount', label: '税额', group: '价税财务', defaultVisible: false },
+    { key: 'taxAmount', label: '税额', group: '价税财务', defaultVisible: true },
     { key: 'amountWithTax', label: '含税金额', group: '价税财务', defaultVisible: true },
     { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
   ],
   [
     { key: 'all', label: '全部', keys: '*' },
     { key: 'compact', label: '精简', keys: ['item', 'qty', 'batchNo', 'serialNos', 'amountWithTax'] },
-    { key: 'finance', label: '价税财务', keys: ['item', 'qty', 'price', 'taxRate', 'amount', 'taxAmount', 'amountWithTax'] },
+    { key: 'finance', label: '价税财务', keys: ['item', 'qty', 'price', 'priceWithTax', 'taxRate', 'amount', 'taxAmount', 'amountWithTax'] },
   ],
 )
 
@@ -138,6 +167,7 @@ interface ReturnFormLine {
   poItemId?: string | null
   itemId: string
   unitId: string
+  locationId: string
   qty: string
   batchNo: string
   serialNos: string[]
@@ -147,6 +177,7 @@ interface ReturnFormLine {
   remark: string
 }
 
+const router = useRouter()
 const drawerVisible = ref(false)
 const drawerLoading = ref(false)
 const drawerMode = ref<'create' | 'edit' | 'view'>('create')
@@ -167,7 +198,6 @@ const form = reactive({
   items: [] as ReturnFormLine[],
 })
 
-const headerTabs: DocTabItem[] = [{ name: 'extra', label: '质量标记与计价备注' }]
 
 const docBadges = computed<DocBadgeItem[]>(() => {
   if (!currentDoc.value) return []
@@ -182,6 +212,7 @@ function emptyLine(): ReturnFormLine {
   return {
     itemId: '',
     unitId: '',
+    locationId: '',
     qty: '1',
     batchNo: '',
     serialNos: [],
@@ -236,6 +267,7 @@ async function openDetail(row: PurReturn, mode: 'edit' | 'view') {
         poItemId: it.poItemId,
         itemId: it.itemId,
         unitId: it.unitId || '',
+        locationId: normalizeLocationId(it.locationId),
         qty: String(it.qty || '1'),
         batchNo: it.batchNo || '',
         serialNos: toSerialList(it.serialNos),
@@ -281,6 +313,32 @@ const localPricing = computed(() => {
 })
 
 const totalQty = computed(() => form.items.reduce((acc, l) => acc + (Number(l.qty) || 0), 0))
+
+const sourceRef = computed<DocSourceRef | null>(() => {
+  const recNo = currentDoc.value?.receiptBillNo
+  if (recNo) {
+    return {
+      label: '采购入库单',
+      billNo: recNo,
+      onClick: () => {
+        drawerVisible.value = false
+        router.push({ path: '/pur/receipt', query: { billNo: recNo } })
+      },
+    }
+  }
+  const poNo = currentDoc.value?.orderBillNo
+  if (poNo) {
+    return {
+      label: '采购订单',
+      billNo: poNo,
+      onClick: () => {
+        drawerVisible.value = false
+        router.push({ path: '/pur/order', query: { billNo: poNo } })
+      },
+    }
+  }
+  return null
+})
 
 const totalBarItems = computed<DocTotalItem[]>(() => {
   const arr: DocTotalItem[] = [
@@ -348,6 +406,7 @@ async function handleSave() {
         poItemId: l.poItemId || null,
         itemId: l.itemId,
         unitId: l.unitId || undefined,
+        locationId: toPayloadLocationId(l.locationId),
         qty: l.qty,
         batchNo: l.batchNo,
         serialNos: l.serialNos,
@@ -449,7 +508,7 @@ function getRowActionLayout(row: PurReturn): {
     candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
   }
   if (row.docStatus === 'draft' && hasPerm('pur:return:audit')) {
-    candidates.push({ key: 'audit', label: '审核出库', type: 'success' })
+    candidates.push({ key: 'audit', label: '审核过账', type: 'success' })
   }
   if (row.docStatus === 'approved' && hasPerm('pur:return:unaudit')) {
     candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
@@ -641,10 +700,10 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
       :bill-no="currentDoc?.billNo || ''"
       :doc-status="currentDoc?.docStatus || ''"
       :badges="docBadges"
-      :header-tabs="headerTabs"
       detail-tab-label="退料明细"
       :totals="totalBarItems"
       :audit-doc="currentDoc"
+      :source-ref="sourceRef"
       size="86%"
     >
       <template #toolbar>
@@ -669,7 +728,7 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
             type="success"
             @click="handleAudit(currentDoc)"
           >
-            审核出库
+            审核过账
           </el-button>
           <el-button
             v-if="currentDoc.docStatus === 'approved'"
@@ -695,7 +754,7 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
       </template>
 
       <template #header>
-        <el-form :model="form" label-width="86px" size="small" :disabled="drawerMode === 'view'">
+        <el-form :model="form" label-width="84px" size="small" :disabled="drawerMode === 'view'">
           <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
             <el-form-item label="供应商" required>
               <el-select v-model="form.supplierId" filterable style="width: 100%">
@@ -703,7 +762,7 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
               </el-select>
             </el-form-item>
             <el-form-item label="退料仓库" required>
-              <el-select v-model="form.warehouseId" filterable style="width: 100%">
+              <el-select v-model="form.warehouseId" filterable style="width: 100%" @change="handleFormWhChange">
                 <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
               </el-select>
             </el-form-item>
@@ -713,21 +772,11 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
             <el-form-item label="退料原因">
               <el-input v-model="form.returnReason" placeholder="退料原因" />
             </el-form-item>
-          </div>
-        </el-form>
-      </template>
-
-      <template #header-tab-extra>
-        <el-form :model="form" label-width="95px" size="small" :disabled="drawerMode === 'view'">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
             <el-form-item label="质量问题退货">
               <el-switch v-model="form.isQualityIssue" active-text="是" inactive-text="否" />
             </el-form-item>
-            <el-form-item label="计价口径">
-              <el-switch v-model="form.taxIncluded" active-text="含税" inactive-text="未税" />
-            </el-form-item>
-            <el-form-item label="整单备注" class="md:col-span-2">
-              <el-input v-model="form.remark" />
+            <el-form-item label="整单备注" class="md:col-span-3">
+              <el-input v-model="form.remark" placeholder="整单备注" />
             </el-form-item>
           </div>
         </el-form>
@@ -746,14 +795,21 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
           </el-button>
           <span class="text-xs text-gray-500">审核出库后自动扣减对应仓库存并反写上游入库/订单</span>
         </div>
-        <DocColumnSelector
-          v-model="lineVisibleKeys"
-          :columns="lineColumns"
-          :presets="linePresets"
-          :active-preset="lineActivePreset"
-          @apply-preset="applyLinePreset"
-          @reset="resetLineColumns"
-        />
+        <div class="flex items-center gap-2">
+          <TaxModeSwitch
+            v-model="form.taxIncluded"
+            :disabled="drawerMode === 'view'"
+            @change="(_, prev) => syncPricesOnTaxModeChange(form.items, prev)"
+          />
+          <DocColumnSelector
+            v-model="lineVisibleKeys"
+            :columns="lineColumns"
+            :presets="linePresets"
+            :active-preset="lineActivePreset"
+            @apply-preset="applyLinePreset"
+            @reset="resetLineColumns"
+          />
+        </div>
       </template>
 
       <el-table :data="form.items" border stripe size="small">
@@ -762,6 +818,27 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
           <template #default="{ row }">
             <el-select v-model="row.itemId" filterable :disabled="drawerMode === 'view'" style="width: 100%" @change="onItemChange(row)">
               <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="formLocEnabled || drawerMode === 'view'" label="库位" width="165">
+          <template #default="{ row }">
+            <span v-if="drawerMode === 'view'">{{ formatLocation(row.locationId) }}</span>
+            <el-select
+              v-else
+              v-model="row.locationId"
+              filterable
+              clearable
+              placeholder="自动匹配或指定"
+              size="small"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="loc in formLocations"
+                :key="loc.id"
+                :label="formatLocationLabel(loc)"
+                :value="loc.id"
+              />
             </el-select>
           </template>
         </el-table-column>
@@ -799,14 +876,19 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
             />
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice && isColVisible('price')" :label="form.taxIncluded ? '含税单价' : '未税单价'" width="115" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('price')" label="未税单价" width="115" align="right">
           <template #default="{ row, $index }">
-            <template v-if="drawerMode !== 'view'">
-              <el-input v-if="form.taxIncluded" v-model="row.priceWithTax" size="small" />
-              <el-input v-else v-model="row.price" size="small" />
-            </template>
-            <span v-else class="tabular-nums">
-              {{ formatPrice(form.taxIncluded ? (localPricing?.lines[$index]?.priceWithTax ?? row.priceWithTax) : (localPricing?.lines[$index]?.price ?? row.price)) }}
+            <el-input v-if="drawerMode !== 'view' && !form.taxIncluded" v-model="row.price" size="small" />
+            <span v-else class="tabular-nums text-gray-600">
+              {{ formatPrice(localPricing?.lines[$index]?.price ?? row.price) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="canViewPurPrice && isColVisible('priceWithTax')" label="含税单价" width="115" align="right">
+          <template #default="{ row, $index }">
+            <el-input v-if="drawerMode !== 'view' && form.taxIncluded" v-model="row.priceWithTax" size="small" />
+            <span v-else class="tabular-nums text-gray-600">
+              {{ formatPrice(localPricing?.lines[$index]?.priceWithTax ?? row.priceWithTax) }}
             </span>
           </template>
         </el-table-column>

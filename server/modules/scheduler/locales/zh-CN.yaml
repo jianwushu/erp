@@ -5,3 +5,4 @@ name_required: 任务名称不能为空
 job_not_found: 定时任务不存在
 handler_not_registered: 该任务尚未在服务中注册执行器，无法触发
 conflict: 记录不存在或已被他人修改，请刷新后重试
+unavailable: 调度器正在停止，暂时无法触发任务

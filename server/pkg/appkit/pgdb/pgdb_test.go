@@ -81,6 +81,7 @@ func TestTxIsolationAcrossSources(t *testing.T) {
 
 func TestConfigExtrasValidation(t *testing.T) {
 	cfg := &config.Config{
+		Server:   config.ServerConfig{Mode: "test"},
 		Deploy:   "single",
 		Database: config.DatabaseConfig{DSN: "postgres://u:p@localhost/db", Extras: map[string]config.DataSourceConfig{"default": {DSN: "x"}}},
 		Auth:     config.AuthConfig{Secret: "secret"},

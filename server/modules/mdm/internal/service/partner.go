@@ -355,6 +355,29 @@ func (s *Service) replacePartnerChildren(txCtx context.Context, partnerType stri
 // 供应商（mdm_supplier）
 // ============================================================================
 
+// ListActiveSuppliers 返回启用中的供应商精简选项（供业务模块聚合下拉选项，不含联系人/银行/税号等敏感字段）。
+func (s *Service) ListActiveSuppliers(ctx context.Context) ([]mdmapi.SupplierOption, error) {
+	var rows []model.Supplier
+	if err := pgdb.DB(ctx).Model(&model.Supplier{}).
+		Select("id, supplier_code, supplier_name, short_name, currency_code").
+		Where("status = ?", mdmapi.PartnerStatusActive).
+		Order("supplier_code ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]mdmapi.SupplierOption, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mdmapi.SupplierOption{
+			ID:           r.ID,
+			SupplierCode: r.SupplierCode,
+			SupplierName: r.SupplierName,
+			ShortName:    r.ShortName,
+			CurrencyCode: r.CurrencyCode,
+		})
+	}
+	return out, nil
+}
+
 func (s *Service) ListSuppliers(ctx context.Context, q PartnerListQuery) (httpx.PageResult[SupplierResp], error) {
 	offset, limit := q.Normalize()
 	db := pgdb.DB(ctx).Model(&model.Supplier{})

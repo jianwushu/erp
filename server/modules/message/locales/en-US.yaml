@@ -1,9 +1,0 @@
-title_required: Message title is required
-invalid_request: Invalid request payload
-channel_name_required: Channel name is required
-channel_type_invalid: Unsupported push channel type
-webhook_url_required: Webhook URL is required
-smtp_host_required: SMTP host is required
-min_level_invalid: Invalid minimum push level
-channel_not_found: Push channel not found
-test_push_failed: "Test push failed: %s"

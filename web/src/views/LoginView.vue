@@ -7,6 +7,7 @@ import { useAuthStore } from '@/kernel/stores/auth'
 import { currentLocale, LOCALE_LABELS, setLocale, supportedLocales } from '@/kernel/i18n'
 import SlotMount from '@/kernel/components/SlotMount.vue'
 import { overrides } from '@/overrides'
+import { stripAppBase } from '@/utils/base'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -18,7 +19,7 @@ const captchaEnabled = ref(true)
 const captchaImage = ref('')
 const form = reactive({
   username: 'demo_admin',
-  password: '',
+  password: 'Admin@123',
   captchaId: '',
   captchaCode: '',
   extra: {} as Record<string, any>,
@@ -35,7 +36,8 @@ async function loadCaptcha() {
     captchaImage.value = res?.image || ''
     form.captchaCode = ''
   } catch {
-    captchaEnabled.value = false
+    // 瞬时失败保留验证码区域并允许点击重试，不直接隐藏
+    captchaImage.value = ''
   }
 }
 
@@ -45,7 +47,8 @@ async function onSubmit() {
   try {
     await auth.login({ ...form })
     const rawRedirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
-    const redirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/dashboard'
+    const normalized = rawRedirect ? stripAppBase(rawRedirect) : ''
+    const redirect = normalized.startsWith('/') && !normalized.startsWith('//') ? normalized : '/dashboard'
     router.replace(redirect)
   } catch {
     if (captchaEnabled.value) {
@@ -102,6 +105,13 @@ onMounted(loadCaptcha)
               :title="t('login.captchaRefresh')"
               @click="loadCaptcha"
             />
+            <span
+              v-else
+              class="h-10 px-3 flex items-center rounded cursor-pointer border border-slate-200 text-xs text-slate-500 select-none"
+              @click="loadCaptcha"
+            >
+              {{ t('login.captchaRefresh') }}
+            </span>
           </div>
         </el-form-item>
 

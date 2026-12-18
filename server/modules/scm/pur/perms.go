@@ -8,7 +8,6 @@ var (
 	PermPriceListAdd    = authz.Perm{Code: "pur:price_list:add", Name: "采购价目表新增"}
 	PermPriceListEdit   = authz.Perm{Code: "pur:price_list:edit", Name: "采购价目表编辑"}
 	PermPriceListRemove = authz.Perm{Code: "pur:price_list:remove", Name: "采购价目表删除"}
-	PermPriceListAudit  = authz.Perm{Code: "pur:price_list:audit", Name: "采购价目表审核"}
 	PermPriceListSubmit = authz.Perm{Code: "pur:price_list:submit", Name: "采购价目表提交审批"}
 	PermPriceListClose  = authz.Perm{Code: "pur:price_list:close", Name: "采购价目表截止"}
 	PermPriceListImport = authz.Perm{Code: "pur:price_list:import", Name: "采购价目表导入"}
@@ -19,7 +18,6 @@ var (
 	PermPriceChangeAdd    = authz.Perm{Code: "pur:price_change:add", Name: "价目变更新增"}
 	PermPriceChangeEdit   = authz.Perm{Code: "pur:price_change:edit", Name: "价目变更编辑"}
 	PermPriceChangeRemove = authz.Perm{Code: "pur:price_change:remove", Name: "价目变更删除"}
-	PermPriceChangeAudit  = authz.Perm{Code: "pur:price_change:audit", Name: "价目变更审核"}
 	PermPriceChangeSubmit = authz.Perm{Code: "pur:price_change:submit", Name: "价目变更提交审批"}
 
 	// 采购申请
@@ -27,10 +25,10 @@ var (
 	PermRequisitionAdd     = authz.Perm{Code: "pur:requisition:add", Name: "采购申请新增"}
 	PermRequisitionEdit    = authz.Perm{Code: "pur:requisition:edit", Name: "采购申请编辑"}
 	PermRequisitionRemove  = authz.Perm{Code: "pur:requisition:remove", Name: "采购申请删除"}
-	PermRequisitionAudit   = authz.Perm{Code: "pur:requisition:audit", Name: "采购申请审核"}
 	PermRequisitionUnaudit = authz.Perm{Code: "pur:requisition:unaudit", Name: "采购申请反审核"}
 	PermRequisitionSubmit  = authz.Perm{Code: "pur:requisition:submit", Name: "采购申请提交审批"}
 	PermRequisitionClose   = authz.Perm{Code: "pur:requisition:close", Name: "采购申请关闭"}
+	PermRequisitionReopen  = authz.Perm{Code: "pur:requisition:reopen", Name: "采购申请重新打开"}
 	PermRequisitionPush    = authz.Perm{Code: "pur:requisition:push", Name: "采购申请下推"}
 
 	// 采购订单
@@ -38,10 +36,10 @@ var (
 	PermOrderAdd     = authz.Perm{Code: "pur:order:add", Name: "采购订单新增"}
 	PermOrderEdit    = authz.Perm{Code: "pur:order:edit", Name: "采购订单编辑"}
 	PermOrderRemove  = authz.Perm{Code: "pur:order:remove", Name: "采购订单删除"}
-	PermOrderAudit   = authz.Perm{Code: "pur:order:audit", Name: "采购订单审核"}
 	PermOrderUnaudit = authz.Perm{Code: "pur:order:unaudit", Name: "采购订单反审核"}
 	PermOrderSubmit  = authz.Perm{Code: "pur:order:submit", Name: "采购订单提交审批"}
 	PermOrderClose   = authz.Perm{Code: "pur:order:close", Name: "采购订单关闭"}
+	PermOrderReopen  = authz.Perm{Code: "pur:order:reopen", Name: "采购订单重新打开"}
 	PermOrderPush    = authz.Perm{Code: "pur:order:push", Name: "采购订单下推入库"}
 	PermOrderImport  = authz.Perm{Code: "pur:order:import", Name: "采购订单导入"}
 	PermOrderExport  = authz.Perm{Code: "pur:order:export", Name: "采购订单导出"}
@@ -50,7 +48,6 @@ var (
 	PermOrderChangeList   = authz.Perm{Code: "pur:order_change:list", Name: "采购订单变更查询"}
 	PermOrderChangeAdd    = authz.Perm{Code: "pur:order_change:add", Name: "采购订单变更新增"}
 	PermOrderChangeRemove = authz.Perm{Code: "pur:order_change:remove", Name: "采购订单变更删除"}
-	PermOrderChangeAudit  = authz.Perm{Code: "pur:order_change:audit", Name: "采购订单变更审核"}
 	PermOrderChangeSubmit = authz.Perm{Code: "pur:order_change:submit", Name: "采购订单变更提交审批"}
 
 	// 采购入库单
@@ -69,16 +66,40 @@ var (
 	PermReturnRemove  = authz.Perm{Code: "pur:return:remove", Name: "采购退料删除"}
 	PermReturnAudit   = authz.Perm{Code: "pur:return:audit", Name: "采购退料审核"}
 	PermReturnUnaudit = authz.Perm{Code: "pur:return:unaudit", Name: "采购退料反审核"}
+
+	// 采购询价单（含比价定标）
+	PermRFQList   = authz.Perm{Code: "pur:rfq:list", Name: "采购询价查询"}
+	PermRFQAdd    = authz.Perm{Code: "pur:rfq:add", Name: "采购询价新增"}
+	PermRFQEdit   = authz.Perm{Code: "pur:rfq:edit", Name: "采购询价编辑"}
+	PermRFQRemove = authz.Perm{Code: "pur:rfq:remove", Name: "采购询价删除"}
+	PermRFQSubmit = authz.Perm{Code: "pur:rfq:submit", Name: "采购询价提交审批"}
+	PermRFQAward  = authz.Perm{Code: "pur:rfq:award", Name: "采购询价定标"}
+	PermRFQClose  = authz.Perm{Code: "pur:rfq:close", Name: "采购询价关闭"}
+	PermRFQReopen = authz.Perm{Code: "pur:rfq:reopen", Name: "采购询价重新打开"}
+
+	// 供应商报价单
+	PermQuoteList    = authz.Perm{Code: "pur:quote:list", Name: "供应商报价查询"}
+	PermQuoteAdd     = authz.Perm{Code: "pur:quote:add", Name: "供应商报价新增"}
+	PermQuoteEdit    = authz.Perm{Code: "pur:quote:edit", Name: "供应商报价编辑"}
+	PermQuoteRemove  = authz.Perm{Code: "pur:quote:remove", Name: "供应商报价删除"}
+	PermQuoteConfirm = authz.Perm{Code: "pur:quote:confirm", Name: "供应商报价确认"}
+
+	// 采购价格与成本分析报表
+	PermAnalyticsView   = authz.Perm{Code: "pur:analytics:view", Name: "采购价格与成本分析查看"}
+	PermAnalyticsExport = authz.Perm{Code: "pur:analytics:export", Name: "采购价格与成本分析导出"}
 )
 
 func (m *Module) Perms() []authz.Perm {
 	return []authz.Perm{
-		PermPriceListList, PermPriceListAdd, PermPriceListEdit, PermPriceListRemove, PermPriceListAudit, PermPriceListSubmit, PermPriceListClose, PermPriceListImport, PermPriceListExport,
-		PermPriceChangeList, PermPriceChangeAdd, PermPriceChangeEdit, PermPriceChangeRemove, PermPriceChangeAudit, PermPriceChangeSubmit,
-		PermRequisitionList, PermRequisitionAdd, PermRequisitionEdit, PermRequisitionRemove, PermRequisitionAudit, PermRequisitionUnaudit, PermRequisitionSubmit, PermRequisitionClose, PermRequisitionPush,
-		PermOrderList, PermOrderAdd, PermOrderEdit, PermOrderRemove, PermOrderAudit, PermOrderUnaudit, PermOrderSubmit, PermOrderClose, PermOrderPush, PermOrderImport, PermOrderExport,
-		PermOrderChangeList, PermOrderChangeAdd, PermOrderChangeRemove, PermOrderChangeAudit, PermOrderChangeSubmit,
+		PermPriceListList, PermPriceListAdd, PermPriceListEdit, PermPriceListRemove, PermPriceListSubmit, PermPriceListClose, PermPriceListImport, PermPriceListExport,
+		PermPriceChangeList, PermPriceChangeAdd, PermPriceChangeEdit, PermPriceChangeRemove, PermPriceChangeSubmit,
+		PermRequisitionList, PermRequisitionAdd, PermRequisitionEdit, PermRequisitionRemove, PermRequisitionUnaudit, PermRequisitionSubmit, PermRequisitionClose, PermRequisitionReopen, PermRequisitionPush,
+		PermRFQList, PermRFQAdd, PermRFQEdit, PermRFQRemove, PermRFQSubmit, PermRFQAward, PermRFQClose, PermRFQReopen,
+		PermQuoteList, PermQuoteAdd, PermQuoteEdit, PermQuoteRemove, PermQuoteConfirm,
+		PermOrderList, PermOrderAdd, PermOrderEdit, PermOrderRemove, PermOrderUnaudit, PermOrderSubmit, PermOrderClose, PermOrderReopen, PermOrderPush, PermOrderImport, PermOrderExport,
+		PermOrderChangeList, PermOrderChangeAdd, PermOrderChangeRemove, PermOrderChangeSubmit,
 		PermReceiptList, PermReceiptAdd, PermReceiptEdit, PermReceiptRemove, PermReceiptAudit, PermReceiptUnaudit, PermReceiptPush,
 		PermReturnList, PermReturnAdd, PermReturnEdit, PermReturnRemove, PermReturnAudit, PermReturnUnaudit,
+		PermAnalyticsView, PermAnalyticsExport,
 	}
 }

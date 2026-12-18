@@ -1,6 +1,7 @@
 import axios, { type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
 import { currentLocale, i18n } from '../i18n'
+import { appPath, stripAppBase } from '@/utils/base'
 
 export interface ApiResponse<T = any> {
   code: number
@@ -31,7 +32,7 @@ export function clearTokens() {
 }
 
 export const http = axios.create({
-  baseURL: '/api/v1',
+  baseURL: appPath('/api/v1'),
   timeout: 20000,
 })
 
@@ -61,16 +62,19 @@ async function doRefresh(): Promise<string | null> {
   }
   try {
     const res = await axios.post<ApiResponse<{ accessToken: string; refreshToken: string }>>(
-      '/api/v1/system/auth/refresh',
+      appPath('/api/v1/system/auth/refresh'),
       { refreshToken: rt },
       { headers: { 'Accept-Language': currentLocale.value } },
     )
     if (res.data?.code === 0 && res.data.data?.accessToken) {
-      setTokens(res.data.data.accessToken, res.data.data.refreshToken)
+      setTokens(res.data.data.accessToken, res.data.data.refreshToken || rt)
       return res.data.data.accessToken
     }
-  } catch {
-    // 刷新失败则清空令牌
+  } catch (e: any) {
+    // 网络异常或服务端 5xx 属于瞬时故障，保留本地令牌并向上抛出，避免误登出。
+    if (!e?.response || e.response.status >= 500) {
+      throw e
+    }
   }
   clearTokens()
   return null
@@ -106,10 +110,11 @@ http.interceptors.response.use(
         return http(original)
       }
       clearTokens()
-      if (window.location.pathname !== '/login' && !redirectingToLogin) {
+      const loginPath = appPath('/login')
+      if (window.location.pathname !== loginPath && !redirectingToLogin) {
         redirectingToLogin = true
-        const redirect = encodeURIComponent(window.location.pathname + window.location.search)
-        window.location.href = `/login?redirect=${redirect}`
+        const redirect = encodeURIComponent(stripAppBase(window.location.pathname) + window.location.search)
+        window.location.href = `${loginPath}?redirect=${redirect}`
       }
       return Promise.reject(error)
     }

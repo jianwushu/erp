@@ -4,4 +4,7 @@ cannot_delete_self: 不能删除当前登录账号
 cannot_delete_admin: 不能删除内置超级管理员账号
 cannot_modify_admin: 无权修改内置超级管理员账号
 cannot_assign_admin: 仅超级管理员可分配内置管理员角色
+cannot_assign_role: 无权分配超出自身权限范围的角色
+cannot_remove_last_admin: 不能移除最后一个启用的超级管理员
+role_not_found: 角色不存在
 forbidden_scope: 无权操作该用户数据

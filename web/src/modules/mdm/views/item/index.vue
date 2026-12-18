@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
   ImageGallery,
@@ -12,7 +13,10 @@ import {
   type ColumnDef,
 } from '@/erp-kit'
 import type { GalleryItem } from '@/erp-kit/ImageGallery.vue'
-import { exportProvider } from '@/modules/impexp/api'
+import { exportProvider } from '@/modules/platform/api'
+import BomCompareDrawer from '../bom/BomCompareDrawer.vue'
+import BomEditorDrawer from '../bom/BomEditorDrawer.vue'
+import BomMindMap from '../bom/BomMindMap.vue'
 import {
   createItem,
   deleteItem,
@@ -66,6 +70,73 @@ const warehouses = ref<MdmWarehouse[]>([])
 
 const importVisible = ref(false)
 const exporting = ref(false)
+
+// 基于物料档案自定义配置 BOM 工作台状态
+const bomWorkbenchVisible = ref(false)
+const bomWorkbenchItem = ref<MdmItem | null>(null)
+const bomWorkbenchMindMapRef = ref<InstanceType<typeof BomMindMap> | null>(null)
+const drawerMindMapRef = ref<InstanceType<typeof BomMindMap> | null>(null)
+const bomEditorVisible = ref(false)
+const editingBomId = ref<string | null>(null)
+const presetBomParentId = ref<string | null>(null)
+const bomCompareVisible = ref(false)
+const bomCompareIds = ref<string[]>([])
+
+function canHaveBom(item: { itemType?: string; supplyType?: string; bomCount?: number }): boolean {
+  if ((item.bomCount || 0) > 0) return true
+  if (item.itemType === 'service') return false
+  return (
+    item.supplyType === 'make' ||
+    item.supplyType === 'outsource' ||
+    item.itemType === 'finished' ||
+    item.itemType === 'semi'
+  )
+}
+
+function openBomWorkbench(row: MdmItem) {
+  bomWorkbenchItem.value = row
+  bomWorkbenchVisible.value = true
+}
+
+function handleWorkbenchNavigateItem(payload: { itemId: string; itemLabel?: string }) {
+  if (!payload.itemId) return
+  const found = list.value.find((it) => it.id === payload.itemId)
+  if (found) {
+    bomWorkbenchItem.value = found
+  } else {
+    const [code = '', name = ''] = (payload.itemLabel || '').split(' - ')
+    bomWorkbenchItem.value = {
+      ...(bomWorkbenchItem.value || ({} as MdmItem)),
+      id: payload.itemId,
+      itemCode: code || payload.itemId,
+      itemName: name || payload.itemLabel || '',
+    }
+  }
+  bomWorkbenchVisible.value = true
+}
+
+function openCreateBomForItem(parentItemId: string) {
+  editingBomId.value = null
+  presetBomParentId.value = parentItemId
+  bomEditorVisible.value = true
+}
+
+function openEditBomForItem(bomId: string) {
+  editingBomId.value = bomId
+  presetBomParentId.value = null
+  bomEditorVisible.value = true
+}
+
+function openCompareBomsForItem(ids: string[]) {
+  bomCompareIds.value = ids
+  bomCompareVisible.value = true
+}
+
+async function handleItemBomChanged() {
+  await load()
+  bomWorkbenchMindMapRef.value?.reload()
+  drawerMindMapRef.value?.reload()
+}
 
 const drawerVisible = ref(false)
 const drawerTab = ref('basic')
@@ -386,10 +457,11 @@ const allListColumnDefs: ColumnDef[] = [
   { key: 'itemType', label: '属性' },
   { key: 'supplyType', label: '补货' },
   { key: 'baseUnit', label: '单位' },
+  { key: 'bom', label: 'BOM 配置' },
   { key: 'trackMode', label: '追踪' },
-  { key: 'refPurPrice', label: '参考采购价' },
-  { key: 'refSalPrice', label: '参考销售价' },
-  { key: 'stdCost', label: '标准成本' },
+  { key: 'refPurPrice', label: '参考采购价(未税)' },
+  { key: 'refSalPrice', label: '参考销售价(未税)' },
+  { key: 'stdCost', label: '标准成本(未税)' },
   { key: 'status', label: '状态' },
 ]
 
@@ -549,6 +621,26 @@ onMounted(() => {
           {{ row.baseUnitName || unitNameMap.get(row.baseUnitId) || '-' }}
         </template>
       </el-table-column>
+      <el-table-column v-if="isListColVisible('bom')" label="BOM 配置" width="138" align="center">
+        <template #default="{ row }">
+          <template v-if="canHaveBom(row)">
+            <el-button
+              v-if="hasPerm('mdm:bom:list')"
+              link
+              :type="(row.bomCount || 0) > 0 ? 'primary' : 'info'"
+              size="small"
+              @click="openBomWorkbench(row)"
+            >
+              <template v-if="(row.bomCount || 0) > 0">
+                {{ row.bomCount }} 个{{ row.defaultBomVersion ? ` · ${row.defaultBomVersion}` : '' }}
+              </template>
+              <template v-else>配置 BOM</template>
+            </el-button>
+            <span v-else class="text-xs text-gray-400">{{ row.bomCount || 0 }} 个</span>
+          </template>
+          <span v-else class="text-xs text-gray-300">-</span>
+        </template>
+      </el-table-column>
       <el-table-column v-if="isListColVisible('trackMode')" label="追踪" width="85" align="center">
         <template #default="{ row }">
           {{ labelOf(TRACK_MODE_OPTIONS, row.trackMode) }}
@@ -556,7 +648,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column
         v-if="canViewPurPrice && isListColVisible('refPurPrice')"
-        label="参考采购价"
+        label="参考采购价(未税)"
         width="105"
         align="right"
       >
@@ -566,7 +658,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column
         v-if="canViewSalPrice && isListColVisible('refSalPrice')"
-        label="参考销售价"
+        label="参考销售价(未税)"
         width="105"
         align="right"
       >
@@ -576,7 +668,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column
         v-if="canViewInvCost && isListColVisible('stdCost')"
-        label="标准成本"
+        label="标准成本(未税)"
         width="100"
         align="right"
       >
@@ -785,10 +877,10 @@ onMounted(() => {
               v-if="canViewPurPrice || canViewSalPrice || canViewInvCost"
               class="grid grid-cols-2 gap-x-4"
             >
-              <el-form-item v-if="canViewPurPrice" label="参考采购价">
+              <el-form-item v-if="canViewPurPrice" label="参考采购价(未税)">
                 <el-input v-model="form.refPurPrice" />
               </el-form-item>
-              <el-form-item v-if="canViewSalPrice" label="参考销售价">
+              <el-form-item v-if="canViewSalPrice" label="参考销售价(未税)">
                 <el-input v-model="form.refSalPrice" />
               </el-form-item>
               <el-form-item v-if="canViewInvCost" label="标准材料成本">
@@ -870,6 +962,24 @@ onMounted(() => {
             allow-cover
           />
         </el-tab-pane>
+
+        <el-tab-pane
+          v-if="isEdit && hasPerm('mdm:bom:list') && canHaveBom(form)"
+          label="BOM 结构配置"
+          name="bom"
+        >
+          <BomMindMap
+            v-if="drawerTab === 'bom' && form.id"
+            ref="drawerMindMapRef"
+            :item-id="form.id"
+            height="540px"
+            @create-bom="openCreateBomForItem"
+            @edit-bom="openEditBomForItem"
+            @compare-boms="openCompareBomsForItem"
+            @navigate-item="handleWorkbenchNavigateItem"
+            @changed="handleItemBomChanged"
+          />
+        </el-tab-pane>
       </el-tabs>
 
       <template #footer>
@@ -877,6 +987,40 @@ onMounted(() => {
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-drawer>
+
+      <!-- 基于物料档案的 BOM 脑图与自定义配置工作台 -->
+      <el-drawer
+        v-model="bomWorkbenchVisible"
+        :title="bomWorkbenchItem ? `BOM 配置工作台 — ${bomWorkbenchItem.itemCode} · ${bomWorkbenchItem.itemName}` : 'BOM 配置工作台'"
+        size="86%"
+        destroy-on-close
+      >
+        <BomMindMap
+          v-if="bomWorkbenchItem"
+          ref="bomWorkbenchMindMapRef"
+          :item-id="bomWorkbenchItem.id"
+          height="calc(100vh - 110px)"
+          @create-bom="openCreateBomForItem"
+          @edit-bom="openEditBomForItem"
+          @compare-boms="openCompareBomsForItem"
+          @navigate-item="handleWorkbenchNavigateItem"
+          @changed="handleItemBomChanged"
+        />
+      </el-drawer>
+
+      <!-- 复用 BOM 新建 / 编辑抽屉（自动锁定所属物料） -->
+      <BomEditorDrawer
+        v-model="bomEditorVisible"
+        :bom-id="editingBomId"
+        :preset-parent-item-id="presetBomParentId"
+        :lock-parent="!editingBomId && !!presetBomParentId"
+        :units="units"
+        :warehouses="warehouses"
+        @saved="handleItemBomChanged"
+      />
+
+      <!-- 多 BOM 并排差异矩阵抽屉 -->
+      <BomCompareDrawer v-model="bomCompareVisible" :bom-ids="bomCompareIds" />
 
       <ImpExpDialog
         v-model="importVisible"

@@ -1320,20 +1320,6 @@ func (s *Service) SubmitPriceList(ctx context.Context, id uuid.UUID, comment str
 	return s.GetPriceList(ctx, id)
 }
 
-// AuditPriceList 直审采购价目表（跳过审批流，需具备 pur:price_list:audit 权限）。
-func (s *Service) AuditPriceList(ctx context.Context, id uuid.UUID) (*PriceListDetailResp, error) {
-	if s.bill == nil {
-		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
-	}
-	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
-		BillType: billtype.PurPriceList,
-		BillID:   id,
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetPriceList(ctx, id)
-}
-
 // ClosePriceList 手动截止已审核采购价目表（不回退草稿，保留已审核历史；支持立即终止或指定截止日期）。
 func (s *Service) ClosePriceList(ctx context.Context, id uuid.UUID, req ClosePriceListReq) (*PriceListDetailResp, error) {
 	immediate := true
@@ -1464,5 +1450,181 @@ func (s *Service) onPriceListApprove(txCtx context.Context, id uuid.UUID) error 
 			return err
 		}
 	}
+	if s.bill != nil && head.ReplacedFromID != nil && *head.ReplacedFromID != uuid.Nil {
+		links := []billapi.LinkInput{
+			{
+				SrcType:   billtype.PurPriceList,
+				SrcID:     *head.ReplacedFromID,
+				SrcLineID: *head.ReplacedFromID,
+				TgtLineID: head.ID,
+				Qty:       decimal.Zero,
+				RuleCode:  "pur_price_list_replace",
+				TraceOnly: true,
+			},
+		}
+		if err := s.bill.Link(txCtx, billtype.PurPriceList, head.ID, docstate.Approved, links); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// ImportPriceListItems 向指定可编辑态采购价目表导入子项行项目。
+// mergeMode: "upsert"（默认，按物料+单位+起订量覆盖更新并追加）| "append"（仅追加）| "replace"（清空重导）。
+func (s *Service) ImportPriceListItems(ctx context.Context, priceListID uuid.UUID, mergeMode string, reqs []PriceListItemReq) error {
+	if priceListID == uuid.Nil {
+		return httpx.BadRequest("目标采购价目表 ID 不能为空")
+	}
+	if len(reqs) == 0 {
+		return httpx.BadRequest("导入明细不能为空")
+	}
+	mode := strings.ToLower(strings.TrimSpace(mergeMode))
+	if mode == "" {
+		mode = "upsert"
+	}
+	if mode != "upsert" && mode != "append" && mode != "replace" {
+		return httpx.BadRequest("不支持的导入合并模式，仅支持 upsert / append / replace")
+	}
+
+	return s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var pl model.PurPriceList
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", priceListID).First(&pl).Error; err != nil {
+			return httpx.NotFound("采购价目表不存在")
+		}
+		if !docstate.CanEdit(pl.DocStatus) {
+			return httpx.BadRequest("仅草稿或驳回状态的采购价目表允许导入子项明细")
+		}
+
+		// 补齐单位与精确价税换算
+		itemIDs := make([]uuid.UUID, 0, len(reqs))
+		for _, r := range reqs {
+			itemIDs = append(itemIDs, r.ItemID)
+		}
+		var itemMap map[uuid.UUID]mdmapi.ItemInfo
+		if s.mdm != nil && len(itemIDs) > 0 {
+			m, err := s.mdm.GetItems(txCtx, itemIDs)
+			if err != nil {
+				return err
+			}
+			itemMap = m
+		}
+
+		var existing []model.PurPriceListItem
+		if err := db.Where("price_list_id = ?", pl.ID).Order("line_no ASC").Find(&existing).Error; err != nil {
+			return err
+		}
+
+		if mode == "replace" {
+			if err := db.Where("price_list_id = ?", pl.ID).Delete(&model.PurPriceListItem{}).Error; err != nil {
+				return err
+			}
+			existing = nil
+		}
+
+		tierKeyOf := func(itemID, unitID uuid.UUID, minQty decimal.Decimal) string {
+			return fmt.Sprintf("%s|%s|%s", itemID.String(), unitID.String(), minQty.String())
+		}
+		existMap := make(map[string]*model.PurPriceListItem, len(existing))
+		maxLineNo := 0
+		for i := range existing {
+			if existing[i].LineNo > maxLineNo {
+				maxLineNo = existing[i].LineNo
+			}
+			if !existing[i].Closed {
+				existMap[tierKeyOf(existing[i].ItemID, existing[i].UnitID, existing[i].MinQty)] = &existing[i]
+			}
+		}
+
+		seenInBatch := make(map[string]struct{}, len(reqs))
+		toCreate := make([]model.PurPriceListItem, 0, len(reqs))
+		toUpdate := make([]*model.PurPriceListItem, 0)
+
+		for i, r := range reqs {
+			if r.MinQty.IsNegative() {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行起订量不能为负数", i+1))
+			}
+			unitID := r.UnitID
+			if unitID == uuid.Nil {
+				if info, ok := itemMap[r.ItemID]; ok {
+					unitID = info.BaseUnitID
+				}
+			}
+			if unitID == uuid.Nil {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行缺少计量单位", i+1))
+			}
+			tk := tierKeyOf(r.ItemID, unitID, r.MinQty)
+			if _, dup := seenInBatch[tk]; dup {
+				return httpx.BadRequest(fmt.Sprintf("导入文件中第 %d 行存在重复的物料起订量阶梯 (%s)", i+1, r.MinQty.String()))
+			}
+			seenInBatch[tk] = struct{}{}
+
+			taxIncl := pl.TaxIncluded
+			if taxIncl && !r.PriceWithTax.IsPositive() && r.Price.IsPositive() {
+				taxIncl = false
+			} else if !taxIncl && !r.Price.IsPositive() && r.PriceWithTax.IsPositive() {
+				taxIncl = true
+			}
+			calc, err := pricing.CalcLine(pricing.LineInput{
+				Qty:          money.One,
+				Price:        r.Price,
+				PriceWithTax: r.PriceWithTax,
+				TaxRate:      r.TaxRate,
+			}, taxIncl, money.One)
+			if err != nil {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行价税计算失败: %s", i+1, err.Error()))
+			}
+			leadDays := r.LeadTimeDays
+			if leadDays < 0 {
+				leadDays = 0
+			}
+
+			if old, exists := existMap[tk]; exists {
+				if mode == "append" {
+					return httpx.BadRequest(fmt.Sprintf("第 %d 行与价目表已有物料起订量阶梯重复（append 模式不允许覆盖）", i+1))
+				}
+				old.Price = calc.Price
+				old.TaxRate = calc.TaxRate
+				old.PriceWithTax = calc.PriceWithTax
+				old.LeadTimeDays = leadDays
+				old.Remark = strings.TrimSpace(r.Remark)
+				toUpdate = append(toUpdate, old)
+				continue
+			}
+
+			maxLineNo++
+			toCreate = append(toCreate, model.PurPriceListItem{
+				ID:           pgdb.NewID(),
+				PriceListID:  pl.ID,
+				LineNo:       maxLineNo,
+				ItemID:       r.ItemID,
+				UnitID:       unitID,
+				MinQty:       r.MinQty,
+				Price:        calc.Price,
+				TaxRate:      calc.TaxRate,
+				PriceWithTax: calc.PriceWithTax,
+				LeadTimeDays: leadDays,
+				Closed:       false,
+				Remark:       strings.TrimSpace(r.Remark),
+			})
+		}
+
+		for _, u := range toUpdate {
+			if err := db.Save(u).Error; err != nil {
+				return err
+			}
+		}
+		if len(toCreate) > 0 {
+			if err := db.Create(&toCreate).Error; err != nil {
+				return err
+			}
+		}
+
+		uid := currentUserID(txCtx)
+		return db.Model(&model.PurPriceList{}).Where("id = ?", pl.ID).Updates(map[string]any{
+			"updated_by": uid,
+			"updated_at": time.Now(),
+			"version":    gorm.Expr("version + 1"),
+		}).Error
+	})
 }

@@ -2,7 +2,7 @@ package sal
 
 import (
 	billapi "base-admin/modules/bill/api"
-	impexpapi "base-admin/modules/impexp/api"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	invapi "base-admin/modules/scm/inv/api"
 	mdmapi "base-admin/modules/mdm/api"
 	purapi "base-admin/modules/scm/pur/api"
@@ -21,12 +21,12 @@ type Module struct {
 	svc       *service.Service
 	h         *handler.Handler
 	billSvc   billapi.Service
-	impexpReg impexpapi.Registry
+	impexpReg erpimpexp.Registry
 }
 
 // New 创建 sal 模块实例，依赖 mdm/bill/inv/pur 对外契约，可选注册 impexp 导入导出。
-func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service, purSvc purapi.Service, impexpReg ...impexpapi.Registry) *Module {
-	var reg impexpapi.Registry
+func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service, purSvc purapi.Service, impexpReg ...erpimpexp.Registry) *Module {
+	var reg erpimpexp.Registry
 	if len(impexpReg) > 0 {
 		reg = impexpReg[0]
 	}

@@ -8,7 +8,6 @@ import {
   DOC_STATUS_OPTIONS,
   PRICE_SCOPE_OPTIONS,
   PRICE_TYPE_OPTIONS,
-  auditPriceChange,
   createPriceChange,
   deletePriceChange,
   formatDate,
@@ -31,6 +30,7 @@ import {
 import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
 import {
   DocFormDrawer,
+  DocTraceDrawer,
   ListPageLayout,
   roundPrice,
   toDecimal,
@@ -78,10 +78,21 @@ const page = ref(1)
 const pageSize = ref(20)
 
 const query = reactive({
+  priceListId: '',
   priceListBillNo: '',
   scope: '',
   docStatus: '',
 })
+
+const traceVisible = ref(false)
+const traceBillId = ref('')
+const traceBillNo = ref('')
+
+function openTrace(row: PurPriceChange) {
+  traceBillId.value = row.id
+  traceBillNo.value = row.billNo
+  traceVisible.value = true
+}
 
 const items = ref<MdmItem[]>([])
 const approvedPriceLists = ref<PurPriceList[]>([])
@@ -286,6 +297,7 @@ async function load() {
   loading.value = true
   try {
     const res = await listPriceChanges({
+      priceListId: query.priceListId || undefined,
       priceListBillNo: query.priceListBillNo || undefined,
       scope: query.scope || undefined,
       docStatus: query.docStatus || undefined,
@@ -300,6 +312,7 @@ async function load() {
 }
 
 function resetQuery() {
+  query.priceListId = ''
   query.priceListBillNo = ''
   query.scope = ''
   query.docStatus = ''
@@ -556,20 +569,6 @@ async function handleSubmit(row: PurPriceChange) {
   await load()
 }
 
-async function handleAudit(row: PurPriceChange) {
-  await ElMessageBox.confirm(
-    `确认直审价目变更单「${row.billNo}」？审核后将立即局部更新源价目表对应分录，且变更单不支持反审核。`,
-    '直审生效确认',
-    { type: 'warning' },
-  )
-  const updated = await auditPriceChange(row.id)
-  ElMessage.success('变更单已审核生效并更新源价目表')
-  if (drawerVisible.value && currentDetail.value?.id === row.id) {
-    applyDetailView(updated)
-  }
-  await load()
-}
-
 async function handleDelete(row: PurPriceChange) {
   await ElMessageBox.confirm(`确认删除价目变更单「${row.billNo}」？`, '删除确认', { type: 'warning' })
   await deletePriceChange(row.id)
@@ -598,7 +597,7 @@ const {
   resetColumns: resetListColumns,
 } = useColumnConfig('pur.price_change.list', listColumnDefs)
 
-type RowActionKey = 'edit' | 'submit' | 'audit' | 'delete'
+type RowActionKey = 'edit' | 'submit' | 'trace' | 'delete'
 
 interface RowActionItem {
   key: RowActionKey
@@ -621,14 +620,12 @@ function getRowActionLayout(row: PurPriceChange): {
   if (editable && hasPerm('pur:price_change:submit')) {
     candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
   }
-  if (editable && hasPerm('pur:price_change:audit')) {
-    candidates.push({ key: 'audit', label: '直审', type: 'success' })
-  }
+  candidates.push({ key: 'trace', label: '单据追溯', type: 'info' })
   if (editable && hasPerm('pur:price_change:remove')) {
     candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
   }
 
-  const primaryOrder: RowActionKey[] = ['edit', 'submit', 'audit']
+  const primaryOrder: RowActionKey[] = ['edit', 'submit']
   const primaryIdx = candidates.findIndex((item) => primaryOrder.includes(item.key))
   const primary = primaryIdx >= 0 ? candidates.splice(primaryIdx, 1)[0] : null
 
@@ -660,8 +657,8 @@ function triggerRowAction(row: PurPriceChange, key: RowActionKey) {
     case 'submit':
       void handleSubmit(row)
       break
-    case 'audit':
-      void handleAudit(row)
+    case 'trace':
+      openTrace(row)
       break
     case 'delete':
       void handleDelete(row)
@@ -700,6 +697,23 @@ onMounted(async () => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="load">
+        <el-form-item label="主价目表">
+          <el-select
+            v-model="query.priceListId"
+            filterable
+            clearable
+            placeholder="全部主价目表"
+            style="width: 220px"
+            @change="load"
+          >
+            <el-option
+              v-for="pl in approvedPriceLists"
+              :key="pl.id"
+              :label="`${pl.billNo} ${pl.name || pl.supplierName || ''}`"
+              :value="pl.id"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item label="单号">
           <el-input
             v-model="query.priceListBillNo"
@@ -862,7 +876,7 @@ onMounted(async () => {
       detail-tab-label="调价分录"
       :totals="totalBarItems"
       :audit-doc="currentDetail"
-      :show-trace-tab="false"
+      :show-trace-tab="true"
       size="90%"
     >
       <template #toolbar>
@@ -891,15 +905,6 @@ onMounted(async () => {
           </el-button>
           <el-button
             v-if="currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected'"
-            v-perm="'pur:price_change:audit'"
-            size="small"
-            type="success"
-            @click="handleAudit(currentDetail)"
-          >
-            直审生效
-          </el-button>
-          <el-button
-            v-if="currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected'"
             v-perm="'pur:price_change:remove'"
             size="small"
             type="danger"
@@ -919,7 +924,7 @@ onMounted(async () => {
           class="mb-3"
           title="局部调价：从已审核且未截止的价目表中选择需要调整或停用的物料行，也可补充新增物料阶梯价；审核生效后直接更新原价目表对应分录（不支持反审核）。"
         />
-        <el-form :model="form" label-width="96px" size="small" :disabled="readonlyMode">
+        <el-form :model="form" label-width="84px" size="small" :disabled="readonlyMode">
           <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
             <el-form-item label="源价目表" required>
               <el-select
@@ -1035,28 +1040,28 @@ onMounted(async () => {
             <span v-else class="tabular-nums">{{ formatQty(row.minQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="参考价" width="95" align="right">
+        <el-table-column v-if="canViewPurPrice" label="参考采购价(未税)" width="120" align="right">
           <template #default="{ row }">
             <span class="font-mono text-gray-400">{{ refPriceText(row.itemId) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="原未税价" width="100" align="right">
+        <el-table-column v-if="canViewPurPrice" label="原未税单价" width="105" align="right">
           <template #default="{ row }">
             <span class="font-mono text-gray-400">
               {{ row.changeType === 'add' ? '-' : formatPrice(row.oldPrice) }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="新未税价" width="115" align="right">
+        <el-table-column v-if="canViewPurPrice" label="新未税单价" width="115" align="right">
           <template #default="{ row }">
             <el-input
-              v-if="!readonlyMode"
+              v-if="!readonlyMode && !form.taxIncluded"
               v-model="row.newPrice"
               size="small"
               :disabled="row.changeType === 'cancel'"
               @change="recalcNewPrice(row, false)"
             />
-            <span v-else class="font-mono">
+            <span v-else class="font-mono text-gray-600">
               {{ row.changeType === 'cancel' ? '-' : formatPrice(row.newPrice) }}
             </span>
           </template>
@@ -1073,17 +1078,17 @@ onMounted(async () => {
             <span v-else class="tabular-nums">{{ row.newTaxRate }}%</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="原含税价" width="100" align="right">
+        <el-table-column v-if="canViewPurPrice" label="原含税单价" width="105" align="right">
           <template #default="{ row }">
             <span class="font-mono text-gray-400">
               {{ row.changeType === 'add' ? '-' : formatPrice(row.oldPriceWithTax) }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="新含税价" width="115" align="right">
+        <el-table-column v-if="canViewPurPrice" label="新含税单价" width="115" align="right">
           <template #default="{ row }">
             <el-input
-              v-if="!readonlyMode"
+              v-if="!readonlyMode && form.taxIncluded"
               v-model="row.newPriceWithTax"
               size="small"
               :disabled="row.changeType === 'cancel'"
@@ -1119,6 +1124,12 @@ onMounted(async () => {
         </el-table-column>
       </el-table>
     </DocFormDrawer>
+    <DocTraceDrawer
+      v-model="traceVisible"
+      bill-type="pur_price_change"
+      :bill-id="traceBillId"
+      :bill-no="traceBillNo"
+    />
     </template>
   </ListPageLayout>
 </template>

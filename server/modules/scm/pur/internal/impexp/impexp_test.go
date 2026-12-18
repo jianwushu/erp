@@ -6,8 +6,7 @@ import (
 	"testing"
 	"time"
 
-	impexpmod "base-admin/modules/impexp"
-	impexpapi "base-admin/modules/impexp/api"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/modules/scm/pur/internal/service"
 	"base-admin/modules/scm/pur/model"
@@ -142,7 +141,7 @@ func TestPriceListExportColumnsAndRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected general/draft columns: %#v", rowsWithPerm[2])
 	}
 
-	xlsxWithPerm, err := impexpmod.ExportExcel(cols, rowsWithPerm, func(code string) bool {
+	xlsxWithPerm, err := erpimpexp.ExportExcel(cols, rowsWithPerm, func(code string) bool {
 		return code == mask.PermPurPrice
 	})
 	if err != nil {
@@ -150,7 +149,7 @@ func TestPriceListExportColumnsAndRoundTrip(t *testing.T) {
 	}
 
 	// 用 TemplateColumns 重新解析导出的 Excel，确保往返导入字段完整无误
-	parsedRows, parseErrs, err := impexpmod.ParseExcel(xlsxWithPerm, p.TemplateColumns())
+	parsedRows, parseErrs, err := erpimpexp.ParseExcel(xlsxWithPerm, p.TemplateColumns())
 	if err != nil {
 		t.Fatalf("ParseExcel round-trip failed: %v", err)
 	}
@@ -171,7 +170,7 @@ func TestPriceListExportColumnsAndRoundTrip(t *testing.T) {
 
 	// 2. 无采购价格权限：整列剔除「未税单价」与「含税单价」
 	rowsNoPerm := buildPriceListExportRows(docs, items, itemMap, supMap, false, today)
-	xlsxNoPerm, err := impexpmod.ExportExcel(cols, rowsNoPerm, func(string) bool { return false })
+	xlsxNoPerm, err := erpimpexp.ExportExcel(cols, rowsNoPerm, func(string) bool { return false })
 	if err != nil {
 		t.Fatalf("ExportExcel without perm failed: %v", err)
 	}
@@ -275,4 +274,80 @@ func TestFormatDec(t *testing.T) {
 	}
 }
 
-var _ impexpapi.Provider = (*priceListProvider)(nil)
+func TestPriceListItemExportColumnsAndRoundTrip(t *testing.T) {
+	p := &priceListItemProvider{}
+	cols := p.ExportColumns()
+
+	item1ID := uuid.MustParse("00000000-0000-7000-8000-000000000301")
+	item2ID := uuid.MustParse("00000000-0000-7000-8000-000000000302")
+	items := []model.PurPriceListItem{
+		{
+			ID:           uuid.New(),
+			LineNo:       1,
+			ItemID:       item1ID,
+			MinQty:       decimal.RequireFromString("1"),
+			Price:        decimal.RequireFromString("100.00"),
+			TaxRate:      decimal.RequireFromString("13"),
+			PriceWithTax: decimal.RequireFromString("113.00"),
+			LeadTimeDays: 7,
+			Remark:       "基准价",
+		},
+		{
+			ID:           uuid.New(),
+			LineNo:       2,
+			ItemID:       item2ID,
+			MinQty:       decimal.RequireFromString("10"),
+			Price:        decimal.RequireFromString("88.50"),
+			TaxRate:      decimal.RequireFromString("13"),
+			PriceWithTax: decimal.RequireFromString("100.005"),
+			LeadTimeDays: 5,
+			Closed:       true,
+			Remark:       "阶梯价",
+		},
+	}
+	itemMap := map[uuid.UUID]mdmapi.ItemInfo{
+		item1ID: {ItemCode: "MAT-001", ItemName: "304不锈钢板", Spec: "2mm", BaseUnitName: "张"},
+		item2ID: {ItemCode: "MAT-002", ItemName: "机加工壳体", Spec: "A1", BaseUnitName: "件"},
+	}
+
+	rows := buildPriceListItemExportRows(items, itemMap, true)
+	if len(rows) != 2 || len(rows[0]) != len(cols) {
+		t.Fatalf("unexpected rows shape: len=%d col=%d want=%d", len(rows), len(rows[0]), len(cols))
+	}
+	xlsxBytes, err := erpimpexp.ExportExcel(cols, rows, func(code string) bool { return code == mask.PermPurPrice })
+	if err != nil {
+		t.Fatalf("ExportExcel failed: %v", err)
+	}
+	parsed, parseErrs, err := erpimpexp.ParseExcel(xlsxBytes, p.TemplateColumns())
+	if err != nil || len(parseErrs) != 0 || len(parsed) != 2 {
+		t.Fatalf("ParseExcel round-trip failed: err=%v parseErrs=%+v len=%d", err, parseErrs, len(parsed))
+	}
+	if parsed[0].Values["itemCode"] != "MAT-001" || parsed[0].Values["price"] != "100.00" || parsed[0].Values["priceWithTax"] != "113.00" {
+		t.Fatalf("unexpected round-trip row[0]: %+v", parsed[0].Values)
+	}
+
+	// 无采购价权限时剔除价格列
+	rowsNoPerm := buildPriceListItemExportRows(items, itemMap, false)
+	xlsxNoPerm, err := erpimpexp.ExportExcel(cols, rowsNoPerm, func(string) bool { return false })
+	if err != nil {
+		t.Fatalf("ExportExcel no perm failed: %v", err)
+	}
+	f, err := excelize.OpenReader(bytes.NewReader(xlsxNoPerm))
+	if err != nil {
+		t.Fatalf("open excel failed: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+	sheetRows, err := f.GetRows(f.GetSheetName(0))
+	if err != nil {
+		t.Fatalf("get rows failed: %v", err)
+	}
+	if len(sheetRows[0]) != len(cols)-2 {
+		t.Fatalf("expected %d cols without price perm, got %d", len(cols)-2, len(sheetRows[0]))
+	}
+}
+
+var (
+	_ erpimpexp.Provider               = (*priceListProvider)(nil)
+	_ erpimpexp.Provider               = (*priceListItemProvider)(nil)
+	_ erpimpexp.ExportFileNameProvider = (*priceListItemProvider)(nil)
+)

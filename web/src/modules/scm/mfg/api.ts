@@ -116,6 +116,10 @@ export interface MfgOrderView {
   mfgStatus: string
   execStatus: string
   closed: boolean
+  /** 统一状态（只读投影） */
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   closeReason?: string
   sourceChannel?: string
   stockLines?: MfgOrderStockLine[]

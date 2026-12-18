@@ -125,14 +125,18 @@ type HealthChecker struct {
 type CapabilityProvider func() map[string]any
 
 // TenantRunner 非 HTTP 场景的租户上下文执行契约。
-// 未注册 tenant 模块时，Each/With 直接以原 ctx 执行一次，AsPlatform 原样返回。
+// 未注册 tenant 模块时，Each/With 直接以原 ctx 执行一次，AsPlatform 原样返回，Validate 始终通过。
 type TenantRunner interface {
 	Each(ctx context.Context, fn func(tctx context.Context) error) error
 	With(ctx context.Context, tenantID uuid.UUID, fn func(tctx context.Context) error) error
 	AsPlatform(ctx context.Context) context.Context
+	// Validate 校验租户是否存在、启用且未过期（供绕过 HTTP 租户中间件的入口如 /mcp 使用）。
+	Validate(ctx context.Context, tenantID uuid.UUID) error
 }
 
 type DefaultTenantRunner struct{}
+
+func (DefaultTenantRunner) Validate(context.Context, uuid.UUID) error { return nil }
 
 func (DefaultTenantRunner) Each(ctx context.Context, fn func(tctx context.Context) error) error {
 	return fn(ctx)

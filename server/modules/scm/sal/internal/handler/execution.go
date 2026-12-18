@@ -25,6 +25,7 @@ func (h *Handler) ListOrders(c *gin.Context) {
 		DeptID:     parseOptionalUUID(c.Query("deptId")),
 		DocStatus:  c.Query("docStatus"),
 		ExecStatus: c.Query("execStatus"),
+		Status:     c.Query("status"),
 		Closed:     closed,
 		Page:       page,
 		PageSize:   size,

@@ -25,7 +25,7 @@ tenant:
    psql "$BA_DATABASE_DSN" -f server/modules/tenant/sql/schema.sql
    psql "$BA_DATABASE_DSN" -f server/modules/tenant/sql/seed.sql
    psql "$BA_DATABASE_DSN" -f server/modules/core/sql/tenant.sql
-   psql "$BA_DATABASE_DSN" -f server/modules/notice/sql/tenant.sql
+   psql "$BA_DATABASE_DSN" -f server/modules/platform/sql/tenant.sql
    psql "$BA_DATABASE_DSN" -f server/modules/mcp/sql/tenant.sql
    ```
 3. 在 `server/modules/registry.go` 中取消 `tenant.New()` 注释并重新编译。

@@ -8,6 +8,7 @@ import (
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
@@ -94,5 +95,23 @@ func TestLoadActiveSummaryFiltersDeletedAndVoided(t *testing.T) {
 	// Cached hit must keep deleted inactive
 	if _, active := svc.loadActiveSummary(context.Background(), billtype.PurOrder, deletedID, cache); active {
 		t.Fatal("expected cached deleted doc inactive")
+	}
+}
+
+func TestValidateLinkQty(t *testing.T) {
+	if err := validateLinkQty(api.LinkInput{Qty: decimal.Zero, TraceOnly: true}); err != nil {
+		t.Fatalf("expected TraceOnly with zero qty to be valid, got %v", err)
+	}
+	if err := validateLinkQty(api.LinkInput{Qty: decimal.NewFromInt(5), TraceOnly: true}); err != nil {
+		t.Fatalf("expected TraceOnly with positive qty to be valid, got %v", err)
+	}
+	if err := validateLinkQty(api.LinkInput{Qty: decimal.NewFromInt(-1), TraceOnly: true}); err == nil {
+		t.Fatal("expected TraceOnly with negative qty to fail")
+	}
+	if err := validateLinkQty(api.LinkInput{Qty: decimal.Zero, TraceOnly: false}); err == nil {
+		t.Fatal("expected counted link with zero qty to fail")
+	}
+	if err := validateLinkQty(api.LinkInput{Qty: decimal.NewFromInt(1), TraceOnly: false}); err != nil {
+		t.Fatalf("expected counted link with positive qty to be valid, got %v", err)
 	}
 }

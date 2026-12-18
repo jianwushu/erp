@@ -343,7 +343,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_role_warehouse_pair
 CREATE INDEX IF NOT EXISTS idx_mdm_role_warehouse_role
     ON mdm_role_warehouse (role_id);
 
--- 17. BOM 主表（多版本 / 多类型 / 图片展示）
+-- 17. BOM 主表（多版本 / 多类型 / 图片展示 / 定制派生追溯）
 CREATE TABLE IF NOT EXISTS mdm_bom (
     id             uuid           PRIMARY KEY,
     bom_code       varchar(64)    NOT NULL,
@@ -357,6 +357,8 @@ CREATE TABLE IF NOT EXISTS mdm_bom (
     effective_to   timestamptz,
     doc_status     varchar(16)    NOT NULL DEFAULT 'draft',    -- draft | pending | approved | rejected | voided
     cover_file_id  uuid,
+    source_bom_id  uuid,
+    custom_attrs   jsonb          NOT NULL DEFAULT '{}'::jsonb,
     remark         varchar(500)   NOT NULL DEFAULT '',
     created_by     uuid,
     created_at     timestamptz    NOT NULL DEFAULT now(),
@@ -365,6 +367,9 @@ CREATE TABLE IF NOT EXISTS mdm_bom (
     deleted_at     timestamptz
 );
 
+ALTER TABLE mdm_bom ADD COLUMN IF NOT EXISTS source_bom_id uuid;
+ALTER TABLE mdm_bom ADD COLUMN IF NOT EXISTS custom_attrs jsonb NOT NULL DEFAULT '{}'::jsonb;
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_bom_code
     ON mdm_bom (bom_code) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_bom_default_parent
@@ -372,6 +377,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_bom_default_parent
     WHERE is_default AND doc_status = 'approved' AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mdm_bom_parent
     ON mdm_bom (parent_item_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_mdm_bom_source
+    ON mdm_bom (source_bom_id) WHERE deleted_at IS NULL AND source_bom_id IS NOT NULL;
 
 -- 18. BOM 子件明细
 CREATE TABLE IF NOT EXISTS mdm_bom_item (
@@ -384,12 +391,19 @@ CREATE TABLE IF NOT EXISTS mdm_bom_item (
     scrap_rate    numeric(7,4)   NOT NULL DEFAULT 0,
     position_no   varchar(64)    NOT NULL DEFAULT '',
     is_key        boolean        NOT NULL DEFAULT false,
+    item_role     varchar(16)    NOT NULL DEFAULT 'required', -- required | optional | phantom
+    option_group  varchar(64)    NOT NULL DEFAULT '',
+    sort          int            NOT NULL DEFAULT 0,
     issue_wh_id   uuid,
     child_bom_id  uuid,
     remark        varchar(255)   NOT NULL DEFAULT '',
     created_at    timestamptz    NOT NULL DEFAULT now(),
     updated_at    timestamptz    NOT NULL DEFAULT now()
 );
+
+ALTER TABLE mdm_bom_item ADD COLUMN IF NOT EXISTS item_role varchar(16) NOT NULL DEFAULT 'required';
+ALTER TABLE mdm_bom_item ADD COLUMN IF NOT EXISTS option_group varchar(64) NOT NULL DEFAULT '';
+ALTER TABLE mdm_bom_item ADD COLUMN IF NOT EXISTS sort int NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_mdm_bom_item_bom
     ON mdm_bom_item (bom_id);
@@ -404,15 +418,24 @@ CREATE TABLE IF NOT EXISTS mdm_bom_substitute (
     sub_item_id     uuid           NOT NULL,
     conversion_rate numeric(20,6)  NOT NULL DEFAULT 1,
     priority        int            NOT NULL DEFAULT 1,
+    sub_type        varchar(16)    NOT NULL DEFAULT 'replace', -- replace | partial
+    group_no        varchar(32)    NOT NULL DEFAULT '',
+    status          varchar(16)    NOT NULL DEFAULT 'active',  -- active | disabled
     remark          varchar(255)   NOT NULL DEFAULT '',
     created_at      timestamptz    NOT NULL DEFAULT now(),
     updated_at      timestamptz    NOT NULL DEFAULT now()
 );
 
+ALTER TABLE mdm_bom_substitute ADD COLUMN IF NOT EXISTS sub_type varchar(16) NOT NULL DEFAULT 'replace';
+ALTER TABLE mdm_bom_substitute ADD COLUMN IF NOT EXISTS group_no varchar(32) NOT NULL DEFAULT '';
+ALTER TABLE mdm_bom_substitute ADD COLUMN IF NOT EXISTS status varchar(16) NOT NULL DEFAULT 'active';
+
 CREATE INDEX IF NOT EXISTS idx_mdm_bom_substitute_bom
     ON mdm_bom_substitute (bom_id);
 CREATE INDEX IF NOT EXISTS idx_mdm_bom_substitute_item
     ON mdm_bom_substitute (bom_item_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_bom_substitute_item_sub
+    ON mdm_bom_substitute (bom_item_id, sub_item_id);
 
 -- 20. BOM 图纸与图片
 CREATE TABLE IF NOT EXISTS mdm_bom_image (

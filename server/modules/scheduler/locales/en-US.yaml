@@ -5,3 +5,4 @@ name_required: Job name is required
 job_not_found: Scheduled job not found
 handler_not_registered: Job handler is not registered in this service instance
 conflict: Record not found or modified by another user, please refresh
+unavailable: Scheduler is stopping, unable to trigger tasks

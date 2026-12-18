@@ -2,7 +2,7 @@
 import { onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useFieldPerm } from '@/erp-kit'
-import { fetchFileObjectUrl } from '@/modules/file/api'
+import { fetchFileObjectUrl } from '@/modules/platform/api'
 import {
   BOM_DOC_STATUS_OPTIONS,
   BOM_TYPE_OPTIONS,

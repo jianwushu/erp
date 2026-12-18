@@ -9,6 +9,7 @@ SELECT tenant_enable('sys_role_dept');
 SELECT tenant_enable('sys_config');
 SELECT tenant_enable('sys_login_log');
 SELECT tenant_enable('sys_oper_log');
+SELECT tenant_enable('notice_item');
 
 -- 唯一索引改造为租户内唯一
 DROP INDEX IF EXISTS uk_sys_user_username;
@@ -19,3 +20,4 @@ CREATE UNIQUE INDEX uk_sys_role_code ON sys_role (tenant_id, code) WHERE deleted
 
 DROP INDEX IF EXISTS uk_sys_config_key;
 CREATE UNIQUE INDEX uk_sys_config_key ON sys_config (tenant_id, key) WHERE deleted_at IS NULL;
+

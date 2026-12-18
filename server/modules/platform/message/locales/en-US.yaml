@@ -1,0 +1,19 @@
+title_required: Message title is required
+invalid_request: Invalid request payload
+batch_too_many: "Cannot delete more than %d messages at once"
+channel_name_required: Channel name is required
+channel_type_invalid: Unsupported push channel type
+webhook_url_required: Webhook URL is required
+webhook_url_invalid: Webhook URL must be a valid http:// or https:// URL
+smtp_host_required: SMTP host is required
+min_level_invalid: Invalid minimum push level
+channel_not_found: Push channel not found
+test_push_failed: "Test push failed: %s"
+corp_id_required: Corp ID is required
+agent_id_required: Agent ID must be greater than 0
+app_id_required: App ID is required
+app_secret_required: App secret is required
+portal_base_url_invalid: Portal base URL must start with http:// or https://
+test_identity_missing: Current user not found, cannot test per-user push
+wecom_identity_missing: Current user has no WeCom member ID (sys_user.ext.wecomUserId)
+feishu_identity_missing: Current user has no Feishu open_id or email

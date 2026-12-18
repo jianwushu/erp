@@ -81,6 +81,8 @@ const BILL_ROUTE_MAP: Record<string, string> = {
   pur_price_list: '/pur/price-list',
   pur_price_change: '/pur/price-change',
   pur_requisition: '/pur/requisition',
+  pur_rfq: '/pur/rfq',
+  pur_quote: '/pur/quote',
   pur_order: '/pur/order',
   pur_order_change: '/pur/order-change',
   pur_receipt: '/pur/receipt',
@@ -112,17 +114,6 @@ const STATUS_LABEL_MAP: Record<string, string> = {
   delivered: '已签收',
   cancelled: '已取消',
   closed: '已关闭',
-}
-
-const EXEC_STATUS_LABEL_MAP: Record<string, string> = {
-  none: '未执行',
-  partial: '部分执行',
-  done: '已执行',
-  closed: '已关闭',
-  pending: '待发运',
-  shipped: '已发货',
-  delivered: '已签收',
-  cancelled: '已取消',
 }
 
 const MFG_STATUS_LABEL_MAP: Record<string, string> = {
@@ -173,30 +164,46 @@ function statusTagType(s?: string): 'success' | 'warning' | 'danger' | 'info' {
   return 'info'
 }
 
-interface ExecBadgeInfo {
+interface StatusBadgeInfo {
   label: string
-  className: string
+  tagType: 'primary' | 'success' | 'warning' | 'danger' | 'info'
 }
 
-function getExecBadge(node: TraceNode): ExecBadgeInfo | null {
-  if (node.closed) {
-    return { label: '已关闭', className: 'border-slate-300 bg-slate-100 text-slate-600' }
+const STATUS_TAG_TYPES = new Set(['primary', 'success', 'warning', 'danger', 'info'])
+
+// 主状态：统一状态投影（后端 docstate.Project，单一状态，已含审批/执行/关闭/作废语义）
+// 缺省回退旧 docStatus，兼容未接入统一状态的单据
+function getStatusBadge(node: TraceNode): StatusBadgeInfo | null {
+  if (node.statusLabel) {
+    const tagType =
+      node.statusTag && STATUS_TAG_TYPES.has(node.statusTag) ? node.statusTag : 'info'
+    return { label: node.statusLabel, tagType: tagType as StatusBadgeInfo['tagType'] }
   }
+  if (!node.docStatus) return null
+  return { label: statusLabel(node.docStatus), tagType: statusTagType(node.docStatus) }
+}
+
+// 子状态徽标：只展示与主状态正交的附加进度（入库单退料 / 出库单退货），
+// 未发生退料/退货（execStatus=none）时不展示，避免可选回流被误读为待办
+const RETURN_SUB_LABELS: Record<string, Record<string, string>> = {
+  pur_receipt: { partial: '部分退料', done: '已退料' },
+  sal_outbound: { partial: '部分退货', done: '已退货' },
+}
+
+function getSubBadge(node: TraceNode): { label: string; className: string } | null {
+  const labels = RETURN_SUB_LABELS[node.billType]
+  if (!labels) return null
   const s = node.execStatus
-  if (!s) return null
-  // 发运单 docStatus 已是 shipStatus，避免重复显示两个相同状态
-  if (node.billType === 'sal_shipment' && s === node.docStatus) return null
-  const label = EXEC_STATUS_LABEL_MAP[s] || s
-  if (s === 'done' || s === 'delivered') {
-    return { label, className: 'border-emerald-200 bg-emerald-50 text-emerald-700' }
+  if (!s || s === 'none') return null
+  const label = labels[s]
+  if (!label) return null
+  return {
+    label,
+    className:
+      s === 'done'
+        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+        : 'border-amber-200 bg-amber-50 text-amber-700',
   }
-  if (s === 'partial' || s === 'shipped') {
-    return { label, className: 'border-amber-200 bg-amber-50 text-amber-700' }
-  }
-  if (s === 'cancelled') {
-    return { label, className: 'border-rose-200 bg-rose-50 text-rose-700' }
-  }
-  return { label, className: 'border-slate-200 bg-slate-50 text-slate-500' }
 }
 
 function formatQty(val?: string | number) {
@@ -982,19 +989,19 @@ defineExpose({ reload: loadTrace, fitView })
 
             <div class="flex shrink-0 items-center gap-1">
               <el-tag
-                v-if="item.node.docStatus"
+                v-if="getStatusBadge(item.node)"
                 size="small"
-                :type="statusTagType(item.node.docStatus)"
+                :type="getStatusBadge(item.node)!.tagType"
                 class="!h-[18px] !px-1.5 !text-[10px]"
               >
-                {{ statusLabel(item.node.docStatus) }}
+                {{ getStatusBadge(item.node)!.label }}
               </el-tag>
               <span
-                v-if="getExecBadge(item.node)"
+                v-if="getSubBadge(item.node)"
                 class="rounded border px-1.5 py-0.5 text-[10px] leading-none font-medium"
-                :class="getExecBadge(item.node)!.className"
+                :class="getSubBadge(item.node)!.className"
               >
-                {{ getExecBadge(item.node)!.label }}
+                {{ getSubBadge(item.node)!.label }}
               </span>
             </div>
           </div>
@@ -1153,19 +1160,19 @@ defineExpose({ reload: loadTrace, fitView })
 
             <div class="flex shrink-0 flex-col items-end gap-1">
               <el-tag
-                v-if="dwellNode.docStatus"
+                v-if="getStatusBadge(dwellNode)"
                 size="small"
-                :type="statusTagType(dwellNode.docStatus)"
+                :type="getStatusBadge(dwellNode)!.tagType"
                 class="!h-[18px] !px-1.5 !text-[10px]"
               >
-                审核：{{ statusLabel(dwellNode.docStatus) }}
+                状态：{{ getStatusBadge(dwellNode)!.label }}
               </el-tag>
               <span
-                v-if="getExecBadge(dwellNode)"
+                v-if="getSubBadge(dwellNode)"
                 class="rounded border px-1.5 py-0.5 text-[10px] leading-none font-medium"
-                :class="getExecBadge(dwellNode)!.className"
+                :class="getSubBadge(dwellNode)!.className"
               >
-                执行：{{ getExecBadge(dwellNode)!.label }}
+                {{ getSubBadge(dwellNode)!.label }}
               </span>
             </div>
           </div>

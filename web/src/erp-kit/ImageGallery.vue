@@ -9,7 +9,7 @@ import {
   isImageMime,
   uploadFile,
   type FileMeta,
-} from '@/modules/file/api'
+} from '@/modules/platform/api'
 
 export interface GalleryItem {
   fileId: string

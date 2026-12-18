@@ -81,7 +81,9 @@ func (r *redisBackend) TryLock(ctx context.Context, key string, ttl time.Duratio
 	}
 	unlock := func() {
 		const lua = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`
-		_ = r.rdb.Eval(context.Background(), lua, []string{"lock:" + key}, token).Err()
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = r.rdb.Eval(unlockCtx, lua, []string{"lock:" + key}, token).Err()
 	}
 	return unlock, true, nil
 }
@@ -103,7 +105,10 @@ func (r *redisBackend) Subscribe(ctx context.Context, channel string, fn func(st
 				if !ok {
 					return
 				}
-				fn(msg.Payload)
+				func() {
+					defer func() { _ = recover() }()
+					fn(msg.Payload)
+				}()
 			}
 		}
 	}()

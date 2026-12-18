@@ -8,7 +8,7 @@ import (
 
 	billapi "base-admin/modules/bill/api"
 	mdmapi "base-admin/modules/mdm/api"
-	msgapi "base-admin/modules/message/api"
+	msgapi "base-admin/modules/platform/api"
 	invapi "base-admin/modules/scm/inv/api"
 	mfgapi "base-admin/modules/scm/mfg/api"
 	"base-admin/modules/scm/mfg/model"
@@ -18,6 +18,7 @@ import (
 	"base-admin/pkg/appkit/pgdb"
 	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/billtype"
+	"base-admin/pkg/erpkit/docstate"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm/clause"
@@ -163,6 +164,12 @@ func (p *moSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 	if o.PlanEndDate != nil {
 		extra["计划完工"] = o.PlanEndDate.Format("2006-01-02")
 	}
+	proj := docstate.Project(billtype.MfgOrder, docstate.Facts{
+		DocStatus:  o.DocStatus,
+		ExecStatus: o.ExecStatus,
+		MfgStatus:  o.MfgStatus,
+		Closed:     o.Closed,
+	})
 	return &billapi.DocSummary{
 		BillType:      billtype.MfgOrder,
 		BillID:        o.ID.String(),
@@ -170,6 +177,9 @@ func (p *moSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 		DocStatus:     o.DocStatus,
 		ExecStatus:    o.ExecStatus,
 		Closed:        o.Closed,
+		Status:        string(proj.Status),
+		StatusLabel:   proj.Label,
+		StatusTag:     proj.Tag,
 		BillDate:      o.BillDate.Format("2006-01-02"),
 		AmountWithTax: o.EstTotalCost.StringFixed(2),
 		TotalQty:      o.PlanQty.String(),

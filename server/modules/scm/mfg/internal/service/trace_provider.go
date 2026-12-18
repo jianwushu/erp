@@ -7,6 +7,7 @@ import (
 	"base-admin/modules/scm/mfg/model"
 	"base-admin/pkg/appkit/pgdb"
 	"base-admin/pkg/erpkit/billtype"
+	"base-admin/pkg/erpkit/docstate"
 	"github.com/google/uuid"
 )
 
@@ -27,24 +28,32 @@ func (p *mfgTraceOnlyProvider) Summary(ctx context.Context, billID uuid.UUID) (*
 		if err := pgdb.DB(ctx).Select("id, bill_no, doc_status, bill_date, remark").First(&m, "id = ?", billID).Error; err != nil {
 			return nil, nil
 		}
+		proj := docstate.Project(billtype.MfgOrderChange, docstate.Facts{DocStatus: m.DocStatus})
 		return &billapi.DocSummary{
-			BillType:  p.bt,
-			BillID:    m.ID.String(),
-			BillNo:    m.BillNo,
-			DocStatus: m.DocStatus,
-			BillDate:  m.BillDate.Format("2006-01-02"),
-			Remark:    m.Remark,
+			BillType:    p.bt,
+			BillID:      m.ID.String(),
+			BillNo:      m.BillNo,
+			DocStatus:   m.DocStatus,
+			Status:      string(proj.Status),
+			StatusLabel: proj.Label,
+			StatusTag:   proj.Tag,
+			BillDate:    m.BillDate.Format("2006-01-02"),
+			Remark:      m.Remark,
 		}, nil
 	case billtype.MfgPick:
 		var m model.MfgPick
 		if err := pgdb.DB(ctx).Select("id, bill_no, doc_status, bill_date, total_qty, total_cost_amount, remark").First(&m, "id = ?", billID).Error; err != nil {
 			return nil, nil
 		}
+		proj := docstate.Project(billtype.MfgPick, docstate.Facts{DocStatus: m.DocStatus})
 		return &billapi.DocSummary{
 			BillType:      p.bt,
 			BillID:        m.ID.String(),
 			BillNo:        m.BillNo,
 			DocStatus:     m.DocStatus,
+			Status:        string(proj.Status),
+			StatusLabel:   proj.Label,
+			StatusTag:     proj.Tag,
 			BillDate:      m.BillDate.Format("2006-01-02"),
 			AmountWithTax: m.TotalCostAmount.StringFixed(2),
 			TotalQty:      m.TotalQty.String(),
@@ -55,11 +64,15 @@ func (p *mfgTraceOnlyProvider) Summary(ctx context.Context, billID uuid.UUID) (*
 		if err := pgdb.DB(ctx).Select("id, bill_no, doc_status, bill_date, total_qty, total_cost_amount, remark").First(&m, "id = ?", billID).Error; err != nil {
 			return nil, nil
 		}
+		proj := docstate.Project(billtype.MfgReturn, docstate.Facts{DocStatus: m.DocStatus})
 		return &billapi.DocSummary{
 			BillType:      p.bt,
 			BillID:        m.ID.String(),
 			BillNo:        m.BillNo,
 			DocStatus:     m.DocStatus,
+			Status:        string(proj.Status),
+			StatusLabel:   proj.Label,
+			StatusTag:     proj.Tag,
 			BillDate:      m.BillDate.Format("2006-01-02"),
 			AmountWithTax: m.TotalCostAmount.StringFixed(2),
 			TotalQty:      m.TotalQty.String(),
@@ -70,11 +83,15 @@ func (p *mfgTraceOnlyProvider) Summary(ctx context.Context, billID uuid.UUID) (*
 		if err := pgdb.DB(ctx).Select("id, bill_no, doc_status, bill_date, total_good_qty, total_cost_amount, remark").First(&m, "id = ?", billID).Error; err != nil {
 			return nil, nil
 		}
+		proj := docstate.Project(billtype.MfgReceipt, docstate.Facts{DocStatus: m.DocStatus})
 		return &billapi.DocSummary{
 			BillType:      p.bt,
 			BillID:        m.ID.String(),
 			BillNo:        m.BillNo,
 			DocStatus:     m.DocStatus,
+			Status:        string(proj.Status),
+			StatusLabel:   proj.Label,
+			StatusTag:     proj.Tag,
 			BillDate:      m.BillDate.Format("2006-01-02"),
 			AmountWithTax: m.TotalCostAmount.StringFixed(2),
 			TotalQty:      m.TotalGoodQty.String(),

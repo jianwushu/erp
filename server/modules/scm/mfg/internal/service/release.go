@@ -9,7 +9,7 @@ import (
 
 	billapi "base-admin/modules/bill/api"
 	mdmapi "base-admin/modules/mdm/api"
-	msgapi "base-admin/modules/message/api"
+	msgapi "base-admin/modules/platform/api"
 	invapi "base-admin/modules/scm/inv/api"
 	"base-admin/modules/scm/mfg/model"
 	purapi "base-admin/modules/scm/pur/api"

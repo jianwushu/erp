@@ -25,15 +25,21 @@ type PeriodSummaryRow struct {
 	ItemName    string           `json:"itemName,omitempty"`
 	Spec        string           `json:"spec,omitempty"`
 	UnitName    string           `json:"unitName,omitempty"`
-	BeginQty    decimal.Decimal  `json:"beginQty"`
-	BeginAmount *decimal.Decimal `json:"beginAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	InQty       decimal.Decimal  `json:"inQty"`
-	InAmount    *decimal.Decimal `json:"inAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	OutQty      decimal.Decimal  `json:"outQty"`
-	OutAmount   *decimal.Decimal `json:"outAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	EndQty      decimal.Decimal  `json:"endQty"`
-	EndAmount   *decimal.Decimal `json:"endAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	AvgCost     *decimal.Decimal `json:"avgCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	BeginQty           decimal.Decimal  `json:"beginQty"`
+	BeginAmount        *decimal.Decimal `json:"beginAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	BeginAmountWithTax *decimal.Decimal `json:"beginAmountWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	InQty              decimal.Decimal  `json:"inQty"`
+	InAmount           *decimal.Decimal `json:"inAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	InAmountWithTax    *decimal.Decimal `json:"inAmountWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	OutQty             decimal.Decimal  `json:"outQty"`
+	OutAmount          *decimal.Decimal `json:"outAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	OutAmountWithTax   *decimal.Decimal `json:"outAmountWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	EndQty             decimal.Decimal  `json:"endQty"`
+	EndAmount          *decimal.Decimal `json:"endAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	EndTaxAmount       *decimal.Decimal `json:"endTaxAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	EndAmountWithTax   *decimal.Decimal `json:"endAmountWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	AvgCost            *decimal.Decimal `json:"avgCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	AvgCostWithTax     *decimal.Decimal `json:"avgCostWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 }
 
 // AggregatePeriodSummary 纯函数：根据期初结存流水 + 本期库存流水聚合收发存汇总表。
@@ -43,14 +49,17 @@ func AggregatePeriodSummary(beforeLedgers, periodLedgers []model.InvLedger) []Pe
 		itemID uuid.UUID
 	}
 	type acc struct {
-		whID   uuid.UUID
-		itemID uuid.UUID
-		bQty   decimal.Decimal
-		bAmt   decimal.Decimal
-		inQty  decimal.Decimal
-		inAmt  decimal.Decimal
-		outQty decimal.Decimal
-		outAmt decimal.Decimal
+		whID      uuid.UUID
+		itemID    uuid.UUID
+		bQty      decimal.Decimal
+		bAmt      decimal.Decimal
+		bAmtWT    decimal.Decimal
+		inQty     decimal.Decimal
+		inAmt     decimal.Decimal
+		inAmtWT   decimal.Decimal
+		outQty    decimal.Decimal
+		outAmt    decimal.Decimal
+		outAmtWT  decimal.Decimal
 	}
 	m := make(map[key]*acc)
 	get := func(whID, itemID uuid.UUID) *acc {
@@ -63,53 +72,79 @@ func AggregatePeriodSummary(beforeLedgers, periodLedgers []model.InvLedger) []Pe
 		return a
 	}
 
+	ledgerAmtWT := func(l model.InvLedger) decimal.Decimal {
+		if l.AmountWithTax.IsZero() && l.Amount.IsPositive() {
+			return l.Amount
+		}
+		return l.AmountWithTax
+	}
 	for _, l := range beforeLedgers {
 		a := get(l.WarehouseID, l.ItemID)
+		awt := ledgerAmtWT(l)
 		if l.Direction == invapi.DirectionIn {
 			a.bQty = a.bQty.Add(l.Qty)
 			a.bAmt = a.bAmt.Add(l.Amount)
+			a.bAmtWT = a.bAmtWT.Add(awt)
 		} else if l.Direction == invapi.DirectionOut {
 			a.bQty = a.bQty.Sub(l.Qty)
 			a.bAmt = a.bAmt.Sub(l.Amount)
+			a.bAmtWT = a.bAmtWT.Sub(awt)
 		}
 	}
 	for _, l := range periodLedgers {
 		a := get(l.WarehouseID, l.ItemID)
+		awt := ledgerAmtWT(l)
 		if l.Direction == invapi.DirectionIn {
 			a.inQty = a.inQty.Add(l.Qty)
 			a.inAmt = a.inAmt.Add(l.Amount)
+			a.inAmtWT = a.inAmtWT.Add(awt)
 		} else if l.Direction == invapi.DirectionOut {
 			a.outQty = a.outQty.Add(l.Qty)
 			a.outAmt = a.outAmt.Add(l.Amount)
+			a.outAmtWT = a.outAmtWT.Add(awt)
 		}
 	}
 
 	out := make([]PeriodSummaryRow, 0, len(m))
 	for _, a := range m {
 		bAmt := money.RoundAmount(a.bAmt)
+		bAmtWT := money.RoundAmount(a.bAmtWT)
 		inAmt := money.RoundAmount(a.inAmt)
+		inAmtWT := money.RoundAmount(a.inAmtWT)
 		outAmt := money.RoundAmount(a.outAmt)
+		outAmtWT := money.RoundAmount(a.outAmtWT)
 		endQty := a.bQty.Add(a.inQty).Sub(a.outQty)
 		endAmt := money.RoundAmount(bAmt.Add(inAmt).Sub(outAmt))
+		endAmtWT := money.RoundAmount(bAmtWT.Add(inAmtWT).Sub(outAmtWT))
 		if endQty.IsZero() {
 			endAmt = decimal.Zero
+			endAmtWT = decimal.Zero
 		}
+		endTax := endAmtWT.Sub(endAmt)
 		avgCost := decimal.Zero
+		avgCostWT := decimal.Zero
 		if endQty.IsPositive() {
 			avgCost = money.RoundPrice(endAmt.Div(endQty))
+			avgCostWT = money.RoundPrice(endAmtWT.Div(endQty))
 		}
 		out = append(out, PeriodSummaryRow{
-			WarehouseID: a.whID,
-			ItemID:      a.itemID,
-			BeginQty:    a.bQty,
-			BeginAmount: &bAmt,
-			InQty:       a.inQty,
-			InAmount:    &inAmt,
-			OutQty:      a.outQty,
-			OutAmount:   &outAmt,
-			EndQty:      endQty,
-			EndAmount:   &endAmt,
-			AvgCost:     &avgCost,
+			WarehouseID:        a.whID,
+			ItemID:             a.itemID,
+			BeginQty:           a.bQty,
+			BeginAmount:        &bAmt,
+			BeginAmountWithTax: &bAmtWT,
+			InQty:              a.inQty,
+			InAmount:           &inAmt,
+			InAmountWithTax:    &inAmtWT,
+			OutQty:             a.outQty,
+			OutAmount:          &outAmt,
+			OutAmountWithTax:   &outAmtWT,
+			EndQty:             endQty,
+			EndAmount:          &endAmt,
+			EndTaxAmount:       &endTax,
+			EndAmountWithTax:   &endAmtWT,
+			AvgCost:            &avgCost,
+			AvgCostWithTax:     &avgCostWT,
 		})
 	}
 

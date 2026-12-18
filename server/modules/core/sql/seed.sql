@@ -122,3 +122,31 @@ VALUES
   ('01900000-0000-7000-8000-000000000503', '登录最大失败次数', 'sys.login.maxRetry',    '5',         true, '连续失败达到此次数将锁定账号'),
   ('01900000-0000-7000-8000-000000000504', '账号锁定时长(分)', 'sys.login.lockMinutes', '15',        true, '登录失败锁定分钟数')
 ON CONFLICT (id) DO NOTHING;
+
+-- 7. 通知公告（原 notice 模块并入 core，模块列统一为 core，i18n_key 使用 system 命名空间）
+-- 已部署环境迁移旧菜单：module notice -> core，i18n_key notice.menu -> system.notice.menu
+UPDATE sys_menu
+SET i18n_key = 'system.notice.menu'
+WHERE module = 'notice' AND i18n_key = 'notice.menu';
+
+UPDATE sys_menu
+SET module = 'core'
+WHERE module = 'notice';
+
+INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
+VALUES
+  ('01900000-0000-7000-8000-000000000200', '01900000-0000-7000-8000-000000000100', 'core', 'M', '通知公告', 'system.notice.menu', 'notice', 'notice/index', 'notice:list', 'Bell', 9, true, 1),
+  ('01900000-0000-7000-8000-000000000201', '01900000-0000-7000-8000-000000000200', 'core', 'B', '公告新增', '', '', '', 'notice:add', '', 1, true, 1),
+  ('01900000-0000-7000-8000-000000000202', '01900000-0000-7000-8000-000000000200', 'core', 'B', '公告修改', '', '', '', 'notice:edit', '', 2, true, 1),
+  ('01900000-0000-7000-8000-000000000203', '01900000-0000-7000-8000-000000000200', 'core', 'B', '公告删除', '', '', '', 'notice:remove', '', 3, true, 1)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO sys_dict_type (id, name, code, status, remark)
+VALUES ('01900000-0000-7000-8000-000000000310', '公告类型', 'notice_type', 1, '通知公告模块类型枚举')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO sys_dict_data (id, dict_code, label, label_i18n, value, tag_type, sort, status)
+VALUES
+  ('01900000-0000-7000-8000-000000000441', 'notice_type', '通知', '{"en-US":"Notice"}'::jsonb,       'notice',       'primary', 1, 1),
+  ('01900000-0000-7000-8000-000000000442', 'notice_type', '公告', '{"en-US":"Announcement"}'::jsonb, 'announcement', 'warning', 2, 1)
+ON CONFLICT (id) DO NOTHING;

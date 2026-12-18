@@ -56,4 +56,9 @@ export default {
   copyConfig: '复制 MCP 客户端配置',
   copied: '已复制到剪贴板',
   savedAck: '我已保存',
+  maxSensitivity: '敏感上限',
+  sensitivityS0: 'S0 — 公开基础数据（物料编码/名称/规格）',
+  sensitivityS1: 'S1 — 业务脱敏数据（数量/状态/交期/等级，默认）',
+  sensitivityS2: 'S2 — 含价格/成本/毛利（仍需账号拥有对应字段权限）',
+  sensitivityNote: '注：S3（手机/银行账号/税号等）永久禁止经 MCP 返回',
 }

@@ -2,13 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	billapi "base-admin/modules/bill/api"
-	invapi "base-admin/modules/scm/inv/api"
 	mdmapi "base-admin/modules/mdm/api"
+	invapi "base-admin/modules/scm/inv/api"
 	"base-admin/modules/scm/pur/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
@@ -39,21 +40,21 @@ type ReceiptQuery struct {
 }
 
 type ReceiptItemReq struct {
-	PoID        *uuid.UUID      `json:"poId"`
-	PoItemID    *uuid.UUID      `json:"poItemId"`
-	ItemID      uuid.UUID       `json:"itemId" binding:"required"`
-	UnitID      uuid.UUID       `json:"unitId"`
-	Qty         decimal.Decimal `json:"qty"`
-	WarehouseID *uuid.UUID      `json:"warehouseId"`
-	LocationID  *uuid.UUID      `json:"locationId"`
-	BatchNo     string          `json:"batchNo"`
-	ProdDate    *time.Time      `json:"prodDate"`
-	ExpiryDate  *time.Time      `json:"expiryDate"`
-	SerialNos   []string        `json:"serialNos"`
-	Price       decimal.Decimal `json:"price"`
-	TaxRate     decimal.Decimal `json:"taxRate"`
+	PoID         *uuid.UUID      `json:"poId"`
+	PoItemID     *uuid.UUID      `json:"poItemId"`
+	ItemID       uuid.UUID       `json:"itemId" binding:"required"`
+	UnitID       uuid.UUID       `json:"unitId"`
+	Qty          decimal.Decimal `json:"qty"`
+	WarehouseID  *uuid.UUID      `json:"warehouseId"`
+	LocationID   *uuid.UUID      `json:"locationId"`
+	BatchNo      string          `json:"batchNo"`
+	ProdDate     *time.Time      `json:"prodDate"`
+	ExpiryDate   *time.Time      `json:"expiryDate"`
+	SerialNos    []string        `json:"serialNos"`
+	Price        decimal.Decimal `json:"price"`
+	TaxRate      decimal.Decimal `json:"taxRate"`
 	PriceWithTax decimal.Decimal `json:"priceWithTax"`
-	Remark      string          `json:"remark"`
+	Remark       string          `json:"remark"`
 }
 
 type SaveReceiptReq struct {
@@ -132,6 +133,7 @@ type ReceiptView struct {
 	WarehouseID        uuid.UUID        `json:"warehouseId"`
 	WarehouseName      string           `json:"warehouseName,omitempty"`
 	OrderID            *uuid.UUID       `json:"orderId,omitempty"`
+	OrderBillNo        string           `json:"orderBillNo,omitempty"`
 	CurrencyCode       string           `json:"currencyCode"`
 	ExchangeRate       decimal.Decimal  `json:"exchangeRate"`
 	TaxIncluded        bool             `json:"taxIncluded"`
@@ -145,13 +147,13 @@ type ReceiptView struct {
 	TotalAmountWithTax *decimal.Decimal `json:"totalAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	BaseAmount         *decimal.Decimal `json:"baseAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	BaseAmountWithTax  *decimal.Decimal `json:"baseAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
-	OnTimeDelivery *bool           `json:"onTimeDelivery,omitempty"`
-	RemainQty      decimal.Decimal `json:"remainQty"`
-	Remark         string          `json:"remark"`
-	Version        int                     `json:"version"`
-	ApprovedAt     *time.Time              `json:"approvedAt,omitempty"`
-	CreatedAt      time.Time               `json:"createdAt"`
-	UpdatedAt      time.Time               `json:"updatedAt"`
+	OnTimeDelivery     *bool            `json:"onTimeDelivery,omitempty"`
+	RemainQty          decimal.Decimal  `json:"remainQty"`
+	Remark             string           `json:"remark"`
+	Version            int              `json:"version"`
+	ApprovedAt         *time.Time       `json:"approvedAt,omitempty"`
+	CreatedAt          time.Time        `json:"createdAt"`
+	UpdatedAt          time.Time        `json:"updatedAt"`
 }
 
 type ReceiptDetailResp struct {
@@ -249,13 +251,29 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 	receiptIDs := make([]uuid.UUID, 0, len(rows))
 	supplierIDs := make([]uuid.UUID, 0, len(rows))
 	whIDs := make([]uuid.UUID, 0, len(rows))
+	orderIDs := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		receiptIDs = append(receiptIDs, r.ID)
 		supplierIDs = append(supplierIDs, r.SupplierID)
 		whIDs = append(whIDs, r.WarehouseID)
+		if r.OrderID != nil && *r.OrderID != uuid.Nil {
+			orderIDs = append(orderIDs, *r.OrderID)
+		}
 	}
 	supMap := s.prefetchSuppliers(ctx, supplierIDs)
 	whMap := s.prefetchWarehouses(ctx, whIDs)
+	orderNoMap := make(map[uuid.UUID]string, len(orderIDs))
+	if len(orderIDs) > 0 {
+		var orders []struct {
+			ID     uuid.UUID
+			BillNo string
+		}
+		if err := pgdb.DB(ctx).Model(&model.PurOrder{}).Select("id, bill_no").Where("id IN ?", orderIDs).Find(&orders).Error; err == nil {
+			for _, o := range orders {
+				orderNoMap[o.ID] = o.BillNo
+			}
+		}
+	}
 	remainMap, err := loadPurRemainQty(ctx, &model.PurReceiptItem{}, "receipt_id", receiptIDs, false)
 	if err != nil {
 		return nil, 0, err
@@ -263,6 +281,9 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 	out := make([]ReceiptView, 0, len(rows))
 	for _, r := range rows {
 		v := s.toReceiptView(r, supMap, whMap)
+		if r.OrderID != nil {
+			v.OrderBillNo = orderNoMap[*r.OrderID]
+		}
 		v.RemainQty = remainMap[r.ID]
 		out = append(out, v)
 	}
@@ -296,6 +317,22 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 		ReceiptView: s.toReceiptView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), s.prefetchWarehouses(ctx, []uuid.UUID{head.WarehouseID})),
 		Names:       auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:       make([]ReceiptItemView, 0, len(items)),
+	}
+	srcOrderID := head.OrderID
+	if srcOrderID == nil {
+		for _, it := range items {
+			if it.PoID != nil && *it.PoID != uuid.Nil {
+				srcOrderID = it.PoID
+				break
+			}
+		}
+	}
+	if srcOrderID != nil && *srcOrderID != uuid.Nil {
+		var po struct{ BillNo string }
+		if err := db.Model(&model.PurOrder{}).Select("bill_no").Where("id = ?", *srcOrderID).Take(&po).Error; err == nil {
+			resp.OrderID = srcOrderID
+			resp.OrderBillNo = po.BillNo
+		}
 	}
 	for _, it := range items {
 		if it.Qty.GreaterThan(it.LinkedQty) {
@@ -446,6 +483,27 @@ func (s *Service) buildReceiptItems(
 	return out, totalQty, sumPricingLines(calcs), nil
 }
 
+// validateOrderOpenForReceipt 校验入库单关联的采购订单未关闭且已审核。
+func (s *Service) validateOrderOpenForReceipt(txCtx context.Context, orderID *uuid.UUID) error {
+	if orderID == nil || *orderID == uuid.Nil {
+		return nil
+	}
+	var po model.PurOrder
+	if err := pgdb.DB(txCtx).Select("id, closed, doc_status").Where("id = ?", *orderID).First(&po).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return httpx.BadRequest("关联采购订单不存在")
+		}
+		return err
+	}
+	if po.Closed {
+		return httpx.BadRequestKey("pur.error.order_closed")
+	}
+	if po.DocStatus != docstate.Approved {
+		return httpx.BadRequest("仅已审核的采购订单允许关联采购入库单")
+	}
+	return nil
+}
+
 // validateOverReceipt 检查关联采购订单行的超收容差（pur.receipt.over_tolerance）。
 func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uuid.UUID, items []model.PurReceiptItem) error {
 	poLineQty := make(map[uuid.UUID]decimal.Decimal)
@@ -478,8 +536,23 @@ func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uu
 		return err
 	}
 	poLineMap := make(map[uuid.UUID]model.PurOrderItem, len(poLines))
+	orderIDs := make([]uuid.UUID, 0, len(poLines))
+	seenOrder := make(map[uuid.UUID]struct{}, len(poLines))
 	for _, pl := range poLines {
 		poLineMap[pl.ID] = pl
+		if _, ok := seenOrder[pl.OrderID]; !ok {
+			seenOrder[pl.OrderID] = struct{}{}
+			orderIDs = append(orderIDs, pl.OrderID)
+		}
+	}
+	if len(orderIDs) > 0 {
+		var closedCnt int64
+		if err := db.Model(&model.PurOrder{}).Where("id IN ? AND closed = true", orderIDs).Count(&closedCnt).Error; err != nil {
+			return err
+		}
+		if closedCnt > 0 {
+			return httpx.BadRequestKey("pur.error.order_closed")
+		}
 	}
 
 	for id, curQty := range poLineQty {
@@ -581,6 +654,9 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 	}
 
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		if err := s.validateOrderOpenForReceipt(txCtx, head.OrderID); err != nil {
+			return err
+		}
 		if err := s.validateOverReceipt(txCtx, uuid.Nil, items); err != nil {
 			return err
 		}
@@ -651,6 +727,9 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 	}
 
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		if err := s.validateOrderOpenForReceipt(txCtx, req.OrderID); err != nil {
+			return err
+		}
 		if err := s.validateOverReceipt(txCtx, id, items); err != nil {
 			return err
 		}
@@ -911,23 +990,33 @@ func (s *Service) onReceiptApprove(txCtx context.Context, id uuid.UUID) error {
 		postLines := make([]invapi.PostLine, 0, len(items))
 		for _, it := range items {
 			supID := head.SupplierID
+			amtWithTaxLocal := it.BaseAmountWithTax
+			taxAmtLocal := amtWithTaxLocal.Sub(it.BaseAmount)
+			unitCostWithTax := decimal.Zero
+			if it.BaseQty.IsPositive() {
+				unitCostWithTax = money.RoundPrice(amtWithTaxLocal.Div(it.BaseQty))
+			}
 			postLines = append(postLines, invapi.PostLine{
-				BillLineID:  it.ID,
-				Direction:   invapi.DirectionIn,
-				WarehouseID: it.WarehouseID,
-				LocationID:  it.LocationID,
-				ItemID:      it.ItemID,
-				BatchID:     invapi.ZeroUUID,
-				BatchNo:     it.BatchNo,
-				ProdDate:    it.ProdDate,
-				ExpiryDate:  it.ExpiryDate,
-				SupplierID:  &supID,
-				StockStatus: invapi.StockStatusNormal,
-				Qty:         it.BaseQty,
-				UnitCost:    it.InvUnitCost,
-				Amount:      it.InvAmount,
-				SerialNos:   it.SerialNos,
-				Remark:      it.Remark,
+				BillLineID:      it.ID,
+				Direction:       invapi.DirectionIn,
+				WarehouseID:     it.WarehouseID,
+				LocationID:      it.LocationID,
+				ItemID:          it.ItemID,
+				BatchID:         invapi.ZeroUUID,
+				BatchNo:         it.BatchNo,
+				ProdDate:        it.ProdDate,
+				ExpiryDate:      it.ExpiryDate,
+				SupplierID:      &supID,
+				StockStatus:     invapi.StockStatusNormal,
+				Qty:             it.BaseQty,
+				UnitCost:        it.InvUnitCost,
+				Amount:          it.InvAmount,
+				TaxRate:         it.TaxRate,
+				UnitCostWithTax: unitCostWithTax,
+				TaxAmount:       taxAmtLocal,
+				AmountWithTax:   amtWithTaxLocal,
+				SerialNos:       it.SerialNos,
+				Remark:          it.Remark,
 			})
 		}
 		if _, err := s.inv.Post(txCtx, invapi.PostCmd{
@@ -1106,12 +1195,19 @@ func (p *receiptSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
+	// 入库单审核即过账，exec_status 仅记录退料回流进度，不参与统一状态（见 docs/供应链单据统一状态定义.md §4.5）
+	proj := docstate.Project(billtype.PurReceipt, docstate.Facts{
+		DocStatus: head.DocStatus,
+	})
 	return &billapi.DocSummary{
 		BillType:      billtype.PurReceipt,
 		BillID:        head.ID.String(),
 		BillNo:        head.BillNo,
 		DocStatus:     head.DocStatus,
 		ExecStatus:    head.ExecStatus,
+		Status:        string(proj.Status),
+		StatusLabel:   proj.Label,
+		StatusTag:     proj.Tag,
 		BillDate:      head.BillDate.Format("2006-01-02"),
 		AmountWithTax: head.BaseAmountWithTax.StringFixed(2),
 		TotalQty:      head.TotalQty.String(),

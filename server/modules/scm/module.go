@@ -2,15 +2,15 @@ package scm
 
 import (
 	billapi "base-admin/modules/bill/api"
-	impexpapi "base-admin/modules/impexp/api"
 	mdmapi "base-admin/modules/mdm/api"
-	msgapi "base-admin/modules/message/api"
+	platformapi "base-admin/modules/platform/api"
 	"base-admin/modules/scm/inv"
 	"base-admin/modules/scm/mfg"
 	"base-admin/modules/scm/pur"
 	"base-admin/modules/scm/sal"
 	"base-admin/pkg/appkit/authz"
 	"base-admin/pkg/appkit/boot"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	"base-admin/pkg/appkit/schema"
 )
 
@@ -27,8 +27,8 @@ type Module struct {
 func New(
 	mdmSvc mdmapi.Service,
 	billSvc billapi.Service,
-	msgSender msgapi.Sender,
-	impexpReg ...impexpapi.Registry,
+	msgSender platformapi.Sender,
+	impexpReg ...erpimpexp.Registry,
 ) *Module {
 	invMod := inv.New(mdmSvc, billSvc, impexpReg...)
 	purMod := pur.New(mdmSvc, billSvc, invMod.API(), impexpReg...)
@@ -40,7 +40,12 @@ func New(
 func (m *Module) Name() string { return "scm" }
 
 func (m *Module) DependsOn() []string {
-	return []string{"core", "bill", "mdm", "message"}
+	return []string{"core", "bill", "mdm", "platform"}
+}
+
+// SubModules 暴露内部子域，供启动装配校验 DependsOn 与子域外部依赖声明一致。
+func (m *Module) SubModules() []boot.Module {
+	return []boot.Module{m.inv, m.pur, m.sal, m.mfg}
 }
 
 // Perms 聚合四个业务域的全部权限码（唯一来源仍在各子域 perms.go）。

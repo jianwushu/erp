@@ -19,6 +19,7 @@ var (
 
 	// L5 字段级敏感权限（对齐 docs/43 §3）。
 	PermFieldPurPrice       = authz.Perm{Code: "erp:field:pur_price", Name: "查看采购价"}
+	PermFieldPurEstPrice    = authz.Perm{Code: "erp:field:pur_est_price", Name: "查看采购申请预估金额"}
 	PermFieldSalPrice       = authz.Perm{Code: "erp:field:sal_price", Name: "查看销售价"}
 	PermFieldInvCost        = authz.Perm{Code: "erp:field:inv_cost", Name: "查看库存成本"}
 	PermFieldMargin         = authz.Perm{Code: "erp:field:margin", Name: "查看毛利"}
@@ -41,6 +42,7 @@ func (m *Module) Perms() []authz.Perm {
 		PermAIDraftList,
 		PermAIDraftConfirm,
 		PermFieldPurPrice,
+		PermFieldPurEstPrice,
 		PermFieldSalPrice,
 		PermFieldInvCost,
 		PermFieldMargin,

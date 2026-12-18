@@ -29,6 +29,8 @@ DECLARE
         'pur_return_item', 'pur_return',
         'pur_receipt_item', 'pur_receipt',
         'pur_order_item', 'pur_order',
+        'pur_quote_item', 'pur_quote',
+        'pur_rfq_supplier', 'pur_rfq_item', 'pur_rfq',
         'pur_requisition_item', 'pur_requisition',
         'pur_price_change_item', 'pur_price_change',
         'pur_price_list_item', 'pur_price_list',

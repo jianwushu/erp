@@ -1,7 +1,7 @@
 package mdm
 
 import (
-	impexpapi "base-admin/modules/impexp/api"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/modules/mdm/internal/handler"
 	mdmimpexp "base-admin/modules/mdm/internal/impexp"
@@ -16,12 +16,12 @@ import (
 type Module struct {
 	svc       *service.Service
 	h         *handler.Handler
-	impexpReg impexpapi.Registry
+	impexpReg erpimpexp.Registry
 }
 
 // New 创建 mdm 模块实例，可选注入 impexp.Registry 以自动注册基础资料导入导出 Provider。
-func New(impexpReg ...impexpapi.Registry) *Module {
-	var reg impexpapi.Registry
+func New(impexpReg ...erpimpexp.Registry) *Module {
+	var reg erpimpexp.Registry
 	if len(impexpReg) > 0 {
 		reg = impexpReg[0]
 	}
@@ -171,7 +171,8 @@ func (m *Module) Schema() schema.Requirement {
 				Name: "mdm_bom",
 				Columns: []string{
 					"id", "bom_code", "parent_item_id", "bom_name", "bom_type", "version",
-					"is_default", "base_qty", "effective_from", "effective_to", "doc_status", "cover_file_id", "remark",
+					"is_default", "base_qty", "effective_from", "effective_to", "doc_status",
+					"cover_file_id", "source_bom_id", "custom_attrs", "remark",
 				},
 				Tenant: true,
 			},
@@ -179,14 +180,18 @@ func (m *Module) Schema() schema.Requirement {
 				Name: "mdm_bom_item",
 				Columns: []string{
 					"id", "bom_id", "line_no", "child_item_id", "unit_id", "qty",
-					"scrap_rate", "position_no", "is_key", "issue_wh_id", "child_bom_id", "remark",
+					"scrap_rate", "position_no", "is_key", "item_role", "option_group", "sort",
+					"issue_wh_id", "child_bom_id", "remark",
 				},
 				Tenant: true,
 			},
 			{
-				Name:    "mdm_bom_substitute",
-				Columns: []string{"id", "bom_id", "bom_item_id", "sub_item_id", "conversion_rate", "priority", "remark"},
-				Tenant:  true,
+				Name: "mdm_bom_substitute",
+				Columns: []string{
+					"id", "bom_id", "bom_item_id", "sub_item_id", "conversion_rate",
+					"priority", "sub_type", "group_no", "status", "remark",
+				},
+				Tenant: true,
 			},
 			{
 				Name:    "mdm_bom_image",
@@ -273,11 +278,14 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/boms", r.Perm(PermBomList), m.h.ListBoms)
 	g.POST("/boms", r.Perm(PermBomAdd), r.OperLog("BOM 物料清单", httpx.OpCreate), m.h.CreateBom)
 	g.GET("/boms/by-parent/:itemId", r.Perm(PermBomList), m.h.ListBomsByParent)
+	g.GET("/boms/mindmap/by-item/:itemId", r.Perm(PermBomList), m.h.GetItemBomMindMap)
 	g.GET("/boms/compare", r.Perm(PermBomList), m.h.CompareBoms)
 	g.GET("/boms/where-used/:itemId", r.Perm(PermBomList), m.h.WhereUsedBom)
 	g.GET("/boms/:id", r.Perm(PermBomList), m.h.GetBom)
+	g.GET("/boms/:id/mindmap", r.Perm(PermBomList), m.h.GetBomMindMap)
 	g.PUT("/boms/:id", r.Perm(PermBomEdit), r.OperLog("BOM 物料清单", httpx.OpUpdate), m.h.UpdateBom)
 	g.DELETE("/boms/:id", r.Perm(PermBomRemove), r.OperLog("BOM 物料清单", httpx.OpDelete), m.h.DeleteBom)
+	g.POST("/boms/:id/clone", r.Perm(PermBomAdd), r.OperLog("BOM 克隆派生", httpx.OpCreate), m.h.CloneBom)
 	g.POST("/boms/:id/submit", r.Perm(PermBomEdit), r.OperLog("BOM 提交", httpx.OpUpdate), m.h.SubmitBom)
 	g.POST("/boms/:id/audit", r.Perm(PermBomAudit), r.OperLog("BOM 审核", httpx.OpUpdate), m.h.AuditBom)
 	g.POST("/boms/:id/unaudit", r.Perm(PermBomUnaudit), r.OperLog("BOM 反审核", httpx.OpUpdate), m.h.UnauditBom)

@@ -119,7 +119,9 @@ type ReturnDTO struct {
 	WarehouseName      string           `json:"warehouseName,omitempty"`
 	ReturnType         string           `json:"returnType"`
 	OutboundID         *uuid.UUID       `json:"outboundId,omitempty"`
+	OutboundBillNo     string           `json:"outboundBillNo,omitempty"`
 	OrderID            *uuid.UUID       `json:"orderId,omitempty"`
+	OrderBillNo        string           `json:"orderBillNo,omitempty"`
 	CurrencyCode       string           `json:"currencyCode"`
 	ExchangeRate       decimal.Decimal  `json:"exchangeRate"`
 	TaxIncluded        bool             `json:"taxIncluded"`
@@ -647,6 +649,38 @@ func (s *Service) toReturnDTO(ctx context.Context, hdr *model.SalReturn, withIte
 		}
 		if w, err := s.mdm.GetWarehouse(ctx, hdr.WarehouseID); err == nil && w != nil {
 			dto.WarehouseName = w.WhName
+		}
+	}
+	srcOutID := hdr.OutboundID
+	if srcOutID == nil && withItems {
+		for _, it := range hdr.Items {
+			if it.OutboundID != nil && *it.OutboundID != uuid.Nil {
+				srcOutID = it.OutboundID
+				break
+			}
+		}
+	}
+	if srcOutID != nil && *srcOutID != uuid.Nil {
+		var ob struct{ BillNo string }
+		if err := pgdb.DB(ctx).Model(&model.SalOutbound{}).Select("bill_no").Where("id = ?", *srcOutID).Take(&ob).Error; err == nil {
+			dto.OutboundID = srcOutID
+			dto.OutboundBillNo = ob.BillNo
+		}
+	}
+	srcOrderID := hdr.OrderID
+	if srcOrderID == nil && withItems {
+		for _, it := range hdr.Items {
+			if it.SOID != nil && *it.SOID != uuid.Nil {
+				srcOrderID = it.SOID
+				break
+			}
+		}
+	}
+	if srcOrderID != nil && *srcOrderID != uuid.Nil {
+		var so struct{ BillNo string }
+		if err := pgdb.DB(ctx).Model(&model.SalOrder{}).Select("bill_no").Where("id = ?", *srcOrderID).Take(&so).Error; err == nil {
+			dto.OrderID = srcOrderID
+			dto.OrderBillNo = so.BillNo
 		}
 	}
 	if withItems && len(hdr.Items) > 0 {

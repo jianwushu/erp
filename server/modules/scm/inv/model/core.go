@@ -26,14 +26,17 @@ func (InvStock) TableName() string { return "inv_stock" }
 
 // InvCost 金额制移动加权成本表（inv_cost）。
 type InvCost struct {
-	ID           uuid.UUID       `gorm:"type:uuid;primaryKey" json:"id"`
-	ScopeID      uuid.UUID       `gorm:"column:scope_id;type:uuid;not null" json:"scopeId"`
-	ItemID       uuid.UUID       `gorm:"column:item_id;type:uuid;not null" json:"itemId"`
-	Qty          decimal.Decimal `gorm:"column:qty;type:numeric(20,6);not null" json:"qty"`
-	Amount       decimal.Decimal `gorm:"column:amount;type:numeric(20,2);not null" json:"amount"`
-	LastUnitCost decimal.Decimal `gorm:"column:last_unit_cost;type:numeric(20,6);not null" json:"lastUnitCost"`
-	Version      int             `gorm:"column:version;not null;default:1" json:"version"`
-	UpdatedAt    time.Time       `gorm:"column:updated_at;not null" json:"updatedAt"`
+	ID                  uuid.UUID       `gorm:"type:uuid;primaryKey" json:"id"`
+	ScopeID             uuid.UUID       `gorm:"column:scope_id;type:uuid;not null" json:"scopeId"`
+	ItemID              uuid.UUID       `gorm:"column:item_id;type:uuid;not null" json:"itemId"`
+	Qty                 decimal.Decimal `gorm:"column:qty;type:numeric(20,6);not null" json:"qty"`
+	Amount              decimal.Decimal `gorm:"column:amount;type:numeric(20,2);not null" json:"amount"`
+	TaxAmount           decimal.Decimal `gorm:"column:tax_amount;type:numeric(20,2);not null" json:"taxAmount"`
+	AmountWithTax       decimal.Decimal `gorm:"column:amount_with_tax;type:numeric(20,2);not null" json:"amountWithTax"`
+	LastUnitCost        decimal.Decimal `gorm:"column:last_unit_cost;type:numeric(20,6);not null" json:"lastUnitCost"`
+	LastUnitCostWithTax decimal.Decimal `gorm:"column:last_unit_cost_with_tax;type:numeric(20,6);not null" json:"lastUnitCostWithTax"`
+	Version             int             `gorm:"column:version;not null;default:1" json:"version"`
+	UpdatedAt           time.Time       `gorm:"column:updated_at;not null" json:"updatedAt"`
 }
 
 func (InvCost) TableName() string { return "inv_cost" }
@@ -56,9 +59,13 @@ type InvLedger struct {
 	Qty         decimal.Decimal       `gorm:"column:qty;type:numeric(20,6);not null" json:"qty"`
 	BeforeQty   decimal.Decimal       `gorm:"column:before_qty;type:numeric(20,6);not null" json:"beforeQty"`
 	AfterQty    decimal.Decimal       `gorm:"column:after_qty;type:numeric(20,6);not null" json:"afterQty"`
-	UnitCost    decimal.Decimal       `gorm:"column:unit_cost;type:numeric(20,6);not null" json:"unitCost"`
-	Amount      decimal.Decimal       `gorm:"column:amount;type:numeric(20,2);not null" json:"amount"`
-	CostMethod  string                `gorm:"column:cost_method;size:16;not null" json:"costMethod"`
+	UnitCost        decimal.Decimal       `gorm:"column:unit_cost;type:numeric(20,6);not null" json:"unitCost"`
+	Amount          decimal.Decimal       `gorm:"column:amount;type:numeric(20,2);not null" json:"amount"`
+	TaxRate         decimal.Decimal       `gorm:"column:tax_rate;type:numeric(8,4);not null" json:"taxRate"`
+	UnitCostWithTax decimal.Decimal       `gorm:"column:unit_cost_with_tax;type:numeric(20,6);not null" json:"unitCostWithTax"`
+	TaxAmount       decimal.Decimal       `gorm:"column:tax_amount;type:numeric(20,2);not null" json:"taxAmount"`
+	AmountWithTax   decimal.Decimal       `gorm:"column:amount_with_tax;type:numeric(20,2);not null" json:"amountWithTax"`
+	CostMethod      string                `gorm:"column:cost_method;size:16;not null" json:"costMethod"`
 	CostScopeID uuid.UUID             `gorm:"column:cost_scope_id;type:uuid;not null" json:"costScopeId"`
 	ReversalOf  *uuid.UUID            `gorm:"column:reversal_of;type:uuid" json:"reversalOf,omitempty"`
 	ReserveMeta ReserveAllocationList `gorm:"column:reserve_meta;type:jsonb;not null" json:"reserveMeta,omitempty"`

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	impexpapi "base-admin/modules/impexp/api"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/modules/scm/sal/internal/service"
 	"base-admin/modules/scm/sal/model"
@@ -27,7 +27,7 @@ type Perms struct {
 }
 
 // Register 向 impexp 中台注册 sal.price_list 与 sal.order 导入导出 Provider。
-func Register(reg impexpapi.Registry, svc *service.Service, perms Perms) {
+func Register(reg erpimpexp.Registry, svc *service.Service, perms Perms) {
 	if reg == nil {
 		return
 	}
@@ -58,8 +58,8 @@ func (p *priceListProvider) Name() string           { return "销售价目表" }
 func (p *priceListProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *priceListProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *priceListProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *priceListProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "name", Title: "价目表名称", Example: "VIP标准价目表", IsHeader: true, Width: 20},
 		{Key: "customerId", Title: "客户ID(可选)", IsHeader: true, Width: 36},
 		{Key: "priceLevel", Title: "客户等级(可选)", Example: "VIP", IsHeader: true, Width: 14},
@@ -74,8 +74,8 @@ func (p *priceListProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *priceListProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows)}
+func (p *priceListProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows)}
 	type docGroup struct {
 		name          string
 		customerID    *uuid.UUID
@@ -95,21 +95,21 @@ func (p *priceListProvider) ValidateAndImport(ctx context.Context, rows []impexp
 		if raw := strings.TrimSpace(r.Values["customerId"]); raw != "" {
 			id, err := uuid.Parse(raw)
 			if err != nil {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "customerId", Message: "客户ID格式无效"})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "customerId", Message: "客户ID格式无效"})
 				continue
 			}
 			custID = &id
 		}
 		priceLevel := strings.TrimSpace(r.Values["priceLevel"])
 		if custID == nil && priceLevel == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "priceLevel", Message: "客户ID与客户等级至少填写一项"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "priceLevel", Message: "客户ID与客户等级至少填写一项"})
 			continue
 		}
 		effFrom := time.Now().Truncate(24 * time.Hour)
 		if rawDate := strings.TrimSpace(r.Values["effectiveFrom"]); rawDate != "" {
 			parsed, err := time.Parse("2006-01-02", rawDate)
 			if err != nil {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "effectiveFrom", Message: "生效日期格式须为 YYYY-MM-DD"})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "effectiveFrom", Message: "生效日期格式须为 YYYY-MM-DD"})
 				continue
 			}
 			effFrom = parsed
@@ -118,12 +118,12 @@ func (p *priceListProvider) ValidateAndImport(ctx context.Context, rows []impexp
 		itemInfo, ok := itemCache[itemCode]
 		if !ok {
 			if mdmSvc == nil || itemCode == "" {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料编码无效"})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料编码无效"})
 				continue
 			}
 			it, err := mdmSvc.GetItemByCode(ctx, itemCode)
 			if err != nil || it == nil {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料不存在: " + itemCode})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料不存在: " + itemCode})
 				continue
 			}
 			itemInfo = it
@@ -131,7 +131,7 @@ func (p *priceListProvider) ValidateAndImport(ctx context.Context, rows []impexp
 		}
 		price, err := decimal.NewFromString(strings.TrimSpace(r.Values["price"]))
 		if err != nil || !price.IsPositive() {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "price", Message: "未税售价必须大于 0"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "price", Message: "未税售价必须大于 0"})
 			continue
 		}
 		floorPrice := decimal.Zero
@@ -203,7 +203,7 @@ func (p *priceListProvider) ValidateAndImport(ctx context.Context, rows []impexp
 		})
 		if err != nil {
 			for _, rn := range g.rowNums {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: rn, Message: err.Error()})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: rn, Message: err.Error()})
 			}
 			continue
 		}
@@ -213,7 +213,7 @@ func (p *priceListProvider) ValidateAndImport(ctx context.Context, rows []impexp
 	return res, nil
 }
 
-func (p *priceListProvider) Export(ctx context.Context, _ map[string]any, w impexpapi.RowWriter) error {
+func (p *priceListProvider) Export(ctx context.Context, _ map[string]any, w erpimpexp.RowWriter) error {
 	var hdrs []model.SalPriceList
 	if err := pgdb.DB(ctx).Preload("Items").Order("created_at DESC").Limit(500).Find(&hdrs).Error; err != nil {
 		return err
@@ -278,8 +278,8 @@ func (p *orderProvider) Name() string           { return "销售订单" }
 func (p *orderProvider) ImportPerm() authz.Perm { return p.importPerm }
 func (p *orderProvider) ExportPerm() authz.Perm { return p.exportPerm }
 
-func (p *orderProvider) TemplateColumns() []impexpapi.ColumnDef {
-	return []impexpapi.ColumnDef{
+func (p *orderProvider) TemplateColumns() []erpimpexp.ColumnDef {
+	return []erpimpexp.ColumnDef{
 		{Key: "groupKey", Title: "单据分组号", Required: true, Example: "SO-IMP-1", IsHeader: true, Width: 16},
 		{Key: "customerId", Title: "客户ID", Required: true, IsHeader: true, Width: 36},
 		{Key: "billDate", Title: "订单日期", Example: "2026-12-12", IsHeader: true, Width: 14},
@@ -292,8 +292,8 @@ func (p *orderProvider) TemplateColumns() []impexpapi.ColumnDef {
 	}
 }
 
-func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.Row, opts impexpapi.ImportOpts) (*impexpapi.ImportResult, error) {
-	res := &impexpapi.ImportResult{TotalRows: len(rows)}
+func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.Row, opts erpimpexp.ImportOpts) (*erpimpexp.ImportResult, error) {
+	res := &erpimpexp.ImportResult{TotalRows: len(rows)}
 	type soGroup struct {
 		customerID   uuid.UUID
 		billDate     time.Time
@@ -309,12 +309,12 @@ func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.
 	for _, r := range rows {
 		gk := strings.TrimSpace(r.Values["groupKey"])
 		if gk == "" {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "groupKey", Message: "单据分组号不能为空"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "groupKey", Message: "单据分组号不能为空"})
 			continue
 		}
 		custID, err := uuid.Parse(strings.TrimSpace(r.Values["customerId"]))
 		if err != nil {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "customerId", Message: "客户ID格式无效"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "customerId", Message: "客户ID格式无效"})
 			continue
 		}
 		billDate := time.Now().Truncate(24 * time.Hour)
@@ -327,12 +327,12 @@ func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.
 		itemInfo, ok := itemCache[itemCode]
 		if !ok {
 			if mdmSvc == nil || itemCode == "" {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料编码无效"})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料编码无效"})
 				continue
 			}
 			it, err := mdmSvc.GetItemByCode(ctx, itemCode)
 			if err != nil || it == nil {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料不存在: " + itemCode})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "itemCode", Message: "物料不存在: " + itemCode})
 				continue
 			}
 			itemInfo = it
@@ -340,12 +340,12 @@ func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.
 		}
 		qty, err := decimal.NewFromString(strings.TrimSpace(r.Values["qty"]))
 		if err != nil || !qty.IsPositive() {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "qty", Message: "数量必须大于 0"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "qty", Message: "数量必须大于 0"})
 			continue
 		}
 		price, err := decimal.NewFromString(strings.TrimSpace(r.Values["price"]))
 		if err != nil || price.IsNegative() {
-			res.Errors = append(res.Errors, impexpapi.RowError{RowNum: r.RowNum, Field: "price", Message: "单价格式错误"})
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "price", Message: "单价格式错误"})
 			continue
 		}
 		taxRate := decimal.NewFromInt(13)
@@ -391,7 +391,7 @@ func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.
 		})
 		if err != nil {
 			for _, rn := range g.rowNums {
-				res.Errors = append(res.Errors, impexpapi.RowError{RowNum: rn, Message: err.Error()})
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: rn, Message: err.Error()})
 			}
 			continue
 		}
@@ -401,7 +401,7 @@ func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []impexpapi.
 	return res, nil
 }
 
-func (p *orderProvider) Export(ctx context.Context, _ map[string]any, w impexpapi.RowWriter) error {
+func (p *orderProvider) Export(ctx context.Context, _ map[string]any, w erpimpexp.RowWriter) error {
 	var hdrs []model.SalOrder
 	if err := pgdb.DB(ctx).Preload("Items").Order("created_at DESC").Limit(500).Find(&hdrs).Error; err != nil {
 		return err

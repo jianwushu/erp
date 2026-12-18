@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"strconv"
 	"strings"
 
 	mdmapi "base-admin/modules/mdm/api"
@@ -227,6 +228,105 @@ func (h *Handler) WhereUsedBom(c *gin.Context) {
 		return
 	}
 	res, err := h.svc.WhereUsed(c.Request.Context(), itemID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func parseBomMindMapOpts(c *gin.Context) (service.BomMindMapOpts, error) {
+	opts := service.BomMindMapOpts{
+		MaxDepth:           6,
+		IncludeVoided:      strings.EqualFold(c.Query("includeVoided"), "true") || c.Query("includeVoided") == "1",
+		IncludeSubstitutes: true,
+	}
+	if rawSub := strings.TrimSpace(c.Query("includeSubstitutes")); rawSub != "" {
+		opts.IncludeSubstitutes = !(strings.EqualFold(rawSub, "false") || rawSub == "0")
+	}
+	if rawDepth := strings.TrimSpace(c.Query("maxDepth")); rawDepth != "" {
+		d, err := strconv.Atoi(rawDepth)
+		if err != nil || d < 1 || d > 20 {
+			return opts, httpx.BadRequest("maxDepth 必须为 1~20 的整数")
+		}
+		opts.MaxDepth = d
+	}
+	if rawBomID := strings.TrimSpace(c.Query("bomId")); rawBomID != "" {
+		bid, err := uuid.Parse(rawBomID)
+		if err != nil {
+			return opts, httpx.BadRequest("bomId 格式无效")
+		}
+		opts.BomID = &bid
+	}
+	if rawOv := strings.TrimSpace(c.Query("childBomOverrides")); rawOv != "" {
+		ov := make(map[uuid.UUID]uuid.UUID)
+		for _, pair := range strings.Split(rawOv, ",") {
+			kv := strings.Split(strings.TrimSpace(pair), ":")
+			if len(kv) != 2 {
+				continue
+			}
+			k, err1 := uuid.Parse(strings.TrimSpace(kv[0]))
+			v, err2 := uuid.Parse(strings.TrimSpace(kv[1]))
+			if err1 == nil && err2 == nil {
+				ov[k] = v
+			}
+		}
+		if len(ov) > 0 {
+			opts.ChildBomOverrides = ov
+		}
+	}
+	return opts, nil
+}
+
+func (h *Handler) GetItemBomMindMap(c *gin.Context) {
+	itemID, ok := parseUUIDParam(c, "itemId")
+	if !ok {
+		return
+	}
+	opts, err := parseBomMindMapOpts(c)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	res, err := h.svc.GetItemBomMindMap(c.Request.Context(), itemID, opts)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) GetBomMindMap(c *gin.Context) {
+	id, ok := parseUUIDParam(c, "id")
+	if !ok {
+		return
+	}
+	opts, err := parseBomMindMapOpts(c)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	res, err := h.svc.GetBomMindMap(c.Request.Context(), id, opts)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) CloneBom(c *gin.Context) {
+	id, ok := parseUUIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req service.CloneBomReq
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			httpx.Fail(c, httpx.BadRequest("请求参数格式错误"))
+			return
+		}
+	}
+	res, err := h.svc.CloneBom(c.Request.Context(), id, req)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

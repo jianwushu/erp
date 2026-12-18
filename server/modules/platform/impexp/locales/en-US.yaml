@@ -1,0 +1,12 @@
+provider_not_found: Import/export provider not found
+provider_no_perm: No permission to import or export this resource
+file_required: Please upload an Excel file (.xlsx)
+file_or_id_required: Please upload an Excel file or provide a preview file ID
+file_service_unavailable: File service is unavailable; cannot read file by ID
+file_too_large: File size cannot exceed 20MB
+invalid_file_id: Invalid preview file ID
+invalid_excel: Failed to parse Excel file, please use the standard .xlsx template
+empty_excel: Excel file contains no valid data rows
+invalid_mode: Invalid import mode, only atomic or partial is supported
+export_failed: Failed to export data
+import_failed: Failed to import data

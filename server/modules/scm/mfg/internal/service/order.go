@@ -34,8 +34,10 @@ type OrderQuery struct {
 	MfgStatus   string
 	PlanTrackNo string
 	ItemID      string
-	Page        int
-	PageSize    int
+	// Status 按统一状态过滤（见 erpkit/docstate.Status）
+	Status   string
+	Page     int
+	PageSize int
 }
 
 type OrderBomInput struct {
@@ -98,33 +100,37 @@ type OrderBomView struct {
 }
 
 type OrderView struct {
-	ID                 uuid.UUID               `json:"id"`
-	BillNo             string                  `json:"billNo"`
-	BillDate           time.Time               `json:"billDate"`
-	ItemID             uuid.UUID               `json:"itemId"`
-	ItemCode           string                  `json:"itemCode,omitempty"`
-	ItemName           string                  `json:"itemName,omitempty"`
-	Spec               string                  `json:"spec,omitempty"`
-	UnitName           string                  `json:"unitName,omitempty"`
-	BomID              *uuid.UUID              `json:"bomId,omitempty"`
-	BomVersion         string                  `json:"bomVersion"`
-	BomCoverFileID     *uuid.UUID              `json:"bomCoverFileId,omitempty"`
-	UnitID             uuid.UUID               `json:"unitId"`
-	PlanQty            decimal.Decimal         `json:"planQty"`
-	CompletedQty       decimal.Decimal         `json:"completedQty"`
-	ScrapQty           decimal.Decimal         `json:"scrapQty"`
-	PlanStartDate      *time.Time              `json:"planStartDate,omitempty"`
-	PlanEndDate        *time.Time              `json:"planEndDate,omitempty"`
-	PlanTrackNo        string                  `json:"planTrackNo"`
-	TargetWhID         *uuid.UUID              `json:"targetWhId,omitempty"`
-	TargetWhName       string                  `json:"targetWhName,omitempty"`
-	OwnerID            *uuid.UUID              `json:"ownerId,omitempty"`
-	DeptID             *uuid.UUID              `json:"deptId,omitempty"`
-	Priority           int                     `json:"priority"`
-	DocStatus          string                  `json:"docStatus"`
-	MfgStatus          string                  `json:"mfgStatus"`
-	ExecStatus         string                  `json:"execStatus"`
-	Closed             bool                    `json:"closed"`
+	ID             uuid.UUID       `json:"id"`
+	BillNo         string          `json:"billNo"`
+	BillDate       time.Time       `json:"billDate"`
+	ItemID         uuid.UUID       `json:"itemId"`
+	ItemCode       string          `json:"itemCode,omitempty"`
+	ItemName       string          `json:"itemName,omitempty"`
+	Spec           string          `json:"spec,omitempty"`
+	UnitName       string          `json:"unitName,omitempty"`
+	BomID          *uuid.UUID      `json:"bomId,omitempty"`
+	BomVersion     string          `json:"bomVersion"`
+	BomCoverFileID *uuid.UUID      `json:"bomCoverFileId,omitempty"`
+	UnitID         uuid.UUID       `json:"unitId"`
+	PlanQty        decimal.Decimal `json:"planQty"`
+	CompletedQty   decimal.Decimal `json:"completedQty"`
+	ScrapQty       decimal.Decimal `json:"scrapQty"`
+	PlanStartDate  *time.Time      `json:"planStartDate,omitempty"`
+	PlanEndDate    *time.Time      `json:"planEndDate,omitempty"`
+	PlanTrackNo    string          `json:"planTrackNo"`
+	TargetWhID     *uuid.UUID      `json:"targetWhId,omitempty"`
+	TargetWhName   string          `json:"targetWhName,omitempty"`
+	OwnerID        *uuid.UUID      `json:"ownerId,omitempty"`
+	DeptID         *uuid.UUID      `json:"deptId,omitempty"`
+	Priority       int             `json:"priority"`
+	DocStatus      string          `json:"docStatus"`
+	MfgStatus      string          `json:"mfgStatus"`
+	ExecStatus     string          `json:"execStatus"`
+	Closed         bool            `json:"closed"`
+	// Status 统一状态（只读投影）：draft/pending/rejected/approved/in_progress/done/closed/voided
+	Status             string                  `json:"status"`
+	StatusLabel        string                  `json:"statusLabel"`
+	StatusTag          string                  `json:"statusTag"`
 	CloseReason        string                  `json:"closeReason,omitempty"`
 	SourceChannel      string                  `json:"sourceChannel"`
 	StockLines         []mfgapi.OrderStockLine `json:"stockLines,omitempty"`
@@ -173,6 +179,13 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 		if id, err := uuid.Parse(q.ItemID); err == nil {
 			db = db.Where("item_id = ?", id)
 		}
+	}
+	if st := strings.TrimSpace(q.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.MfgOrder, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		db = db.Where(cond)
 	}
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
@@ -899,6 +912,12 @@ func (s *Service) enrichOrderViews(ctx context.Context, rows []model.MfgOrder) [
 			r.MfgStatus != docstate.MfgClosed {
 			remainPick = remainPickByOrder[r.ID]
 		}
+		statusProj := docstate.Project(billtype.MfgOrder, docstate.Facts{
+			DocStatus:  r.DocStatus,
+			MfgStatus:  r.MfgStatus,
+			ExecStatus: r.ExecStatus,
+			Closed:     r.Closed,
+		})
 		out = append(out, OrderView{
 			ID:                 r.ID,
 			BillNo:             r.BillNo,
@@ -927,6 +946,9 @@ func (s *Service) enrichOrderViews(ctx context.Context, rows []model.MfgOrder) [
 			MfgStatus:          r.MfgStatus,
 			ExecStatus:         r.ExecStatus,
 			Closed:             r.Closed,
+			Status:             string(statusProj.Status),
+			StatusLabel:        statusProj.Label,
+			StatusTag:          statusProj.Tag,
 			CloseReason:        r.CloseReason,
 			SourceChannel:      r.SourceChannel,
 			StockLines:         stockByOrder[r.ID],

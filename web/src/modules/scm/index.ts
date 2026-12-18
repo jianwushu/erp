@@ -24,10 +24,13 @@ export default defineModule({
     'pur/price-list/index': () => import('./pur/views/price-list/index.vue'),
     'pur/price-change/index': () => import('./pur/views/price-change/index.vue'),
     'pur/requisition/index': () => import('./pur/views/requisition/index.vue'),
+    'pur/rfq/index': () => import('./pur/views/rfq/index.vue'),
+    'pur/quote/index': () => import('./pur/views/quote/index.vue'),
     'pur/order/index': () => import('./pur/views/order/index.vue'),
     'pur/order-change/index': () => import('./pur/views/order-change/index.vue'),
     'pur/receipt/index': () => import('./pur/views/receipt/index.vue'),
     'pur/return/index': () => import('./pur/views/return/index.vue'),
+    'pur/analytics/index': () => import('./pur/views/analytics/index.vue'),
     // 销售（sal）
     'sal/price-list/index': () => import('./sal/views/price-list/index.vue'),
     'sal/quotation/index': () => import('./sal/views/quotation/index.vue'),

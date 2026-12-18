@@ -38,8 +38,10 @@ type OrderQuery struct {
 	DocStatus        string
 	ExecStatus       string
 	Closed           *bool
-	Page             int
-	PageSize         int
+	// Status 按统一状态过滤（见 erpkit/docstate.Status）
+	Status   string
+	Page     int
+	PageSize int
 }
 
 type OrderItemReq struct {
@@ -119,31 +121,35 @@ type OrderItemView struct {
 }
 
 type OrderView struct {
-	ID                         uuid.UUID        `json:"id"`
-	BillNo                     string           `json:"billNo"`
-	BillDate                   time.Time        `json:"billDate"`
-	SupplierID                 uuid.UUID        `json:"supplierId"`
-	SupplierCode               string           `json:"supplierCode,omitempty"`
-	SupplierName               string           `json:"supplierName,omitempty"`
-	BuyerID                    *uuid.UUID       `json:"buyerId,omitempty"`
-	BuyerName                  string           `json:"buyerName,omitempty"`
-	DeptID                     *uuid.UUID       `json:"deptId,omitempty"`
-	RequesterID                *uuid.UUID       `json:"requesterId,omitempty"`
-	RequesterName              string           `json:"requesterName,omitempty"`
-	RequesterDeptID            *uuid.UUID       `json:"requesterDeptId,omitempty"`
-	RequesterDeptName          string           `json:"requesterDeptName,omitempty"`
-	WarehouseID                *uuid.UUID       `json:"warehouseId,omitempty"`
-	WarehouseName              string           `json:"warehouseName,omitempty"`
-	CurrencyCode               string           `json:"currencyCode"`
-	ExchangeRate               decimal.Decimal  `json:"exchangeRate"`
-	TaxIncluded                bool             `json:"taxIncluded"`
-	ExpectedDate               *time.Time       `json:"expectedDate,omitempty"`
-	SourcePrID                 *uuid.UUID       `json:"sourcePrId,omitempty"`
-	SourcePrBillNo             string           `json:"sourcePrBillNo,omitempty"`
-	SourceChannel              string           `json:"sourceChannel"`
-	DocStatus                  string           `json:"docStatus"`
-	ExecStatus                 string           `json:"execStatus"`
-	Closed                     bool             `json:"closed"`
+	ID                uuid.UUID       `json:"id"`
+	BillNo            string          `json:"billNo"`
+	BillDate          time.Time       `json:"billDate"`
+	SupplierID        uuid.UUID       `json:"supplierId"`
+	SupplierCode      string          `json:"supplierCode,omitempty"`
+	SupplierName      string          `json:"supplierName,omitempty"`
+	BuyerID           *uuid.UUID      `json:"buyerId,omitempty"`
+	BuyerName         string          `json:"buyerName,omitempty"`
+	DeptID            *uuid.UUID      `json:"deptId,omitempty"`
+	RequesterID       *uuid.UUID      `json:"requesterId,omitempty"`
+	RequesterName     string          `json:"requesterName,omitempty"`
+	RequesterDeptID   *uuid.UUID      `json:"requesterDeptId,omitempty"`
+	RequesterDeptName string          `json:"requesterDeptName,omitempty"`
+	WarehouseID       *uuid.UUID      `json:"warehouseId,omitempty"`
+	WarehouseName     string          `json:"warehouseName,omitempty"`
+	CurrencyCode      string          `json:"currencyCode"`
+	ExchangeRate      decimal.Decimal `json:"exchangeRate"`
+	TaxIncluded       bool            `json:"taxIncluded"`
+	ExpectedDate      *time.Time      `json:"expectedDate,omitempty"`
+	SourcePrID        *uuid.UUID      `json:"sourcePrId,omitempty"`
+	SourcePrBillNo    string          `json:"sourcePrBillNo,omitempty"`
+	SourceChannel     string          `json:"sourceChannel"`
+	DocStatus         string          `json:"docStatus"`
+	ExecStatus        string          `json:"execStatus"`
+	Closed            bool            `json:"closed"`
+	// Status 统一状态（只读投影）：draft/pending/rejected/approved/in_progress/done/closed/voided
+	Status                     string           `json:"status"`
+	StatusLabel                string           `json:"statusLabel"`
+	StatusTag                  string           `json:"statusTag"`
 	CloseReason                string           `json:"closeReason,omitempty"`
 	TotalQty                   decimal.Decimal  `json:"totalQty"`
 	TotalAmount                *decimal.Decimal `json:"totalAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
@@ -161,13 +167,13 @@ type OrderView struct {
 	Remark                     string           `json:"remark"`
 	Version                    int              `json:"version"`
 	// Changed 该订单是否被已审核的变更单反写过（列表标记）。
-	Changed          bool                    `json:"changed"`
-	LastChangeBillNo string                  `json:"lastChangeBillNo,omitempty"`
-	LastChangeType   string                  `json:"lastChangeType,omitempty"`
+	Changed          bool            `json:"changed"`
+	LastChangeBillNo string          `json:"lastChangeBillNo,omitempty"`
+	LastChangeType   string          `json:"lastChangeType,omitempty"`
 	RemainQty        decimal.Decimal `json:"remainQty"`
 	ApprovedAt       *time.Time      `json:"approvedAt,omitempty"`
-	CreatedAt        time.Time               `json:"createdAt"`
-	UpdatedAt        time.Time               `json:"updatedAt"`
+	CreatedAt        time.Time       `json:"createdAt"`
+	UpdatedAt        time.Time       `json:"updatedAt"`
 }
 
 type OrderDetailResp struct {
@@ -274,6 +280,14 @@ func (s *Service) toOrderView(r model.PurOrder, supMap map[uuid.UUID]mdmapi.Part
 		CreatedAt:                  r.CreatedAt,
 		UpdatedAt:                  r.UpdatedAt,
 	}
+	statusProj := docstate.Project(billtype.PurOrder, docstate.Facts{
+		DocStatus:  r.DocStatus,
+		ExecStatus: r.ExecStatus,
+		Closed:     r.Closed,
+	})
+	v.Status = string(statusProj.Status)
+	v.StatusLabel = statusProj.Label
+	v.StatusTag = statusProj.Tag
 	if sup, ok := supMap[r.SupplierID]; ok {
 		v.SupplierCode = sup.Code
 		v.SupplierName = sup.Name
@@ -288,7 +302,7 @@ func (s *Service) toOrderView(r model.PurOrder, supMap map[uuid.UUID]mdmapi.Part
 
 func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, int64, error) {
 	page, pageSize := NormalizePage(q.Page, q.PageSize)
-	db := pgdb.DB(ctx).Model(&model.PurOrder{})
+	db := applyDataScope(ctx, pgdb.DB(ctx).Model(&model.PurOrder{}), "dept_id", "buyer_id")
 	if q.BillNo != "" {
 		db = db.Where("bill_no ILIKE ?", "%"+q.BillNo+"%")
 	}
@@ -326,6 +340,13 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 	}
 	if q.Closed != nil {
 		db = db.Where("closed = ?", *q.Closed)
+	}
+	if st := strings.TrimSpace(q.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.PurOrder, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		db = db.Where(cond)
 	}
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
@@ -396,6 +417,9 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 			v.SourcePrBillNo = prBillMap[*r.SourcePrID]
 		}
 		v.RemainQty = remainMap[r.ID]
+		if r.Closed {
+			v.RemainQty = decimal.Zero
+		}
 		if f, ok := flags[r.ID]; ok {
 			v.Changed = true
 			v.LastChangeBillNo = f.BillNo
@@ -438,8 +462,8 @@ func loadPurRemainQty(ctx context.Context, lineModel any, fkCol string, docIDs [
 
 func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp, error) {
 	db := pgdb.DB(ctx)
-	var head model.PurOrder
-	if err := db.Where("id = ?", id).First(&head).Error; err != nil {
+	head, err := visibleOrder(ctx, db, id)
+	if err != nil {
 		return nil, err
 	}
 	var items []model.PurOrderItem
@@ -466,7 +490,7 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp,
 		whIDs = append(whIDs, *head.WarehouseID)
 	}
 	resp := &OrderDetailResp{
-		OrderView: s.toOrderView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), s.prefetchWarehouses(ctx, whIDs)),
+		OrderView: s.toOrderView(*head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), s.prefetchWarehouses(ctx, whIDs)),
 		Names:     auditmeta.ResolveNames(ctx, head.DeptID, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:     make([]OrderItemView, 0, len(items)),
 	}
@@ -503,7 +527,7 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp,
 		resp.SourcePrBillNo = prMap[*head.SourcePrID]
 	}
 	for _, it := range items {
-		if !it.Closed && it.Qty.GreaterThan(it.LinkedQty) {
+		if !head.Closed && !it.Closed && it.Qty.GreaterThan(it.LinkedQty) {
 			resp.RemainQty = resp.RemainQty.Add(it.Qty.Sub(it.LinkedQty))
 		}
 		info := itemMap[it.ItemID]
@@ -741,20 +765,8 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDeta
 	head.BaseAmountWithTax = totals.AmountWithTaxLocal
 	head.EstAmountWithTax = money.RoundAmount(totals.AmountWithTaxLocal.Add(head.ExtraFee))
 
-	// 构建上游单据关联（若存在 PR 来源行）
-	links := make([]billapi.LinkInput, 0)
-	for _, it := range items {
-		if it.SrcType == billtype.PurRequisition && it.SrcID != nil && it.SrcLineID != nil {
-			links = append(links, billapi.LinkInput{
-				SrcType:   billtype.PurRequisition,
-				SrcID:     *it.SrcID,
-				SrcLineID: *it.SrcLineID,
-				TgtLineID: it.ID,
-				Qty:       it.Qty,
-				RuleCode:  "pur_req_to_po",
-			})
-		}
-	}
+	// 构建上游单据关联（支持采购申请计入型关联与供应商报价仅追溯关联）
+	links := buildOrderBillLinks(items, false)
 
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
 		db := pgdb.DB(txCtx)
@@ -781,8 +793,8 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 	if _, err := s.validateSupplierActive(ctx, req.SupplierID); err != nil {
 		return nil, err
 	}
-	var head model.PurOrder
-	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
+	head, err := visibleOrder(ctx, pgdb.DB(ctx), id)
+	if err != nil {
 		return nil, err
 	}
 	if !docstate.CanEdit(head.DocStatus) {
@@ -803,19 +815,7 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 		return nil, err
 	}
 
-	links := make([]billapi.LinkInput, 0)
-	for _, it := range items {
-		if it.SrcType == billtype.PurRequisition && it.SrcID != nil && it.SrcLineID != nil {
-			links = append(links, billapi.LinkInput{
-				SrcType:   billtype.PurRequisition,
-				SrcID:     *it.SrcID,
-				SrcLineID: *it.SrcLineID,
-				TgtLineID: it.ID,
-				Qty:       it.Qty,
-				RuleCode:  "pur_req_to_po",
-			})
-		}
-	}
+	links := buildOrderBillLinks(items, false)
 
 	buyerID := req.BuyerID
 	if buyerID == nil {
@@ -882,8 +882,8 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 }
 
 func (s *Service) DeleteOrder(ctx context.Context, id uuid.UUID) error {
-	var head model.PurOrder
-	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
+	head, err := visibleOrder(ctx, pgdb.DB(ctx), id)
+	if err != nil {
 		return err
 	}
 	if !docstate.CanDelete(head.DocStatus) {
@@ -904,6 +904,9 @@ func (s *Service) SubmitOrder(ctx context.Context, id uuid.UUID, comment string)
 	if s.bill == nil {
 		return nil, httpx.Internal("单据中台未就绪，无法提交审批", nil)
 	}
+	if _, err := visibleOrder(ctx, pgdb.DB(ctx), id); err != nil {
+		return nil, err
+	}
 	if _, err := s.bill.Submit(ctx, billapi.ActionReq{
 		BillType: billtype.PurOrder,
 		BillID:   id,
@@ -914,24 +917,13 @@ func (s *Service) SubmitOrder(ctx context.Context, id uuid.UUID, comment string)
 	return s.GetOrder(ctx, id)
 }
 
-// AuditOrder 直审采购订单（跳过审批流，需具备 pur:order:audit 权限）。
-func (s *Service) AuditOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp, error) {
-	if s.bill == nil {
-		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
-	}
-	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
-		BillType: billtype.PurOrder,
-		BillID:   id,
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetOrder(ctx, id)
-}
-
 // UnauditOrder 反审核采购订单（守卫：已审核 + 无未作废下游 + 无入库单关联）。
 func (s *Service) UnauditOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp, error) {
 	if s.bill == nil {
 		return nil, httpx.Internal("单据中台未就绪，无法反审核", nil)
+	}
+	if _, err := visibleOrder(ctx, pgdb.DB(ctx), id); err != nil {
+		return nil, err
 	}
 	if _, err := s.bill.Unaudit(ctx, billapi.ActionReq{
 		BillType: billtype.PurOrder,
@@ -965,41 +957,172 @@ func (s *Service) beforeOrderUnaudit(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// orderOpenRemainQtyFromItems 汇总未关闭行的剩余可收货数量（行级 closed 表达变更取消等业务终止）。
+func orderOpenRemainQtyFromItems(items []model.PurOrderItem) decimal.Decimal {
+	remain := decimal.Zero
+	for _, it := range items {
+		if !it.Closed && it.Qty.GreaterThan(it.LinkedQty) {
+			remain = remain.Add(it.Qty.Sub(it.LinkedQty))
+		}
+	}
+	return remain
+}
+
+// orderOpenRemainQty 计算采购订单尚未关闭行且未转单的剩余数量（不受表头 closed 影响，供关闭/重新打开校验）。
+func (s *Service) orderOpenRemainQty(txCtx context.Context, orderID uuid.UUID) (decimal.Decimal, error) {
+	var items []model.PurOrderItem
+	if err := pgdb.DB(txCtx).Where("order_id = ? AND closed = false", orderID).Find(&items).Error; err != nil {
+		return decimal.Zero, err
+	}
+	return orderOpenRemainQtyFromItems(items), nil
+}
+
+// loadOpenOrderDownstreamNos 查询采购订单关联的未完成下游单据（草稿/审批中/驳回）单号。
+func (s *Service) loadOpenOrderDownstreamNos(txCtx context.Context, orderID uuid.UUID) ([]string, []string, error) {
+	db := pgdb.DB(txCtx)
+	openStatuses := []string{docstate.Draft, docstate.Pending, docstate.Rejected}
+	receiptNos := make([]string, 0)
+	if err := db.Model(&model.PurReceipt{}).
+		Where("deleted_at IS NULL AND doc_status IN ? AND (order_id = ? OR id IN (SELECT receipt_id FROM pur_receipt_item WHERE po_id = ?))",
+			openStatuses, orderID, orderID).
+		Order("bill_no ASC").Pluck("bill_no", &receiptNos).Error; err != nil {
+		return nil, nil, err
+	}
+	returnNos := make([]string, 0)
+	if err := db.Model(&model.PurReturn{}).
+		Where("deleted_at IS NULL AND doc_status IN ? AND (order_id = ? OR id IN (SELECT return_id FROM pur_return_item WHERE po_id = ?))",
+			openStatuses, orderID, orderID).
+		Order("bill_no ASC").Pluck("bill_no", &returnNos).Error; err != nil {
+		return nil, nil, err
+	}
+	return receiptNos, returnNos, nil
+}
+
+// CloseOrder 关闭采购订单剩余未收货数量。仅关闭表头，不覆盖行级变更取消状态，已收货历史不受影响。
 func (s *Service) CloseOrder(ctx context.Context, id uuid.UUID, reason string) (*OrderDetailResp, error) {
-	now := time.Now()
-	uid := currentUserID(ctx)
-	if err := s.inTx(ctx, func(txCtx context.Context) error {
+	err := s.inTx(ctx, func(txCtx context.Context) error {
 		db := pgdb.DB(txCtx)
-		if err := db.Model(&model.PurOrder{}).Where("id = ?", id).Updates(map[string]any{
+		head, err := visibleOrder(txCtx, db.Clauses(clause.Locking{Strength: "UPDATE"}), id)
+		if err != nil {
+			return err
+		}
+		if head.DocStatus != docstate.Approved {
+			return httpx.BadRequest("仅已审核的采购订单允许关闭")
+		}
+		if head.Closed {
+			return httpx.BadRequest("采购订单已关闭")
+		}
+		remain, err := s.orderOpenRemainQty(txCtx, head.ID)
+		if err != nil {
+			return err
+		}
+		if !remain.IsPositive() {
+			return httpx.BadRequest("采购订单已无剩余可执行数量，无需关闭")
+		}
+		receiptNos, returnNos, err := s.loadOpenOrderDownstreamNos(txCtx, head.ID)
+		if err != nil {
+			return err
+		}
+		if len(receiptNos) > 0 || len(returnNos) > 0 {
+			parts := make([]string, 0, 2)
+			if len(receiptNos) > 0 {
+				parts = append(parts, "采购入库单（"+strings.Join(receiptNos, "、")+"）")
+			}
+			if len(returnNos) > 0 {
+				parts = append(parts, "采购退料单（"+strings.Join(returnNos, "、")+"）")
+			}
+			return httpx.BadRequest("该采购订单存在未完成的" + strings.Join(parts, "、") + "，请先处理后再关闭")
+		}
+		now := time.Now()
+		uid := currentUserID(txCtx)
+		if err := db.Model(head).Updates(map[string]any{
 			"closed":       true,
 			"closed_by":    uid,
-			"closed_at":    now,
-			"close_reason": reason,
+			"closed_at":    &now,
+			"close_reason": strings.TrimSpace(reason),
+			"updated_by":   uid,
+			"updated_at":   now,
 			"version":      gorm.Expr("version + 1"),
 		}).Error; err != nil {
 			return err
 		}
-		return db.Model(&model.PurOrderItem{}).Where("order_id = ?", id).Update("closed", true).Error
-	}); err != nil {
+		if s.bill != nil {
+			comment := strings.TrimSpace(reason)
+			if comment == "" {
+				comment = "手工关闭采购订单剩余未收货数量"
+			}
+			if err := s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:      billtype.PurOrder,
+				BillID:        head.ID,
+				BillNo:        head.BillNo,
+				Action:        docstate.ActionClose,
+				FromStatus:    head.DocStatus,
+				ToStatus:      head.DocStatus,
+				SourceChannel: docstate.ChannelManual,
+				Comment:       comment,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return s.GetOrder(ctx, id)
 }
 
+// ReopenOrder 重新打开已手工关闭的采购订单；仅仍有剩余未收货数量时允许，保留行级变更取消状态。
 func (s *Service) ReopenOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp, error) {
-	if err := s.inTx(ctx, func(txCtx context.Context) error {
+	err := s.inTx(ctx, func(txCtx context.Context) error {
 		db := pgdb.DB(txCtx)
-		if err := db.Model(&model.PurOrder{}).Where("id = ?", id).Updates(map[string]any{
+		head, err := visibleOrder(txCtx, db.Clauses(clause.Locking{Strength: "UPDATE"}), id)
+		if err != nil {
+			return err
+		}
+		if head.DocStatus != docstate.Approved {
+			return httpx.BadRequest("仅已审核的采购订单允许重新打开")
+		}
+		if !head.Closed {
+			return httpx.BadRequest("采购订单未关闭，无需重新打开")
+		}
+		remain, err := s.orderOpenRemainQty(txCtx, head.ID)
+		if err != nil {
+			return err
+		}
+		if !remain.IsPositive() {
+			return httpx.BadRequest("采购订单已无剩余可执行数量，不可重新打开")
+		}
+		now := time.Now()
+		uid := currentUserID(txCtx)
+		if err := db.Model(head).Updates(map[string]any{
 			"closed":       false,
 			"closed_by":    nil,
 			"closed_at":    nil,
 			"close_reason": "",
+			"updated_by":   uid,
+			"updated_at":   now,
 			"version":      gorm.Expr("version + 1"),
 		}).Error; err != nil {
 			return err
 		}
-		return db.Model(&model.PurOrderItem{}).Where("order_id = ?", id).Update("closed", false).Error
-	}); err != nil {
+		if s.bill != nil {
+			if err := s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:      billtype.PurOrder,
+				BillID:        head.ID,
+				BillNo:        head.BillNo,
+				Action:        docstate.ActionReopen,
+				FromStatus:    head.DocStatus,
+				ToStatus:      head.DocStatus,
+				SourceChannel: docstate.ChannelManual,
+				Comment:       "重新打开采购订单",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return s.GetOrder(ctx, id)
@@ -1008,8 +1131,8 @@ func (s *Service) ReopenOrder(ctx context.Context, id uuid.UUID) (*OrderDetailRe
 // PushRequisitionToOrder 快捷路径：由已审核采购申请单直接下推采购订单（docs/23 §1）。
 func (s *Service) PushRequisitionToOrder(ctx context.Context, prID uuid.UUID, req PushPRToOrderReq) (*OrderDetailResp, error) {
 	db := pgdb.DB(ctx)
-	var pr model.PurRequisition
-	if err := db.Where("id = ?", prID).First(&pr).Error; err != nil {
+	pr, err := visibleRequisition(ctx, db, prID)
+	if err != nil {
 		return nil, err
 	}
 	if pr.DocStatus != docstate.Approved || pr.Closed {
@@ -1030,6 +1153,9 @@ func (s *Service) PushRequisitionToOrder(ctx context.Context, prID uuid.UUID, re
 			pi, ok := prItemMap[l.PrLineID]
 			if !ok {
 				return nil, httpx.BadRequest("采购申请明细行不存在")
+			}
+			if pi.Closed {
+				return nil, httpx.BadRequest("采购申请明细行已关闭，不可下推采购订单")
 			}
 			qty := l.Qty
 			if qty.LessThanOrEqual(decimal.Zero) {
@@ -1314,6 +1440,11 @@ func (p *poSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 	if head.ExpectedDate != nil {
 		extra["预计交期"] = head.ExpectedDate.Format("2006-01-02")
 	}
+	proj := docstate.Project(billtype.PurOrder, docstate.Facts{
+		DocStatus:  head.DocStatus,
+		ExecStatus: head.ExecStatus,
+		Closed:     head.Closed,
+	})
 	return &billapi.DocSummary{
 		BillType:      billtype.PurOrder,
 		BillID:        head.ID.String(),
@@ -1321,10 +1452,51 @@ func (p *poSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 		DocStatus:     head.DocStatus,
 		ExecStatus:    head.ExecStatus,
 		Closed:        head.Closed,
+		Status:        string(proj.Status),
+		StatusLabel:   proj.Label,
+		StatusTag:     proj.Tag,
 		BillDate:      head.BillDate.Format("2006-01-02"),
 		AmountWithTax: head.BaseAmountWithTax.StringFixed(2),
 		TotalQty:      head.TotalQty.String(),
 		Remark:        head.Remark,
 		Extra:         extra,
 	}, nil
+}
+
+// buildOrderBillLinks 按采购订单明细来源构建上游 bill_link：
+// - 采购申请来源行默认计入上游关联量；当 keepClosedTraceOnly=true（订单变更生效）时，已关闭行降级为仅追溯。
+// - 供应商报价来源行始终按仅追溯（TraceOnly=true）写入，保证 采购申请 -> 询价单 -> 报价单 -> 采购订单 全链路不断开。
+func buildOrderBillLinks(items []model.PurOrderItem, keepClosedTraceOnly bool) []billapi.LinkInput {
+	links := make([]billapi.LinkInput, 0, len(items))
+	for _, it := range items {
+		if it.SrcID == nil || *it.SrcID == uuid.Nil || it.SrcLineID == nil || *it.SrcLineID == uuid.Nil {
+			continue
+		}
+		if !it.Qty.IsPositive() {
+			continue
+		}
+		switch it.SrcType {
+		case billtype.PurRequisition:
+			links = append(links, billapi.LinkInput{
+				SrcType:   billtype.PurRequisition,
+				SrcID:     *it.SrcID,
+				SrcLineID: *it.SrcLineID,
+				TgtLineID: it.ID,
+				Qty:       it.Qty,
+				RuleCode:  "pur_req_to_po",
+				TraceOnly: keepClosedTraceOnly && it.Closed,
+			})
+		case billtype.PurQuote:
+			links = append(links, billapi.LinkInput{
+				SrcType:   billtype.PurQuote,
+				SrcID:     *it.SrcID,
+				SrcLineID: *it.SrcLineID,
+				TgtLineID: it.ID,
+				Qty:       it.Qty,
+				RuleCode:  "pur_quote_to_po",
+				TraceOnly: true,
+			})
+		}
+	}
+	return links
 }

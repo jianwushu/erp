@@ -7,16 +7,21 @@ import {
   downloadTemplate,
   previewImport,
   type PreviewResponse,
-} from '@/modules/impexp/api'
+} from '@/modules/platform/api'
 
 const props = withDefaults(
   defineProps<{
     modelValue: boolean
     providerKey: string
     title?: string
+    tip?: string
+    extra?: Record<string, any>
+    showDedup?: boolean
   }>(),
   {
     title: '数据导入',
+    tip: '请先下载标准 Excel 模板，按列头填写数据后上传（单据类导入默认生成草稿）。',
+    showDedup: true,
   },
 )
 
@@ -61,6 +66,7 @@ async function handlePreview() {
     previewResult.value = await previewImport(props.providerKey, selectedFile.value, {
       mode: mode.value,
       dedupByExtNo: dedupByExtNo.value,
+      extra: props.extra,
     })
     step.value = 1
   } finally {
@@ -83,6 +89,7 @@ async function handleCommit() {
       origName: selectedFile.value?.name,
       mode: mode.value,
       dedupByExtNo: dedupByExtNo.value,
+      extra: props.extra,
     })
     ElMessage.success(res.async ? '导入任务已转入后台异步执行' : `导入完成：成功 ${res.successRows} 行`)
     visible.value = false
@@ -103,9 +110,11 @@ async function handleCommit() {
 
     <div v-if="step === 0" class="space-y-4">
       <div class="flex items-center justify-between rounded bg-blue-50 px-3 py-2 text-xs text-blue-700">
-        <span>请先下载标准 Excel 模板，按列头填写数据后上传（单据类导入默认生成草稿）。</span>
+        <span>{{ tip }}</span>
         <el-button type="primary" link size="small" @click="handleDownloadTemplate">下载模板</el-button>
       </div>
+
+      <slot name="options" />
 
       <el-upload
         drag
@@ -123,7 +132,7 @@ async function handleCommit() {
           <el-radio-button value="atomic">原子模式（任一错误全部拒绝）</el-radio-button>
           <el-radio-button value="partial">部分导入（跳过错误行）</el-radio-button>
         </el-radio-group>
-        <el-checkbox v-model="dedupByExtNo">按外部单号去重</el-checkbox>
+        <el-checkbox v-if="showDedup" v-model="dedupByExtNo">按外部单号去重</el-checkbox>
       </div>
     </div>
 

@@ -24,14 +24,17 @@ CREATE INDEX IF NOT EXISTS idx_inv_stock_item_wh
 
 -- 2. 金额制移动加权成本表
 CREATE TABLE IF NOT EXISTS inv_cost (
-    id             uuid           PRIMARY KEY,
-    scope_id       uuid           NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000', -- tenant级为哨兵UUID，warehouse级为warehouse_id
-    item_id        uuid           NOT NULL,
-    qty            numeric(20,6)  NOT NULL DEFAULT 0,
-    amount         numeric(20,2)  NOT NULL DEFAULT 0,
-    last_unit_cost numeric(20,6)  NOT NULL DEFAULT 0,
-    version        int            NOT NULL DEFAULT 1,
-    updated_at     timestamptz    NOT NULL DEFAULT now()
+    id                     uuid           PRIMARY KEY,
+    scope_id               uuid           NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000', -- tenant级为哨兵UUID，warehouse级为warehouse_id
+    item_id                uuid           NOT NULL,
+    qty                    numeric(20,6)  NOT NULL DEFAULT 0,
+    amount                 numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_amount             numeric(20,2)  NOT NULL DEFAULT 0,
+    amount_with_tax        numeric(20,2)  NOT NULL DEFAULT 0,
+    last_unit_cost         numeric(20,6)  NOT NULL DEFAULT 0,
+    last_unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0,
+    version                int            NOT NULL DEFAULT 1,
+    updated_at             timestamptz    NOT NULL DEFAULT now()
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_cost_scope_item
@@ -55,9 +58,13 @@ CREATE TABLE IF NOT EXISTS inv_ledger (
     qty           numeric(20,6)  NOT NULL,
     before_qty    numeric(20,6)  NOT NULL DEFAULT 0,
     after_qty     numeric(20,6)  NOT NULL DEFAULT 0,
-    unit_cost     numeric(20,6)  NOT NULL DEFAULT 0,
-    amount        numeric(20,2)  NOT NULL DEFAULT 0,
-    cost_method   varchar(16)    NOT NULL DEFAULT 'mwa',
+    unit_cost          numeric(20,6)  NOT NULL DEFAULT 0,
+    amount             numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_rate           numeric(8,4)   NOT NULL DEFAULT 0,
+    unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
+    tax_amount         numeric(20,2)  NOT NULL DEFAULT 0,
+    amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
+    cost_method        varchar(16)    NOT NULL DEFAULT 'mwa',
     cost_scope_id uuid           NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
     reversal_of   uuid,
     reserve_meta  jsonb          NOT NULL DEFAULT '[]'::jsonb,
@@ -200,9 +207,12 @@ CREATE TABLE IF NOT EXISTS inv_init (
     warehouse_id   uuid           NOT NULL,
     doc_status     varchar(16)    NOT NULL DEFAULT 'draft',
     post_seq       int            NOT NULL DEFAULT 0,
-    total_qty      numeric(20,6)  NOT NULL DEFAULT 0,
-    total_amount   numeric(20,2)  NOT NULL DEFAULT 0,
-    source_channel varchar(16)    NOT NULL DEFAULT 'manual',
+    total_qty             numeric(20,6)  NOT NULL DEFAULT 0,
+    total_amount          numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_included          boolean        NOT NULL DEFAULT false,
+    total_tax_amount      numeric(20,2)  NOT NULL DEFAULT 0,
+    total_amount_with_tax numeric(20,2)  NOT NULL DEFAULT 0,
+    source_channel        varchar(16)    NOT NULL DEFAULT 'manual',
     remark         varchar(500)   NOT NULL DEFAULT '',
     version        int            NOT NULL DEFAULT 1,
     approved_by    uuid,
@@ -229,10 +239,14 @@ CREATE TABLE IF NOT EXISTS inv_init_item (
     prod_date    date,
     expiry_date  date,
     stock_status varchar(16)    NOT NULL DEFAULT 'normal',
-    qty          numeric(20,6)  NOT NULL,
-    unit_cost    numeric(20,6)  NOT NULL DEFAULT 0,
-    amount       numeric(20,2)  NOT NULL DEFAULT 0,
-    serial_nos   jsonb          NOT NULL DEFAULT '[]'::jsonb,
+    qty                numeric(20,6)  NOT NULL,
+    unit_cost          numeric(20,6)  NOT NULL DEFAULT 0,
+    amount             numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_rate           numeric(8,4)   NOT NULL DEFAULT 0,
+    unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
+    tax_amount         numeric(20,2)  NOT NULL DEFAULT 0,
+    amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
+    serial_nos         jsonb          NOT NULL DEFAULT '[]'::jsonb,
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
 
@@ -249,9 +263,12 @@ CREATE TABLE IF NOT EXISTS inv_other_in (
     handler_id     uuid,
     doc_status     varchar(16)    NOT NULL DEFAULT 'draft',
     post_seq       int            NOT NULL DEFAULT 0,
-    total_qty      numeric(20,6)  NOT NULL DEFAULT 0,
-    total_amount   numeric(20,2)  NOT NULL DEFAULT 0,
-    source_channel varchar(16)    NOT NULL DEFAULT 'manual',
+    total_qty             numeric(20,6)  NOT NULL DEFAULT 0,
+    total_amount          numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_included          boolean        NOT NULL DEFAULT false,
+    total_tax_amount      numeric(20,2)  NOT NULL DEFAULT 0,
+    total_amount_with_tax numeric(20,2)  NOT NULL DEFAULT 0,
+    source_channel        varchar(16)    NOT NULL DEFAULT 'manual',
     remark         varchar(500)   NOT NULL DEFAULT '',
     version        int            NOT NULL DEFAULT 1,
     approved_by    uuid,
@@ -278,10 +295,14 @@ CREATE TABLE IF NOT EXISTS inv_other_in_item (
     prod_date    date,
     expiry_date  date,
     stock_status varchar(16)    NOT NULL DEFAULT 'normal',
-    qty          numeric(20,6)  NOT NULL,
-    unit_cost    numeric(20,6)  NOT NULL DEFAULT 0,
-    amount       numeric(20,2)  NOT NULL DEFAULT 0,
-    serial_nos   jsonb          NOT NULL DEFAULT '[]'::jsonb,
+    qty                numeric(20,6)  NOT NULL,
+    unit_cost          numeric(20,6)  NOT NULL DEFAULT 0,
+    amount             numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_rate           numeric(8,4)   NOT NULL DEFAULT 0,
+    unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
+    tax_amount         numeric(20,2)  NOT NULL DEFAULT 0,
+    amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
+    serial_nos         jsonb          NOT NULL DEFAULT '[]'::jsonb,
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
 
@@ -298,9 +319,12 @@ CREATE TABLE IF NOT EXISTS inv_other_out (
     handler_id     uuid,
     doc_status     varchar(16)    NOT NULL DEFAULT 'draft',
     post_seq       int            NOT NULL DEFAULT 0,
-    total_qty      numeric(20,6)  NOT NULL DEFAULT 0,
-    total_amount   numeric(20,2)  NOT NULL DEFAULT 0,
-    source_channel varchar(16)    NOT NULL DEFAULT 'manual',
+    total_qty             numeric(20,6)  NOT NULL DEFAULT 0,
+    total_amount          numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_included          boolean        NOT NULL DEFAULT false,
+    total_tax_amount      numeric(20,2)  NOT NULL DEFAULT 0,
+    total_amount_with_tax numeric(20,2)  NOT NULL DEFAULT 0,
+    source_channel        varchar(16)    NOT NULL DEFAULT 'manual',
     remark         varchar(500)   NOT NULL DEFAULT '',
     version        int            NOT NULL DEFAULT 1,
     approved_by    uuid,
@@ -326,10 +350,14 @@ CREATE TABLE IF NOT EXISTS inv_other_out_item (
     batch_id     uuid           NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
     batch_no     varchar(64)    NOT NULL DEFAULT '',
     stock_status varchar(16)    NOT NULL DEFAULT 'normal',
-    qty          numeric(20,6)  NOT NULL,
-    unit_cost    numeric(20,6)  NOT NULL DEFAULT 0,
-    amount       numeric(20,2)  NOT NULL DEFAULT 0,
-    serial_nos   jsonb          NOT NULL DEFAULT '[]'::jsonb,
+    qty                numeric(20,6)  NOT NULL,
+    unit_cost          numeric(20,6)  NOT NULL DEFAULT 0,
+    amount             numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_rate           numeric(8,4)   NOT NULL DEFAULT 0,
+    unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
+    tax_amount         numeric(20,2)  NOT NULL DEFAULT 0,
+    amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
+    serial_nos         jsonb          NOT NULL DEFAULT '[]'::jsonb,
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
 
@@ -347,9 +375,11 @@ CREATE TABLE IF NOT EXISTS inv_transfer (
     doc_status       varchar(16)    NOT NULL DEFAULT 'draft',
     post_seq         int            NOT NULL DEFAULT 0,
     receive_post_seq int            NOT NULL DEFAULT 0,
-    total_qty        numeric(20,6)  NOT NULL DEFAULT 0,
-    total_amount     numeric(20,2)  NOT NULL DEFAULT 0,
-    source_channel   varchar(16)    NOT NULL DEFAULT 'manual',
+    total_qty             numeric(20,6)  NOT NULL DEFAULT 0,
+    total_amount          numeric(20,2)  NOT NULL DEFAULT 0,
+    total_tax_amount      numeric(20,2)  NOT NULL DEFAULT 0,
+    total_amount_with_tax numeric(20,2)  NOT NULL DEFAULT 0,
+    source_channel        varchar(16)    NOT NULL DEFAULT 'manual',
     remark           varchar(500)   NOT NULL DEFAULT '',
     version          int            NOT NULL DEFAULT 1,
     approved_by      uuid,
@@ -453,9 +483,13 @@ CREATE TABLE IF NOT EXISTS inv_count_item (
     final_qty    numeric(20,6),
     diff_qty     numeric(20,6)  NOT NULL DEFAULT 0,
     diff_rate    numeric(10,4)  NOT NULL DEFAULT 0,
-    unit_cost    numeric(20,6)  NOT NULL DEFAULT 0,
-    diff_amount  numeric(20,2)  NOT NULL DEFAULT 0,
-    need_recount boolean        NOT NULL DEFAULT false,
+    unit_cost          numeric(20,6)  NOT NULL DEFAULT 0,
+    diff_amount        numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_rate           numeric(8,4)   NOT NULL DEFAULT 0,
+    unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
+    diff_tax_amount    numeric(20,2)  NOT NULL DEFAULT 0,
+    diff_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0,
+    need_recount       boolean        NOT NULL DEFAULT false,
     serial_nos   text           NOT NULL DEFAULT '',
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
@@ -471,10 +505,14 @@ CREATE TABLE IF NOT EXISTS inv_count_diff (
     warehouse_id  uuid           NOT NULL,
     doc_status    varchar(16)    NOT NULL DEFAULT 'draft',
     post_seq      int            NOT NULL DEFAULT 0,
-    profit_qty    numeric(20,6)  NOT NULL DEFAULT 0,
-    profit_amount numeric(20,2)  NOT NULL DEFAULT 0,
-    loss_qty      numeric(20,6)  NOT NULL DEFAULT 0,
-    loss_amount   numeric(20,2)  NOT NULL DEFAULT 0,
+    profit_qty             numeric(20,6)  NOT NULL DEFAULT 0,
+    profit_amount          numeric(20,2)  NOT NULL DEFAULT 0,
+    profit_tax_amount      numeric(20,2)  NOT NULL DEFAULT 0,
+    profit_amount_with_tax numeric(20,2)  NOT NULL DEFAULT 0,
+    loss_qty               numeric(20,6)  NOT NULL DEFAULT 0,
+    loss_amount            numeric(20,2)  NOT NULL DEFAULT 0,
+    loss_tax_amount        numeric(20,2)  NOT NULL DEFAULT 0,
+    loss_amount_with_tax   numeric(20,2)  NOT NULL DEFAULT 0,
     remark        varchar(500)   NOT NULL DEFAULT '',
     version       int            NOT NULL DEFAULT 1,
     approved_by   uuid,
@@ -500,9 +538,13 @@ CREATE TABLE IF NOT EXISTS inv_count_diff_item (
     stock_status  varchar(16)    NOT NULL DEFAULT 'normal',
     direction     varchar(8)     NOT NULL, -- in | out
     qty           numeric(20,6)  NOT NULL,
-    unit_cost     numeric(20,6)  NOT NULL DEFAULT 0,
-    amount        numeric(20,2)  NOT NULL DEFAULT 0,
-    serial_nos    text           NOT NULL DEFAULT '',
+    unit_cost          numeric(20,6)  NOT NULL DEFAULT 0,
+    amount             numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_rate           numeric(8,4)   NOT NULL DEFAULT 0,
+    unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
+    tax_amount         numeric(20,2)  NOT NULL DEFAULT 0,
+    amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
+    serial_nos         text           NOT NULL DEFAULT '',
     remark        varchar(255)   NOT NULL DEFAULT ''
 );
 
@@ -514,3 +556,92 @@ CREATE INDEX IF NOT EXISTS idx_inv_count_diff_item_diff ON inv_count_diff_item (
 -- ============================================================================
 ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS serial_nos text NOT NULL DEFAULT '';
 ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_nos text NOT NULL DEFAULT '';
+
+-- ============================================================================
+-- 增量升级（可重复执行）：库存成本、流水及库内单据同步存储价税四元组（未税/含税/税率/税额）
+-- ============================================================================
+ALTER TABLE inv_cost ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_cost ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_cost ADD COLUMN IF NOT EXISTS last_unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
+
+ALTER TABLE inv_ledger ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE inv_ledger ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
+ALTER TABLE inv_ledger ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_ledger ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE inv_init ADD COLUMN IF NOT EXISTS tax_included boolean NOT NULL DEFAULT false;
+ALTER TABLE inv_init ADD COLUMN IF NOT EXISTS total_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_init ADD COLUMN IF NOT EXISTS total_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
+ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE inv_other_in ADD COLUMN IF NOT EXISTS tax_included boolean NOT NULL DEFAULT false;
+ALTER TABLE inv_other_in ADD COLUMN IF NOT EXISTS total_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_in ADD COLUMN IF NOT EXISTS total_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE inv_other_out ADD COLUMN IF NOT EXISTS tax_included boolean NOT NULL DEFAULT false;
+ALTER TABLE inv_other_out ADD COLUMN IF NOT EXISTS total_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_out ADD COLUMN IF NOT EXISTS total_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE inv_transfer ADD COLUMN IF NOT EXISTS total_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_transfer ADD COLUMN IF NOT EXISTS total_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
+ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS diff_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS diff_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE inv_count_diff ADD COLUMN IF NOT EXISTS profit_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_diff ADD COLUMN IF NOT EXISTS profit_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_diff ADD COLUMN IF NOT EXISTS loss_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_diff ADD COLUMN IF NOT EXISTS loss_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+
+-- 历史存量数据回填（可重复执行）：将此前未落库四元组的采购入库流水与库存成本表按源单补齐
+UPDATE inv_ledger l
+SET
+    tax_rate           = ri.tax_rate,
+    amount_with_tax    = ri.base_amount_with_tax,
+    tax_amount         = ri.base_amount_with_tax - l.amount,
+    unit_cost_with_tax = CASE WHEN l.qty > 0 THEN ROUND(ri.base_amount_with_tax / l.qty, 6) ELSE 0 END
+FROM pur_receipt_item ri
+WHERE l.bill_type = 'pur_receipt'
+  AND l.bill_line_id = ri.id
+  AND l.amount_with_tax = 0
+  AND ri.base_amount_with_tax > 0;
+
+UPDATE inv_cost c
+SET
+    amount_with_tax         = agg.sum_awt,
+    tax_amount              = agg.sum_awt - c.amount,
+    last_unit_cost_with_tax = CASE WHEN c.qty > 0 THEN ROUND(agg.sum_awt / c.qty, 6) ELSE c.last_unit_cost END
+FROM (
+    SELECT
+        cost_scope_id,
+        item_id,
+        SUM(CASE WHEN direction = 'in' THEN CASE WHEN amount_with_tax > 0 THEN amount_with_tax ELSE amount END
+                 ELSE -(CASE WHEN amount_with_tax > 0 THEN amount_with_tax ELSE amount END) END) AS sum_awt
+    FROM inv_ledger
+    GROUP BY cost_scope_id, item_id
+) agg
+WHERE c.scope_id = agg.cost_scope_id
+  AND c.item_id = agg.item_id
+  AND c.amount_with_tax = 0
+  AND c.amount > 0;

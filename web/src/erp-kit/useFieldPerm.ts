@@ -3,6 +3,7 @@ import { useAuthStore } from '@/kernel/stores/auth'
 
 export const ERP_FIELD_PERMS = {
   PUR_PRICE: 'erp:field:pur_price',
+  PUR_EST_PRICE: 'erp:field:pur_est_price',
   SAL_PRICE: 'erp:field:sal_price',
   INV_COST: 'erp:field:inv_cost',
   MARGIN: 'erp:field:margin',
@@ -26,6 +27,7 @@ export function useFieldPerm() {
   }
 
   const canViewPurPrice = computed(() => hasFieldPerm(ERP_FIELD_PERMS.PUR_PRICE))
+  const canViewPurEstPrice = computed(() => hasFieldPerm(ERP_FIELD_PERMS.PUR_EST_PRICE))
   const canViewSalPrice = computed(() => hasFieldPerm(ERP_FIELD_PERMS.SAL_PRICE))
   const canViewInvCost = computed(() => hasFieldPerm(ERP_FIELD_PERMS.INV_COST))
   const canViewMargin = computed(() => hasFieldPerm(ERP_FIELD_PERMS.MARGIN))
@@ -40,6 +42,7 @@ export function useFieldPerm() {
   return {
     hasFieldPerm,
     canViewPurPrice,
+    canViewPurEstPrice,
     canViewSalPrice,
     canViewInvCost,
     canViewMargin,

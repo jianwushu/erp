@@ -127,20 +127,6 @@ func (h *Handler) SubmitPriceList(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
-func (h *Handler) AuditPriceList(c *gin.Context) {
-	id, err := parsePathUUID(c, "id")
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	resp, err := h.svc.AuditPriceList(c.Request.Context(), id)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, resp)
-}
-
 func (h *Handler) ClosePriceList(c *gin.Context) {
 	id, err := parsePathUUID(c, "id")
 	if err != nil {
