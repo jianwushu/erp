@@ -13,6 +13,7 @@ import (
 	"base-admin/pkg/appkit/ext"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"github.com/google/uuid"
 )
@@ -27,8 +28,53 @@ func (s *Service) RegisterBillType(spec api.BillTypeSpec) {
 	s.mu.Unlock()
 
 	if s.ext != nil {
-		wfapi.RegisterBizHandler(s.ext.ApprovalGateway.Get(), spec.BillType, s.newWorkflowHandler())
+		gw := s.ext.ApprovalGateway.Get()
+		wfapi.RegisterBizHandler(gw, spec.BillType, s.newWorkflowHandler())
+		s.registerBizObject(gw, spec)
 	}
+}
+
+func (s *Service) registerBizObject(gw any, spec api.BillTypeSpec) {
+	meta, _ := billtype.Lookup(spec.BillType)
+	name := strings.TrimSpace(spec.Name)
+	if name == "" {
+		name = meta.Name
+	}
+	schema := make([]wfapi.FormField, 0, len(spec.WfFormSchema))
+	for _, f := range spec.WfFormSchema {
+		opts := make([]wfapi.FormFieldOption, 0, len(f.Options))
+		for _, o := range f.Options {
+			opts = append(opts, wfapi.FormFieldOption{Label: o.Label, Value: o.Value})
+		}
+		schema = append(schema, wfapi.FormField{
+			Key:         f.Key,
+			Label:       f.Label,
+			Type:        f.Type,
+			Required:    f.Required,
+			Placeholder: f.Placeholder,
+			Options:     opts,
+			DictCode:    f.DictCode,
+			Unit:        f.Unit,
+			Precision:   f.Precision,
+			Group:       f.Group,
+			Span:        f.Span,
+			Format:      f.Format,
+			Readonly:    f.Readonly,
+			Sort:        f.Sort,
+		})
+	}
+	// 默认至少包含单据编号展示字段，避免业务模块未声明时退化为空 schema。
+	if len(schema) == 0 {
+		schema = []wfapi.FormField{
+			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true, Span: 1},
+		}
+	}
+	wfapi.RegisterBizObject(gw, wfapi.BizObjectOption{
+		Code:       spec.BillType,
+		Name:       name,
+		Module:     meta.Module,
+		FormSchema: schema,
+	})
 }
 
 func (s *Service) getSpec(bt string) (api.BillTypeSpec, error) {
@@ -51,8 +97,9 @@ func (s *Service) bindWorkflowHandlers() {
 	gw := s.ext.ApprovalGateway.Get()
 	h := s.newWorkflowHandler()
 	s.mu.RLock()
-	for bt := range s.specs {
+	for bt, spec := range s.specs {
 		wfapi.RegisterBizHandler(gw, bt, h)
+		s.registerBizObject(gw, spec)
 	}
 	s.mu.RUnlock()
 }
@@ -392,6 +439,9 @@ func (s *Service) Unaudit(ctx context.Context, req api.ActionReq) (*api.ActionRe
 		if err != nil {
 			return err
 		}
+		if st.Closed {
+			return httpx.BadRequest("单据已关闭，请先反关闭后再反审核")
+		}
 		if !docstate.CanUnaudit(st.DocStatus) {
 			return httpx.BadRequest(fmt.Sprintf("当前状态 %s 不允许反审核", st.DocStatus))
 		}
@@ -576,6 +626,9 @@ func (s *Service) Close(ctx context.Context, req api.ActionReq) (*api.ActionResu
 		}
 		return nil
 	})
+	if err == nil {
+		s.publishStatusChanged(ctx, result)
+	}
 	return result, err
 }
 
@@ -628,6 +681,9 @@ func (s *Service) Reopen(ctx context.Context, req api.ActionReq) (*api.ActionRes
 		}
 		return nil
 	})
+	if err == nil {
+		s.publishStatusChanged(ctx, result)
+	}
 	return result, err
 }
 

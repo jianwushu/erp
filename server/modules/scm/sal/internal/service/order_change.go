@@ -28,12 +28,13 @@ type OrderChangeQuery struct {
 	OrderID     *uuid.UUID
 	OrderBillNo string
 	DocStatus   string
+	Status      string
 	Page        int
 	PageSize    int
 }
 
 type OrderChangeItemReq struct {
-	ChangeType      string          `json:"changeType"` // modify | add
+	ChangeType      string          `json:"changeType"` // modify | add | cancel
 	OrderItemID     *uuid.UUID      `json:"orderItemId"`
 	ItemID          uuid.UUID       `json:"itemId"`
 	UnitID          uuid.UUID       `json:"unitId"`
@@ -65,6 +66,9 @@ type OrderChangeView struct {
 	ChangeSeq        int              `json:"changeSeq"`
 	ChangeReason     string           `json:"changeReason"`
 	DocStatus        string           `json:"docStatus"`
+	Status           string           `json:"status"`
+	StatusLabel      string           `json:"statusLabel"`
+	StatusTag        string           `json:"statusTag"`
 	OldTotalQty      decimal.Decimal  `json:"oldTotalQty"`
 	NewTotalQty      decimal.Decimal  `json:"newTotalQty"`
 	OldAmountWithTax *decimal.Decimal `json:"oldAmountWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
@@ -120,6 +124,13 @@ func (s *Service) ListOrderChanges(ctx context.Context, q OrderChangeQuery) ([]O
 	if st := strings.TrimSpace(q.DocStatus); st != "" {
 		db = db.Where("doc_status = ?", st)
 	}
+	if st := strings.TrimSpace(q.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.SalOrderChange, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		db = db.Where(cond)
+	}
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -138,6 +149,7 @@ func (s *Service) ListOrderChanges(ctx context.Context, q OrderChangeQuery) ([]O
 				custCache[r.CustomerID] = custName
 			}
 		}
+		proj := docstate.Project(billtype.SalOrderChange, docstate.Facts{DocStatus: r.DocStatus})
 		out = append(out, OrderChangeView{
 			ID:               r.ID,
 			BillNo:           r.BillNo,
@@ -149,6 +161,9 @@ func (s *Service) ListOrderChanges(ctx context.Context, q OrderChangeQuery) ([]O
 			ChangeSeq:        r.ChangeSeq,
 			ChangeReason:     r.ChangeReason,
 			DocStatus:        r.DocStatus,
+			Status:           string(proj.Status),
+			StatusLabel:      proj.Label,
+			StatusTag:        proj.Tag,
 			OldTotalQty:      r.OldTotalQty,
 			NewTotalQty:      r.NewTotalQty,
 			OldAmountWithTax: decPtr(r.OldAmountTax),
@@ -222,6 +237,7 @@ func (s *Service) GetOrderChange(ctx context.Context, id uuid.UUID) (*OrderChang
 			Remark:          it.Remark,
 		})
 	}
+	proj := docstate.Project(billtype.SalOrderChange, docstate.Facts{DocStatus: head.DocStatus})
 	resp := &OrderChangeDetailResp{
 		OrderChangeView: OrderChangeView{
 			ID:               head.ID,
@@ -234,6 +250,9 @@ func (s *Service) GetOrderChange(ctx context.Context, id uuid.UUID) (*OrderChang
 			ChangeSeq:        head.ChangeSeq,
 			ChangeReason:     head.ChangeReason,
 			DocStatus:        head.DocStatus,
+			Status:           string(proj.Status),
+			StatusLabel:      proj.Label,
+			StatusTag:        proj.Tag,
 			OldTotalQty:      head.OldTotalQty,
 			NewTotalQty:      head.NewTotalQty,
 			OldAmountWithTax: decPtr(head.OldAmountTax),
@@ -325,13 +344,23 @@ func (s *Service) CreateOrderChange(ctx context.Context, req SaveOrderChangeReq)
 			ct := strings.TrimSpace(ln.ChangeType)
 			if ct == "" {
 				if ln.OrderItemID != nil && *ln.OrderItemID != uuid.Nil {
-					ct = "modify"
+					if ln.NewClosed && ln.NewQty.IsZero() {
+						ct = "cancel"
+					} else {
+						ct = "modify"
+					}
 				} else {
 					ct = "add"
 				}
 			}
-			if !ln.NewQty.IsPositive() {
+			if ct == "cancel" {
+				ln.NewClosed = true
+			}
+			if ct != "cancel" && !ln.NewQty.IsPositive() {
 				return httpx.BadRequest(fmt.Sprintf("第 %d 行变更后数量必须大于 0", i+1))
+			}
+			if ln.NewQty.IsNegative() {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行变更后数量不能为负数", i+1))
 			}
 			ci := model.SalOrderChangeItem{
 				ID:              pgdb.NewID(),
@@ -344,9 +373,9 @@ func (s *Service) CreateOrderChange(ctx context.Context, req SaveOrderChangeReq)
 				NewClosed:       ln.NewClosed,
 				Remark:          strings.TrimSpace(ln.Remark),
 			}
-			if ct == "modify" {
+			if ct == "modify" || ct == "cancel" {
 				if ln.OrderItemID == nil || *ln.OrderItemID == uuid.Nil {
-					return httpx.BadRequest(fmt.Sprintf("第 %d 行修改行必须指定原订单行 ID", i+1))
+					return httpx.BadRequest(fmt.Sprintf("第 %d 行修改/取消行必须指定原订单行 ID", i+1))
 				}
 				orig, ok := origMap[*ln.OrderItemID]
 				if !ok {
@@ -355,6 +384,10 @@ func (s *Service) CreateOrderChange(ctx context.Context, req SaveOrderChangeReq)
 				minQty := orig.ExecutedQty
 				if orig.LinkedQty.GreaterThan(minQty) {
 					minQty = orig.LinkedQty
+				}
+				if ct == "cancel" && ln.NewQty.IsZero() && minQty.IsPositive() {
+					ln.NewQty = minQty
+					ci.NewQty = minQty
 				}
 				if ln.NewQty.LessThan(minQty) {
 					return httpx.BadRequest(fmt.Sprintf("第 %d 行变更后数量 (%s) 不能小于已执行/已关联数量 (%s)", i+1, ln.NewQty.String(), minQty.String()))
@@ -463,20 +496,6 @@ func (s *Service) DeleteOrderChange(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
-// AuditOrderChange 直审销售订单变更单（跳过审批流，需具备 sal:order_change:audit 权限）。
-func (s *Service) AuditOrderChange(ctx context.Context, id uuid.UUID) (*OrderChangeDetailResp, error) {
-	if s.bill == nil {
-		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
-	}
-	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
-		BillType: billtype.SalOrderChange,
-		BillID:   id,
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetOrderChange(ctx, id)
-}
-
 // onOrderChangeApprove 销售订单变更单审核生效的同事务业务效果：原子应用变更至原销售订单、
 // 联动重算 inv.Reserve 锁库并写入追溯关系。变更单审核后不支持反审核。
 func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) error {
@@ -512,7 +531,7 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 
 	links := make([]billapi.LinkInput, 0, len(chgItems))
 	for _, ci := range chgItems {
-		if ci.ChangeType == "modify" && ci.OrderItemID != nil {
+		if (ci.ChangeType == "modify" || ci.ChangeType == "cancel") && ci.OrderItemID != nil {
 			orig, ok := soItemMap[*ci.OrderItemID]
 			if !ok {
 				return httpx.BadRequest("原销售订单行不存在")

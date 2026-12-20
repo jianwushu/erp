@@ -42,9 +42,10 @@ type ReturnItemReq struct {
 	Qty         decimal.Decimal `json:"qty" binding:"required"`
 	WarehouseID uuid.UUID       `json:"warehouseId" binding:"required"`
 	LocationID  *uuid.UUID      `json:"locationId"`
-	BatchNo     string          `json:"batchNo"`
-	SerialNos   []string        `json:"serialNos"`
-	Remark      string          `json:"remark"`
+	BatchNo      string          `json:"batchNo"`
+	SerialNos    []string        `json:"serialNos"`
+	SerialPoolID *uuid.UUID      `json:"serialPoolId"`
+	Remark       string          `json:"remark"`
 }
 
 type SaveReturnReq struct {
@@ -78,6 +79,9 @@ type ReturnItemView struct {
 	LocationID    *uuid.UUID       `json:"locationId,omitempty"`
 	BatchNo       string           `json:"batchNo"`
 	SerialNos     []string         `json:"serialNos,omitempty"`
+	SerialPoolID  *uuid.UUID       `json:"serialPoolId,omitempty"`
+	SerialCount   int              `json:"serialCount"`
+	SerialPreview []string         `json:"serialPreview,omitempty"`
 	CostUnitPrice *decimal.Decimal `json:"costUnitPrice,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	CostAmount    *decimal.Decimal `json:"costAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	Remark        string           `json:"remark"`
@@ -203,20 +207,51 @@ func (s *Service) buildReturnLines(
 			}
 		}
 		totalQty = totalQty.Add(baseQty)
+		var lineSerialNos string
+		var linePoolID *uuid.UUID
+		lineSerialCnt := 0
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			pid := *it.SerialPoolID
+			linePoolID = &pid
+		} else if norm := normalizeSerialNos(it.SerialNos); len(norm) > 0 {
+			lineSerialNos = strings.Join(norm, ",")
+			lineSerialCnt = len(norm)
+		}
 		lines = append(lines, model.MfgReturnItem{
-			LineNo:      i + 1,
-			OrderID:     order.ID,
-			OrderBomID:  it.OrderBomID,
-			ItemID:      it.ItemID,
-			UnitID:      unitID,
-			Qty:         it.Qty,
-			BaseQty:     baseQty,
-			WarehouseID: it.WarehouseID,
-			LocationID:  it.LocationID,
-			BatchNo:     strings.TrimSpace(it.BatchNo),
-			SerialNos:   strings.Join(normalizeSerialNos(it.SerialNos), ","),
-			Remark:      strings.TrimSpace(it.Remark),
+			LineNo:       i + 1,
+			OrderID:      order.ID,
+			OrderBomID:   it.OrderBomID,
+			ItemID:       it.ItemID,
+			UnitID:       unitID,
+			Qty:          it.Qty,
+			BaseQty:      baseQty,
+			WarehouseID:  it.WarehouseID,
+			LocationID:   it.LocationID,
+			BatchNo:      strings.TrimSpace(it.BatchNo),
+			SerialNos:    lineSerialNos,
+			SerialPoolID: linePoolID,
+			SerialCount:  lineSerialCnt,
+			Remark:       strings.TrimSpace(it.Remark),
 		})
+	}
+	if s.inv != nil {
+		var poolIDs []uuid.UUID
+		for _, ln := range lines {
+			if ln.SerialPoolID != nil && *ln.SerialPoolID != uuid.Nil {
+				poolIDs = append(poolIDs, *ln.SerialPoolID)
+			}
+		}
+		if len(poolIDs) > 0 {
+			sums, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+			if err != nil {
+				return nil, decimal.Zero, err
+			}
+			for i := range lines {
+				if lines[i].SerialPoolID != nil {
+					lines[i].SerialCount = sums[*lines[i].SerialPoolID].Count
+				}
+			}
+		}
 	}
 	return lines, totalQty, nil
 }
@@ -492,10 +527,11 @@ func (s *Service) AuditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailR
 				BatchNo:     it.BatchNo,
 				StockStatus: invapi.StockStatusNormal,
 				Qty:         it.BaseQty,
-				UnitCost:    uCost,
-				Amount:      money.RoundAmount(it.BaseQty.Mul(uCost)),
-				SerialNos:   splitSerialNos(it.SerialNos),
-				PlanTrackNo: head.PlanTrackNo,
+				UnitCost:     uCost,
+				Amount:       money.RoundAmount(it.BaseQty.Mul(uCost)),
+				SerialNos:    splitSerialNos(it.SerialNos),
+				SerialPoolID: mfgUUIDPtrVal(it.SerialPoolID),
+				PlanTrackNo:  head.PlanTrackNo,
 				Remark:      it.Remark,
 			})
 		}
@@ -747,9 +783,31 @@ func (s *Service) enrichReturnItems(ctx context.Context, rows []model.MfgReturnI
 		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
 		whMap, _ = s.mdm.GetWarehouses(ctx, whIDs)
 	}
+	var poolIDs []uuid.UUID
+	for _, r := range rows {
+		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+			poolIDs = append(poolIDs, *r.SerialPoolID)
+		}
+	}
+	var poolSums map[uuid.UUID]invapi.SerialPoolSummary
+	if s.inv != nil && len(poolIDs) > 0 {
+		poolSums, _ = s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+	}
 	out := make([]ReturnItemView, 0, len(rows))
 	for _, r := range rows {
 		it := itemMap[r.ItemID]
+		sns := splitSerialNos(r.SerialNos)
+		snCnt := r.SerialCount
+		var snPreview []string
+		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+			if sum, ok := poolSums[*r.SerialPoolID]; ok {
+				snCnt = sum.Count
+				snPreview = sum.Preview
+			}
+		} else if len(sns) > 0 {
+			snCnt = len(sns)
+			snPreview = mfgPreviewSerials(sns)
+		}
 		out = append(out, ReturnItemView{
 			ID:            r.ID,
 			ReturnID:      r.ReturnID,
@@ -769,7 +827,10 @@ func (s *Service) enrichReturnItems(ctx context.Context, rows []model.MfgReturnI
 			WarehouseName: whMap[r.WarehouseID].WhName,
 			LocationID:    r.LocationID,
 			BatchNo:       r.BatchNo,
-			SerialNos:     splitSerialNos(r.SerialNos),
+			SerialNos:     sns,
+			SerialPoolID:  r.SerialPoolID,
+			SerialCount:   snCnt,
+			SerialPreview: snPreview,
 			CostUnitPrice: decPtr(r.CostUnitPrice),
 			CostAmount:    decPtr(r.CostAmount),
 			Remark:        r.Remark,

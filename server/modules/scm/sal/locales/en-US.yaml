@@ -4,8 +4,11 @@ sal:
     opportunity: Opportunities
     forecast: Sales Forecasts
     priceList: Sales Price Lists
+    priceChange: Price Changes
     quotation: Quotations
     order: Sales Orders
+    orderChange: Order Changes
     outbound: Sales Outbounds
     shipment: Shipments
     return: Sales Returns
+    analytics: Sales Analytics

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"base-admin/modules/scm/pur/model"
+	"base-admin/pkg/erpkit/docstate"
 	"github.com/google/uuid"
 )
 
@@ -13,17 +15,16 @@ func TestApplyRequisitionStage(t *testing.T) {
 		total    string
 		remain   string
 		linked   string
-		received string
+		executed string
 		want     string
 	}{
-		{"有剩余可下推量则为待下单", "100", "40", "60", "0", RequisitionStagePendingOrder},
-		{"部分到货但仍有剩余仍为待下单", "100", "20", "80", "80", RequisitionStagePendingOrder},
-		{"全部转单未到货为已转订单", "100", "0", "100", "0", RequisitionStageOrdered},
-		{"全部转单部分到货仍为已转订单", "100", "0", "100", "60", RequisitionStageOrdered},
-		{"全部到货为已到货", "100", "0", "100", "100", RequisitionStageReceived},
-		{"超收按已到货处理", "100", "0", "100", "120", RequisitionStageReceived},
-		{"未下推直接关闭（无转单无到货）仍为待下单", "100", "0", "0", "0", RequisitionStagePendingOrder},
-		{"部分转单后关闭剩余仍为已转订单", "100", "0", "40", "0", RequisitionStageOrdered},
+		{"未转单为待下单", "100", "100", "0", "0", RequisitionStagePendingOrder},
+		{"部分转单(PO草稿)为部分转单", "100", "40", "60", "0", RequisitionStagePartialOrdered},
+		{"部分转单(PO已审)仍为部分转单", "100", "20", "80", "80", RequisitionStagePartialOrdered},
+		{"全部转单(PO草稿)为已转订单", "100", "0", "100", "0", RequisitionStageOrdered},
+		{"全部转单(PO已审)仍为已转订单而非已到货", "100", "0", "100", "100", RequisitionStageOrdered},
+		{"未下推直接关闭（无转单）仍为待下单", "100", "0", "0", "0", RequisitionStagePendingOrder},
+		{"部分转单后关闭剩余为已转订单", "100", "0", "40", "40", RequisitionStageOrdered},
 		{"行全部归零且无转单按待下单兜底", "0", "0", "0", "0", RequisitionStagePendingOrder},
 	}
 	for _, c := range cases {
@@ -32,13 +33,13 @@ func TestApplyRequisitionStage(t *testing.T) {
 			TotalQty:    d(c.total),
 			RemainQty:   d(c.remain),
 			LinkedQty:   d(c.linked),
-			ReceivedQty: d(c.received),
+			ExecutedQty: d(c.executed),
 		})
 		if v.ExecStage != c.want {
 			t.Fatalf("%s: expected %s, got %s", c.name, c.want, v.ExecStage)
 		}
-		if !v.RemainQty.Equal(d(c.remain)) || !v.ReceivedQty.Equal(d(c.received)) {
-			t.Fatalf("%s: expected remain/received copied, got %s/%s", c.name, v.RemainQty, v.ReceivedQty)
+		if !v.RemainQty.Equal(d(c.remain)) || !v.OrderedQty.Equal(d(c.executed)) || !v.LinkedQty.Equal(d(c.linked)) {
+			t.Fatalf("%s: expected remain/linked/ordered copied, got %s/%s/%s", c.name, v.RemainQty, v.LinkedQty, v.OrderedQty)
 		}
 	}
 }
@@ -52,25 +53,25 @@ func TestApplyRequisitionStageUnifiedStatus(t *testing.T) {
 		wantLabel string
 	}{
 		{
-			name:      "待下单",
+			name:      "未转单待下单",
 			view:      RequisitionView{DocStatus: "approved"},
-			agg:       requisitionAgg{TotalQty: d("100"), RemainQty: d("40"), LinkedQty: d("60")},
+			agg:       requisitionAgg{TotalQty: d("100"), RemainQty: d("100")},
 			want:      "approved",
 			wantLabel: "待下单",
 		},
 		{
-			name:      "已转订单",
+			name:      "部分转单",
 			view:      RequisitionView{DocStatus: "approved"},
-			agg:       requisitionAgg{TotalQty: d("100"), LinkedQty: d("100")},
+			agg:       requisitionAgg{TotalQty: d("100"), RemainQty: d("40"), LinkedQty: d("60")},
 			want:      "in_progress",
-			wantLabel: "已转订单",
+			wantLabel: "部分转单",
 		},
 		{
-			name:      "已到货",
+			name:      "全部转单(下游PO已审但未收货)",
 			view:      RequisitionView{DocStatus: "approved"},
-			agg:       requisitionAgg{TotalQty: d("100"), LinkedQty: d("100"), ReceivedQty: d("100")},
+			agg:       requisitionAgg{TotalQty: d("100"), LinkedQty: d("100"), ExecutedQty: d("100")},
 			want:      "done",
-			wantLabel: "已到货",
+			wantLabel: "已转订单",
 		},
 		{
 			name:      "未下推直接关闭",
@@ -93,14 +94,61 @@ func TestApplyRequisitionStageUnifiedStatus(t *testing.T) {
 }
 
 func TestRequisitionStageCond(t *testing.T) {
-	for _, stage := range []string{RequisitionStagePendingOrder, RequisitionStageOrdered, RequisitionStageReceived} {
+	for _, stage := range []string{RequisitionStagePendingOrder, RequisitionStagePartialOrdered, RequisitionStageOrdered} {
 		cond, err := requisitionStageCond(stage)
 		if err != nil || cond == "" {
 			t.Fatalf("stage %s: expected non-empty cond, got %q err=%v", stage, cond, err)
 		}
 	}
-	if _, err := requisitionStageCond("done"); err == nil {
+	if _, err := requisitionStageCond("received"); err == nil {
 		t.Fatalf("expected invalid stage to be rejected")
+	}
+}
+
+func TestCalcOrderExecStatus(t *testing.T) {
+	cases := []struct {
+		name  string
+		lines []model.PurOrderItem
+		want  string
+	}{
+		{
+			name:  "全部未收货",
+			lines: []model.PurOrderItem{{Qty: d("100"), ExecutedQty: d("0")}},
+			want:  docstate.ExecNone,
+		},
+		{
+			name:  "部分收货",
+			lines: []model.PurOrderItem{{Qty: d("100"), ExecutedQty: d("40")}},
+			want:  docstate.ExecPartial,
+		},
+		{
+			name:  "全部收货",
+			lines: []model.PurOrderItem{{Qty: d("100"), ExecutedQty: d("100")}},
+			want:  docstate.ExecDone,
+		},
+		{
+			name: "变更取消行不阻塞其余有效行全部收货完成",
+			lines: []model.PurOrderItem{
+				{Qty: d("100"), ExecutedQty: d("100"), Closed: false},
+				{Qty: d("50"), ExecutedQty: d("0"), Closed: true},
+			},
+			want: docstate.ExecDone,
+		},
+		{
+			name:  "全部行被变更取消且无收货不误判为已完成",
+			lines: []model.PurOrderItem{{Qty: d("50"), ExecutedQty: d("0"), Closed: true}},
+			want:  docstate.ExecNone,
+		},
+		{
+			name:  "全部行被变更取消但曾部分收货归为部分执行",
+			lines: []model.PurOrderItem{{Qty: d("50"), ExecutedQty: d("20"), Closed: true}},
+			want:  docstate.ExecPartial,
+		},
+	}
+	for _, c := range cases {
+		if got := calcOrderExecStatus(c.lines); got != c.want {
+			t.Errorf("%s: expected %s, got %s", c.name, c.want, got)
+		}
 	}
 }
 

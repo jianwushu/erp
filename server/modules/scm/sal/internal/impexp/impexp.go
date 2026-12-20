@@ -403,7 +403,7 @@ func (p *orderProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.
 
 func (p *orderProvider) Export(ctx context.Context, _ map[string]any, w erpimpexp.RowWriter) error {
 	var hdrs []model.SalOrder
-	if err := pgdb.DB(ctx).Preload("Items").Order("created_at DESC").Limit(500).Find(&hdrs).Error; err != nil {
+	if err := service.ApplyOrderDataScope(ctx, pgdb.DB(ctx)).Preload("Items").Order("created_at DESC").Limit(500).Find(&hdrs).Error; err != nil {
 		return err
 	}
 	itemIDs := make([]uuid.UUID, 0)

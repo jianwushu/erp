@@ -64,12 +64,14 @@ func (m *Module) Setup(k *boot.Kernel) error {
 func (m *Module) Schema() schema.Requirement {
 	return schema.Requirement{
 		Module:     "sal",
-		SchemaFile: "server/modules/sal/sql/schema.sql",
-		SeedFile:   "server/modules/sal/sql/seed.sql",
-		TenantFile: "server/modules/sal/sql/tenant.sql",
+		SchemaFile: "server/modules/scm/sal/sql/schema.sql",
+		SeedFile:   "server/modules/scm/sal/sql/seed.sql",
+		TenantFile: "server/modules/scm/sal/sql/tenant.sql",
 		Tables: []schema.TableSpec{
-			{Name: "sal_price_list", Columns: []string{"id", "bill_no", "name", "customer_id", "price_level", "currency_code", "tax_included", "effective_from", "effective_to", "doc_status", "closed", "closed_by", "closed_at", "close_reason", "remark", "version", "wf_instance_id", "approved_by", "approved_at"}, Tenant: true},
-			{Name: "sal_price_list_item", Columns: []string{"id", "price_list_id", "line_no", "item_id", "unit_id", "min_qty", "price", "tax_rate", "price_with_tax", "floor_price", "floor_price_with_tax", "remark"}, Tenant: true},
+			{Name: "sal_price_list", Columns: []string{"id", "bill_no", "name", "customer_id", "price_level", "currency_code", "tax_included", "effective_from", "effective_to", "doc_status", "closed", "closed_by", "closed_at", "close_reason", "replaced_from_id", "remark", "version", "wf_instance_id", "approved_by", "approved_at"}, Tenant: true},
+			{Name: "sal_price_list_item", Columns: []string{"id", "price_list_id", "line_no", "item_id", "unit_id", "min_qty", "price", "tax_rate", "price_with_tax", "floor_price", "floor_price_with_tax", "closed", "remark"}, Tenant: true},
+			{Name: "sal_price_change", Columns: []string{"id", "bill_no", "bill_date", "price_list_id", "price_list_bill_no", "customer_id", "price_level", "currency_code", "tax_included", "change_seq", "change_reason", "doc_status", "remark", "version", "wf_instance_id", "approved_by", "approved_at"}, Tenant: true},
+			{Name: "sal_price_change_item", Columns: []string{"id", "change_id", "line_no", "change_type", "price_list_item_id", "item_id", "unit_id", "min_qty", "old_price", "new_price", "old_tax_rate", "new_tax_rate", "old_price_with_tax", "new_price_with_tax", "old_floor_price", "new_floor_price", "old_floor_price_with_tax", "new_floor_price_with_tax", "old_closed", "new_closed", "remark"}, Tenant: true},
 			{Name: "sal_quotation", Columns: []string{"id", "bill_no", "bill_date", "customer_id", "owner_id", "dept_id", "source_opp_id", "quote_version", "valid_from", "valid_to", "currency_code", "exchange_rate", "tax_included", "payment_term_id", "below_floor_price", "low_margin", "source_channel", "doc_status", "exec_status", "closed", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "est_cost", "est_profit", "est_margin_rate", "remark", "version", "wf_instance_id", "approved_by", "approved_at"}, Tenant: true},
 			{Name: "sal_quotation_item", Columns: []string{"id", "quotation_id", "line_no", "item_id", "unit_id", "qty", "base_qty", "linked_qty", "executed_qty", "price", "tax_rate", "price_with_tax", "discount_rate", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "price_source", "floor_price", "below_floor", "delivery_date", "src_type", "src_id", "src_line_id", "closed", "remark"}, Tenant: true},
 			{Name: "sal_order", Columns: []string{"id", "bill_no", "bill_date", "customer_id", "owner_id", "dept_id", "warehouse_id", "currency_code", "exchange_rate", "tax_included", "payment_term_id", "expected_date", "source_quote_id", "source_opp_id", "plan_track_no", "credit_exceeded", "credit_warning", "below_floor_price", "low_margin", "reserved", "source_channel", "doc_status", "exec_status", "closed", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "est_revenue", "est_cost", "est_profit", "est_margin_rate", "actual_out_revenue", "actual_out_revenue_with_tax", "actual_out_cost", "actual_return_revenue", "actual_return_revenue_with_tax", "actual_return_cost", "remark", "version", "wf_instance_id", "approved_by", "approved_at"}, Tenant: true},
@@ -77,10 +79,10 @@ func (m *Module) Schema() schema.Requirement {
 			{Name: "sal_order_change", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "customer_id", "change_seq", "change_reason", "doc_status", "old_total_qty", "new_total_qty", "old_amount_with_tax", "new_amount_with_tax", "remark", "version", "wf_instance_id", "approved_by", "approved_at"}, Tenant: true},
 			{Name: "sal_order_change_item", Columns: []string{"id", "change_id", "line_no", "change_type", "order_item_id", "item_id", "unit_id", "old_qty", "new_qty", "executed_qty", "old_price", "new_price", "old_price_with_tax", "new_price_with_tax", "old_tax_rate", "new_tax_rate", "old_expected_date", "new_expected_date", "old_closed", "new_closed", "remark"}, Tenant: true},
 			{Name: "sal_outbound", Columns: []string{"id", "bill_no", "bill_date", "customer_id", "warehouse_id", "order_id", "currency_code", "exchange_rate", "tax_included", "source_channel", "doc_status", "exec_status", "post_seq", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "total_cost_amount", "actual_profit", "actual_margin_rate", "on_time_delivery", "remark", "version", "wf_instance_id", "approved_by", "approved_at"}, Tenant: true},
-			{Name: "sal_outbound_item", Columns: []string{"id", "outbound_id", "line_no", "so_id", "so_item_id", "item_id", "unit_id", "qty", "base_qty", "linked_qty", "returned_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "cost_unit_price", "cost_amount", "line_profit", "on_time", "remark"}, Tenant: true},
+			{Name: "sal_outbound_item", Columns: []string{"id", "outbound_id", "line_no", "so_id", "so_item_id", "item_id", "unit_id", "qty", "base_qty", "linked_qty", "returned_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "serial_pool_id", "serial_count", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "cost_unit_price", "cost_amount", "line_profit", "on_time", "remark"}, Tenant: true},
 			{Name: "sal_shipment", Columns: []string{"id", "shipment_no", "customer_id", "outbound_ids", "outbound_nos", "carrier", "tracking_no", "ship_status", "shipped_at", "delivered_at", "receiver_name", "receiver_phone", "shipping_address", "freight_amount", "receipt_note", "remark", "version"}, Tenant: true},
 			{Name: "sal_return", Columns: []string{"id", "bill_no", "bill_date", "customer_id", "warehouse_id", "return_type", "outbound_id", "order_id", "currency_code", "exchange_rate", "tax_included", "return_reason", "is_quality_issue", "source_channel", "doc_status", "post_seq", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "total_cost_amount", "remark", "version", "wf_instance_id", "approved_by", "approved_at"}, Tenant: true},
-			{Name: "sal_return_item", Columns: []string{"id", "return_id", "line_no", "outbound_id", "outbound_item_id", "so_id", "so_item_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
+			{Name: "sal_return_item", Columns: []string{"id", "return_id", "line_no", "outbound_id", "outbound_item_id", "so_id", "so_item_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "serial_pool_id", "serial_count", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
 		},
 	}
 }
@@ -93,29 +95,37 @@ func (m *Module) Routes(r *boot.Router) {
 	g.POST("/price-lookup", r.Perm(PermPriceListList), m.h.LookupPrice)
 	g.GET("/history-prices", r.Perm(PermOrderList), m.h.HistoryPrices)
 
-	// 销售价目表
+	// 销售价目表（统一走审批流，审核后不支持反审核）
 	g.GET("/price-lists", r.Perm(PermPriceListList), m.h.ListPriceLists)
 	g.POST("/price-lists", r.Perm(PermPriceListAdd), r.OperLog("销售价目表", httpx.OpCreate), m.h.CreatePriceList)
+	g.GET("/price-lists/line-changes", r.Perm(PermPriceListList), m.h.ListPriceLineChanges)
 	g.GET("/price-lists/:id", r.Perm(PermPriceListList), m.h.GetPriceList)
 	g.PUT("/price-lists/:id", r.Perm(PermPriceListEdit), r.OperLog("销售价目表", httpx.OpUpdate), m.h.UpdatePriceList)
 	g.DELETE("/price-lists/:id", r.Perm(PermPriceListRemove), r.OperLog("销售价目表", httpx.OpDelete), m.h.DeletePriceList)
 	g.POST("/price-lists/:id/submit", r.Perm(PermPriceListSubmit), r.OperLog("销售价目表提交审批", httpx.OpUpdate), m.h.SubmitPriceList)
-	g.POST("/price-lists/:id/audit", r.Perm(PermPriceListAudit), r.OperLog("销售价目表审核", httpx.OpUpdate), m.h.AuditPriceList)
 	g.POST("/price-lists/:id/close", r.Perm(PermPriceListClose), r.OperLog("销售价目表截止", httpx.OpUpdate), m.h.ClosePriceList)
 
-	// 销售报价单
+	// 销售价目变更单（统一走审批流，审核后即生效，不支持反审核）
+	g.GET("/price-changes", r.Perm(PermPriceChangeList), m.h.ListPriceChanges)
+	g.POST("/price-changes", r.Perm(PermPriceChangeAdd), r.OperLog("销售价目变更单", httpx.OpCreate), m.h.CreatePriceChange)
+	g.GET("/price-changes/:id", r.Perm(PermPriceChangeList), m.h.GetPriceChange)
+	g.PUT("/price-changes/:id", r.Perm(PermPriceChangeEdit), r.OperLog("销售价目变更单", httpx.OpUpdate), m.h.UpdatePriceChange)
+	g.DELETE("/price-changes/:id", r.Perm(PermPriceChangeRemove), r.OperLog("销售价目变更单", httpx.OpDelete), m.h.DeletePriceChange)
+	g.POST("/price-changes/:id/submit", r.Perm(PermPriceChangeSubmit), r.OperLog("销售价目变更提交审批", httpx.OpUpdate), m.h.SubmitPriceChange)
+
+	// 销售报价单（统一走审批流）
 	g.GET("/quotations", r.Perm(PermQuotationList), m.h.ListQuotations)
 	g.POST("/quotations", r.Perm(PermQuotationAdd), r.OperLog("销售报价单", httpx.OpCreate), m.h.CreateQuotation)
 	g.GET("/quotations/:id", r.Perm(PermQuotationList), m.h.GetQuotation)
 	g.PUT("/quotations/:id", r.Perm(PermQuotationEdit), r.OperLog("销售报价单", httpx.OpUpdate), m.h.UpdateQuotation)
 	g.DELETE("/quotations/:id", r.Perm(PermQuotationRemove), r.OperLog("销售报价单", httpx.OpDelete), m.h.DeleteQuotation)
 	g.POST("/quotations/:id/submit", r.Perm(PermQuotationSubmit), r.OperLog("销售报价提交审批", httpx.OpUpdate), m.h.SubmitQuotation)
-	g.POST("/quotations/:id/audit", r.Perm(PermQuotationAudit), r.OperLog("销售报价审核", httpx.OpUpdate), m.h.AuditQuotation)
 	g.POST("/quotations/:id/unaudit", r.Perm(PermQuotationUnaudit), r.OperLog("销售报价反审核", httpx.OpUpdate), m.h.UnauditQuotation)
 	g.POST("/quotations/:id/close", r.Perm(PermQuotationClose), r.OperLog("销售报价关闭", httpx.OpUpdate), m.h.CloseQuotation)
+	g.POST("/quotations/:id/reopen", r.Perm(PermQuotationReopen), r.OperLog("销售报价重新打开", httpx.OpUpdate), m.h.ReopenQuotation)
 	g.POST("/quotations/:id/push-order", r.Perm(PermQuotationPush), r.OperLog("报价下推订单", httpx.OpCreate), m.h.PushQuotationToOrder)
 
-	// 销售订单
+	// 销售订单（统一走审批流）
 	g.GET("/order-stock", r.Perm(PermOrderList), m.h.LookupOrderStock)
 	g.GET("/orders", r.Perm(PermOrderList), m.h.ListOrders)
 	g.POST("/orders", r.Perm(PermOrderAdd), r.OperLog("销售订单", httpx.OpCreate), m.h.CreateOrder)
@@ -123,20 +133,17 @@ func (m *Module) Routes(r *boot.Router) {
 	g.PUT("/orders/:id", r.Perm(PermOrderEdit), r.OperLog("销售订单", httpx.OpUpdate), m.h.UpdateOrder)
 	g.DELETE("/orders/:id", r.Perm(PermOrderRemove), r.OperLog("销售订单", httpx.OpDelete), m.h.DeleteOrder)
 	g.POST("/orders/:id/submit", r.Perm(PermOrderSubmit), r.OperLog("销售订单提交审批", httpx.OpUpdate), m.h.SubmitOrder)
-	g.POST("/orders/:id/audit", r.Perm(PermOrderAudit), r.OperLog("销售订单审核", httpx.OpUpdate), m.h.AuditOrder)
 	g.POST("/orders/:id/unaudit", r.Perm(PermOrderUnaudit), r.OperLog("销售订单反审核", httpx.OpUpdate), m.h.UnauditOrder)
 	g.POST("/orders/:id/close", r.Perm(PermOrderClose), r.OperLog("销售订单关闭", httpx.OpUpdate), m.h.CloseOrder)
-	g.POST("/orders/:id/reopen", r.Perm(PermOrderClose), r.OperLog("销售订单反关闭", httpx.OpUpdate), m.h.ReopenOrder)
+	g.POST("/orders/:id/reopen", r.Perm(PermOrderReopen), r.OperLog("销售订单重新打开", httpx.OpUpdate), m.h.ReopenOrder)
 	g.POST("/orders/:id/push-outbound", r.Perm(PermOrderPush), r.OperLog("销售订单下推出库", httpx.OpCreate), m.h.PushOrderToOutbound)
 
-	// 销售订单变更单
+	// 销售订单变更单（统一走审批流，审核后即生效，不支持反审核）
 	g.GET("/order-changes", r.Perm(PermOrderChangeList), m.h.ListOrderChanges)
 	g.POST("/order-changes", r.Perm(PermOrderChangeAdd), r.OperLog("销售订单变更单", httpx.OpCreate), m.h.CreateOrderChange)
 	g.GET("/order-changes/:id", r.Perm(PermOrderChangeList), m.h.GetOrderChange)
 	g.DELETE("/order-changes/:id", r.Perm(PermOrderChangeRemove), r.OperLog("销售订单变更单", httpx.OpDelete), m.h.DeleteOrderChange)
 	g.POST("/order-changes/:id/submit", r.Perm(PermOrderChangeSubmit), r.OperLog("销售订单变更提交审批", httpx.OpUpdate), m.h.SubmitOrderChange)
-	// 变更单审核后即生效，不支持反审核；恢复变更请新增一张反向变更单
-	g.POST("/order-changes/:id/audit", r.Perm(PermOrderChangeAudit), r.OperLog("销售订单变更审核生效", httpx.OpUpdate), m.h.AuditOrderChange)
 	// 上游单据行变更明细下钻（销售订单行）
 	g.GET("/line-changes", r.Perm(PermOrderChangeList), m.h.ListLineChanges)
 
@@ -167,4 +174,9 @@ func (m *Module) Routes(r *boot.Router) {
 	g.DELETE("/returns/:id", r.Perm(PermReturnRemove), r.OperLog("销售退货单", httpx.OpDelete), m.h.DeleteReturn)
 	g.POST("/returns/:id/audit", r.Perm(PermReturnAudit), r.OperLog("销售退货审核过账", httpx.OpUpdate), m.h.AuditReturn)
 	g.POST("/returns/:id/unaudit", r.Perm(PermReturnUnaudit), r.OperLog("销售退货反审核冲销", httpx.OpUpdate), m.h.UnauditReturn)
+
+	// 销售分析报表（售价趋势、客户售价对比、销售毛利分析）
+	g.GET("/analytics/price-trend", r.Perm(PermAnalyticsView), m.h.GetSalPriceTrend)
+	g.GET("/analytics/price-compare", r.Perm(PermAnalyticsView), m.h.GetSalPriceCompare)
+	g.GET("/analytics/margin-analysis", r.Perm(PermAnalyticsView), m.h.GetSalMarginAnalysis)
 }

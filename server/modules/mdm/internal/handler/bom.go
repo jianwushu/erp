@@ -296,24 +296,6 @@ func (h *Handler) GetItemBomMindMap(c *gin.Context) {
 	httpx.OK(c, res)
 }
 
-func (h *Handler) GetBomMindMap(c *gin.Context) {
-	id, ok := parseUUIDParam(c, "id")
-	if !ok {
-		return
-	}
-	opts, err := parseBomMindMapOpts(c)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	res, err := h.svc.GetBomMindMap(c.Request.Context(), id, opts)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, res)
-}
-
 func (h *Handler) CloneBom(c *gin.Context) {
 	id, ok := parseUUIDParam(c, "id")
 	if !ok {

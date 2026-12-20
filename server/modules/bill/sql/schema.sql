@@ -192,3 +192,36 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_ai_draft_doc
 
 CREATE INDEX IF NOT EXISTS idx_bill_ai_draft_status
     ON bill_ai_draft (status, created_at DESC) WHERE deleted_at IS NULL;
+
+-- 13. 单据凭证附件台账（合同、发票、物流回单、收付款凭证等）
+CREATE TABLE IF NOT EXISTS bill_attachment (
+    id               uuid PRIMARY KEY,
+    bill_type        varchar(40)   NOT NULL,
+    bill_id          uuid          NOT NULL,
+    file_id          uuid          NOT NULL,
+    category         varchar(32)   NOT NULL DEFAULT 'other', -- contract | invoice | delivery_note | payment_voucher | quality_cert | other
+    doc_no           varchar(80)   NOT NULL DEFAULT '',
+    doc_date         date,
+    amount           numeric(20,2),
+    file_name        varchar(255)  NOT NULL DEFAULT '',
+    mime_type        varchar(128)  NOT NULL DEFAULT 'application/octet-stream',
+    size_bytes       bigint        NOT NULL DEFAULT 0,
+    has_thumb        boolean       NOT NULL DEFAULT false,
+    remark           varchar(500)  NOT NULL DEFAULT '',
+    uploaded_by      uuid,
+    uploaded_by_name varchar(64)   NOT NULL DEFAULT '',
+    created_by       uuid,
+    created_at       timestamptz   NOT NULL DEFAULT now(),
+    updated_by       uuid,
+    updated_at       timestamptz   NOT NULL DEFAULT now(),
+    deleted_at       timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS idx_bill_attachment_doc
+    ON bill_attachment (bill_type, bill_id, created_at DESC) WHERE deleted_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_bill_attachment_file
+    ON bill_attachment (file_id) WHERE deleted_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_bill_attachment_doc_no
+    ON bill_attachment (doc_no) WHERE deleted_at IS NULL AND doc_no <> '';

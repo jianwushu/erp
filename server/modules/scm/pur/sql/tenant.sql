@@ -18,6 +18,7 @@ SELECT tenant_enable('pur_rfq_item');
 SELECT tenant_enable('pur_rfq_supplier');
 SELECT tenant_enable('pur_quote');
 SELECT tenant_enable('pur_quote_item');
+SELECT tenant_enable('pur_shipment');
 
 -- 唯一索引改造为租户内唯一
 DROP INDEX IF EXISTS ux_pur_price_list_bill_no;
@@ -59,3 +60,7 @@ CREATE UNIQUE INDEX ux_pur_rfq_supplier_pair
 DROP INDEX IF EXISTS ux_pur_quote_bill_no;
 CREATE UNIQUE INDEX ux_pur_quote_bill_no
     ON pur_quote (tenant_id, bill_no) WHERE deleted_at IS NULL;
+
+DROP INDEX IF EXISTS ux_pur_shipment_no;
+CREATE UNIQUE INDEX ux_pur_shipment_no
+    ON pur_shipment (tenant_id, shipment_no) WHERE deleted_at IS NULL;

@@ -18,11 +18,13 @@ const (
 	PurOrder       = "pur_order"
 	PurOrderChange = "pur_order_change"
 	PurReceipt     = "pur_receipt"
+	PurShipment    = "pur_shipment"
 	PurReturn      = "pur_return"
 
 	// 销售管理 (sal)
 	SalQuotation    = "sal_quotation"
 	SalPriceList    = "sal_price_list"
+	SalPriceChange  = "sal_price_change"
 	SalOrder        = "sal_order"
 	SalOrderChange  = "sal_order_change"
 	SalOutbound     = "sal_outbound"
@@ -68,9 +70,11 @@ var registry = map[string]Meta{
 	PurOrder:       {Code: PurOrder, Name: "采购订单", Prefix: "PO", Module: "pur"},
 	PurOrderChange: {Code: PurOrderChange, Name: "采购订单变更单", Prefix: "POC", Module: "pur"},
 	PurReceipt:     {Code: PurReceipt, Name: "采购入库单", Prefix: "GRN", Module: "pur", HasInventory: true},
+	PurShipment:    {Code: PurShipment, Name: "采购发运单", Prefix: "PSH", Module: "pur"},
 	PurReturn:      {Code: PurReturn, Name: "采购退料单", Prefix: "PRT", Module: "pur", HasInventory: true},
 	SalQuotation:   {Code: SalQuotation, Name: "销售报价单", Prefix: "SQ", Module: "sal"},
 	SalPriceList:   {Code: SalPriceList, Name: "销售价目表", Prefix: "SPL", Module: "sal"},
+	SalPriceChange: {Code: SalPriceChange, Name: "销售价目变更单", Prefix: "SPC", Module: "sal"},
 	SalOrder:       {Code: SalOrder, Name: "销售订单", Prefix: "SO", Module: "sal"},
 	SalOrderChange: {Code: SalOrderChange, Name: "销售订单变更单", Prefix: "SOC", Module: "sal"},
 	SalOutbound:    {Code: SalOutbound, Name: "销售出库单", Prefix: "SOT", Module: "sal", HasInventory: true},

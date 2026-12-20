@@ -107,6 +107,7 @@ type OrderItemView struct {
 	PriceSource       string           `json:"priceSource"`
 	ExpectedDate      *time.Time       `json:"expectedDate,omitempty"`
 	WarehouseID       *uuid.UUID       `json:"warehouseId,omitempty"`
+	WarehouseName     string           `json:"warehouseName,omitempty"`
 	SrcType           string           `json:"srcType,omitempty"`
 	SrcID             *uuid.UUID       `json:"srcId,omitempty"`
 	SrcLineID         *uuid.UUID       `json:"srcLineId,omitempty"`
@@ -136,6 +137,7 @@ type OrderView struct {
 	RequesterDeptName string          `json:"requesterDeptName,omitempty"`
 	WarehouseID       *uuid.UUID      `json:"warehouseId,omitempty"`
 	WarehouseName     string          `json:"warehouseName,omitempty"`
+	WarehouseNames    []string        `json:"warehouseNames,omitempty"`
 	CurrencyCode      string          `json:"currencyCode"`
 	ExchangeRate      decimal.Decimal `json:"exchangeRate"`
 	TaxIncluded       bool            `json:"taxIncluded"`
@@ -381,6 +383,13 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 			prIDs = append(prIDs, *r.SourcePrID)
 		}
 	}
+	docWhMap, err := loadDocWarehouseIDs(ctx, &model.PurOrderItem{}, "order_id", orderIDs)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, ids := range docWhMap {
+		whIDs = append(whIDs, ids...)
+	}
 	userMap, deptMap := auditmeta.ResolveUserDeptMaps(ctx, userIDs, deptIDs)
 	prBillMap := loadPrBillNoMap(ctx, prIDs)
 	supMap := s.prefetchSuppliers(ctx, supplierIDs)
@@ -396,6 +405,12 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 	out := make([]OrderView, 0, len(rows))
 	for _, r := range rows {
 		v := s.toOrderView(r, supMap, whMap)
+		if names := collectWarehouseNames(docWhMap[r.ID], whMap); len(names) > 0 {
+			v.WarehouseNames = names
+			if v.WarehouseName == "" {
+				v.WarehouseName = names[0]
+			}
+		}
 		if r.BuyerID != nil {
 			if u, ok := userMap[*r.BuyerID]; ok {
 				v.BuyerName = u.DisplayName()
@@ -489,10 +504,21 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp,
 	if head.WarehouseID != nil && *head.WarehouseID != uuid.Nil {
 		whIDs = append(whIDs, *head.WarehouseID)
 	}
+	lineWhIDs := make([]uuid.UUID, 0, len(items))
+	for _, it := range items {
+		if it.WarehouseID != nil && *it.WarehouseID != uuid.Nil {
+			whIDs = append(whIDs, *it.WarehouseID)
+			lineWhIDs = append(lineWhIDs, *it.WarehouseID)
+		}
+	}
+	whMap := s.prefetchWarehouses(ctx, whIDs)
 	resp := &OrderDetailResp{
-		OrderView: s.toOrderView(*head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), s.prefetchWarehouses(ctx, whIDs)),
+		OrderView: s.toOrderView(*head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), whMap),
 		Names:     auditmeta.ResolveNames(ctx, head.DeptID, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:     make([]OrderItemView, 0, len(items)),
+	}
+	if names := collectWarehouseNames(lineWhIDs, whMap); len(names) > 0 {
+		resp.WarehouseNames = names
 	}
 	var uIDs, dIDs []uuid.UUID
 	if head.BuyerID != nil {
@@ -559,6 +585,12 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp,
 			PriceSource:       it.PriceSource,
 			ExpectedDate:      it.ExpectedDate,
 			WarehouseID:       it.WarehouseID,
+			WarehouseName: func() string {
+				if it.WarehouseID != nil {
+					return whMap[*it.WarehouseID].WhName
+				}
+				return ""
+			}(),
 			SrcType:           it.SrcType,
 			SrcID:             it.SrcID,
 			SrcLineID:         it.SrcLineID,
@@ -654,10 +686,7 @@ func (s *Service) buildOrderItems(
 		calcs = append(calcs, calc)
 		totalQty = totalQty.Add(r.Qty)
 
-		whID := r.WarehouseID
-		if whID == nil || *whID == uuid.Nil {
-			whID = defaultWhID
-		}
+		whID := resolveOrderLineWarehouse(r.WarehouseID, info.DefaultWhID, defaultWhID)
 		expDate := r.ExpectedDate
 		if expDate == nil {
 			expDate = defaultExpected
@@ -1401,27 +1430,39 @@ func (p *poSourceProvider) Writeback(txCtx context.Context, items []billapi.Writ
 		if err := db.Where("order_id = ?", oid).Find(&lines).Error; err != nil {
 			return err
 		}
-		allDone := len(lines) > 0
-		anyExec := false
-		for _, l := range lines {
-			if l.ExecutedQty.GreaterThan(decimal.Zero) {
-				anyExec = true
-			}
-			if l.ExecutedQty.LessThan(l.Qty) {
-				allDone = false
-			}
-		}
-		status := docstate.ExecNone
-		if allDone {
-			status = docstate.ExecDone
-		} else if anyExec {
-			status = docstate.ExecPartial
-		}
+		status := calcOrderExecStatus(lines)
 		if err := db.Model(&model.PurOrder{}).Where("id = ?", oid).Update("exec_status", status).Error; err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// calcOrderExecStatus 根据订单有效行（未关闭）的收货进度推导主表 exec_status。
+// 被变更单取消关闭的行不计入未完成校验；若所有行均被取消关闭且无实际执行，保持 none。
+func calcOrderExecStatus(lines []model.PurOrderItem) string {
+	activeLines := 0
+	allDone := true
+	anyExec := false
+	for _, l := range lines {
+		if l.ExecutedQty.GreaterThan(decimal.Zero) {
+			anyExec = true
+		}
+		if l.Closed {
+			continue
+		}
+		activeLines++
+		if l.ExecutedQty.LessThan(l.Qty) {
+			allDone = false
+		}
+	}
+	if activeLines > 0 && allDone {
+		return docstate.ExecDone
+	}
+	if anyExec {
+		return docstate.ExecPartial
+	}
+	return docstate.ExecNone
 }
 
 func (p *poSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*billapi.DocSummary, error) {

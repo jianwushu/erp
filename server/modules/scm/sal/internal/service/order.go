@@ -245,7 +245,7 @@ func (s *Service) LookupOrderStock(ctx context.Context, itemID, warehouseID uuid
 
 func (s *Service) ListOrders(ctx context.Context, f OrderFilter) ([]OrderDTO, int64, error) {
 	page, size := NormalizePage(f.Page, f.PageSize)
-	q := pgdb.DB(ctx).Model(&model.SalOrder{})
+	q := applyDataScope(ctx, pgdb.DB(ctx).Model(&model.SalOrder{}), "dept_id", "owner_id")
 	if kw := strings.TrimSpace(f.BillNo); kw != "" {
 		q = q.Where("bill_no ILIKE ?", "%"+kw+"%")
 	}
@@ -338,7 +338,7 @@ func loadSalRemainQty(ctx context.Context, lineModel any, fkCol string, docIDs [
 
 func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDTO, error) {
 	var row model.SalOrder
-	if err := pgdb.DB(ctx).Preload("Items", func(db *gorm.DB) *gorm.DB {
+	if err := applyDataScope(ctx, pgdb.DB(ctx), "dept_id", "owner_id").Preload("Items", func(db *gorm.DB) *gorm.DB {
 		return db.Order("line_no ASC")
 	}).First(&row, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -404,6 +404,9 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDTO,
 		if hdr.OwnerID == nil {
 			hdr.OwnerID = currentUserID(txCtx)
 		}
+		if hdr.DeptID == nil && hdr.OwnerID != nil && *hdr.OwnerID != uuid.Nil {
+			hdr.DeptID = auditmeta.UserDeptID(txCtx, *hdr.OwnerID)
+		}
 		if err := pgdb.DB(txCtx).Create(&hdr).Error; err != nil {
 			return err
 		}
@@ -449,13 +452,11 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 		return nil, err
 	}
 	err := s.inTx(ctx, func(txCtx context.Context) error {
-		var hdr model.SalOrder
-		if err := pgdb.DB(txCtx).First(&hdr, "id = ?", id).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return httpx.NotFound("销售订单不存在")
-			}
+		hdrPtr, err := visibleOrder(txCtx, pgdb.DB(txCtx), id)
+		if err != nil {
 			return err
 		}
+		hdr := *hdrPtr
 		if !docstate.CanEdit(hdr.DocStatus) {
 			return httpx.BadRequest("仅草稿或驳回状态的销售订单允许编辑")
 		}
@@ -510,13 +511,11 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 
 func (s *Service) DeleteOrder(ctx context.Context, id uuid.UUID) error {
 	return s.inTx(ctx, func(txCtx context.Context) error {
-		var hdr model.SalOrder
-		if err := pgdb.DB(txCtx).First(&hdr, "id = ?", id).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return httpx.NotFound("销售订单不存在")
-			}
+		hdrPtr, err := visibleOrder(txCtx, pgdb.DB(txCtx), id)
+		if err != nil {
 			return err
 		}
+		hdr := *hdrPtr
 		if !docstate.CanEdit(hdr.DocStatus) {
 			return httpx.BadRequest("已审核销售订单不可删除，请先反审核")
 		}
@@ -532,24 +531,13 @@ func (s *Service) DeleteOrder(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
-// AuditOrder 直审销售订单（跳过审批流，需具备 sal:order:audit 权限）。
-func (s *Service) AuditOrder(ctx context.Context, id uuid.UUID) (*OrderDTO, error) {
-	if s.bill == nil {
-		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
-	}
-	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
-		BillType: billtype.SalOrder,
-		BillID:   id,
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetOrder(ctx, id)
-}
-
 // UnauditOrder 反审核销售订单（守卫：已审核 + 无未作废下游；同事务释放预留）。
 func (s *Service) UnauditOrder(ctx context.Context, id uuid.UUID) (*OrderDTO, error) {
 	if s.bill == nil {
 		return nil, httpx.Internal("单据中台未就绪，无法反审核", nil)
+	}
+	if _, err := visibleOrder(ctx, pgdb.DB(ctx), id); err != nil {
+		return nil, err
 	}
 	if _, err := s.bill.Unaudit(ctx, billapi.ActionReq{
 		BillType: billtype.SalOrder,
@@ -706,15 +694,68 @@ func (s *Service) onOrderUnaudit(txCtx context.Context, id uuid.UUID) error {
 	return pgdb.DB(txCtx).Model(&model.SalOrder{}).Where("id = ?", id).Update("reserved", false).Error
 }
 
-// CloseOrder 关闭销售订单并释放剩余库存预留。
+func (s *Service) orderOpenRemainQty(ctx context.Context, orderID uuid.UUID) (decimal.Decimal, error) {
+	rm, err := loadSalRemainQty(ctx, &model.SalOrderItem{}, "order_id", []uuid.UUID{orderID}, true)
+	if err != nil {
+		return decimal.Zero, err
+	}
+	return rm[orderID], nil
+}
+
+func (s *Service) loadOpenOrderDownstreamNos(ctx context.Context, orderID uuid.UUID) ([]string, []string, error) {
+	var outboundNos, returnNos []string
+	pendingStatuses := []string{docstate.Draft, docstate.Pending, docstate.Rejected}
+	if err := pgdb.DB(ctx).Model(&model.SalOutbound{}).
+		Select("bill_no").
+		Where("order_id = ? AND doc_status IN ?", orderID, pendingStatuses).
+		Order("bill_no ASC").
+		Pluck("bill_no", &outboundNos).Error; err != nil {
+		return nil, nil, err
+	}
+	if err := pgdb.DB(ctx).Model(&model.SalReturn{}).
+		Select("bill_no").
+		Where("order_id = ? AND doc_status IN ?", orderID, pendingStatuses).
+		Order("bill_no ASC").
+		Pluck("bill_no", &returnNos).Error; err != nil {
+		return nil, nil, err
+	}
+	return outboundNos, returnNos, nil
+}
+
+// CloseOrder 关闭销售订单剩余未出库数量并释放剩余库存预留。
 func (s *Service) CloseOrder(ctx context.Context, id uuid.UUID, reason string) (*OrderDTO, error) {
 	err := s.inTx(ctx, func(txCtx context.Context) error {
-		var hdr model.SalOrder
-		if err := pgdb.DB(txCtx).First(&hdr, "id = ?", id).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return httpx.NotFound("销售订单不存在")
-			}
+		db := pgdb.DB(txCtx)
+		hdr, err := visibleOrder(txCtx, db.Clauses(clause.Locking{Strength: "UPDATE"}), id)
+		if err != nil {
 			return err
+		}
+		if hdr.DocStatus != docstate.Approved {
+			return httpx.BadRequest("仅已审核的销售订单允许关闭")
+		}
+		if hdr.Closed {
+			return httpx.BadRequest("销售订单已关闭")
+		}
+		remain, err := s.orderOpenRemainQty(txCtx, hdr.ID)
+		if err != nil {
+			return err
+		}
+		if !remain.IsPositive() {
+			return httpx.BadRequest("销售订单已无剩余可执行数量，无需关闭")
+		}
+		outboundNos, returnNos, err := s.loadOpenOrderDownstreamNos(txCtx, hdr.ID)
+		if err != nil {
+			return err
+		}
+		if len(outboundNos) > 0 || len(returnNos) > 0 {
+			parts := make([]string, 0, 2)
+			if len(outboundNos) > 0 {
+				parts = append(parts, "销售出库单（"+strings.Join(outboundNos, "、")+"）")
+			}
+			if len(returnNos) > 0 {
+				parts = append(parts, "销售退货单（"+strings.Join(returnNos, "、")+"）")
+			}
+			return httpx.BadRequest("该销售订单存在未完成的" + strings.Join(parts, "、") + "，请先处理后再关闭")
 		}
 		if hdr.Reserved && s.inv != nil {
 			if err := s.inv.ReleaseReserve(txCtx, billtype.SalOrder, id, nil); err != nil {
@@ -722,13 +763,38 @@ func (s *Service) CloseOrder(ctx context.Context, id uuid.UUID, reason string) (
 			}
 		}
 		now := time.Now()
-		return pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
+		uid := currentUserID(txCtx)
+		if err := db.Model(hdr).Updates(map[string]any{
 			"closed":       true,
-			"closed_by":    currentUserID(txCtx),
+			"closed_by":    uid,
 			"closed_at":    &now,
 			"close_reason": strings.TrimSpace(reason),
 			"reserved":     false,
-		}).Error
+			"updated_by":   uid,
+			"updated_at":   now,
+			"version":      gorm.Expr("version + 1"),
+		}).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			comment := strings.TrimSpace(reason)
+			if comment == "" {
+				comment = "手工关闭销售订单剩余未出库数量"
+			}
+			if err := s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:      billtype.SalOrder,
+				BillID:        hdr.ID,
+				BillNo:        hdr.BillNo,
+				Action:        docstate.ActionClose,
+				FromStatus:    hdr.DocStatus,
+				ToStatus:      hdr.DocStatus,
+				SourceChannel: docstate.ChannelManual,
+				Comment:       comment,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -736,14 +802,55 @@ func (s *Service) CloseOrder(ctx context.Context, id uuid.UUID, reason string) (
 	return s.GetOrder(ctx, id)
 }
 
+// ReopenOrder 重新打开已手工关闭的销售订单；仅仍有剩余未出库数量时允许。
 func (s *Service) ReopenOrder(ctx context.Context, id uuid.UUID) (*OrderDTO, error) {
 	err := s.inTx(ctx, func(txCtx context.Context) error {
-		return pgdb.DB(txCtx).Model(&model.SalOrder{}).Where("id = ?", id).Updates(map[string]any{
+		db := pgdb.DB(txCtx)
+		hdr, err := visibleOrder(txCtx, db.Clauses(clause.Locking{Strength: "UPDATE"}), id)
+		if err != nil {
+			return err
+		}
+		if hdr.DocStatus != docstate.Approved {
+			return httpx.BadRequest("仅已审核的销售订单允许重新打开")
+		}
+		if !hdr.Closed {
+			return httpx.BadRequest("销售订单未关闭，无需重新打开")
+		}
+		remain, err := s.orderOpenRemainQty(txCtx, hdr.ID)
+		if err != nil {
+			return err
+		}
+		if !remain.IsPositive() {
+			return httpx.BadRequest("销售订单已无剩余可执行数量，不可重新打开")
+		}
+		now := time.Now()
+		uid := currentUserID(txCtx)
+		if err := db.Model(hdr).Updates(map[string]any{
 			"closed":       false,
 			"closed_by":    nil,
 			"closed_at":    nil,
 			"close_reason": "",
-		}).Error
+			"updated_by":   uid,
+			"updated_at":   now,
+			"version":      gorm.Expr("version + 1"),
+		}).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			if err := s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:      billtype.SalOrder,
+				BillID:        hdr.ID,
+				BillNo:        hdr.BillNo,
+				Action:        docstate.ActionReopen,
+				FromStatus:    hdr.DocStatus,
+				ToStatus:      hdr.DocStatus,
+				SourceChannel: docstate.ChannelManual,
+				Comment:       "重新打开销售订单",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -754,7 +861,7 @@ func (s *Service) ReopenOrder(ctx context.Context, id uuid.UUID) (*OrderDTO, err
 // PushOrderToOutbound 销售订单下推生成销售出库单草稿（自动带出剩余未出库行）。
 func (s *Service) PushOrderToOutbound(ctx context.Context, orderID uuid.UUID, warehouseID *uuid.UUID) (*OutboundDTO, error) {
 	var so model.SalOrder
-	if err := pgdb.DB(ctx).Preload("Items", func(db *gorm.DB) *gorm.DB {
+	if err := applyDataScope(ctx, pgdb.DB(ctx), "dept_id", "owner_id").Preload("Items", func(db *gorm.DB) *gorm.DB {
 		return db.Order("line_no ASC")
 	}).First(&so, "id = ?", orderID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -1157,11 +1264,14 @@ func (p *soSourceProvider) Writeback(txCtx context.Context, items []billapi.Writ
 		if err := pgdb.DB(txCtx).Where("order_id = ?", hid).Find(&lines).Error; err != nil {
 			return err
 		}
-		qtys := make([]decimal.Decimal, len(lines))
-		execs := make([]decimal.Decimal, len(lines))
-		for i, l := range lines {
-			qtys[i] = l.Qty
-			execs[i] = l.ExecutedQty
+		qtys := make([]decimal.Decimal, 0, len(lines))
+		execs := make([]decimal.Decimal, 0, len(lines))
+		for _, l := range lines {
+			if l.Closed {
+				continue
+			}
+			qtys = append(qtys, l.Qty)
+			execs = append(execs, l.ExecutedQty)
 		}
 		if err := pgdb.DB(txCtx).Model(&model.SalOrder{}).Where("id = ?", hid).
 			Update("exec_status", computeExecStatus(qtys, execs)).Error; err != nil {

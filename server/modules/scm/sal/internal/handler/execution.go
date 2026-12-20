@@ -131,19 +131,6 @@ func (h *Handler) SubmitOrder(c *gin.Context) {
 	httpx.OK(c, res)
 }
 
-func (h *Handler) AuditOrder(c *gin.Context) {
-	id, ok := parseID(c)
-	if !ok {
-		return
-	}
-	res, err := h.svc.AuditOrder(c.Request.Context(), id)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, res)
-}
-
 func (h *Handler) UnauditOrder(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
@@ -213,6 +200,7 @@ func (h *Handler) ListOutbounds(c *gin.Context) {
 		CustomerID:  parseOptionalUUID(c.Query("customerId")),
 		WarehouseID: parseOptionalUUID(c.Query("warehouseId")),
 		DocStatus:   c.Query("docStatus"),
+		Status:      c.Query("status"),
 		Page:        page,
 		PageSize:    size,
 	})
@@ -331,6 +319,7 @@ func (h *Handler) ListShipments(c *gin.Context) {
 		CustomerID: parseOptionalUUID(c.Query("customerId")),
 		OutboundID: parseOptionalUUID(c.Query("outboundId")),
 		ShipStatus: c.Query("shipStatus"),
+		Status:     c.Query("status"),
 		Page:       page,
 		PageSize:   size,
 	})
@@ -436,6 +425,7 @@ func (h *Handler) ListReturns(c *gin.Context) {
 		WarehouseID: parseOptionalUUID(c.Query("warehouseId")),
 		ReturnType:  c.Query("returnType"),
 		DocStatus:   c.Query("docStatus"),
+		Status:      c.Query("status"),
 		Page:        page,
 		PageSize:    size,
 	})

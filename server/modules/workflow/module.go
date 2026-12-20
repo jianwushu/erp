@@ -56,8 +56,8 @@ func (m *Module) Schema() schema.Requirement {
 		SeedFile:   "server/modules/workflow/sql/seed.sql",
 		TenantFile: "server/modules/workflow/sql/tenant.sql",
 		Tables: []schema.TableSpec{
-			{Name: "wf_definition", Columns: []string{"id", "code", "name", "category", "nodes", "graph", "settings", "form_schema", "status", "version"}, Tenant: true},
-			{Name: "wf_instance", Columns: []string{"id", "definition_id", "definition_code", "nodes_snapshot", "graph_snapshot", "active_nodes", "title", "initiator_id", "status", "version"}, Tenant: true},
+			{Name: "wf_definition", Columns: []string{"id", "code", "name", "biz_type", "category", "nodes", "graph", "settings", "form_schema", "status", "version"}, Tenant: true},
+			{Name: "wf_instance", Columns: []string{"id", "definition_id", "definition_code", "nodes_snapshot", "graph_snapshot", "form_schema_snapshot", "active_nodes", "title", "initiator_id", "status", "version"}, Tenant: true},
 			{Name: "wf_task", Columns: []string{"id", "instance_id", "node_index", "node_key", "node_id", "approve_mode", "approve_percent", "seq_order", "parent_task_id", "add_sign_type", "assignee_id", "original_assignee_id", "original_assignee_name", "status", "due_at"}, Tenant: true},
 			{Name: "wf_history", Columns: []string{"id", "instance_id", "action", "operator_name", "created_at"}, Tenant: true},
 			{Name: "wf_cc", Columns: []string{"id", "instance_id", "node_id", "node_name", "user_id", "user_name", "is_read", "read_at", "created_at"}, Tenant: true},
@@ -74,14 +74,18 @@ func (m *Module) Routes(r *boot.Router) {
 	opts.GET("/users", m.h.ListUserOptions)
 	opts.GET("/roles", m.h.ListRoleOptions)
 	opts.GET("/depts", m.h.ListDeptOptions)
+	opts.GET("/biz-objects", m.h.ListBizObjectOptions)
 
 	// 流程定义
 	defs := g.Group("/definitions")
 	defs.GET("/enabled", m.h.ListEnabledDefinitions) // 登录用户发起审批时可见
 	defs.GET("", r.Perm(PermDefList), m.h.ListDefinitions)
 	defs.GET("/:id", r.Perm(PermDefList), m.h.GetDefinition)
+	defs.GET("/:id/export", r.Perm(PermDefExport), m.h.ExportDefinition)
 	defs.POST("", r.Perm(PermDefAdd), r.OperLog("流程定义", httpx.OpCreate), m.h.CreateDefinition)
+	defs.POST("/import", r.Perm(PermDefImport), r.OperLog("流程定义导入", httpx.OpCreate), m.h.ImportDefinition)
 	defs.PUT("/:id", r.Perm(PermDefEdit), r.OperLog("流程定义", httpx.OpUpdate), m.h.UpdateDefinition)
+	defs.PUT("/:id/status", r.Perm(PermDefEdit), r.OperLog("流程定义启停", httpx.OpUpdate), m.h.SetDefinitionStatus)
 	defs.DELETE("/:id", r.Perm(PermDefRemove), r.OperLog("流程定义", httpx.OpDelete), m.h.DeleteDefinition)
 	defs.POST("/simulate", r.Perm(PermDefList), m.h.SimulateDefinition)
 

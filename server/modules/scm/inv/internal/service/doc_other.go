@@ -37,6 +37,7 @@ type OtherInItemReq struct {
 	TaxRate         decimal.Decimal `json:"taxRate"`
 	Amount          decimal.Decimal `json:"amount"`
 	SerialNos       []string        `json:"serialNos"`
+	SerialPoolID    *uuid.UUID      `json:"serialPoolId"`
 	Remark      string          `json:"remark"`
 }
 
@@ -68,6 +69,7 @@ type OtherOutItemReq struct {
 	StockStatus string          `json:"stockStatus"`
 	Qty         decimal.Decimal `json:"qty"`
 	SerialNos   []string        `json:"serialNos"`
+	SerialPoolID *uuid.UUID     `json:"serialPoolId"`
 	Remark      string          `json:"remark"`
 }
 
@@ -146,6 +148,31 @@ func (s *Service) GetOtherIn(ctx context.Context, id uuid.UUID) (*OtherInDetailR
 	if err := pgdb.DB(ctx).Where("other_in_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
 		return nil, httpx.Internal("查询其他入库明细失败", err)
 	}
+	var poolIDs []uuid.UUID
+	for _, it := range items {
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			poolIDs = append(poolIDs, *it.SerialPoolID)
+		}
+	}
+	var poolSums map[uuid.UUID]invapi.SerialPoolSummary
+	if len(poolIDs) > 0 {
+		var sErr error
+		poolSums, sErr = s.GetSerialPoolSummaries(ctx, poolIDs)
+		if sErr != nil {
+			return nil, sErr
+		}
+	}
+	for i := range items {
+		if items[i].SerialPoolID != nil && *items[i].SerialPoolID != uuid.Nil {
+			if sum, ok := poolSums[*items[i].SerialPoolID]; ok {
+				items[i].SerialCount = sum.Count
+				items[i].SerialPreview = sum.Preview
+			}
+		} else if len(items[i].SerialNos) > 0 {
+			items[i].SerialCount = len(items[i].SerialNos)
+			items[i].SerialPreview = previewOfSlice([]string(items[i].SerialNos))
+		}
+	}
 	resp := &OtherInDetailResp{
 		InvOtherIn: doc,
 		Names:      auditmeta.ResolveNames(ctx, doc.DeptID, doc.CreatedBy, doc.UpdatedBy, doc.ApprovedBy),
@@ -196,6 +223,7 @@ func (s *Service) CreateOtherIn(ctx context.Context, req SaveOtherInReq) (*Other
 		totalAmt = totalAmt.Add(pr.Amount)
 		totalTaxAmt = totalTaxAmt.Add(pr.TaxAmount)
 		totalAmtWT = totalAmtWT.Add(pr.AmountWithTax)
+		lineSns, linePoolID, lineSnCnt := resolveLineSerialInput(it.SerialPoolID, it.SerialNos)
 		items = append(items, model.InvOtherInItem{
 			ID:              pgdb.NewID(),
 			OtherInID:       docID,
@@ -213,9 +241,30 @@ func (s *Service) CreateOtherIn(ctx context.Context, req SaveOtherInReq) (*Other
 			UnitCostWithTax: pr.UnitCostWithTax,
 			TaxAmount:       pr.TaxAmount,
 			AmountWithTax:   pr.AmountWithTax,
-			SerialNos:       model.StringList(it.SerialNos),
+			SerialNos:       lineSns,
+			SerialPoolID:    linePoolID,
+			SerialCount:     lineSnCnt,
 			Remark:          strings.TrimSpace(it.Remark),
 		})
+	}
+	{
+		var poolIDs []uuid.UUID
+		for _, it := range items {
+			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+				poolIDs = append(poolIDs, *it.SerialPoolID)
+			}
+		}
+		if len(poolIDs) > 0 {
+			sums, sErr := s.GetSerialPoolSummaries(ctx, poolIDs)
+			if sErr != nil {
+				return nil, sErr
+			}
+			for i := range items {
+				if items[i].SerialPoolID != nil {
+					items[i].SerialCount = sums[*items[i].SerialPoolID].Count
+				}
+			}
+		}
 	}
 
 	doc := model.InvOtherIn{
@@ -303,6 +352,7 @@ func (s *Service) UpdateOtherIn(ctx context.Context, id uuid.UUID, req SaveOther
 			totalAmt = totalAmt.Add(pr.Amount)
 			totalTaxAmt = totalTaxAmt.Add(pr.TaxAmount)
 			totalAmtWT = totalAmtWT.Add(pr.AmountWithTax)
+			lineSns, linePoolID, lineSnCnt := resolveLineSerialInput(it.SerialPoolID, it.SerialNos)
 			items = append(items, model.InvOtherInItem{
 				ID:              pgdb.NewID(),
 				OtherInID:       id,
@@ -320,9 +370,30 @@ func (s *Service) UpdateOtherIn(ctx context.Context, id uuid.UUID, req SaveOther
 				UnitCostWithTax: pr.UnitCostWithTax,
 				TaxAmount:       pr.TaxAmount,
 				AmountWithTax:   pr.AmountWithTax,
-				SerialNos:       model.StringList(it.SerialNos),
+				SerialNos:       lineSns,
+				SerialPoolID:    linePoolID,
+				SerialCount:     lineSnCnt,
 				Remark:          strings.TrimSpace(it.Remark),
 			})
+		}
+		{
+			var poolIDs []uuid.UUID
+			for _, it := range items {
+				if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+					poolIDs = append(poolIDs, *it.SerialPoolID)
+				}
+			}
+			if len(poolIDs) > 0 {
+				sums, sErr := s.GetSerialPoolSummaries(txCtx, poolIDs)
+				if sErr != nil {
+					return sErr
+				}
+				for i := range items {
+					if items[i].SerialPoolID != nil {
+						items[i].SerialCount = sums[*items[i].SerialPoolID].Count
+					}
+				}
+			}
 		}
 		if err := db.Where("other_in_id = ?", id).Delete(&model.InvOtherInItem{}).Error; err != nil {
 			return httpx.Internal("清理其他入库明细失败", err)
@@ -391,6 +462,9 @@ func (s *Service) AuditOtherIn(ctx context.Context, id uuid.UUID) (*OtherInDetai
 			}
 			return httpx.Internal("查询其他入库单失败", err)
 		}
+		if err := s.checkWarehousePerm(txCtx, doc.WarehouseID); err != nil {
+			return err
+		}
 		if doc.DocStatus != docstate.Draft && doc.DocStatus != docstate.Pending {
 			return httpx.Conflict("只有草稿或待审状态的其他入库单允许审核")
 		}
@@ -422,6 +496,7 @@ func (s *Service) AuditOtherIn(ctx context.Context, id uuid.UUID) (*OtherInDetai
 				TaxAmount:       it.TaxAmount,
 				AmountWithTax:   it.AmountWithTax,
 				SerialNos:       []string(it.SerialNos),
+				SerialPoolID:    uuidPtrVal(it.SerialPoolID),
 				Remark:      it.Remark,
 			})
 		}
@@ -466,6 +541,9 @@ func (s *Service) UnauditOtherIn(ctx context.Context, id uuid.UUID) (*OtherInDet
 				return httpx.NotFound("其他入库单不存在")
 			}
 			return httpx.Internal("查询其他入库单失败", err)
+		}
+		if err := s.checkWarehousePerm(txCtx, doc.WarehouseID); err != nil {
+			return err
 		}
 		if doc.DocStatus != docstate.Approved {
 			return httpx.Conflict("只有已审核的其他入库单允许反审核")
@@ -545,6 +623,31 @@ func (s *Service) GetOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutDetai
 	if err := pgdb.DB(ctx).Where("other_out_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
 		return nil, httpx.Internal("查询其他出库明细失败", err)
 	}
+	var poolIDs []uuid.UUID
+	for _, it := range items {
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			poolIDs = append(poolIDs, *it.SerialPoolID)
+		}
+	}
+	var poolSums map[uuid.UUID]invapi.SerialPoolSummary
+	if len(poolIDs) > 0 {
+		var sErr error
+		poolSums, sErr = s.GetSerialPoolSummaries(ctx, poolIDs)
+		if sErr != nil {
+			return nil, sErr
+		}
+	}
+	for i := range items {
+		if items[i].SerialPoolID != nil && *items[i].SerialPoolID != uuid.Nil {
+			if sum, ok := poolSums[*items[i].SerialPoolID]; ok {
+				items[i].SerialCount = sum.Count
+				items[i].SerialPreview = sum.Preview
+			}
+		} else if len(items[i].SerialNos) > 0 {
+			items[i].SerialCount = len(items[i].SerialNos)
+			items[i].SerialPreview = previewOfSlice([]string(items[i].SerialNos))
+		}
+	}
 	resp := &OtherOutDetailResp{
 		InvOtherOut: doc,
 		Names:       auditmeta.ResolveNames(ctx, doc.DeptID, doc.CreatedBy, doc.UpdatedBy, doc.ApprovedBy),
@@ -585,6 +688,7 @@ func (s *Service) CreateOtherOut(ctx context.Context, req SaveOtherOutReq) (*Oth
 			return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行数量必须大于 0", i+1))
 		}
 		totalQty = totalQty.Add(it.Qty)
+		lineSns, linePoolID, lineSnCnt := resolveLineSerialInput(it.SerialPoolID, it.SerialNos)
 		items = append(items, model.InvOtherOutItem{
 			ID:          pgdb.NewID(),
 			OtherOutID:  docID,
@@ -597,9 +701,30 @@ func (s *Service) CreateOtherOut(ctx context.Context, req SaveOtherOutReq) (*Oth
 			Qty:         it.Qty,
 			UnitCost:    decimal.Zero,
 			Amount:      decimal.Zero,
-			SerialNos:   model.StringList(it.SerialNos),
+			SerialNos:   lineSns,
+			SerialPoolID: linePoolID,
+			SerialCount: lineSnCnt,
 			Remark:      strings.TrimSpace(it.Remark),
 		})
+	}
+	{
+		var poolIDs []uuid.UUID
+		for _, it := range items {
+			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+				poolIDs = append(poolIDs, *it.SerialPoolID)
+			}
+		}
+		if len(poolIDs) > 0 {
+			sums, sErr := s.GetSerialPoolSummaries(ctx, poolIDs)
+			if sErr != nil {
+				return nil, sErr
+			}
+			for i := range items {
+				if items[i].SerialPoolID != nil {
+					items[i].SerialCount = sums[*items[i].SerialPoolID].Count
+				}
+			}
+		}
 	}
 
 	doc := model.InvOtherOut{
@@ -674,6 +799,7 @@ func (s *Service) UpdateOtherOut(ctx context.Context, id uuid.UUID, req SaveOthe
 				return httpx.BadRequest(fmt.Sprintf("第 %d 行数量必须大于 0", i+1))
 			}
 			totalQty = totalQty.Add(it.Qty)
+			lineSns, linePoolID, lineSnCnt := resolveLineSerialInput(it.SerialPoolID, it.SerialNos)
 			items = append(items, model.InvOtherOutItem{
 				ID:          pgdb.NewID(),
 				OtherOutID:  id,
@@ -686,9 +812,30 @@ func (s *Service) UpdateOtherOut(ctx context.Context, id uuid.UUID, req SaveOthe
 				Qty:         it.Qty,
 				UnitCost:    decimal.Zero,
 				Amount:      decimal.Zero,
-				SerialNos:   model.StringList(it.SerialNos),
+				SerialNos:   lineSns,
+				SerialPoolID: linePoolID,
+				SerialCount: lineSnCnt,
 				Remark:      strings.TrimSpace(it.Remark),
 			})
+		}
+		{
+			var poolIDs []uuid.UUID
+			for _, it := range items {
+				if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+					poolIDs = append(poolIDs, *it.SerialPoolID)
+				}
+			}
+			if len(poolIDs) > 0 {
+				sums, sErr := s.GetSerialPoolSummaries(txCtx, poolIDs)
+				if sErr != nil {
+					return sErr
+				}
+				for i := range items {
+					if items[i].SerialPoolID != nil {
+						items[i].SerialCount = sums[*items[i].SerialPoolID].Count
+					}
+				}
+			}
 		}
 		if err := db.Where("other_out_id = ?", id).Delete(&model.InvOtherOutItem{}).Error; err != nil {
 			return httpx.Internal("清理其他出库明细失败", err)
@@ -753,6 +900,9 @@ func (s *Service) AuditOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutDet
 			}
 			return httpx.Internal("查询其他出库单失败", err)
 		}
+		if err := s.checkWarehousePerm(txCtx, doc.WarehouseID); err != nil {
+			return err
+		}
 		if doc.DocStatus != docstate.Draft && doc.DocStatus != docstate.Pending {
 			return httpx.Conflict("只有草稿或待审状态的其他出库单允许审核")
 		}
@@ -775,9 +925,10 @@ func (s *Service) AuditOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutDet
 				BatchID:     it.BatchID,
 				BatchNo:     it.BatchNo,
 				StockStatus: it.StockStatus,
-				Qty:         it.Qty,
-				SerialNos:   []string(it.SerialNos),
-				Remark:      it.Remark,
+				Qty:          it.Qty,
+				SerialNos:    []string(it.SerialNos),
+				SerialPoolID: uuidPtrVal(it.SerialPoolID),
+				Remark:       it.Remark,
 			})
 		}
 		ledgers, err := s.Post(txCtx, invapi.PostCmd{
@@ -845,6 +996,9 @@ func (s *Service) UnauditOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutD
 				return httpx.NotFound("其他出库单不存在")
 			}
 			return httpx.Internal("查询其他出库单失败", err)
+		}
+		if err := s.checkWarehousePerm(txCtx, doc.WarehouseID); err != nil {
+			return err
 		}
 		if doc.DocStatus != docstate.Approved {
 			return httpx.Conflict("只有已审核的其他出库单允许反审核")

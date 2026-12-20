@@ -10,6 +10,7 @@ import {
   DocColumnSelector,
   DocFormDrawer,
   DocTraceDrawer,
+  ERP_FIELD_PERMS,
   ListPageLayout,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
@@ -20,14 +21,11 @@ import {
   type DocBadgeItem,
   type DocSourceRef,
   type DocTotalItem,
+  buildUnifiedStatusOptions,
+  unifiedStatusMeta,
 } from '@/erp-kit'
 import {
-  listItems,
-  listWarehouses,
   pickDefaultWarehouse,
-  unwrapList,
-  type MdmItem,
-  type MdmWarehouse,
 } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
@@ -53,15 +51,17 @@ import {
   todayStr,
   unauditReturn,
   updateReturn,
+  type PurItemOption,
   type PurReturn,
   type PurSupplierOption,
+  type PurWarehouseOption,
 } from '../../api'
 
 const { canViewPurPrice } = useFieldPerm()
 
 const suppliers = ref<PurSupplierOption[]>([])
-const warehouses = ref<MdmWarehouse[]>([])
-const items = ref<MdmItem[]>([])
+const warehouses = ref<PurWarehouseOption[]>([])
+const items = ref<PurItemOption[]>([])
 const {
   loadLocations,
   isLocationEnabled,
@@ -69,20 +69,51 @@ const {
   formatLocation,
 } = useWarehouseLocations(warehouses)
 
-const formLocEnabled = computed(() => isLocationEnabled(form.warehouseId))
-const formLocations = computed(() => getWarehouseLocations(form.warehouseId, false))
+const anyLineLocEnabled = computed(() => form.items.some((r) => isLocationEnabled(r.warehouseId)))
+
+function warehouseNameOf(whId?: string): string {
+  if (!whId) return '-'
+  return warehouses.value.find((w) => w.id === whId)?.whName || '-'
+}
+
+function formatDocWarehouses(row: { warehouseName?: string; warehouseNames?: string[] }): { text: string; tip: string } {
+  const names = (row.warehouseNames || []).filter(Boolean)
+  if (names.length > 1) {
+    return { text: `${names[0]} 等 ${names.length} 仓`, tip: names.join('、') }
+  }
+  const single = names[0] || row.warehouseName || '-'
+  return { text: single, tip: single }
+}
 
 function handleFormWhChange() {
-  const validIds = new Set(getWarehouseLocations(form.warehouseId, false).map((l) => l.id))
+  if (!form.warehouseId) return
   for (const row of form.items) {
-    if (row.locationId && !validIds.has(row.locationId)) {
-      row.locationId = ''
+    if (!row.warehouseId) {
+      row.warehouseId = form.warehouseId
     }
   }
 }
 
+function applyDefaultWhToAllLines() {
+  if (!form.warehouseId) return
+  for (const row of form.items) {
+    if (row.warehouseId !== form.warehouseId) {
+      row.warehouseId = form.warehouseId
+      handleLineWhChange(row)
+    }
+  }
+  ElMessage.success('已将默认退料仓应用到全部明细行')
+}
+
+function handleLineWhChange(row: ReturnFormLine) {
+  const validIds = new Set(getWarehouseLocations(row.warehouseId, false).map((l) => l.id))
+  if (row.locationId && !validIds.has(row.locationId)) {
+    row.locationId = ''
+  }
+}
+
 const itemMap = computed(() => {
-  const m = new Map<string, MdmItem>()
+  const m = new Map<string, PurItemOption>()
   for (const it of items.value) m.set(it.id, it)
   return m
 })
@@ -97,26 +128,29 @@ function toSerialList(raw: unknown): string[] {
   return []
 }
 
+const RETURN_STATUS_OPTIONS = buildUnifiedStatusOptions(
+  { done: '已审核' },
+  ['draft', 'pending', 'rejected', 'done', 'voided'],
+)
+
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } = useTable<PurReturn>(
   listReturns,
   {
     billNo: '',
     supplierId: '',
     warehouseId: '',
-    docStatus: '',
+    status: '',
   },
 )
 
 async function loadRefs() {
-  const [orgRes, whRes, itemRes] = await Promise.all([
-    listPurOrgOptions().catch(() => ({ suppliers: [] })),
-    listWarehouses(),
-    listItems({ page: 1, pageSize: 500 }),
+  const [orgRes] = await Promise.all([
+    listPurOrgOptions().catch(() => ({ suppliers: [], warehouses: [], items: [] })),
     loadLocations(),
   ])
   suppliers.value = orgRes?.suppliers || []
-  warehouses.value = unwrapList<MdmWarehouse>(whRes)
-  items.value = unwrapList<MdmItem>(itemRes)
+  warehouses.value = orgRes?.warehouses || []
+  items.value = orgRes?.items || []
 }
 
 useBillNoQuery(query, search)
@@ -143,12 +177,12 @@ const {
     { key: 'qty', label: '退料数量', group: '核心字段', locked: true },
     { key: 'batchNo', label: '批次号', group: '仓储信息', defaultVisible: true },
     { key: 'serialNos', label: '序列号', group: '仓储信息', defaultVisible: true },
-    { key: 'price', label: '未税单价', group: '价税财务', defaultVisible: true },
-    { key: 'priceWithTax', label: '含税单价', group: '价税财务', defaultVisible: true },
-    { key: 'taxRate', label: '税率(%)', group: '价税财务', defaultVisible: true },
-    { key: 'amount', label: '未税金额', group: '价税财务', defaultVisible: true },
-    { key: 'taxAmount', label: '税额', group: '价税财务', defaultVisible: true },
-    { key: 'amountWithTax', label: '含税金额', group: '价税财务', defaultVisible: true },
+    { key: 'price', label: '未税单价', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'priceWithTax', label: '含税单价', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'taxRate', label: '税率(%)', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'amount', label: '未税金额', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'taxAmount', label: '税额', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'amountWithTax', label: '含税金额', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
     { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
   ],
   [
@@ -167,10 +201,14 @@ interface ReturnFormLine {
   poItemId?: string | null
   itemId: string
   unitId: string
+  warehouseId: string
   locationId: string
   qty: string
   batchNo: string
   serialNos: string[]
+  serialPoolId: string | null
+  serialCount: number
+  serialPreview: string[]
   price: string
   taxRate: string
   priceWithTax: string
@@ -212,10 +250,14 @@ function emptyLine(): ReturnFormLine {
   return {
     itemId: '',
     unitId: '',
+    warehouseId: form.warehouseId || '',
     locationId: '',
     qty: '1',
     batchNo: '',
     serialNos: [],
+    serialPoolId: null,
+    serialCount: 0,
+    serialPreview: [],
     price: '0',
     taxRate: '13',
     priceWithTax: '0',
@@ -267,10 +309,14 @@ async function openDetail(row: PurReturn, mode: 'edit' | 'view') {
         poItemId: it.poItemId,
         itemId: it.itemId,
         unitId: it.unitId || '',
+        warehouseId: it.warehouseId || detail.warehouseId || '',
         locationId: normalizeLocationId(it.locationId),
         qty: String(it.qty || '1'),
         batchNo: it.batchNo || '',
         serialNos: toSerialList(it.serialNos),
+        serialPoolId: it.serialPoolId || null,
+        serialCount: Number(it.serialCount ?? toSerialList(it.serialNos).length),
+        serialPreview: it.serialPreview || toSerialList(it.serialNos).slice(0, 3),
         price: String(it.price ?? '0'),
         taxRate: String(it.taxRate ?? '13'),
         priceWithTax: String(it.priceWithTax ?? '0'),
@@ -291,7 +337,14 @@ async function reloadCurrentIfOpen(id: string) {
 
 function onItemChange(line: ReturnFormLine) {
   const info = itemMap.value.get(line.itemId)
-  if (info) line.unitId = info.baseUnitId || ''
+  if (!info) return
+  line.unitId = info.baseUnitId || ''
+  // 策略 A：物料默认仓优先于表头默认仓
+  const nextWh = info.defaultWhId || form.warehouseId || line.warehouseId || ''
+  if (nextWh && nextWh !== line.warehouseId) {
+    line.warehouseId = nextWh
+    handleLineWhChange(line)
+  }
 }
 
 const localPricing = computed(() => {
@@ -356,8 +409,8 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
 })
 
 async function handleSave() {
-  if (!form.supplierId || !form.warehouseId) {
-    ElMessage.warning('请选择供应商与退料仓库')
+  if (!form.supplierId) {
+    ElMessage.warning('请选择供应商')
     return
   }
   const validLines = form.items.filter((l) => l.itemId && Number(l.qty) > 0)
@@ -367,23 +420,28 @@ async function handleSave() {
   }
   for (let i = 0; i < validLines.length; i += 1) {
     const line = validLines[i]
+    if (!line.warehouseId) {
+      ElMessage.warning(`第 ${i + 1} 行：请选择退料仓库`)
+      return
+    }
     const mode = itemTrackMode(line.itemId)
     const qty = Number(line.qty)
+    const serialCnt = line.serialPoolId ? line.serialCount : line.serialNos.length
     if (mode === 'batch' && !String(line.batchNo || '').trim()) {
       ElMessage.warning(`第 ${i + 1} 行物料为批次管理，请填写批次号`)
       return
     }
     if (mode === 'serial') {
-      if (!line.serialNos.length) {
+      if (!serialCnt) {
         ElMessage.warning(`第 ${i + 1} 行物料为序列号管理，请录入序列号`)
         return
       }
-      if (line.serialNos.length !== qty) {
-        ElMessage.warning(`第 ${i + 1} 行序列号数量（${line.serialNos.length}）与数量（${qty}）不一致`)
+      if (serialCnt !== qty) {
+        ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`)
         return
       }
-    } else if (line.serialNos.length && line.serialNos.length !== qty) {
-      ElMessage.warning(`第 ${i + 1} 行序列号数量（${line.serialNos.length}）与数量（${qty}）不一致`)
+    } else if (serialCnt && serialCnt !== qty) {
+      ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`)
       return
     }
   }
@@ -392,7 +450,7 @@ async function handleSave() {
     const payload = {
       billDate: `${form.billDate}T00:00:00Z`,
       supplierId: form.supplierId,
-      warehouseId: form.warehouseId,
+      warehouseId: form.warehouseId || validLines[0].warehouseId,
       currencyCode: form.currencyCode,
       exchangeRate: form.exchangeRate || '1',
       taxIncluded: form.taxIncluded,
@@ -406,10 +464,12 @@ async function handleSave() {
         poItemId: l.poItemId || null,
         itemId: l.itemId,
         unitId: l.unitId || undefined,
+        warehouseId: l.warehouseId,
         locationId: toPayloadLocationId(l.locationId),
         qty: l.qty,
         batchNo: l.batchNo,
-        serialNos: l.serialNos,
+        serialPoolId: l.serialPoolId || null,
+        serialNos: !l.serialPoolId && l.serialNos.length ? l.serialNos : undefined,
         price: l.price || '0',
         taxRate: l.taxRate || '0',
         priceWithTax: l.priceWithTax || '0',
@@ -595,8 +655,8 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="query.docStatus" placeholder="全部" clearable style="width: 120px">
-            <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+          <el-select v-model="query.status" placeholder="全部" clearable style="width: 120px">
+            <el-option v-for="o in RETURN_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -620,7 +680,18 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" label="供应商" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" label="退料仓库" min-width="130" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('warehouseName')" label="退料仓库" min-width="140">
+        <template #default="{ row }">
+          <el-tooltip
+            v-if="(row.warehouseNames?.length || 0) > 1"
+            :content="formatDocWarehouses(row).tip"
+            placement="top"
+          >
+            <span class="cursor-help">{{ formatDocWarehouses(row).text }}</span>
+          </el-tooltip>
+          <span v-else>{{ formatDocWarehouses(row).text }}</span>
+        </template>
+      </el-table-column>
       <el-table-column v-if="isListColVisible('totalQty')" label="退料总量" width="100" align="right">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
@@ -636,8 +707,8 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
       <el-table-column v-if="isListColVisible('returnReason')" prop="returnReason" label="退料原因" min-width="150" show-overflow-tooltip />
       <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -761,10 +832,21 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
                 <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
               </el-select>
             </el-form-item>
-            <el-form-item label="退料仓库" required>
-              <el-select v-model="form.warehouseId" filterable style="width: 100%" @change="handleFormWhChange">
-                <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
-              </el-select>
+            <el-form-item label="默认退料仓">
+              <div class="flex w-full items-center gap-1">
+                <el-select v-model="form.warehouseId" filterable clearable placeholder="可选，作空行兜底" style="flex: 1" @change="handleFormWhChange">
+                  <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
+                </el-select>
+                <el-button
+                  v-if="drawerMode !== 'view' && form.warehouseId && form.items.length"
+                  link
+                  type="primary"
+                  size="small"
+                  @click="applyDefaultWhToAllLines"
+                >
+                  应用全行
+                </el-button>
+              </div>
             </el-form-item>
             <el-form-item label="退料日期">
               <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
@@ -798,6 +880,7 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
         <div class="flex items-center gap-2">
           <TaxModeSwitch
             v-model="form.taxIncluded"
+            :perm="ERP_FIELD_PERMS.PUR_PRICE"
             :disabled="drawerMode === 'view'"
             @change="(_, prev) => syncPricesOnTaxModeChange(form.items, prev)"
           />
@@ -821,11 +904,27 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column v-if="formLocEnabled || drawerMode === 'view'" label="库位" width="165">
+        <el-table-column label="退料仓库" width="150">
+          <template #default="{ row }">
+            <span v-if="drawerMode === 'view'">{{ warehouseNameOf(row.warehouseId) }}</span>
+            <el-select
+              v-else
+              v-model="row.warehouseId"
+              filterable
+              placeholder="选择仓库"
+              size="small"
+              style="width: 100%"
+              @change="handleLineWhChange(row)"
+            >
+              <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="anyLineLocEnabled || drawerMode === 'view'" label="库位" width="165">
           <template #default="{ row }">
             <span v-if="drawerMode === 'view'">{{ formatLocation(row.locationId) }}</span>
             <el-select
-              v-else
+              v-else-if="isLocationEnabled(row.warehouseId)"
               v-model="row.locationId"
               filterable
               clearable
@@ -834,12 +933,13 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
               style="width: 100%"
             >
               <el-option
-                v-for="loc in formLocations"
+                v-for="loc in getWarehouseLocations(row.warehouseId, false)"
                 :key="loc.id"
                 :label="formatLocationLabel(loc)"
                 :value="loc.id"
               />
             </el-select>
+            <span v-else class="text-xs text-gray-400">-</span>
           </template>
         </el-table-column>
         <el-table-column label="退料数量" width="100" align="right">
@@ -854,7 +954,7 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
               field="batch"
               v-model="row.batchNo"
               :item-id="row.itemId"
-              :warehouse-id="form.warehouseId"
+              :warehouse-id="row.warehouseId || form.warehouseId"
               :track-mode="itemTrackMode(row.itemId)"
               :qty="row.qty"
               direction="out"
@@ -862,13 +962,17 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
             />
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="240">
+        <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="200">
           <template #default="{ row }">
             <BatchSerialInput
               field="serial"
               v-model="row.serialNos"
+              v-model:pool-id="row.serialPoolId"
+              v-model:serial-count="row.serialCount"
+              v-model:serial-preview="row.serialPreview"
+              pool-mode
               :item-id="row.itemId"
-              :warehouse-id="form.warehouseId"
+              :warehouse-id="row.warehouseId || form.warehouseId"
               :track-mode="itemTrackMode(row.itemId)"
               :qty="row.qty"
               direction="out"

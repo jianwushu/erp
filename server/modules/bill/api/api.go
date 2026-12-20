@@ -183,11 +183,36 @@ type StatePatch struct {
 	CloseReason  *string
 }
 
+// WfFormFieldOption 工作流展示字段下拉选项。
+type WfFormFieldOption struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// WfFormField 业务单据向审批网关声明的默认表单展示字段。
+type WfFormField struct {
+	Key         string              `json:"key"`
+	Label       string              `json:"label"`
+	Type        string              `json:"type"`
+	Required    bool                `json:"required,omitempty"`
+	Placeholder string              `json:"placeholder,omitempty"`
+	Options     []WfFormFieldOption `json:"options,omitempty"`
+	DictCode    string              `json:"dictCode,omitempty"`
+	Unit        string              `json:"unit,omitempty"`
+	Precision   *int                `json:"precision,omitempty"`
+	Group       string              `json:"group,omitempty"`
+	Span        int                 `json:"span,omitempty"`
+	Format      string              `json:"format,omitempty"`
+	Readonly    bool                `json:"readonly,omitempty"`
+	Sort        int                 `json:"sort,omitempty"`
+}
+
 // BillTypeSpec 业务单据类型向 bill 注册的生命周期规格（对齐 docs/12 §5）。
 type BillTypeSpec struct {
 	BillType      string
 	Name          string
 	HasInventory  bool
+	WfFormSchema  []WfFormField
 	LoadState     func(ctx context.Context, billID uuid.UUID, forUpdate bool) (*BillState, error)
 	UpdateState   func(txCtx context.Context, billID uuid.UUID, patch StatePatch) error
 	BuildWfVars   func(ctx context.Context, billID uuid.UUID) (map[string]any, error)

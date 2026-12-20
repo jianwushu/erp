@@ -12,6 +12,7 @@ export default defineModule({
     'pur/order/index': () => import('./views/order/index.vue'),
     'pur/order-change/index': () => import('./views/order-change/index.vue'),
     'pur/receipt/index': () => import('./views/receipt/index.vue'),
+    'pur/shipment/index': () => import('./views/shipment/index.vue'),
     'pur/return/index': () => import('./views/return/index.vue'),
     'pur/analytics/index': () => import('./views/analytics/index.vue'),
   },

@@ -41,6 +41,8 @@ import {
   type DocBadgeItem,
   type DocSourceRef,
   type DocTotalItem,
+  buildUnifiedStatusOptions,
+  unifiedStatusMeta,
 } from '@/erp-kit'
 
 interface EditableChangeLine {
@@ -77,11 +79,16 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 
+const PRICE_CHANGE_STATUS_OPTIONS = buildUnifiedStatusOptions(
+  { done: '已生效' },
+  ['draft', 'pending', 'rejected', 'done', 'voided'],
+)
+
 const query = reactive({
   priceListId: '',
   priceListBillNo: '',
   scope: '',
-  docStatus: '',
+  status: '',
 })
 
 const traceVisible = ref(false)
@@ -300,7 +307,7 @@ async function load() {
       priceListId: query.priceListId || undefined,
       priceListBillNo: query.priceListBillNo || undefined,
       scope: query.scope || undefined,
-      docStatus: query.docStatus || undefined,
+      status: query.status || undefined,
       page: page.value,
       pageSize: pageSize.value,
     })
@@ -315,7 +322,7 @@ function resetQuery() {
   query.priceListId = ''
   query.priceListBillNo = ''
   query.scope = ''
-  query.docStatus = ''
+  query.status = ''
   page.value = 1
   load()
 }
@@ -734,10 +741,10 @@ onMounted(async () => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="审批状态">
-          <el-select v-model="query.docStatus" clearable placeholder="全部" style="width: 115px" @change="load">
+        <el-form-item label="状态">
+          <el-select v-model="query.status" clearable placeholder="全部" style="width: 115px" @change="load">
             <el-option
-              v-for="opt in DOC_STATUS_OPTIONS"
+              v-for="opt in PRICE_CHANGE_STATUS_OPTIONS"
               :key="opt.value"
               :label="opt.label"
               :value="opt.value"
@@ -805,8 +812,8 @@ onMounted(async () => {
       <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" label="行数" width="65" align="center" />
       <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="90" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -947,7 +954,7 @@ onMounted(async () => {
             </el-form-item>
             <el-form-item label="范围/供应商">
               <el-input
-                :model-value="`${metaOf(PRICE_SCOPE_OPTIONS, form.scope).label} / ${form.supplierName || '-'} / ${form.currencyCode} (${form.taxIncluded ? '含税' : '未税'})`"
+                :model-value="canViewPurPrice ? `${metaOf(PRICE_SCOPE_OPTIONS, form.scope).label} / ${form.supplierName || '-'} / ${form.currencyCode} (${form.taxIncluded ? '含税' : '未税'})` : `${metaOf(PRICE_SCOPE_OPTIONS, form.scope).label} / ${form.supplierName || '-'}`"
                 disabled
               />
             </el-form-item>
@@ -1066,7 +1073,7 @@ onMounted(async () => {
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="税率%" width="80" align="right">
+        <el-table-column v-if="canViewPurPrice" label="税率%" width="80" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonlyMode"

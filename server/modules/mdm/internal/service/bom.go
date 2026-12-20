@@ -1509,6 +1509,19 @@ func (s *Service) DeleteBom(ctx context.Context, id uuid.UUID) error {
 	if !docstate.CanDelete(bom.DocStatus) {
 		return httpx.BadRequestKey("mdm.err.bomStatusNotDeletable")
 	}
+	var refCnt int64
+	if err := pgdb.DB(ctx).Model(&model.BomItem{}).Where("child_bom_id = ?", id).Count(&refCnt).Error; err != nil {
+		return err
+	}
+	if refCnt > 0 {
+		return httpx.BadRequest("该 BOM 已被其他 BOM 引用为子件 BOM，不允许删除")
+	}
+	if err := pgdb.DB(ctx).Model(&model.Bom{}).Where("source_bom_id = ?", id).Count(&refCnt).Error; err != nil {
+		return err
+	}
+	if refCnt > 0 {
+		return httpx.BadRequest("该 BOM 存在衍生定制/克隆版本，不允许删除")
+	}
 	return pgdb.DB(ctx).Where("id = ?", id).Delete(&model.Bom{}).Error
 }
 

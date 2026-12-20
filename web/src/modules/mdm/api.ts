@@ -52,7 +52,7 @@ export const WH_TYPE_OPTIONS = [
 
 export const STATUS_OPTIONS = [
   { value: 'active', label: '启用' },
-  { value: 'disabled', label: '停用' },
+  { value: 'inactive', label: '停用' },
 ] as const
 
 export const BOM_TYPE_OPTIONS = [
@@ -355,7 +355,7 @@ export interface RoleWarehouseConfig {
 
 // ==================== 分类 API ====================
 
-export const listCategories = (params?: { keyword?: string; tree?: boolean }) =>
+export const listCategories = (params?: { keyword?: string; flat?: boolean }) =>
   request<MdmCategory[]>({ url: '/mdm/categories', method: 'GET', params })
 
 export const createCategory = (data: Partial<MdmCategory>) =>
@@ -908,16 +908,6 @@ export const getItemBomMindMap = (
     childBomOverrides?: string
   },
 ) => request<BomMindMapResp>({ url: `/mdm/boms/mindmap/by-item/${itemId}`, method: 'GET', params })
-
-export const getBomMindMap = (
-  id: string,
-  params?: {
-    maxDepth?: number
-    includeVoided?: boolean
-    includeSubstitutes?: boolean
-    childBomOverrides?: string
-  },
-) => request<BomMindMapResp>({ url: `/mdm/boms/${id}/mindmap`, method: 'GET', params })
 
 export const cloneBom = (id: string, data?: CloneBomPayload) =>
   request<MdmBom>({ url: `/mdm/boms/${id}/clone`, method: 'POST', data: data || {} })

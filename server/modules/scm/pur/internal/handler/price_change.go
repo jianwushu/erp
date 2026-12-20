@@ -20,6 +20,7 @@ func (h *Handler) ListPriceChanges(c *gin.Context) {
 		PriceListBillNo: strings.TrimSpace(c.Query("priceListBillNo")),
 		Scope:           strings.TrimSpace(c.Query("scope")),
 		DocStatus:       strings.TrimSpace(c.Query("docStatus")),
+		Status:          strings.TrimSpace(c.Query("status")),
 		Page:            page,
 		PageSize:        size,
 	})

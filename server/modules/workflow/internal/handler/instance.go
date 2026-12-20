@@ -53,6 +53,7 @@ func (h *Handler) ListAllInstances(c *gin.Context) {
 		PageQuery:      pq,
 		Keyword:        c.Query("keyword"),
 		DefinitionCode: c.Query("definitionCode"),
+		BizType:        c.Query("bizType"),
 		Status:         c.Query("status"),
 	})
 	if err != nil {

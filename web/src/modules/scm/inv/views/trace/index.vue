@@ -5,17 +5,11 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import {
-  listItems,
-  listWarehouses,
-  unwrapList,
-  type MdmItem,
-  type MdmWarehouse,
-} from '@/modules/mdm/api'
-import {
   BATCH_STATUS_OPTIONS,
   BILL_TYPE_OPTIONS,
   formatDate,
   formatDateTime,
+  getInvOptions,
   getSerialTrace,
   listBatches,
   listSerials,
@@ -23,22 +17,24 @@ import {
   SERIAL_ACTION_OPTIONS,
   SERIAL_STATUS_OPTIONS,
   type InvBatch,
+  type InvItemOption,
   type InvSerial,
+  type InvWarehouseOption,
   type SerialTraceResp,
 } from '../../api'
 
 const activeTab = ref<'batch' | 'serial'>('batch')
-const warehouses = ref<MdmWarehouse[]>([])
-const items = ref<MdmItem[]>([])
+const warehouses = ref<InvWarehouseOption[]>([])
+const items = ref<InvItemOption[]>([])
 
 const itemMap = computed(() => {
-  const m = new Map<string, MdmItem>()
+  const m = new Map<string, InvItemOption>()
   for (const it of items.value) m.set(it.id, it)
   return m
 })
 
 const whMap = computed(() => {
-  const m = new Map<string, MdmWarehouse>()
+  const m = new Map<string, InvWarehouseOption>()
   for (const w of warehouses.value) m.set(w.id, w)
   return m
 })
@@ -108,12 +104,9 @@ async function openTrace(sn: string) {
 }
 
 async function loadOptions() {
-  const [whRes, itemRes] = await Promise.all([
-    listWarehouses(),
-    listItems({ page: 1, pageSize: 200 }),
-  ])
-  warehouses.value = unwrapList(whRes)
-  items.value = unwrapList(itemRes)
+  const opt = await getInvOptions()
+  warehouses.value = opt.warehouses || []
+  items.value = opt.items || []
 }
 
 onMounted(async () => {

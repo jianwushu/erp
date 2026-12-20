@@ -242,3 +242,110 @@ export const confirmAIDraft = (id: string, remark = '') =>
 
 export const voidAIDraft = (id: string, remark = '') =>
   request<BillAIDraft>({ url: `/bill/ai-drafts/${id}/void`, method: 'POST', data: { remark } })
+
+export type BillAttachmentCategory =
+  | 'contract'
+  | 'invoice'
+  | 'delivery_note'
+  | 'payment_voucher'
+  | 'quality_cert'
+  | 'other'
+
+export interface BillAttachment {
+  id: string
+  billType: string
+  billId: string
+  fileId: string
+  category: BillAttachmentCategory | string
+  docNo: string
+  docDate?: string
+  amount?: string | number | null
+  fileName: string
+  mimeType: string
+  sizeBytes: number
+  hasThumb: boolean
+  remark: string
+  uploadedBy?: string
+  uploadedByName: string
+  createdAt: string
+  canDelete: boolean
+}
+
+export interface BillAttachmentListResp {
+  list: BillAttachment[]
+  total: number
+  invoiceAmountTotal?: string | number | null
+  contractCount: number
+  invoiceCount: number
+}
+
+export const listBillAttachments = (params: {
+  billType: string
+  billId: string
+  category?: string
+}) =>
+  request<BillAttachmentListResp>({
+    url: '/bill/attachments',
+    method: 'GET',
+    params,
+  })
+
+export const countBillAttachments = (billType: string, billIds: string[]) =>
+  request<Record<string, number>>({
+    url: '/bill/attachments/counts',
+    method: 'GET',
+    params: { billType, billIds: billIds.join(',') },
+  })
+
+export const uploadBillAttachment = (payload: {
+  file: File
+  billType: string
+  billId: string
+  billNo?: string
+  category: string
+  docNo?: string
+  docDate?: string
+  amount?: string | number
+  remark?: string
+}) => {
+  const form = new FormData()
+  form.append('file', payload.file)
+  form.append('billType', payload.billType)
+  form.append('billId', payload.billId)
+  if (payload.billNo) form.append('billNo', payload.billNo)
+  form.append('category', payload.category || 'other')
+  if (payload.docNo) form.append('docNo', payload.docNo)
+  if (payload.docDate) form.append('docDate', payload.docDate)
+  if (payload.amount !== undefined && payload.amount !== '' && payload.amount !== null) {
+    form.append('amount', String(payload.amount))
+  }
+  if (payload.remark) form.append('remark', payload.remark)
+  return request<BillAttachment>({
+    url: '/bill/attachments',
+    method: 'POST',
+    data: form,
+  })
+}
+
+export const updateBillAttachment = (
+  id: string,
+  data: {
+    category: string
+    docNo?: string
+    docDate?: string | null
+    amount?: string | number | null
+    remark?: string
+  },
+) =>
+  request<BillAttachment>({
+    url: `/bill/attachments/${id}`,
+    method: 'PUT',
+    data,
+  })
+
+export const deleteBillAttachment = (id: string, billNo?: string) =>
+  request({
+    url: `/bill/attachments/${id}`,
+    method: 'DELETE',
+    params: billNo ? { billNo } : undefined,
+  })

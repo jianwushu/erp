@@ -11,6 +11,7 @@
  */
 import { computed, ref } from 'vue'
 import { listBatches, listSerials, listStocks } from '../inv/api'
+import SerialManagerDialog from './SerialManagerDialog.vue'
 
 interface BatchOption {
   batchNo: string
@@ -29,6 +30,11 @@ const props = withDefaults(
     /** out=出库类（只推荐在库序列号），in=入库类 */
     direction?: 'in' | 'out'
     disabled?: boolean
+    /** 启用大批量序列号池弹窗模式（支持 10w+ 序列号） */
+    poolMode?: boolean
+    poolId?: string | null
+    serialCount?: number
+    serialPreview?: string[]
   }>(),
   {
     field: 'batch',
@@ -38,8 +44,20 @@ const props = withDefaults(
     qty: '0',
     direction: 'in',
     disabled: false,
+    poolMode: false,
+    poolId: null,
+    serialCount: 0,
+    serialPreview: () => [],
   },
 )
+
+const emit = defineEmits<{
+  'update:poolId': [val: string | null]
+  'update:serialCount': [val: number]
+  'update:serialPreview': [val: string[]]
+}>()
+
+const dialogVisible = ref(false)
 
 // 批次号为字符串、序列号为字符串数组，统一用一个 v-model 承载，避免各表单重复拆分
 const model = defineModel<any>({ default: '' })
@@ -153,7 +171,32 @@ async function loadOptions(force = false) {
 }
 
 const qtyNum = computed(() => Number(props.qty || 0))
-const serialCount = computed(() => serialValue.value.length)
+const serialCount = computed(() =>
+  props.poolMode
+    ? props.poolId
+      ? Number(props.serialCount || 0)
+      : Math.max(Number(props.serialCount || 0), serialValue.value.length)
+    : serialValue.value.length,
+)
+const previewText = computed(() => {
+  const list = props.serialPreview?.length ? props.serialPreview : serialValue.value.slice(0, 3)
+  if (!list.length) return ''
+  return serialCount.value > list.length ? `${list.join(', ')} 等共 ${serialCount.value} 个` : list.join(', ')
+})
+
+function handlePoolDialogChange(payload: {
+  poolId: string | null
+  count: number
+  preview: string[]
+  migratedLegacy?: boolean
+}) {
+  emit('update:poolId', payload.poolId)
+  emit('update:serialCount', payload.count)
+  emit('update:serialPreview', payload.preview)
+  if (payload.migratedLegacy) {
+    model.value = []
+  }
+}
 const serialMismatch = computed(
   () =>
     props.trackMode === 'serial' &&
@@ -177,6 +220,29 @@ const serialPlaceholder = computed(() =>
   <!-- 只读态 -->
   <template v-if="disabled">
     <span v-if="field === 'batch'" class="text-xs">{{ batchValue || '-' }}</span>
+    <template v-else-if="poolMode">
+      <template v-if="serialCount > 0">
+        <el-tooltip v-if="previewText" :content="previewText" placement="top">
+          <el-button link type="primary" size="small" @click="dialogVisible = true">
+            查看 {{ serialCount }} 个序列号
+          </el-button>
+        </el-tooltip>
+        <el-button v-else link type="primary" size="small" @click="dialogVisible = true">
+          查看 {{ serialCount }} 个序列号
+        </el-button>
+        <SerialManagerDialog
+          v-model:visible="dialogVisible"
+          :pool-id="poolId"
+          :legacy-serial-nos="serialValue"
+          :item-id="itemId"
+          :warehouse-id="warehouseId"
+          :qty="qty"
+          :direction="direction"
+          readonly
+        />
+      </template>
+      <span v-else class="text-xs text-gray-400">-</span>
+    </template>
     <span v-else class="text-xs">{{ serialValue.join(', ') || '-' }}</span>
   </template>
 
@@ -196,7 +262,48 @@ const serialPlaceholder = computed(() =>
     <el-option v-for="opt in batchOptions" :key="opt.batchNo" :label="opt.label" :value="opt.batchNo" />
   </el-select>
 
-  <!-- 序列号 -->
+  <!-- 序列号：大批量池模式（单元格摘要 + 专用弹窗） -->
+  <template v-else-if="poolMode">
+    <template v-if="serialEditable">
+      <div class="flex items-center gap-1.5">
+        <el-tooltip v-if="previewText" :content="previewText" placement="top">
+          <el-button
+            size="small"
+            :type="serialMismatch ? 'warning' : serialCount > 0 ? 'success' : 'default'"
+            plain
+            @click="dialogVisible = true"
+          >
+            {{ serialCount > 0 ? `已录 ${serialCount} / ${qtyNum || 0}` : '录入序列号' }}
+          </el-button>
+        </el-tooltip>
+        <el-button
+          v-else
+          size="small"
+          :type="serialMismatch ? 'warning' : 'default'"
+          plain
+          @click="dialogVisible = true"
+        >
+          {{ serialCount > 0 ? `已录 ${serialCount} / ${qtyNum || 0}` : '录入序列号' }}
+        </el-button>
+      </div>
+      <div v-if="serialMismatch" class="mt-0.5 text-xs text-orange-500">
+        应录 {{ qtyNum }} 个，已录 {{ serialCount }} 个
+      </div>
+      <SerialManagerDialog
+        v-model:visible="dialogVisible"
+        :pool-id="poolId"
+        :legacy-serial-nos="serialValue"
+        :item-id="itemId"
+        :warehouse-id="warehouseId"
+        :qty="qty"
+        :direction="direction"
+        @change="handlePoolDialogChange"
+      />
+    </template>
+    <span v-else class="text-xs text-gray-400">{{ trackHint }}</span>
+  </template>
+
+  <!-- 序列号：传统轻量多选模式（兼容未改造页面） -->
   <template v-else>
     <el-select
       v-if="serialEditable"

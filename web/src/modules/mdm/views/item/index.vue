@@ -424,7 +424,7 @@ async function save() {
 }
 
 async function handleToggleStatus(row: MdmItem) {
-  const nextStatus = row.status === 'active' ? 'disabled' : 'active'
+  const nextStatus = row.status === 'active' ? 'inactive' : 'active'
   await updateItemStatus(row.id, nextStatus)
   row.status = nextStatus
   ElMessage.success(nextStatus === 'active' ? '已启用' : '已停用')
@@ -543,7 +543,7 @@ onMounted(() => {
         <el-form-item label="状态">
           <el-select v-model="query.status" placeholder="全部" clearable style="width: 95px">
             <el-option label="启用" value="active" />
-            <el-option label="停用" value="disabled" />
+            <el-option label="停用" value="inactive" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -679,10 +679,18 @@ onMounted(() => {
       <el-table-column v-if="isListColVisible('status')" label="状态" width="80" align="center">
         <template #default="{ row }">
           <el-tag
+            v-if="hasPerm('mdm:item:edit')"
             :type="row.status === 'active' ? 'success' : 'info'"
             size="small"
             class="cursor-pointer"
             @click="handleToggleStatus(row)"
+          >
+            {{ row.status === 'active' ? '启用' : '停用' }}
+          </el-tag>
+          <el-tag
+            v-else
+            :type="row.status === 'active' ? 'success' : 'info'"
+            size="small"
           >
             {{ row.status === 'active' ? '启用' : '停用' }}
           </el-tag>
@@ -815,7 +823,7 @@ onMounted(() => {
               <el-form-item label="状态">
                 <el-radio-group v-model="form.status">
                   <el-radio value="active">启用</el-radio>
-                  <el-radio value="disabled">停用</el-radio>
+                  <el-radio value="inactive">停用</el-radio>
                 </el-radio-group>
               </el-form-item>
             </div>

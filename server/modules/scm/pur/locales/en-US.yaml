@@ -1,5 +1,6 @@
 menu:
   root: Procurement
+  logistics: Logistics
   priceList: Price Lists
   priceChange: Price Changes
   requisition: Purchase Requisitions
@@ -8,6 +9,7 @@ menu:
   compare: Bid Comparison
   order: Purchase Orders
   receipt: Purchase Receipts
+  shipment: Purchase Shipments
   return: Purchase Returns
   analytics: Price & Cost Analytics
 error:

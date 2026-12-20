@@ -37,8 +37,10 @@ type QuoteQuery struct {
 	SupplierID  *uuid.UUID
 	QuoteStatus string
 	DocStatus   string
-	Page        int
-	PageSize    int
+	// Status 按统一状态过滤（见 erpkit/docstate.Status）
+	Status   string
+	Page     int
+	PageSize int
 }
 
 type QuoteItemReq struct {
@@ -84,6 +86,9 @@ type QuoteView struct {
 	TaxIncluded        bool             `json:"taxIncluded"`
 	DocStatus          string           `json:"docStatus"`
 	QuoteStatus        string           `json:"quoteStatus"`
+	Status             string           `json:"status"`
+	StatusLabel        string           `json:"statusLabel"`
+	StatusTag          string           `json:"statusTag"`
 	ItemCount          int              `json:"itemCount"`
 	TotalAmount        *decimal.Decimal `json:"totalAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	TotalTaxAmount     *decimal.Decimal `json:"totalTaxAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
@@ -144,6 +149,13 @@ func (s *Service) ListQuotes(ctx context.Context, q QuoteQuery) ([]QuoteView, in
 	if st := strings.TrimSpace(q.DocStatus); st != "" {
 		db = db.Where("doc_status = ?", st)
 	}
+	if st := strings.TrimSpace(q.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.PurQuote, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		db = db.Where(cond)
+	}
 
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
@@ -184,6 +196,10 @@ func (s *Service) ListQuotes(ctx context.Context, q QuoteQuery) ([]QuoteView, in
 			s := r.ValidTo.Format("2006-01-02")
 			validToStr = &s
 		}
+		proj := docstate.Project(billtype.PurQuote, docstate.Facts{
+			DocStatus:   r.DocStatus,
+			QuoteStatus: r.QuoteStatus,
+		})
 		out = append(out, QuoteView{
 			ID:                 r.ID,
 			BillNo:             r.BillNo,
@@ -200,6 +216,9 @@ func (s *Service) ListQuotes(ctx context.Context, q QuoteQuery) ([]QuoteView, in
 			TaxIncluded:        r.TaxIncluded,
 			DocStatus:          r.DocStatus,
 			QuoteStatus:        r.QuoteStatus,
+			Status:             string(proj.Status),
+			StatusLabel:        proj.Label,
+			StatusTag:          proj.Tag,
 			ItemCount:          itemCounts[r.ID],
 			TotalAmount:        decPtr(r.TotalAmount),
 			TotalTaxAmount:     decPtr(r.TotalTaxAmount),
@@ -273,6 +292,10 @@ func (s *Service) GetQuote(ctx context.Context, id uuid.UUID) (*QuoteDetailResp,
 		})
 	}
 
+	proj := docstate.Project(billtype.PurQuote, docstate.Facts{
+		DocStatus:   head.DocStatus,
+		QuoteStatus: head.QuoteStatus,
+	})
 	resp := &QuoteDetailResp{
 		QuoteView: QuoteView{
 			ID:                 head.ID,
@@ -290,6 +313,9 @@ func (s *Service) GetQuote(ctx context.Context, id uuid.UUID) (*QuoteDetailResp,
 			TaxIncluded:        head.TaxIncluded,
 			DocStatus:          head.DocStatus,
 			QuoteStatus:        head.QuoteStatus,
+			Status:             string(proj.Status),
+			StatusLabel:        proj.Label,
+			StatusTag:          proj.Tag,
 			ItemCount:          len(itemViews),
 			TotalAmount:        decPtr(head.TotalAmount),
 			TotalTaxAmount:     decPtr(head.TotalTaxAmount),
@@ -787,8 +813,8 @@ func (s *Service) RejectQuote(ctx context.Context, id uuid.UUID, reason string) 
 		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&head).Error; err != nil {
 			return httpx.NotFound("供应商报价单不存在")
 		}
-		if head.QuoteStatus == QuoteStatusAwarded {
-			return httpx.BadRequest("已中标的报价单不允许退回")
+		if head.QuoteStatus != QuoteStatusConfirmed {
+			return httpx.BadRequest("仅已确认状态的报价单允许退回")
 		}
 		if head.RFQID != nil && *head.RFQID != uuid.Nil {
 			var rfq model.PurRFQ
@@ -811,6 +837,11 @@ func (s *Service) RejectQuote(ctx context.Context, id uuid.UUID, reason string) 
 		}
 		if err := db.Model(&head).Updates(upd).Error; err != nil {
 			return err
+		}
+		if s.bill != nil {
+			if err := s.bill.Execute(txCtx, billtype.PurQuote, head.ID, docstate.Rejected); err != nil {
+				return err
+			}
 		}
 		if head.RFQID != nil && *head.RFQID != uuid.Nil {
 			_ = db.Model(&model.PurRFQSupplier{}).

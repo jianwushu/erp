@@ -51,6 +51,9 @@ type InvInitItem struct {
 	TaxAmount       decimal.Decimal `gorm:"column:tax_amount;type:numeric(20,2);not null" json:"taxAmount" mask:"erp:field:inv_cost" sens:"S2"`
 	AmountWithTax   decimal.Decimal `gorm:"column:amount_with_tax;type:numeric(20,2);not null" json:"amountWithTax" mask:"erp:field:inv_cost" sens:"S2"`
 	SerialNos       StringList      `gorm:"column:serial_nos;type:jsonb;not null" json:"serialNos,omitempty"`
+	SerialPoolID    *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
+	SerialCount     int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
+	SerialPreview   []string        `gorm:"-" json:"serialPreview,omitempty"`
 	Remark      string          `gorm:"column:remark;size:255;not null" json:"remark"`
 }
 
@@ -102,6 +105,9 @@ type InvOtherInItem struct {
 	TaxAmount       decimal.Decimal `gorm:"column:tax_amount;type:numeric(20,2);not null" json:"taxAmount" mask:"erp:field:inv_cost" sens:"S2"`
 	AmountWithTax   decimal.Decimal `gorm:"column:amount_with_tax;type:numeric(20,2);not null" json:"amountWithTax" mask:"erp:field:inv_cost" sens:"S2"`
 	SerialNos       StringList      `gorm:"column:serial_nos;type:jsonb;not null" json:"serialNos,omitempty"`
+	SerialPoolID    *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
+	SerialCount     int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
+	SerialPreview   []string        `gorm:"-" json:"serialPreview,omitempty"`
 	Remark      string          `gorm:"column:remark;size:255;not null" json:"remark"`
 }
 
@@ -152,6 +158,9 @@ type InvOtherOutItem struct {
 	TaxAmount       decimal.Decimal `gorm:"column:tax_amount;type:numeric(20,2);not null" json:"taxAmount" mask:"erp:field:inv_cost" sens:"S2"`
 	AmountWithTax   decimal.Decimal `gorm:"column:amount_with_tax;type:numeric(20,2);not null" json:"amountWithTax" mask:"erp:field:inv_cost" sens:"S2"`
 	SerialNos       StringList      `gorm:"column:serial_nos;type:jsonb;not null" json:"serialNos,omitempty"`
+	SerialPoolID    *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
+	SerialCount     int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
+	SerialPreview   []string        `gorm:"-" json:"serialPreview,omitempty"`
 	Remark      string          `gorm:"column:remark;size:255;not null" json:"remark"`
 }
 
@@ -205,6 +214,9 @@ type InvTransferItem struct {
 	TaxAmount       decimal.Decimal `gorm:"column:tax_amount;type:numeric(20,2);not null" json:"taxAmount" mask:"erp:field:inv_cost" sens:"S2"`
 	AmountWithTax   decimal.Decimal `gorm:"column:amount_with_tax;type:numeric(20,2);not null" json:"amountWithTax" mask:"erp:field:inv_cost" sens:"S2"`
 	SerialNos       StringList      `gorm:"column:serial_nos;type:jsonb;not null" json:"serialNos,omitempty"`
+	SerialPoolID    *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
+	SerialCount     int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
+	SerialPreview   []string        `gorm:"-" json:"serialPreview,omitempty"`
 	Remark         string          `gorm:"column:remark;size:255;not null" json:"remark"`
 }
 

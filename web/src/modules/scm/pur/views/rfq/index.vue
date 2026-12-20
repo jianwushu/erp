@@ -5,7 +5,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
-  DOC_STATUS_OPTIONS,
   QUOTE_STATUS_OPTIONS,
   RFQ_STATUS_OPTIONS,
   awardRFQ,
@@ -18,6 +17,7 @@ import {
   formatQty,
   getRFQ,
   getRFQCompareMatrix,
+  listPurOrgOptions,
   listRFQs,
   metaOf,
   pushRFQToOrder,
@@ -26,25 +26,24 @@ import {
   submitRFQ,
   todayStr,
   updateRFQ,
+  type PurCurrencyOption,
   type PurRFQ,
+  type PurSupplierOption,
+  type PurTaxRateOption,
   type RFQCompareMatrix,
 } from '../../api'
 import {
-  listCurrencies,
   listItems,
-  listSuppliers,
-  listTaxRates,
   unwrapList,
-  type MdmCurrency,
   type MdmItem,
-  type MdmSupplier,
-  type MdmTaxRate,
 } from '@/modules/mdm/api'
 import {
   DocFormDrawer,
   DocTraceDrawer,
   ListPageLayout,
+  buildUnifiedStatusOptions,
   submitResultMessage,
+  unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
@@ -91,16 +90,22 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 
+const RFQ_UNIFIED_STATUS_OPTIONS = buildUnifiedStatusOptions({
+  approved: '询价中',
+  in_progress: '评标中',
+  done: '已定标',
+  closed: '已关闭',
+})
+
 const query = reactive({
   billNo: '',
-  rfqStatus: '',
-  docStatus: '',
+  status: '',
 })
 
 const items = ref<MdmItem[]>([])
-const suppliers = ref<MdmSupplier[]>([])
-const currencies = ref<MdmCurrency[]>([])
-const taxRates = ref<MdmTaxRate[]>([])
+const suppliers = ref<PurSupplierOption[]>([])
+const currencies = ref<PurCurrencyOption[]>([])
+const taxRates = ref<PurTaxRateOption[]>([])
 
 const itemMap = computed(() => {
   const m = new Map<string, MdmItem>()
@@ -109,7 +114,7 @@ const itemMap = computed(() => {
 })
 
 const supplierMap = computed(() => {
-  const m = new Map<string, MdmSupplier>()
+  const m = new Map<string, PurSupplierOption>()
   for (const s of suppliers.value) m.set(s.id, s)
   return m
 })
@@ -182,8 +187,8 @@ const traceBillNo = ref('')
 
 const headerBadges = computed<DocBadgeItem[]>(() => {
   const badges: DocBadgeItem[] = []
-  if (currentDetail.value?.rfqStatus) {
-    const m = rfqStatusMeta(currentDetail.value)
+  if (currentDetail.value) {
+    const m = unifiedStatusMeta(currentDetail.value.status, currentDetail.value.statusLabel, currentDetail.value.statusTag)
     badges.push({ label: m.label, type: m.tagType || 'info', effect: 'light' })
   }
   if (currentDetail.value?.supplierCount !== undefined) {
@@ -213,11 +218,16 @@ const sourceRef = computed<DocSourceRef | null>(() => {
   }
 })
 
-const totalBarItems = computed<DocTotalItem[]>(() => [
-  { label: '询价物料行数', value: form.items.filter((i) => i.itemId).length, highlight: true },
-  { label: '受邀供应商数', value: form.suppliers.filter((s) => s.supplierId).length },
-  { label: '计价口径', value: form.taxIncluded ? '含税' : '未税' },
-])
+const totalBarItems = computed<DocTotalItem[]>(() => {
+  const list: DocTotalItem[] = [
+    { label: '询价物料行数', value: form.items.filter((i) => i.itemId).length, highlight: true },
+    { label: '受邀供应商数', value: form.suppliers.filter((s) => s.supplierId).length },
+  ]
+  if (canViewPurPrice.value) {
+    list.push({ label: '计价口径', value: form.taxIncluded ? '含税' : '未税' })
+  }
+  return list
+})
 
 function emptyItem(): EditableRFQItem {
   return { itemId: '', unitId: '', qty: '1', requiredDate: '', targetPrice: '0', remark: '' }
@@ -234,24 +244,18 @@ function onItemChange(line: EditableRFQItem) {
 }
 
 function onSupplierChange(line: EditableRFQSupplier) {
-  const sup = supplierMap.value.get(line.supplierId)
-  if (!sup) return
-  const primary = sup.contacts?.find((c) => c.isDefault) || sup.contacts?.[0]
-  if (!line.contactName && primary?.name) line.contactName = primary.name
-  if (!line.contactPhone && primary?.phone) line.contactPhone = primary.phone
+  if (!supplierMap.value.has(line.supplierId)) return
 }
 
 async function loadMaster() {
-  const [itRes, supRes, curRes, taxRes] = await Promise.all([
+  const [itRes, orgRes] = await Promise.all([
     listItems({ pageSize: 500 }),
-    listSuppliers({ pageSize: 500 }),
-    listCurrencies(),
-    listTaxRates(),
+    listPurOrgOptions(),
   ])
   items.value = unwrapList(itRes)
-  suppliers.value = unwrapList(supRes)
-  currencies.value = unwrapList(curRes)
-  taxRates.value = unwrapList(taxRes)
+  suppliers.value = orgRes.suppliers || []
+  currencies.value = orgRes.currencies || []
+  taxRates.value = orgRes.taxRates || []
 }
 
 async function load() {
@@ -259,8 +263,7 @@ async function load() {
   try {
     const res = await listRFQs({
       billNo: query.billNo || undefined,
-      rfqStatus: query.rfqStatus || undefined,
-      docStatus: query.docStatus || undefined,
+      status: query.status || undefined,
       page: page.value,
       pageSize: pageSize.value,
     })
@@ -273,8 +276,7 @@ async function load() {
 
 function resetQuery() {
   query.billNo = ''
-  query.rfqStatus = ''
-  query.docStatus = ''
+  query.status = ''
   page.value = 1
   load()
 }
@@ -608,9 +610,8 @@ const listColumnDefs: ColumnDef[] = [
   { key: 'billDate', label: '询价日期' },
   { key: 'deadlineAt', label: '报价截止' },
   { key: 'progress', label: '报价进度' },
-  { key: 'rfqStatus', label: '寻源状态' },
+  { key: 'status', label: '状态' },
   { key: 'pushedOrders', label: '下推订单' },
-  { key: 'docStatus', label: '审批状态' },
   { key: 'itemCount', label: '物料行数' },
 ]
 
@@ -754,14 +755,9 @@ onMounted(async () => {
         <el-form-item label="单号/主题">
           <el-input v-model="query.billNo" clearable placeholder="询价单号 / 主题" style="width: 200px" @keyup.enter="load" @clear="load" />
         </el-form-item>
-        <el-form-item label="寻源状态">
-          <el-select v-model="query.rfqStatus" clearable placeholder="全部" style="width: 120px" @change="load">
-            <el-option v-for="o in RFQ_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="审批状态">
-          <el-select v-model="query.docStatus" clearable placeholder="全部" style="width: 115px" @change="load">
-            <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        <el-form-item label="状态">
+          <el-select v-model="query.status" clearable placeholder="全部" style="width: 125px" @change="load">
+            <el-option v-for="o in RFQ_UNIFIED_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -800,10 +796,10 @@ onMounted(async () => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('rfqStatus')" label="寻源状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('status')" label="状态" width="95" align="center">
         <template #default="{ row }">
-          <el-tag :type="rfqStatusMeta(row).tagType" size="small">
-            {{ rfqStatusMeta(row).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -822,13 +818,6 @@ onMounted(async () => {
             </el-link>
           </div>
           <span v-else class="text-xs text-gray-400">-</span>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="审批状态" width="95" align="center">
-        <template #default="{ row }">
-          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
-          </el-tag>
         </template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" label="物料行数" width="85" align="center" />
@@ -1020,12 +1009,12 @@ onMounted(async () => {
               <el-form-item label="报价截止">
                 <el-date-picker v-model="form.deadlineAt" type="datetime" value-format="YYYY-MM-DD HH:mm" style="width: 100%" />
               </el-form-item>
-              <el-form-item label="币别">
+              <el-form-item v-if="canViewPurPrice" label="币别">
                 <el-select v-model="form.currencyCode" style="width: 100%">
                   <el-option v-for="c in currencies" :key="c.currencyCode" :label="`${c.currencyCode} ${c.currencyName}`" :value="c.currencyCode" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="含税口径">
+              <el-form-item v-if="canViewPurPrice" label="含税口径">
                 <el-switch v-model="form.taxIncluded" active-text="含税" inactive-text="未税" />
               </el-form-item>
               <el-form-item label="备注">
@@ -1335,7 +1324,7 @@ onMounted(async () => {
               <el-table-column v-if="canViewPurPrice" label="未税单价" width="105" align="right">
                 <template #default="{ row: cell }"><span class="font-mono">{{ formatPrice(cell.price) }}</span></template>
               </el-table-column>
-              <el-table-column label="税率%" width="70" align="right">
+              <el-table-column v-if="canViewPurPrice" label="税率%" width="70" align="right">
                 <template #default="{ row: cell }">{{ cell.taxRate }}%</template>
               </el-table-column>
               <el-table-column v-if="canViewPurPrice" label="含税单价" width="110" align="right">

@@ -705,7 +705,7 @@ func (s *Service) Post(txCtx context.Context, cmd invapi.PostCmd) ([]invapi.Ledg
 		cost.LastUnitCostWithTax = stepWithTax.LastUnitCost
 
 		// 序列号状态流转与追踪记录
-		if item.TrackMode == mdmapi.TrackModeSerial || len(ln.SerialNos) > 0 {
+		if item.TrackMode == mdmapi.TrackModeSerial || len(ln.SerialNos) > 0 || ln.SerialPoolID != uuid.Nil {
 			if err := s.handleSerialsOnPost(db, cmd, ln, item, now, operatorID); err != nil {
 				return nil, err
 			}
@@ -1767,21 +1767,29 @@ const (
 )
 
 func (s *Service) handleSerialsOnPost(db *gorm.DB, cmd invapi.PostCmd, ln *invapi.PostLine, item mdmapi.ItemInfo, now time.Time, operatorID *uuid.UUID) error {
-	if item.TrackMode == mdmapi.TrackModeSerial && len(ln.SerialNos) == 0 {
+	rawSerials := ln.SerialNos
+	if ln.SerialPoolID != uuid.Nil {
+		loaded, err := loadPoolSerialNos(db, ln.SerialPoolID)
+		if err != nil {
+			return err
+		}
+		rawSerials = loaded
+	}
+	if item.TrackMode == mdmapi.TrackModeSerial && len(rawSerials) == 0 {
 		return httpx.BadRequest("序列号管理物料必须提供序列号列表")
 	}
-	if len(ln.SerialNos) == 0 {
+	if len(rawSerials) == 0 {
 		return nil
 	}
-	expected := decimal.NewFromInt(int64(len(ln.SerialNos)))
+	expected := decimal.NewFromInt(int64(len(rawSerials)))
 	if !ln.Qty.Equal(expected) {
-		return httpx.BadRequest("序列号数量必须与过账数量一致")
+		return httpx.BadRequest(fmt.Sprintf("序列号数量(%d)必须与过账数量(%s)一致", len(rawSerials), ln.Qty.String()))
 	}
 
-	// 排序去重，防并发冲突
-	sns := make([]string, 0, len(ln.SerialNos))
-	seen := make(map[string]struct{}, len(ln.SerialNos))
-	for _, raw := range ln.SerialNos {
+	// 排序去重，防并发冲突并保证全局加锁顺序一致
+	sns := make([]string, 0, len(rawSerials))
+	seen := make(map[string]struct{}, len(rawSerials))
+	for _, raw := range rawSerials {
 		sn := strings.TrimSpace(raw)
 		if sn == "" {
 			return httpx.BadRequest("序列号不能为空")
@@ -1794,114 +1802,248 @@ func (s *Service) handleSerialsOnPost(db *gorm.DB, cmd invapi.PostCmd, ln *invap
 	}
 	sort.Strings(sns)
 
-	traces := make([]model.InvSerialTrace, 0, len(sns))
 	billID := cmd.BillID
 
-	for _, sn := range sns {
-		var ser model.InvSerial
-		err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("serial_no = ?", sn).First(&ser).Error
+	// 按块批量处理（消灭 N+1 并规避 PostgreSQL 65535 参数上限）
+	for start := 0; start < len(sns); start += serialChunkSize {
+		end := start + serialChunkSize
+		if end > len(sns) {
+			end = len(sns)
+		}
+		chunk := sns[start:end]
+
+		var existing []model.InvSerial
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("serial_no IN ?", chunk).
+			Order("serial_no ASC").
+			Find(&existing).Error; err != nil {
+			return httpx.Internal("批量查询序列号失败", err)
+		}
+		existMap := make(map[string]model.InvSerial, len(existing))
+		for _, ser := range existing {
+			existMap[ser.SerialNo] = ser
+		}
+
+		chunkTraces := make([]model.InvSerialTrace, 0, len(chunk))
 
 		if ln.Direction == invapi.DirectionIn {
-			if err == nil {
+			var diffItemIDs []uuid.UUID
+			diffItemSerials := make([]model.InvSerial, 0)
+			for _, sn := range chunk {
+				ser, ok := existMap[sn]
+				if !ok {
+					continue
+				}
 				if ser.Status == invapi.SerialStatusInStock {
 					return httpx.Conflict(fmt.Sprintf("序列号 %s 已在库，禁止重复入库", sn))
 				}
 				if ser.ItemID != ln.ItemID {
-					bound, bErr := s.isSerialBoundToItem(db, ser.ID)
-					if bErr != nil {
-						return bErr
+					diffItemIDs = append(diffItemIDs, ser.ID)
+					diffItemSerials = append(diffItemSerials, ser)
+				}
+			}
+			if len(diffItemIDs) > 0 {
+				boundMap, bErr := s.batchCheckSerialBound(db, diffItemIDs)
+				if bErr != nil {
+					return bErr
+				}
+				for _, ser := range diffItemSerials {
+					if boundMap[ser.ID] {
+						return httpx.Conflict(fmt.Sprintf("序列号 %s 归属物料不一致", ser.SerialNo))
 					}
-					if bound {
-						return httpx.Conflict(fmt.Sprintf("序列号 %s 归属物料不一致", sn))
-					}
 				}
-				if err := db.Model(&ser).Updates(map[string]any{
-					"item_id":        ln.ItemID,
-					"batch_id":       ln.BatchID,
-					"warehouse_id":   ln.WarehouseID,
-					"location_id":    ln.LocationID,
-					"status":         invapi.SerialStatusInStock,
-					"last_bill_type": cmd.BillType,
-					"last_bill_id":   &billID,
-					"last_bill_no":   cmd.BillNo,
-					"updated_at":     now,
-				}).Error; err != nil {
-					return httpx.Internal("更新序列号入库状态失败", err)
+			}
+
+			toCreate := make([]model.InvSerial, 0, len(chunk))
+			toUpdateIDs := make([]uuid.UUID, 0, len(existing))
+
+			for _, sn := range chunk {
+				if ser, ok := existMap[sn]; ok {
+					toUpdateIDs = append(toUpdateIDs, ser.ID)
+					chunkTraces = append(chunkTraces, model.InvSerialTrace{
+						ID:          pgdb.NewID(),
+						SerialID:    ser.ID,
+						SerialNo:    sn,
+						ItemID:      ln.ItemID,
+						WarehouseID: ln.WarehouseID,
+						LocationID:  ln.LocationID,
+						BillType:    cmd.BillType,
+						BillID:      cmd.BillID,
+						BillNo:      cmd.BillNo,
+						Action:      ln.Direction,
+						OccurredAt:  now,
+						OperatorID:  operatorID,
+					})
+				} else {
+					newID := pgdb.NewID()
+					toCreate = append(toCreate, model.InvSerial{
+						ID:           newID,
+						SerialNo:     sn,
+						ItemID:       ln.ItemID,
+						BatchID:      ln.BatchID,
+						WarehouseID:  ln.WarehouseID,
+						LocationID:   ln.LocationID,
+						Status:       invapi.SerialStatusInStock,
+						LastBillType: cmd.BillType,
+						LastBillID:   &billID,
+						LastBillNo:   cmd.BillNo,
+						CreatedAt:    now,
+						UpdatedAt:    now,
+					})
+					chunkTraces = append(chunkTraces, model.InvSerialTrace{
+						ID:          pgdb.NewID(),
+						SerialID:    newID,
+						SerialNo:    sn,
+						ItemID:      ln.ItemID,
+						WarehouseID: ln.WarehouseID,
+						LocationID:  ln.LocationID,
+						BillType:    cmd.BillType,
+						BillID:      cmd.BillID,
+						BillNo:      cmd.BillNo,
+						Action:      ln.Direction,
+						OccurredAt:  now,
+						OperatorID:  operatorID,
+					})
 				}
-			} else if errors.Is(err, gorm.ErrRecordNotFound) {
-				ser = model.InvSerial{
-					ID:           pgdb.NewID(),
-					SerialNo:     sn,
-					ItemID:       ln.ItemID,
-					BatchID:      ln.BatchID,
-					WarehouseID:  ln.WarehouseID,
-					LocationID:   ln.LocationID,
-					Status:       invapi.SerialStatusInStock,
-					LastBillType: cmd.BillType,
-					LastBillID:   &billID,
-					LastBillNo:   cmd.BillNo,
-					CreatedAt:    now,
-					UpdatedAt:    now,
+			}
+
+			if len(toUpdateIDs) > 0 {
+				if err := db.Model(&model.InvSerial{}).
+					Where("id IN ?", toUpdateIDs).
+					Updates(map[string]any{
+						"item_id":        ln.ItemID,
+						"batch_id":       ln.BatchID,
+						"warehouse_id":   ln.WarehouseID,
+						"location_id":    ln.LocationID,
+						"status":         invapi.SerialStatusInStock,
+						"last_bill_type": cmd.BillType,
+						"last_bill_id":   &billID,
+						"last_bill_no":   cmd.BillNo,
+						"updated_at":     now,
+					}).Error; err != nil {
+					return httpx.Internal("批量更新序列号入库状态失败", err)
 				}
-				if err := db.Create(&ser).Error; err != nil {
-					return httpx.Internal("创建序列号档案失败", err)
+			}
+			if len(toCreate) > 0 {
+				if err := db.CreateInBatches(&toCreate, serialChunkSize).Error; err != nil {
+					return httpx.Internal("批量创建序列号档案失败", err)
 				}
-			} else {
-				return httpx.Internal("查询序列号失败", err)
 			}
 		} else {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return httpx.NotFound(fmt.Sprintf("序列号 %s 不存在", sn))
+			toUpdateIDs := make([]uuid.UUID, 0, len(chunk))
+			for _, sn := range chunk {
+				ser, ok := existMap[sn]
+				if !ok {
+					return httpx.NotFound(fmt.Sprintf("序列号 %s 不存在", sn))
+				}
+				if ser.Status != invapi.SerialStatusInStock {
+					return httpx.Conflict(fmt.Sprintf("序列号 %s 当前不在库，禁止出库", sn))
+				}
+				if ser.WarehouseID != ln.WarehouseID || ser.ItemID != ln.ItemID {
+					return httpx.Conflict(fmt.Sprintf("序列号 %s 所在仓库或物料不匹配", sn))
+				}
+				toUpdateIDs = append(toUpdateIDs, ser.ID)
+				chunkTraces = append(chunkTraces, model.InvSerialTrace{
+					ID:          pgdb.NewID(),
+					SerialID:    ser.ID,
+					SerialNo:    sn,
+					ItemID:      ln.ItemID,
+					WarehouseID: ln.WarehouseID,
+					LocationID:  ln.LocationID,
+					BillType:    cmd.BillType,
+					BillID:      cmd.BillID,
+					BillNo:      cmd.BillNo,
+					Action:      ln.Direction,
+					OccurredAt:  now,
+					OperatorID:  operatorID,
+				})
 			}
-			if err != nil {
-				return httpx.Internal("查询序列号失败", err)
-			}
-			if ser.Status != invapi.SerialStatusInStock {
-				return httpx.Conflict(fmt.Sprintf("序列号 %s 当前不在库，禁止出库", sn))
-			}
-			if ser.WarehouseID != ln.WarehouseID || ser.ItemID != ln.ItemID {
-				return httpx.Conflict(fmt.Sprintf("序列号 %s 所在仓库或物料不匹配", sn))
-			}
-			if err := db.Model(&ser).Updates(map[string]any{
-				"status":         invapi.SerialStatusOutStock,
-				"last_bill_type": cmd.BillType,
-				"last_bill_id":   &billID,
-				"last_bill_no":   cmd.BillNo,
-				"updated_at":     now,
-			}).Error; err != nil {
-				return httpx.Internal("更新序列号出库状态失败", err)
+			if len(toUpdateIDs) > 0 {
+				if err := db.Model(&model.InvSerial{}).
+					Where("id IN ?", toUpdateIDs).
+					Updates(map[string]any{
+						"status":         invapi.SerialStatusOutStock,
+						"last_bill_type": cmd.BillType,
+						"last_bill_id":   &billID,
+						"last_bill_no":   cmd.BillNo,
+						"updated_at":     now,
+					}).Error; err != nil {
+					return httpx.Internal("批量更新序列号出库状态失败", err)
+				}
 			}
 		}
 
-		traces = append(traces, model.InvSerialTrace{
-			ID:          pgdb.NewID(),
-			SerialID:    ser.ID,
-			SerialNo:    sn,
-			ItemID:      ln.ItemID,
-			WarehouseID: ln.WarehouseID,
-			LocationID:  ln.LocationID,
-			BillType:    cmd.BillType,
-			BillID:      cmd.BillID,
-			BillNo:      cmd.BillNo,
-			Action:      ln.Direction,
-			OccurredAt:  now,
-			OperatorID:  operatorID,
-		})
-	}
-
-	if err := db.Create(&traces).Error; err != nil {
-		return httpx.Internal("写入序列号追踪流水失败", err)
+		if len(chunkTraces) > 0 {
+			if err := db.CreateInBatches(&chunkTraces, serialChunkSize).Error; err != nil {
+				return httpx.Internal("批量写入序列号追踪流水失败", err)
+			}
+		}
 	}
 	return nil
 }
 
-func (s *Service) isSerialBoundToItem(db *gorm.DB, serialID uuid.UUID) (bool, error) {
-	var traces []model.InvSerialTrace
-	if err := db.Where("serial_id = ?", serialID).Find(&traces).Error; err != nil {
-		return true, httpx.Internal("查询序列号追踪流水失败", err)
+// batchCheckSerialBound 批量聚合检查序列号是否存在未被反审核抵消的有效流水绑定。
+func (s *Service) batchCheckSerialBound(db *gorm.DB, serialIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
+	result := make(map[uuid.UUID]bool, len(serialIDs))
+	if len(serialIDs) == 0 {
+		return result, nil
 	}
-	return serialTracesHaveActiveBinding(traces), nil
+	type aggRow struct {
+		SerialID uuid.UUID `gorm:"column:serial_id"`
+		Action   string    `gorm:"column:action"`
+		Cnt      int       `gorm:"column:cnt"`
+	}
+	type counts struct {
+		total  int
+		in     int
+		revIn  int
+		out    int
+		revOut int
+	}
+	byID := make(map[uuid.UUID]*counts, len(serialIDs))
+
+	for start := 0; start < len(serialIDs); start += serialChunkSize {
+		end := start + serialChunkSize
+		if end > len(serialIDs) {
+			end = len(serialIDs)
+		}
+		var rows []aggRow
+		if err := db.Model(&model.InvSerialTrace{}).
+			Select("serial_id, action, COUNT(*) AS cnt").
+			Where("serial_id IN ?", serialIDs[start:end]).
+			Group("serial_id, action").
+			Scan(&rows).Error; err != nil {
+			return nil, httpx.Internal("批量查询序列号追踪流水失败", err)
+		}
+		for _, r := range rows {
+			c := byID[r.SerialID]
+			if c == nil {
+				c = &counts{}
+				byID[r.SerialID] = c
+			}
+			c.total += r.Cnt
+			switch r.Action {
+			case invapi.DirectionIn:
+				c.in += r.Cnt
+			case serialActionReverseIn:
+				c.revIn += r.Cnt
+			case invapi.DirectionOut:
+				c.out += r.Cnt
+			case serialActionReverseOut:
+				c.revOut += r.Cnt
+			}
+		}
+	}
+
+	for _, id := range serialIDs {
+		c := byID[id]
+		if c == nil || c.total == 0 {
+			result[id] = true
+			continue
+		}
+		result[id] = c.in > c.revIn || c.out > c.revOut
+	}
+	return result, nil
 }
 
 // serialTracesHaveActiveBinding 判断序列号是否存在未被反审核抵消的有效流水绑定；
@@ -2045,75 +2187,157 @@ func (s *Service) reverseSerials(db *gorm.DB, originals []model.InvLedger, now t
 		return targets[i].trace.ID.String() < targets[j].trace.ID.String()
 	})
 
-	revTraces := make([]model.InvSerialTrace, 0, len(targets))
-	for _, tgt := range targets {
-		tr := tgt.trace
-		var ser model.InvSerial
-		err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id = ?", tr.SerialID).First(&ser).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			err = db.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("serial_no = ?", tr.SerialNo).First(&ser).Error
-		}
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return httpx.NotFound(fmt.Sprintf("序列号 %s 档案不存在，无法反审核冲销", tr.SerialNo))
-		}
-		if err != nil {
-			return httpx.Internal("查询序列号档案失败", err)
-		}
-
-		var revAction string
-		updates := map[string]any{
-			"last_bill_type": billType,
-			"last_bill_id":   &billID,
-			"last_bill_no":   billNo,
-			"updated_at":     now,
-		}
-
-		if tr.Action == invapi.DirectionIn {
-			if ser.Status != invapi.SerialStatusInStock {
-				return httpx.Conflict(fmt.Sprintf("序列号 %s 当前不在库，禁止反审核冲销", ser.SerialNo))
-			}
-			if ser.WarehouseID != tr.WarehouseID || ser.LocationID != tr.LocationID {
-				return httpx.Conflict(fmt.Sprintf("序列号 %s 已不在原入库仓库/库位，禁止反审核冲销", ser.SerialNo))
-			}
-			revAction = serialActionReverseIn
-			updates["status"] = invapi.SerialStatusOutStock
-		} else {
-			if ser.Status != invapi.SerialStatusOutStock {
-				return httpx.Conflict(fmt.Sprintf("序列号 %s 当前已重新在库，禁止反审核冲销出库", ser.SerialNo))
-			}
-			revAction = serialActionReverseOut
-			updates["status"] = invapi.SerialStatusInStock
-			updates["warehouse_id"] = tr.WarehouseID
-			updates["location_id"] = tr.LocationID
-			if tgt.hasBatch {
-				updates["batch_id"] = tgt.batchID
-			}
-		}
-
-		if err := db.Model(&ser).Updates(updates).Error; err != nil {
-			return httpx.Internal("冲销更新序列号状态失败", err)
-		}
-
-		revTraces = append(revTraces, model.InvSerialTrace{
-			ID:          pgdb.NewID(),
-			SerialID:    ser.ID,
-			SerialNo:    ser.SerialNo,
-			ItemID:      tr.ItemID,
-			WarehouseID: tr.WarehouseID,
-			LocationID:  tr.LocationID,
-			BillType:    billType,
-			BillID:      billID,
-			BillNo:      billNo,
-			Action:      revAction,
-			OccurredAt:  now,
-			OperatorID:  operatorID,
-		})
+	type revOutGroupKey struct {
+		warehouseID uuid.UUID
+		locationID  uuid.UUID
+		hasBatch    bool
+		batchID     uuid.UUID
 	}
 
-	if err := db.Create(&revTraces).Error; err != nil {
-		return httpx.Internal("写入序列号冲销追踪流水失败", err)
+	for start := 0; start < len(targets); start += serialChunkSize {
+		end := start + serialChunkSize
+		if end > len(targets) {
+			end = len(targets)
+		}
+		chunk := targets[start:end]
+
+		idSet := make([]uuid.UUID, 0, len(chunk))
+		seenID := make(map[uuid.UUID]struct{}, len(chunk))
+		for _, tgt := range chunk {
+			if _, ok := seenID[tgt.trace.SerialID]; !ok {
+				seenID[tgt.trace.SerialID] = struct{}{}
+				idSet = append(idSet, tgt.trace.SerialID)
+			}
+		}
+
+		var serials []model.InvSerial
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id IN ?", idSet).
+			Order("serial_no ASC").
+			Find(&serials).Error; err != nil {
+			return httpx.Internal("批量查询序列号档案失败", err)
+		}
+		byID := make(map[uuid.UUID]model.InvSerial, len(serials))
+		byNo := make(map[string]model.InvSerial, len(serials))
+		for _, ser := range serials {
+			byID[ser.ID] = ser
+			byNo[ser.SerialNo] = ser
+		}
+
+		// 兼容极少数按 serial_id 未命中的历史数据，按 serial_no 批量补查一次
+		var missingNos []string
+		for _, tgt := range chunk {
+			if _, ok := byID[tgt.trace.SerialID]; !ok {
+				missingNos = append(missingNos, tgt.trace.SerialNo)
+			}
+		}
+		if len(missingNos) > 0 {
+			var fallback []model.InvSerial
+			if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("serial_no IN ?", missingNos).
+				Order("serial_no ASC").
+				Find(&fallback).Error; err != nil {
+				return httpx.Internal("按编码补查序列号档案失败", err)
+			}
+			for _, ser := range fallback {
+				byID[ser.ID] = ser
+				byNo[ser.SerialNo] = ser
+			}
+		}
+
+		revInIDs := make([]uuid.UUID, 0)
+		revOutGroups := make(map[revOutGroupKey][]uuid.UUID)
+		revTraces := make([]model.InvSerialTrace, 0, len(chunk))
+
+		for _, tgt := range chunk {
+			tr := tgt.trace
+			ser, ok := byID[tr.SerialID]
+			if !ok {
+				ser, ok = byNo[tr.SerialNo]
+			}
+			if !ok {
+				return httpx.NotFound(fmt.Sprintf("序列号 %s 档案不存在，无法反审核冲销", tr.SerialNo))
+			}
+
+			var revAction string
+			if tr.Action == invapi.DirectionIn {
+				if ser.Status != invapi.SerialStatusInStock {
+					return httpx.Conflict(fmt.Sprintf("序列号 %s 当前不在库，禁止反审核冲销", ser.SerialNo))
+				}
+				if ser.WarehouseID != tr.WarehouseID || ser.LocationID != tr.LocationID {
+					return httpx.Conflict(fmt.Sprintf("序列号 %s 已不在原入库仓库/库位，禁止反审核冲销", ser.SerialNo))
+				}
+				revAction = serialActionReverseIn
+				revInIDs = append(revInIDs, ser.ID)
+			} else {
+				if ser.Status != invapi.SerialStatusOutStock {
+					return httpx.Conflict(fmt.Sprintf("序列号 %s 当前已重新在库，禁止反审核冲销出库", ser.SerialNo))
+				}
+				revAction = serialActionReverseOut
+				gk := revOutGroupKey{
+					warehouseID: tr.WarehouseID,
+					locationID:  tr.LocationID,
+					hasBatch:    tgt.hasBatch,
+					batchID:     tgt.batchID,
+				}
+				revOutGroups[gk] = append(revOutGroups[gk], ser.ID)
+			}
+
+			revTraces = append(revTraces, model.InvSerialTrace{
+				ID:          pgdb.NewID(),
+				SerialID:    ser.ID,
+				SerialNo:    ser.SerialNo,
+				ItemID:      tr.ItemID,
+				WarehouseID: tr.WarehouseID,
+				LocationID:  tr.LocationID,
+				BillType:    billType,
+				BillID:      billID,
+				BillNo:      billNo,
+				Action:      revAction,
+				OccurredAt:  now,
+				OperatorID:  operatorID,
+			})
+		}
+
+		if len(revInIDs) > 0 {
+			if err := db.Model(&model.InvSerial{}).
+				Where("id IN ?", revInIDs).
+				Updates(map[string]any{
+					"status":         invapi.SerialStatusOutStock,
+					"last_bill_type": billType,
+					"last_bill_id":   &billID,
+					"last_bill_no":   billNo,
+					"updated_at":     now,
+				}).Error; err != nil {
+				return httpx.Internal("批量冲销更新入库序列号状态失败", err)
+			}
+		}
+
+		for gk, ids := range revOutGroups {
+			updates := map[string]any{
+				"status":         invapi.SerialStatusInStock,
+				"warehouse_id":   gk.warehouseID,
+				"location_id":    gk.locationID,
+				"last_bill_type": billType,
+				"last_bill_id":   &billID,
+				"last_bill_no":   billNo,
+				"updated_at":     now,
+			}
+			if gk.hasBatch {
+				updates["batch_id"] = gk.batchID
+			}
+			if err := db.Model(&model.InvSerial{}).
+				Where("id IN ?", ids).
+				Updates(updates).Error; err != nil {
+				return httpx.Internal("批量冲销更新出库序列号状态失败", err)
+			}
+		}
+
+		if len(revTraces) > 0 {
+			if err := db.CreateInBatches(&revTraces, serialChunkSize).Error; err != nil {
+				return httpx.Internal("批量写入序列号冲销追踪流水失败", err)
+			}
+		}
 	}
 	return nil
 }

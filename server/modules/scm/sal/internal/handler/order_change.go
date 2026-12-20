@@ -12,6 +12,7 @@ func (h *Handler) ListOrderChanges(c *gin.Context) {
 		OrderID:     parseOptionalUUID(c.Query("orderId")),
 		OrderBillNo: c.Query("orderBillNo"),
 		DocStatus:   c.Query("docStatus"),
+		Status:      c.Query("status"),
 		Page:        page,
 		PageSize:    size,
 	})
@@ -68,19 +69,6 @@ func (h *Handler) SubmitOrderChange(c *gin.Context) {
 	var req service.SubmitReq
 	_ = c.ShouldBindJSON(&req)
 	resp, err := h.svc.SubmitOrderChange(c.Request.Context(), id, req.Comment)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, resp)
-}
-
-func (h *Handler) AuditOrderChange(c *gin.Context) {
-	id, ok := parseID(c)
-	if !ok {
-		return
-	}
-	resp, err := h.svc.AuditOrderChange(c.Request.Context(), id)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

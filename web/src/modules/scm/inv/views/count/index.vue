@@ -11,19 +11,10 @@ import {
   useFieldPerm,
   type ColumnDef,
 } from '@/erp-kit'
-import {
-  listCategories,
-  listItems,
-  listWarehouses,
-  unwrapList,
-  type MdmCategory,
-  type MdmItem,
-  type MdmWarehouse,
-} from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import {
   formatLocationLabel,
-  useWarehouseLocations,
+  normalizeLocationId,
 } from '../../../components/useWarehouseLocations'
 import {
   auditCountDiff,
@@ -38,6 +29,7 @@ import {
   generateCountDiff,
   getCount,
   getCountDiff,
+  getInvOptions,
   listCountDiffs,
   listCountPlans,
   listCounts,
@@ -45,25 +37,43 @@ import {
   startCountPlan,
   toNumber,
   updateCountItems,
+  type InvCategoryOption,
   type InvCountDiffDoc,
   type InvCountDoc,
   type InvCountItem,
   type InvCountPlan,
+  type InvItemOption,
+  type InvLocationOption,
+  type InvWarehouseOption,
 } from '../../api'
 
 const { canViewInvCost } = useFieldPerm()
 
 const activeTab = ref<'plan' | 'count' | 'diff'>('plan')
-const warehouses = ref<MdmWarehouse[]>([])
-const categories = ref<MdmCategory[]>([])
-const items = ref<MdmItem[]>([])
-const {
-  loadLocations,
-  getWarehouseLocations,
-  formatLocation,
-} = useWarehouseLocations(warehouses)
+const warehouses = ref<InvWarehouseOption[]>([])
+const categories = ref<InvCategoryOption[]>([])
+const items = ref<InvItemOption[]>([])
+const locations = ref<InvLocationOption[]>([])
 
-const planLocations = computed(() => getWarehouseLocations(planForm.warehouseId, false))
+const locationMap = computed(() => {
+  const m = new Map<string, InvLocationOption>()
+  for (const loc of locations.value) m.set(loc.id, loc)
+  return m
+})
+
+function formatLocation(locationId?: string | null, locCode?: string, locName?: string): string {
+  if (locCode && locName) return `${locCode} ${locName}`
+  if (locCode || locName) return locCode || locName || '-'
+  const id = normalizeLocationId(locationId)
+  if (!id) return '-'
+  const found = locationMap.value.get(id)
+  if (found) return formatLocationLabel(found)
+  return id.slice(0, 8)
+}
+
+const planLocations = computed(() =>
+  planForm.warehouseId ? locations.value.filter((l) => l.warehouseId === planForm.warehouseId) : [],
+)
 
 const whMap = computed(() => {
   const m = new Map<string, string>()
@@ -211,6 +221,9 @@ async function openCountEntry(row: InvCountDoc) {
   countItems.value = (detail.items || []).map((it) => ({
     ...it,
     serialNos: toItemSerialList(it.serialNos),
+    serialPoolId: it.serialPoolId || null,
+    serialCount: Number(it.serialCount ?? toItemSerialList(it.serialNos).length),
+    serialPreview: it.serialPreview || toItemSerialList(it.serialNos).slice(0, 3),
     firstQty: it.firstQty !== null && it.firstQty !== undefined ? String(it.firstQty) : '',
     recountQty: it.recountQty !== null && it.recountQty !== undefined ? String(it.recountQty) : '',
   }))
@@ -243,10 +256,10 @@ async function handleSaveCountItems() {
     if (itemTrackMode(it.itemId) !== 'serial') continue
     const diff = calcDiffQty(it)
     if (diff === null || diff === 0) continue
-    const serials = it.serialNos || []
-    if (Math.abs(diff) !== serials.length) {
+    const serialCnt = it.serialPoolId ? Number(it.serialCount || 0) : (it.serialNos || []).length
+    if (Math.abs(diff) !== serialCnt) {
       ElMessage.warning(
-        `物料 ${it.itemCode || it.itemName || it.itemId} 差异 ${Math.abs(diff)} 与已录序列号 ${serials.length} 个不一致`,
+        `物料 ${it.itemCode || it.itemName || it.itemId} 差异 ${Math.abs(diff)} 与已录序列号 ${serialCnt} 个不一致`,
       )
       return
     }
@@ -259,7 +272,8 @@ async function handleSaveCountItems() {
         id: it.id,
         firstQty: it.firstQty === '' ? null : it.firstQty,
         recountQty: it.recountQty === '' ? null : it.recountQty,
-        serialNos: it.serialNos || [],
+        serialPoolId: it.serialPoolId || null,
+        serialNos: !it.serialPoolId ? (it.serialNos || []) : undefined,
         remark: it.remark || '',
       })),
     )
@@ -269,6 +283,9 @@ async function handleSaveCountItems() {
     countItems.value = (refreshed.items || []).map((it) => ({
       ...it,
       serialNos: toItemSerialList(it.serialNos),
+      serialPoolId: it.serialPoolId || null,
+      serialCount: Number(it.serialCount ?? toItemSerialList(it.serialNos).length),
+      serialPreview: it.serialPreview || toItemSerialList(it.serialNos).slice(0, 3),
       firstQty: it.firstQty !== null && it.firstQty !== undefined ? String(it.firstQty) : '',
       recountQty: it.recountQty !== null && it.recountQty !== undefined ? String(it.recountQty) : '',
     }))
@@ -308,21 +325,11 @@ async function handleAuditDiff(row: InvCountDiffDoc) {
 }
 
 async function loadOptions() {
-  const [whRes, catRes, itemRes] = await Promise.all([
-    hasPerm('mdm:warehouse:list')
-      ? listWarehouses().catch(() => [] as MdmWarehouse[])
-      : Promise.resolve([] as MdmWarehouse[]),
-    hasPerm('mdm:category:list')
-      ? listCategories().catch(() => [] as MdmCategory[])
-      : Promise.resolve([] as MdmCategory[]),
-    hasPerm('mdm:item:list')
-      ? listItems({ page: 1, pageSize: 200 }).catch(() => [] as MdmItem[])
-      : Promise.resolve([] as MdmItem[]),
-    loadLocations(),
-  ])
-  warehouses.value = unwrapList(whRes)
-  categories.value = unwrapList(catRes)
-  items.value = unwrapList(itemRes)
+  const opt = await getInvOptions()
+  warehouses.value = opt.warehouses || []
+  categories.value = opt.categories || []
+  items.value = opt.items || []
+  locations.value = opt.locations || []
 }
 
 onMounted(async () => {
@@ -914,16 +921,20 @@ function resetActiveColumns() {
             <span class="tabular-nums">{{ formatQty(row.bookQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="序列号（序列号物料必录）" min-width="230">
+        <el-table-column label="序列号（序列号物料必录）" min-width="200">
           <template #default="{ row }">
             <BatchSerialInput
               field="serial"
               v-model="row.serialNos"
+              v-model:pool-id="row.serialPoolId"
+              v-model:serial-count="row.serialCount"
+              v-model:serial-preview="row.serialPreview"
+              pool-mode
               :item-id="row.itemId"
               :warehouse-id="currentCount?.warehouseId"
               :track-mode="itemTrackMode(row.itemId)"
-              :qty="row.recountQty || row.firstQty || 0"
-              direction="in"
+              :qty="Math.abs(calcDiffQty(row) ?? 0)"
+              :direction="(calcDiffQty(row) ?? 0) < 0 ? 'out' : 'in'"
               :disabled="currentCount?.status !== 'counting'"
             />
           </template>
@@ -1041,8 +1052,21 @@ function resetActiveColumns() {
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="序列号" min-width="180" show-overflow-tooltip>
-            <template #default="{ row }">{{ toItemSerialList(row.serialNos).join(', ') || '-' }}</template>
+          <el-table-column label="序列号" min-width="180">
+            <template #default="{ row }">
+              <BatchSerialInput
+                field="serial"
+                :model-value="toItemSerialList(row.serialNos)"
+                :pool-id="row.serialPoolId || null"
+                :serial-count="row.serialCount || toItemSerialList(row.serialNos).length"
+                :serial-preview="row.serialPreview || toItemSerialList(row.serialNos).slice(0, 3)"
+                pool-mode
+                :item-id="row.itemId"
+                :warehouse-id="currentDiff?.warehouseId"
+                :direction="row.direction === 'out' ? 'out' : 'in'"
+                disabled
+              />
+            </template>
           </el-table-column>
           <el-table-column v-if="canViewInvCost" label="差异金额(未税成本)" width="110" align="right">
             <template #default="{ row }">{{ formatMoney(row.diffAmount) }}</template>

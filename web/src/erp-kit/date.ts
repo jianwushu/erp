@@ -11,6 +11,20 @@ export function toRfc3339Date(val?: string | null): string | null {
 }
 
 /**
+ * 将后端日期/时间字符串格式化为 `YYYY-MM-DD`。空值返回 '-'。
+ */
+export function formatDate(val?: string | null): string {
+  if (!val) return '-'
+  const s = String(val).trim()
+  if (!s) return '-'
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10)
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) return '-'
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+/**
  * 将后端时间字符串格式化为 `YYYY-MM-DD HH:mm:ss`（本地时区）。
  * 空值或非法时间返回 '-'，供审计信息等只读展示使用。
  */

@@ -36,8 +36,8 @@ type PartnerAddressResp struct {
 	PartnerType string    `json:"partnerType"`
 	PartnerID   uuid.UUID `json:"partnerId"`
 	Label       string    `json:"label"`
-	Address     string    `json:"address" sens:"S3"`
-	Receiver    string    `json:"receiver" sens:"S3"`
+	Address     string    `json:"address" mask:"erp:field:partner_contact" sens:"S3"`
+	Receiver    string    `json:"receiver" mask:"erp:field:partner_contact" sens:"S3"`
 	Phone       string    `json:"phone" mask:"erp:field:partner_contact" sens:"S3"`
 	IsDefault   bool      `json:"isDefault"`
 }
@@ -373,6 +373,53 @@ func (s *Service) ListActiveSuppliers(ctx context.Context) ([]mdmapi.SupplierOpt
 			SupplierName: r.SupplierName,
 			ShortName:    r.ShortName,
 			CurrencyCode: r.CurrencyCode,
+		})
+	}
+	return out, nil
+}
+
+// ListActiveCustomers 返回启用中的客户精简选项（供销售模块聚合下拉选项，不含联系人/银行/税号等敏感字段）。
+func (s *Service) ListActiveCustomers(ctx context.Context) ([]mdmapi.CustomerOption, error) {
+	var rows []model.Customer
+	if err := pgdb.DB(ctx).Model(&model.Customer{}).
+		Select("id, customer_code, customer_name, short_name, currency_code, price_level, payment_term_id").
+		Where("status = ?", mdmapi.PartnerStatusActive).
+		Order("customer_code ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]mdmapi.CustomerOption, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mdmapi.CustomerOption{
+			ID:            r.ID,
+			CustomerCode:  r.CustomerCode,
+			CustomerName:  r.CustomerName,
+			ShortName:     r.ShortName,
+			CurrencyCode:  r.CurrencyCode,
+			PriceLevel:    r.PriceLevel,
+			PaymentTermID: r.PaymentTermID,
+		})
+	}
+	return out, nil
+}
+
+// ListActivePaymentTerms 返回启用中的结算条件精简选项（供业务模块聚合下拉选项）。
+func (s *Service) ListActivePaymentTerms(ctx context.Context) ([]mdmapi.PaymentTermOption, error) {
+	var rows []model.PaymentTerm
+	if err := pgdb.DB(ctx).Model(&model.PaymentTerm{}).
+		Select("id, term_code, term_name, credit_days").
+		Where("status = ?", mdmapi.PartnerStatusActive).
+		Order("term_code ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]mdmapi.PaymentTermOption, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mdmapi.PaymentTermOption{
+			ID:         r.ID,
+			TermCode:   r.TermCode,
+			TermName:   r.TermName,
+			CreditDays: r.CreditDays,
 		})
 	}
 	return out, nil
@@ -810,44 +857,3 @@ func customerPartnerInfo(cust model.Customer) mdmapi.PartnerInfo {
 	}
 }
 
-// UpdatePartnerScore 回写供应商或客户的最新信誉分与等级（供 WP-18 pur/sal 月度评分快照调用）。
-func (s *Service) UpdatePartnerScore(ctx context.Context, partnerType string, id uuid.UUID, creditScore decimal.Decimal, grade string) error {
-	if id == uuid.Nil {
-		return httpx.BadRequestKey("mdm.err.invalidPartnerType")
-	}
-	updates := map[string]any{
-		"credit_score": creditScore.Round(2),
-		"grade":        strings.TrimSpace(grade),
-	}
-	switch strings.TrimSpace(partnerType) {
-	case mdmapi.PartnerTypeSupplier:
-		return pgdb.DB(ctx).Model(&model.Supplier{}).Where("id = ?", id).Updates(updates).Error
-	case mdmapi.PartnerTypeCustomer:
-		return pgdb.DB(ctx).Model(&model.Customer{}).Where("id = ?", id).Updates(updates).Error
-	default:
-		return httpx.BadRequestKey("mdm.err.invalidPartnerType")
-	}
-}
-
-// ListActivePartnerIDs 返回租户内全部未删除且状态非黑名单的供应商/客户 ID（供定时月度评分任务遍历）。
-func (s *Service) ListActivePartnerIDs(ctx context.Context, partnerType string) ([]uuid.UUID, error) {
-	var ids []uuid.UUID
-	switch strings.TrimSpace(partnerType) {
-	case mdmapi.PartnerTypeSupplier:
-		if err := pgdb.DB(ctx).Model(&model.Supplier{}).
-			Where("status IN ?", []string{mdmapi.PartnerStatusActive, mdmapi.PartnerStatusPotential}).
-			Pluck("id", &ids).Error; err != nil {
-			return nil, err
-		}
-		return ids, nil
-	case mdmapi.PartnerTypeCustomer:
-		if err := pgdb.DB(ctx).Model(&model.Customer{}).
-			Where("status IN ?", []string{mdmapi.PartnerStatusActive, mdmapi.PartnerStatusPotential}).
-			Pluck("id", &ids).Error; err != nil {
-			return nil, err
-		}
-		return ids, nil
-	default:
-		return nil, httpx.BadRequestKey("mdm.err.invalidPartnerType")
-	}
-}

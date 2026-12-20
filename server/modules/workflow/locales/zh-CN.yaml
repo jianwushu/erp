@@ -25,7 +25,15 @@ graph_unreachable_node: 节点「%s」无法从开始节点到达
 graph_dead_end_node: 节点「%s」无法到达任何结束节点
 no_matching_branch: 条件网关「%s」未命中任何条件分支且缺少默认分支
 definition_not_found: 流程定义不存在或已停用
+definition_disabled: 业务「%s」的审批流程已停用，请启用或删除流程定义
 definition_in_use: 该流程定义下仍有审批中的实例，无法删除
+definition_enabled_cannot_delete: 启用中的流程定义不可删除，请先停用或切换到其他流程
+definition_code_exists: 流程编码「%s」已存在
+definition_biz_active_conflict: 该业务对象已存在启用的流程定义，请刷新后重试
+invalid_biz_type: 无效的关联业务对象：%s
+invalid_import_payload: 导入的流程定义格式不正确：%s
+invalid_form_schema: 表单字段配置无效：%s
+invalid_form_data: 表单数据校验失败：%s
 instance_not_found: 审批实例不存在
 instance_forbidden: 无权查看该审批实例
 instance_finished: 该审批实例已结束，无法继续操作

@@ -144,6 +144,8 @@ export interface SalPriceListItem {
   priceWithTax?: string
   floorPrice?: string
   floorPriceWithTax?: string
+  closed?: boolean
+  changeStatus?: string
   remark?: string
 }
 
@@ -161,9 +163,15 @@ export interface SalPriceList extends SalAuditFields {
   effectiveTo?: string | null
   docStatus: string
   closed?: boolean
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   closedBy?: string | null
   closedAt?: string | null
   closeReason?: string
+  replacedFromId?: string | null
+  changed?: boolean
+  lastChangeBillNo?: string
   wfInstanceId?: string
   remark: string
   items?: SalPriceListItem[]
@@ -312,6 +320,9 @@ export interface SalQuotation extends SalAuditFields {
   docStatus: string
   execStatus: string
   closed: boolean
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   totalQty: string
   totalAmount?: string
   totalAmountWithTax?: string
@@ -434,9 +445,13 @@ export interface SalOutboundItem {
   linkedQty?: string
   returnedQty?: string
   warehouseId: string
+  warehouseName?: string
   locationId?: string | null
   batchNo?: string
   serialNos?: string
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   price?: string
   taxRate: string
   priceWithTax?: string
@@ -456,6 +471,7 @@ export interface SalOutbound extends SalAuditFields {
   customerName?: string
   warehouseId: string
   warehouseName?: string
+  warehouseNames?: string[]
   orderId?: string | null
   orderBillNo?: string
   currencyCode: string
@@ -465,6 +481,9 @@ export interface SalOutbound extends SalAuditFields {
   postSeq?: number
   docStatus: string
   execStatus: string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   onTimeDelivery?: boolean | null
   wfInstanceId?: string
   totalQty: string
@@ -488,6 +507,9 @@ export interface SalShipment {
   carrier: string
   trackingNo: string
   shipStatus: string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   shippedAt?: string | null
   deliveredAt?: string | null
   receiverName: string
@@ -512,9 +534,13 @@ export interface SalReturnItem {
   unitName?: string
   qty: string
   warehouseId: string
+  warehouseName?: string
   locationId?: string | null
   batchNo?: string
   serialNos?: string
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   price?: string
   taxRate: string
   priceWithTax?: string
@@ -533,6 +559,7 @@ export interface SalReturn extends SalAuditFields {
   customerName?: string
   warehouseId: string
   warehouseName?: string
+  warehouseNames?: string[]
   returnType: string
   outboundId?: string | null
   outboundBillNo?: string
@@ -547,6 +574,9 @@ export interface SalReturn extends SalAuditFields {
   postSeq?: number
   wfInstanceId?: string
   docStatus: string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   totalQty: string
   totalAmount?: string
   totalAmountWithTax?: string
@@ -652,29 +682,110 @@ export const lookupSalesPrice = (data: { customerId: string; itemId: string; qty
 export const getHistoryPrices = (params: { customerId: string; itemId: string; limit?: number }) =>
   get<SalHistoryPriceItem[]>('/sal/history-prices', params)
 
-// 销售价目表
+// 销售价目表（统一走提交审批，不支持反审核）
 export const listPriceLists = (params?: Record<string, any>) => get<PageResult<SalPriceList>>('/sal/price-lists', params)
 export const getPriceList = (id: string) => get<SalPriceList>(`/sal/price-lists/${id}`)
 export const createPriceList = (data: Record<string, any>) => post<SalPriceList>('/sal/price-lists', data)
 export const updatePriceList = (id: string, data: Record<string, any>) => put<SalPriceList>(`/sal/price-lists/${id}`, data)
 export const deletePriceList = (id: string) => del(`/sal/price-lists/${id}`)
-export const auditPriceList = (id: string) => post<SalPriceList>(`/sal/price-lists/${id}/audit`)
 export const submitPriceList = (id: string) => post<SalPriceList>(`/sal/price-lists/${id}/submit`, {})
-export const closePriceList = (id: string, reason = '') => post<SalPriceList>(`/sal/price-lists/${id}/close`, { reason })
+export const closePriceList = (id: string, reason = '', effectiveTo?: string) =>
+  post<SalPriceList>(`/sal/price-lists/${id}/close`, effectiveTo ? { reason, effectiveTo } : { reason })
 
-// 销售报价
+// 销售价目变更单
+export interface SalPriceChangeItem {
+  id?: string
+  lineNo?: number
+  changeType: 'modify' | 'add' | 'cancel' | string
+  priceListItemId?: string | null
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitId: string
+  unitName?: string
+  minQty: string | number
+  oldPrice?: string | number | null
+  newPrice?: string | number | null
+  oldTaxRate?: string | number
+  newTaxRate?: string | number
+  oldPriceWithTax?: string | number | null
+  newPriceWithTax?: string | number | null
+  oldFloorPrice?: string | number | null
+  newFloorPrice?: string | number | null
+  oldFloorPriceWithTax?: string | number | null
+  newFloorPriceWithTax?: string | number | null
+  oldClosed?: boolean
+  newClosed?: boolean
+  remark?: string
+}
+
+export interface SalPriceChange extends SalAuditFields {
+  id: string
+  billNo: string
+  billDate: string
+  priceListId: string
+  priceListBillNo: string
+  customerId?: string | null
+  customerName?: string
+  priceLevel: string
+  currencyCode: string
+  taxIncluded: boolean
+  changeSeq: number
+  changeReason: string
+  docStatus: string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
+  remark?: string
+  items?: SalPriceChangeItem[]
+}
+
+export interface SalPriceLineChange {
+  changeId: string
+  changeBillNo: string
+  changeSeq: number
+  billDate: string
+  changeReason: string
+  changeType: string
+  approvedAt?: string | null
+  oldPrice?: string | null
+  newPrice?: string | null
+  oldPriceWithTax?: string | null
+  newPriceWithTax?: string | null
+  oldFloorPrice?: string | null
+  newFloorPrice?: string | null
+  oldFloorPriceWithTax?: string | null
+  newFloorPriceWithTax?: string | null
+  oldTaxRate: string
+  newTaxRate: string
+  oldClosed: boolean
+  newClosed: boolean
+  remark?: string
+}
+
+export const listPriceChanges = (params?: Record<string, any>) => get<PageResult<SalPriceChange>>('/sal/price-changes', params)
+export const getPriceChange = (id: string) => get<SalPriceChange>(`/sal/price-changes/${id}`)
+export const createPriceChange = (data: Record<string, any>) => post<SalPriceChange>('/sal/price-changes', data)
+export const updatePriceChange = (id: string, data: Record<string, any>) => put<SalPriceChange>(`/sal/price-changes/${id}`, data)
+export const deletePriceChange = (id: string) => del<void>(`/sal/price-changes/${id}`)
+export const submitPriceChange = (id: string) => post<SalPriceChange>(`/sal/price-changes/${id}/submit`, {})
+export const listPriceLineChanges = (priceListItemId: string) =>
+  get<{ list: SalPriceLineChange[]; total: number }>('/sal/price-lists/line-changes', { priceListItemId })
+
+// 销售报价（统一走提交审批）
 export const listQuotations = (params?: Record<string, any>) => get<PageResult<SalQuotation>>('/sal/quotations', params)
 export const getQuotation = (id: string) => get<SalQuotation>(`/sal/quotations/${id}`)
 export const createQuotation = (data: Record<string, any>) => post<SalQuotation>('/sal/quotations', data)
 export const updateQuotation = (id: string, data: Record<string, any>) => put<SalQuotation>(`/sal/quotations/${id}`, data)
 export const deleteQuotation = (id: string) => del(`/sal/quotations/${id}`)
 export const submitQuotation = (id: string) => post<SalQuotation>(`/sal/quotations/${id}/submit`, {})
-export const auditQuotation = (id: string) => post<SalQuotation>(`/sal/quotations/${id}/audit`)
 export const unauditQuotation = (id: string) => post<SalQuotation>(`/sal/quotations/${id}/unaudit`)
 export const closeQuotation = (id: string, reason = '') => post<SalQuotation>(`/sal/quotations/${id}/close`, { reason })
+export const reopenQuotation = (id: string) => post<SalQuotation>(`/sal/quotations/${id}/reopen`)
 export const pushQuotationToOrder = (id: string) => post<SalOrder>(`/sal/quotations/${id}/push-order`)
 
-// 销售订单
+// 销售订单（统一走提交审批）
 export const listOrders = (params?: Record<string, any>) => get<PageResult<SalOrder>>('/sal/orders', params)
 
 export interface SalOrderStock {
@@ -694,7 +805,6 @@ export const createOrder = (data: Record<string, any>) => post<SalOrder>('/sal/o
 export const updateOrder = (id: string, data: Record<string, any>) => put<SalOrder>(`/sal/orders/${id}`, data)
 export const deleteOrder = (id: string) => del(`/sal/orders/${id}`)
 export const submitOrder = (id: string) => post<SalOrder>(`/sal/orders/${id}/submit`, {})
-export const auditOrder = (id: string) => post<SalOrder>(`/sal/orders/${id}/audit`)
 export const unauditOrder = (id: string) => post<SalOrder>(`/sal/orders/${id}/unaudit`)
 export const closeOrder = (id: string, reason = '') => post<SalOrder>(`/sal/orders/${id}/close`, { reason })
 export const reopenOrder = (id: string) => post<SalOrder>(`/sal/orders/${id}/reopen`)
@@ -859,7 +969,7 @@ export interface CustomerIncidentRecord {
 export interface SalOrderChangeItem {
   id?: string
   lineNo?: number
-  changeType: 'modify' | 'add' | string
+  changeType: 'modify' | 'add' | 'cancel' | string
   orderItemId?: string | null
   itemId: string
   itemCode?: string
@@ -894,6 +1004,9 @@ export interface SalOrderChange extends SalAuditFields {
   changeSeq: number
   changeReason: string
   docStatus: string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   oldTotalQty: string | number
   newTotalQty: string | number
   oldAmountWithTax?: string | number | null
@@ -906,6 +1019,7 @@ export const listOrderChanges = (params?: {
   orderId?: string
   orderBillNo?: string
   docStatus?: string
+  status?: string
   page?: number
   pageSize?: number
 }) => get<PageResult<SalOrderChange>>('/sal/order-changes', params)
@@ -921,9 +1035,6 @@ export const deleteOrderChange = (id: string) =>
 
 export const submitOrderChange = (id: string) =>
   post<SalOrderChange>(`/sal/order-changes/${id}/submit`, {})
-
-export const auditOrderChange = (id: string) =>
-  post<SalOrderChange>(`/sal/order-changes/${id}/audit`)
 
 // ==================== 行级变更下钻 ====================
 
@@ -953,7 +1064,7 @@ export interface SalLineChange {
 export const listLineChanges = (srcType: string, srcLineId: string) =>
   get<{ list: SalLineChange[]; total: number }>('/sal/line-changes', { srcType, srcLineId })
 
-// ==================== 组织人员下拉 ====================
+// ==================== 组织人员与基础资料聚合下拉 ====================
 
 export interface SalOrgUser {
   id: string
@@ -969,9 +1080,153 @@ export interface SalOrgDept {
   name: string
 }
 
+export interface SalCustomerOption {
+  id: string
+  customerCode: string
+  customerName: string
+  shortName?: string
+  currencyCode?: string
+  priceLevel?: string
+  paymentTermId?: string | null
+}
+
+export interface SalTaxRateOption {
+  id: string
+  taxCode: string
+  taxName: string
+  rate: string | number
+  isDefault?: boolean
+}
+
+export interface SalCurrencyOption {
+  id: string
+  currencyCode: string
+  currencyName: string
+  symbol?: string
+  exchangeRate: string | number
+  isBase?: boolean
+}
+
+export interface SalPaymentTermOption {
+  id: string
+  termCode: string
+  termName: string
+  creditDays: number
+}
+
+export interface SalItemOption {
+  id: string
+  itemCode: string
+  itemName: string
+  spec?: string
+  model?: string
+  itemType: string
+  supplyType: string
+  categoryId?: string | null
+  baseUnitId: string
+  trackMode: string
+  defaultWhId?: string | null
+}
+
+export interface SalWarehouseOption {
+  id: string
+  whCode: string
+  whName: string
+  whType: string
+  managerId?: string | null
+  allowNegative: boolean
+  enableLocation: boolean
+  isMrpIncluded: boolean
+  status: string
+}
+
+export interface SalLocationOption {
+  id: string
+  warehouseId: string
+  locCode: string
+  locName: string
+}
+
 export interface SalOrgOptions {
   users: SalOrgUser[]
   depts: SalOrgDept[]
+  customers: SalCustomerOption[]
+  taxRates: SalTaxRateOption[]
+  currencies: SalCurrencyOption[]
+  paymentTerms: SalPaymentTermOption[]
+  items: SalItemOption[]
+  warehouses: SalWarehouseOption[]
+  locations: SalLocationOption[]
 }
 
 export const listSalOrgOptions = () => get<SalOrgOptions>('/sal/org-options')
+
+// ==================== 销售分析报表 ====================
+
+export interface SalPriceTrendPoint {
+  period: string
+  avgPrice?: string | null
+  minPrice?: string | null
+  maxPrice?: string | null
+  totalQty: string
+  totalAmount?: string | null
+  orderCount: number
+}
+
+export interface SalPriceTrendResp {
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  taxIncluded: boolean
+  granularity: string
+  points: SalPriceTrendPoint[]
+}
+
+export interface SalPriceCompareRow {
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  customerId: string
+  customerCode?: string
+  customerName?: string
+  orderCount: number
+  totalQty: string
+  totalAmount?: string | null
+  avgPrice?: string | null
+  minPrice?: string | null
+  maxPrice?: string | null
+  lastPrice?: string | null
+  lastBillDate?: string
+}
+
+export interface SalMarginAnalysisRow {
+  keyId: string
+  keyCode?: string
+  keyName?: string
+  docCount: number
+  totalQty: string
+  revenue?: string | null
+  cost?: string | null
+  profit?: string | null
+  marginRate?: string | null
+  sharePct: string
+}
+
+export interface SalMarginAnalysisResp {
+  basis: string
+  groupBy: string
+  taxIncluded: boolean
+  totalRevenue?: string | null
+  totalCost?: string | null
+  totalProfit?: string | null
+  marginRate?: string | null
+  rows: SalMarginAnalysisRow[]
+}
+
+export const getSalPriceTrend = (params: Record<string, any>) =>
+  get<SalPriceTrendResp>('/sal/analytics/price-trend', params)
+export const getSalPriceCompare = (params?: Record<string, any>) =>
+  get<{ list: SalPriceCompareRow[]; total: number }>('/sal/analytics/price-compare', params)
+export const getSalMarginAnalysis = (params?: Record<string, any>) =>
+  get<SalMarginAnalysisResp>('/sal/analytics/margin-analysis', params)

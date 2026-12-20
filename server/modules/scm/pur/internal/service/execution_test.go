@@ -46,20 +46,6 @@ func (m *stubMDM) GetPartners(_ context.Context, _ string, ids []uuid.UUID) (map
 	}
 	return out, nil
 }
-func (m *stubMDM) UpdatePartnerScore(_ context.Context, _ string, id uuid.UUID, score decimal.Decimal, grade string) error {
-	if p, ok := m.partners[id]; ok && p != nil {
-		p.CreditScore = score
-		p.Grade = grade
-	}
-	return nil
-}
-func (m *stubMDM) ListActivePartnerIDs(_ context.Context, _ string) ([]uuid.UUID, error) {
-	ids := make([]uuid.UUID, 0, len(m.partners))
-	for id := range m.partners {
-		ids = append(ids, id)
-	}
-	return ids, nil
-}
 func (m *stubMDM) GetWarehouse(_ context.Context, _ uuid.UUID) (*mdmapi.WarehouseInfo, error) {
 	return nil, nil
 }
@@ -92,6 +78,21 @@ func (m *stubMDM) ListActiveSuppliers(_ context.Context) ([]mdmapi.SupplierOptio
 		})
 	}
 	return out, nil
+}
+func (m *stubMDM) ListActiveCustomers(_ context.Context) ([]mdmapi.CustomerOption, error) {
+	return nil, nil
+}
+func (m *stubMDM) ListActivePaymentTerms(_ context.Context) ([]mdmapi.PaymentTermOption, error) {
+	return nil, nil
+}
+func (m *stubMDM) ListActiveItems(_ context.Context, _ string, _ int) ([]mdmapi.ItemOption, error) {
+	return nil, nil
+}
+func (m *stubMDM) ListActiveCategories(_ context.Context) ([]mdmapi.CategoryOption, error) {
+	return nil, nil
+}
+func (m *stubMDM) ListActiveLocations(_ context.Context, _ *uuid.UUID) ([]mdmapi.LocationOption, error) {
+	return nil, nil
 }
 func (m *stubMDM) ListActiveTaxRates(_ context.Context) ([]mdmapi.TaxRateInfo, error) {
 	return []mdmapi.TaxRateInfo{}, nil

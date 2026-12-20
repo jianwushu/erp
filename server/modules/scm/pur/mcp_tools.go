@@ -148,7 +148,7 @@ func (m *Module) registerMCPTools(k *boot.Kernel) {
 		ApplicantKeyword string `json:"applicantKeyword,omitempty" desc:"申请人姓名或账号关键词"`
 		DocStatus        string `json:"docStatus,omitempty" desc:"审批状态：draft/pending/rejected/approved/voided"`
 		ExecStatus       string `json:"execStatus,omitempty" desc:"执行状态：none/partial/done"`
-		ExecStage        string `json:"execStage,omitempty" desc:"采购进度阶段：pending_order/ordered/received"`
+		ExecStage        string `json:"execStage,omitempty" desc:"转单进度阶段：pending_order/partial_ordered/ordered"`
 		Page             int    `json:"page,omitempty" desc:"页码，默认 1"`
 		PageSize         int    `json:"pageSize,omitempty" desc:"每页条数，最大 50"`
 	}

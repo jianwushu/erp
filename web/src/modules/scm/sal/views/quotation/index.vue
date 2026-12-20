@@ -7,6 +7,7 @@ import { hasPerm } from '@/kernel/directives/perm'
 import { useAuthStore } from '@/kernel/stores/auth'
 import { useTable } from '@/kernel/composables/useTable'
 import {
+  buildUnifiedStatusOptions,
   calcDocPricing,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
@@ -14,6 +15,7 @@ import {
   DocFormDrawer,
   DocTraceDrawer,
   ListPageLayout,
+  unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
@@ -23,24 +25,10 @@ import {
 } from '@/erp-kit'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
 import {
-  listCurrencies,
-  listCustomers,
-  listItems,
-  listTaxRates,
-  unwrapList,
-  type MdmCurrency,
-  type MdmCustomer,
-  type MdmItem,
-  type MdmTaxRate,
-} from '@/modules/mdm/api'
-import {
   addDaysStr,
-  auditQuotation,
   closeQuotation,
   createQuotation,
   deleteQuotation,
-  DOC_STATUS_OPTIONS,
-  EXEC_STATUS_OPTIONS,
   formatDate,
   formatMoney,
   formatPrice,
@@ -52,43 +40,54 @@ import {
   metaOf,
   PRICE_SOURCE_OPTIONS,
   pushQuotationToOrder,
+  reopenQuotation,
   SOURCE_CHANNEL_OPTIONS,
   submitQuotation,
   todayStr,
   unauditQuotation,
   updateQuotation,
+  type SalCurrencyOption,
+  type SalCustomerOption,
+  type SalItemOption,
   type SalOrgDept,
   type SalOrgUser,
   type SalQuotation,
+  type SalTaxRateOption,
 } from '../../api'
+
+const STATUS_OPTIONS = buildUnifiedStatusOptions({ approved: '待转订单', in_progress: '部分转单', done: '已转订单' }, ['draft', 'pending', 'rejected', 'approved', 'in_progress', 'done', 'closed'])
 
 const router = useRouter()
 const authStore = useAuthStore()
 const { canViewSalPrice, canViewMargin } = useFieldPerm()
 
-const customers = ref<MdmCustomer[]>([])
-const items = ref<MdmItem[]>([])
-const currencies = ref<MdmCurrency[]>([])
-const taxRates = ref<MdmTaxRate[]>([])
+const customers = ref<SalCustomerOption[]>([])
+const items = ref<SalItemOption[]>([])
+const currencies = ref<SalCurrencyOption[]>([])
+const taxRates = ref<SalTaxRateOption[]>([])
 const orgUsers = ref<SalOrgUser[]>([])
 const orgDepts = ref<SalOrgDept[]>([])
 const itemMap = computed(() => new Map(items.value.map((it) => [it.id, it])))
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } =
-  useTable<SalQuotation>(listQuotations, { billNo: '', customerId: '', docStatus: '' })
+  useTable<SalQuotation>(listQuotations, { billNo: '', customerId: '', status: '' })
 
 async function loadRefs() {
-  const [cRes, iRes, curRes, trRes, orgRes] = await Promise.all([
-    listCustomers({ page: 1, pageSize: 500 }),
-    listItems({ page: 1, pageSize: 500 }),
-    listCurrencies(),
-    listTaxRates(),
-    listSalOrgOptions().catch(() => ({ users: [], depts: [] })),
-  ])
-  customers.value = unwrapList<MdmCustomer>(cRes)
-  items.value = unwrapList<MdmItem>(iRes)
-  currencies.value = unwrapList<MdmCurrency>(curRes)
-  taxRates.value = unwrapList<MdmTaxRate>(trRes)
+  const orgRes = await listSalOrgOptions().catch(() => ({
+    users: [],
+    depts: [],
+    customers: [],
+    taxRates: [],
+    currencies: [],
+    paymentTerms: [],
+    items: [],
+    warehouses: [],
+    locations: [],
+  }))
+  items.value = orgRes?.items || []
+  customers.value = orgRes?.customers || []
+  currencies.value = orgRes?.currencies || []
+  taxRates.value = orgRes?.taxRates || []
   orgUsers.value = orgRes?.users || []
   orgDepts.value = orgRes?.depts || []
 }
@@ -371,14 +370,6 @@ async function handleSubmit(row: SalQuotation) {
   await reloadCurrentIfOpen(row.id)
 }
 
-async function handleAudit(row: SalQuotation) {
-  await ElMessageBox.confirm(`确认直接审核销售报价单「${row.billNo}」？`, '审核确认')
-  await auditQuotation(row.id)
-  ElMessage.success('审核成功')
-  refresh()
-  await reloadCurrentIfOpen(row.id)
-}
-
 async function handleUnaudit(row: SalQuotation) {
   await ElMessageBox.confirm(`确认反审核销售报价单「${row.billNo}」？`, '反审核确认')
   await unauditQuotation(row.id)
@@ -391,6 +382,13 @@ async function handleClose(row: SalQuotation) {
   const { value } = await ElMessageBox.prompt('请输入关闭原因（选填）', `关闭销售报价单 ${row.billNo}`, { inputPlaceholder: '例如：客户未接受报价' })
   await closeQuotation(row.id, value || '')
   ElMessage.success('报价单已关闭')
+  refresh()
+  await reloadCurrentIfOpen(row.id)
+}
+
+async function handleReopen(row: SalQuotation) {
+  await reopenQuotation(row.id)
+  ElMessage.success('报价单已重新打开')
   refresh()
   await reloadCurrentIfOpen(row.id)
 }
@@ -433,8 +431,7 @@ const allListColumns: ColumnDef[] = [
   { key: 'totalAmountWithTax', label: '含税总额' },
   { key: 'estProfit', label: '预估毛利(未税)' },
   { key: 'risk', label: '风控' },
-  { key: 'docStatus', label: '审批状态' },
-  { key: 'execStatus', label: '执行状态' },
+  { key: 'status', label: '状态' },
 ]
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
@@ -451,7 +448,7 @@ const {
   resetColumns: resetListColumns,
 } = useColumnConfig('sal.quotation.list', allListColumns)
 
-type RowActionKey = 'edit' | 'submit' | 'audit' | 'pushOrder' | 'unaudit' | 'close' | 'trace' | 'delete'
+type RowActionKey = 'edit' | 'submit' | 'pushOrder' | 'unaudit' | 'close' | 'reopen' | 'trace' | 'delete'
 
 interface RowActionItem {
   key: RowActionKey
@@ -473,24 +470,24 @@ function getRowActionLayout(row: SalQuotation): {
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:quotation:submit')) {
     candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
   }
-  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:quotation:audit')) {
-    candidates.push({ key: 'audit', label: '直审', type: 'success' })
-  }
   if (canPushQuotation(row) && hasPerm('sal:quotation:push')) {
     candidates.push({ key: 'pushOrder', label: '下推订单', type: 'primary' })
   }
-  if (row.docStatus === 'approved' && row.execStatus === 'none' && hasPerm('sal:quotation:unaudit')) {
+  if (row.docStatus === 'approved' && !row.closed && row.execStatus === 'none' && hasPerm('sal:quotation:unaudit')) {
     candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
   }
-  if (row.docStatus === 'approved' && !row.closed && hasPerm('sal:quotation:close')) {
+  if (row.docStatus === 'approved' && !row.closed && Number(row.remainQty || 0) > 0 && hasPerm('sal:quotation:close')) {
     candidates.push({ key: 'close', label: '关闭', type: 'info' })
+  }
+  if (row.closed && hasPerm('sal:quotation:reopen')) {
+    candidates.push({ key: 'reopen', label: '反关闭', type: 'primary' })
   }
   candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
   if (row.docStatus === 'draft' && hasPerm('sal:quotation:remove')) {
     candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
   }
 
-  const primaryOrder: RowActionKey[] = ['edit', 'submit', 'pushOrder']
+  const primaryOrder: RowActionKey[] = ['edit', 'submit', 'pushOrder', 'reopen']
   const primaryIdx = candidates.findIndex((item) => primaryOrder.includes(item.key))
   const primary = primaryIdx >= 0 ? candidates.splice(primaryIdx, 1)[0] : null
 
@@ -522,9 +519,6 @@ function triggerRowAction(row: SalQuotation, key: RowActionKey) {
     case 'submit':
       void handleSubmit(row)
       break
-    case 'audit':
-      void handleAudit(row)
-      break
     case 'pushOrder':
       void handlePushOrder(row)
       break
@@ -533,6 +527,9 @@ function triggerRowAction(row: SalQuotation, key: RowActionKey) {
       break
     case 'close':
       void handleClose(row)
+      break
+    case 'reopen':
+      void handleReopen(row)
       break
     case 'trace':
       openTrace(row)
@@ -575,9 +572,9 @@ onMounted(() => {
             <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="审批状态">
-          <el-select v-model="query.docStatus" clearable placeholder="全部" style="width: 120px">
-            <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        <el-form-item label="状态">
+          <el-select v-model="query.status" clearable placeholder="全部" style="width: 130px">
+            <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -621,18 +618,10 @@ onMounted(() => {
           <el-tag v-if="row.lowMargin" type="warning" size="small">低毛利</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="审批状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('status')" label="状态" width="110" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).type" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="isListColVisible('execStatus')" label="执行状态" width="95" align="center">
-        <template #default="{ row }">
-          <el-tag v-if="row.closed" type="info" size="small">已关闭</el-tag>
-          <el-tag v-else :type="metaOf(EXEC_STATUS_OPTIONS, row.execStatus).type" size="small">
-            {{ metaOf(EXEC_STATUS_OPTIONS, row.execStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -716,15 +705,6 @@ onMounted(() => {
             提交审批
           </el-button>
           <el-button
-            v-if="currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected'"
-            v-perm="'sal:quotation:audit'"
-            size="small"
-            type="success"
-            @click="handleAudit(currentDetail)"
-          >
-            直审
-          </el-button>
-          <el-button
             v-if="canPushQuotation(currentDetail)"
             v-perm="'sal:quotation:push'"
             size="small"
@@ -734,7 +714,7 @@ onMounted(() => {
             下推订单
           </el-button>
           <el-button
-            v-if="currentDetail.docStatus === 'approved' && currentDetail.execStatus === 'none'"
+            v-if="currentDetail.docStatus === 'approved' && !currentDetail.closed && currentDetail.execStatus === 'none'"
             v-perm="'sal:quotation:unaudit'"
             size="small"
             type="warning"
@@ -743,8 +723,11 @@ onMounted(() => {
           >
             反审核
           </el-button>
-          <el-button v-if="currentDetail.docStatus === 'approved' && !currentDetail.closed" v-perm="'sal:quotation:close'" size="small" type="info" plain @click="handleClose(currentDetail)">
+          <el-button v-if="currentDetail.docStatus === 'approved' && !currentDetail.closed && Number(currentDetail.remainQty || 0) > 0" v-perm="'sal:quotation:close'" size="small" type="info" plain @click="handleClose(currentDetail)">
             关闭报价
+          </el-button>
+          <el-button v-if="currentDetail.closed" v-perm="'sal:quotation:reopen'" size="small" type="primary" plain @click="handleReopen(currentDetail)">
+            反关闭
           </el-button>
           <el-button v-if="currentDetail.docStatus === 'draft'" v-perm="'sal:quotation:remove'" size="small" type="danger" plain @click="handleDelete(currentDetail)">
             删除

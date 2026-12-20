@@ -56,7 +56,7 @@ func (m *Module) registerMCPTools(k *boot.Kernel) {
 		Keyword    string `json:"keyword,omitempty" desc:"物料编码/名称/规格/型号/条码关键词"`
 		CategoryID string `json:"categoryId,omitempty" desc:"物料分类 UUID，可选"`
 		ItemType   string `json:"itemType,omitempty" desc:"物料属性：raw/semi/finished/goods/service"`
-		SupplyType string `json:"supplyType,omitempty" desc:"供应属性：purchase/make/subcontract，可选"`
+		SupplyType string `json:"supplyType,omitempty" desc:"供应属性：buy/make/outsource，可选"`
 		Status     string `json:"status,omitempty" desc:"状态过滤：active/inactive，可选"`
 		Page       int    `json:"page,omitempty" desc:"页码，默认 1"`
 		PageSize   int    `json:"pageSize,omitempty" desc:"每页条数，最大 50"`

@@ -14,8 +14,10 @@ var (
 	PermReconcileList   = authz.Perm{Code: "bill:reconcile:list", Name: "每日对账报告查询"}
 	PermReconcileRun    = authz.Perm{Code: "bill:reconcile:run", Name: "手动执行每日对账"}
 	PermTraceView       = authz.Perm{Code: "bill:trace:view", Name: "单据全链路追溯"}
-	PermAIDraftList     = authz.Perm{Code: "bill:ai_draft:list", Name: "AI草稿箱查询"}
-	PermAIDraftConfirm  = authz.Perm{Code: "bill:ai_draft:confirm", Name: "确认或作废AI草稿"}
+	PermAIDraftList      = authz.Perm{Code: "bill:ai_draft:list", Name: "AI草稿箱查询"}
+	PermAIDraftConfirm   = authz.Perm{Code: "bill:ai_draft:confirm", Name: "确认或作废AI草稿"}
+	PermAttachmentUpload = authz.Perm{Code: "bill:attachment:upload", Name: "单据凭证附件上传与编辑"}
+	PermAttachmentDelete = authz.Perm{Code: "bill:attachment:delete", Name: "单据凭证附件删除"}
 
 	// L5 字段级敏感权限（对齐 docs/43 §3）。
 	PermFieldPurPrice       = authz.Perm{Code: "erp:field:pur_price", Name: "查看采购价"}
@@ -41,6 +43,8 @@ func (m *Module) Perms() []authz.Perm {
 		PermTraceView,
 		PermAIDraftList,
 		PermAIDraftConfirm,
+		PermAttachmentUpload,
+		PermAttachmentDelete,
 		PermFieldPurPrice,
 		PermFieldPurEstPrice,
 		PermFieldSalPrice,

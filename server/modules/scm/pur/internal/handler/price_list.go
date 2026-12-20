@@ -39,6 +39,7 @@ func (h *Handler) ListPriceLists(c *gin.Context) {
 		PriceType:     strings.TrimSpace(c.Query("priceType")),
 		SupplierID:    supID,
 		DocStatus:     strings.TrimSpace(c.Query("docStatus")),
+		Status:        strings.TrimSpace(c.Query("status")),
 		EffectiveDate: effDate,
 		OnlyEffective: onlyEff,
 		Page:          page,

@@ -11,9 +11,10 @@ import {
   DocColumnSelector,
   DocFormDrawer,
   DocTraceDrawer,
+  ERP_FIELD_PERMS,
   ListPageLayout,
   toRfc3339Date,
-  UNIFIED_STATUS_OPTIONS,
+  buildUnifiedStatusOptions,
   unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
@@ -97,6 +98,12 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   status: '',
 })
 
+const REQUISITION_STATUS_OPTIONS = buildUnifiedStatusOptions({
+  approved: '待下单',
+  in_progress: '部分转单',
+  done: '已转订单',
+})
+
 // ==================== 明细列筛选配置 ====================
 
 const {
@@ -114,10 +121,10 @@ const {
     { key: 'unit', label: '单位', group: '核心字段', defaultVisible: true },
     { key: 'changeStatus', label: '变更状态', group: '执行与流转', defaultVisible: true },
     { key: 'qty', label: '需求数量', group: '核心字段', locked: true },
-    { key: 'estPriceWithTax', label: '预估含税单价', group: '价税财务', defaultVisible: true },
-    { key: 'taxRate', label: '税率(%)', group: '价税财务', defaultVisible: true },
-    { key: 'estAmountWithTax', label: '预估含税金额', group: '价税财务', defaultVisible: true },
-    { key: 'progress', label: '已转单/已入库/可下推', group: '执行与流转', defaultVisible: true },
+    { key: 'estPriceWithTax', label: '预估含税单价', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_EST_PRICE },
+    { key: 'taxRate', label: '税率(%)', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_EST_PRICE },
+    { key: 'estAmountWithTax', label: '预估含税金额', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_EST_PRICE },
+    { key: 'progress', label: '已转单/已审订单/可下推', group: '执行与流转', defaultVisible: true },
     { key: 'requiredDate', label: '需求日期', group: '执行与流转', defaultVisible: true },
     { key: 'suggestSupplier', label: '意向供应商', group: '执行与流转', defaultVisible: true },
     { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
@@ -259,7 +266,7 @@ const statusMeta = computed(() => {
   return { label: m.label, tagType: m.tagType }
 })
 
-/** 仍有剩余可下推量且处于待下单/已转订单的申请单允许下推采购订单。 */
+/** 仍有剩余可下推量且处于待下单/部分转单的申请单允许下推采购订单。 */
 function canPushRequisition(req?: PurRequisition | null): boolean {
   return Boolean(
     req &&
@@ -268,7 +275,7 @@ function canPushRequisition(req?: PurRequisition | null): boolean {
   )
 }
 
-/** 尚未全部到货/关闭的申请单允许手工关闭（待下单、已转订单）。 */
+/** 尚未全部转单且未关闭的申请单允许手工关闭（待下单、部分转单）。 */
 function canCloseRequisition(req?: PurRequisition | null): boolean {
   return Boolean(req && (req.status === 'approved' || req.status === 'in_progress'))
 }
@@ -729,7 +736,7 @@ onMounted(async () => {
         </el-form-item>
         <el-form-item label="状态">
           <el-select v-model="query.status" clearable placeholder="全部" style="width: 130px">
-            <el-option v-for="opt in UNIFIED_STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
+            <el-option v-for="opt in REQUISITION_STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -788,7 +795,7 @@ onMounted(async () => {
       <el-table-column v-if="isListColVisible('status')" label="状态" width="110" align="center">
         <template #default="{ row }">
           <el-tooltip
-            :content="`申请 ${formatQty(row.totalQty)} ／ 剩余可下推 ${formatQty(row.remainQty)} ／ 已入库 ${formatQty(row.receivedQty)}`"
+            :content="`申请 ${formatQty(row.totalQty)} ／ 已转订单 ${formatQty(row.linkedQty)} ／ 剩余可下推 ${formatQty(row.remainQty)}`"
             placement="top"
           >
             <el-tag
@@ -1022,8 +1029,9 @@ onMounted(async () => {
           <span>来源：<b class="font-medium text-gray-700">{{ metaOf(SOURCE_CHANNEL_OPTIONS, currentDetail.sourceChannel || 'manual').label }}</b></span>
           <span>申请总量：<b class="font-medium tabular-nums text-gray-700">{{ formatQty(currentDetail.totalQty) }}</b></span>
           <span v-if="canViewPurEstPrice">预估含税金额：<b class="font-medium tabular-nums text-gray-700">¥{{ formatMoney(currentDetail.estAmountWithTax ?? 0) }}</b></span>
+          <span>已转订单：<b class="font-medium tabular-nums text-gray-700">{{ formatQty(currentDetail.linkedQty) }}</b></span>
+          <span>已审订单：<b class="font-medium tabular-nums text-gray-700">{{ formatQty(currentDetail.orderedQty) }}</b></span>
           <span>剩余可下推：<b class="font-medium tabular-nums text-gray-700">{{ formatQty(currentDetail.remainQty) }}</b></span>
-          <span>累计已到货：<b class="font-medium tabular-nums text-gray-700">{{ formatQty(currentDetail.receivedQty) }}</b></span>
         </div>
       </template>
 
@@ -1139,7 +1147,7 @@ onMounted(async () => {
             </span>
           </template>
         </el-table-column>
-        <el-table-column v-if="readonlyMode && isColVisible('progress')" label="已转单 / 已入库 / 可下推" width="170" align="right">
+        <el-table-column v-if="readonlyMode && isColVisible('progress')" label="已转单 / 已审订单 / 可下推" width="180" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-blue-700">{{ formatQty(row.linkedQty) }}</span>
             <span class="mx-1 text-gray-400">/</span>

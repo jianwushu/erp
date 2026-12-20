@@ -58,6 +58,8 @@ type PurReceiptItem struct {
 	ProdDate          *time.Time      `gorm:"column:prod_date;type:date" json:"prodDate,omitempty"`
 	ExpiryDate        *time.Time      `gorm:"column:expiry_date;type:date" json:"expiryDate,omitempty"`
 	SerialNos         []string        `gorm:"column:serial_nos;type:jsonb;serializer:json" json:"serialNos,omitempty"`
+	SerialPoolID      *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
+	SerialCount       int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
 	Price             decimal.Decimal `gorm:"column:price;type:numeric(20,6);not null;default:0" json:"price" mask:"erp:field:pur_price" sens:"S2"`
 	TaxRate           decimal.Decimal `gorm:"column:tax_rate;type:numeric(10,4);not null;default:0" json:"taxRate"`
 	PriceWithTax      decimal.Decimal `gorm:"column:price_with_tax;type:numeric(20,6);not null;default:0" json:"priceWithTax" mask:"erp:field:pur_price" sens:"S2"`

@@ -86,12 +86,12 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id = '00000000-0000-7000-8000-000000004000')) AND m.perms NOT LIKE '%:audit' AND m.perms NOT LIKE '%:unaudit'
+    ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003900'))) AND m.perms NOT LIKE '%:audit' AND m.perms NOT LIKE '%:unaudit'
       AND m.perms NOT IN ('pur:rfq:award', 'pur:order:push', 'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:push', 'pur:return:add', 'pur:return:edit', 'pur:return:remove'))
     OR m.module IN ('mdm', 'platform')
     OR (m.module = 'workflow' AND (m.id = '00000000-0000-7000-8000-000000000500' OR m.perms IN ('workflow:todo:list', 'workflow:task:handle', 'workflow:done:list', 'workflow:cc:list', 'workflow:instance:mine', 'workflow:instance:start', 'workflow:instance:withdraw', 'workflow:delegate:manage')))
     OR m.id IN ('00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302')
-    OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list', 'bill:ai_draft:list', 'inv:stock:list', 'inv:ledger:list', 'erp:field:pur_price', 'erp:field:pur_est_price', 'erp:field:partner_contact')
+    OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list', 'bill:ai_draft:list', 'bill:attachment:upload', 'inv:stock:list', 'inv:ledger:list', 'erp:field:pur_price', 'erp:field:pur_est_price', 'erp:field:partner_contact')
     OR (m.module = 'bill' AND m.menu_type = 'D')
   )
 ON CONFLICT (role_id, menu_id) DO NOTHING;
@@ -114,12 +114,12 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id = '00000000-0000-7000-8000-000000004000'))
+    ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003900')))
       AND m.perms NOT IN ('pur:order:push', 'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:audit', 'pur:receipt:unaudit', 'pur:receipt:push', 'pur:return:add', 'pur:return:edit', 'pur:return:remove', 'pur:return:audit', 'pur:return:unaudit'))
     OR m.module IN ('mdm', 'platform')
     OR (m.module = 'workflow' AND (m.id = '00000000-0000-7000-8000-000000000500' OR m.perms IN ('workflow:todo:list', 'workflow:task:handle', 'workflow:done:list', 'workflow:cc:list', 'workflow:instance:mine', 'workflow:instance:start', 'workflow:instance:withdraw', 'workflow:delegate:manage')))
     OR m.id IN ('00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302')
-    OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list', 'bill:ai_draft:list', 'bill:ai_draft:confirm', 'inv:stock:list', 'inv:ledger:list', 'erp:field:pur_price', 'erp:field:pur_est_price', 'erp:field:inv_cost', 'erp:field:partner_contact')
+    OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list', 'bill:ai_draft:list', 'bill:ai_draft:confirm', 'bill:attachment:upload', 'bill:attachment:delete', 'inv:stock:list', 'inv:ledger:list', 'erp:field:pur_price', 'erp:field:pur_est_price', 'erp:field:inv_cost', 'erp:field:partner_contact')
     OR (m.module = 'bill' AND m.menu_type = 'D')
   )
 ON CONFLICT (role_id, menu_id) DO NOTHING;
@@ -138,11 +138,11 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    ((m.module = 'scm' AND (m.perms LIKE 'sal:%' OR m.id = '00000000-0000-7000-8000-000000005000')) OR m.module IN ('mdm', 'platform')
+    ((m.module = 'scm' AND (m.perms LIKE 'sal:%' OR m.id IN ('00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900'))) OR m.module IN ('mdm', 'platform')
     OR (m.module = 'workflow' AND (m.id = '00000000-0000-7000-8000-000000000500' OR m.perms IN ('workflow:todo:list', 'workflow:task:handle', 'workflow:done:list', 'workflow:cc:list', 'workflow:instance:mine', 'workflow:instance:start', 'workflow:instance:withdraw', 'workflow:delegate:manage'))))
     OR ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id = '00000000-0000-7000-8000-000000004000')) AND (m.perms IN ('pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit')))
     OR m.id IN ('00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302')
-    OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list', 'bill:ai_draft:list', 'inv:stock:list', 'erp:field:sal_price', 'erp:field:pur_est_price', 'erp:field:partner_contact')
+    OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list', 'bill:ai_draft:list', 'bill:attachment:upload', 'inv:stock:list', 'erp:field:sal_price', 'erp:field:pur_est_price', 'erp:field:partner_contact')
     OR (m.module = 'bill' AND m.menu_type = 'D')
   )
 ON CONFLICT (role_id, menu_id) DO NOTHING;
@@ -153,11 +153,11 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    ((m.module = 'scm' AND (m.perms LIKE 'sal:%' OR m.id = '00000000-0000-7000-8000-000000005000')) OR m.module IN ('mdm', 'platform')
+    ((m.module = 'scm' AND (m.perms LIKE 'sal:%' OR m.id IN ('00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900'))) OR m.module IN ('mdm', 'platform')
     OR (m.module = 'workflow' AND (m.id = '00000000-0000-7000-8000-000000000500' OR m.perms IN ('workflow:todo:list', 'workflow:task:handle', 'workflow:done:list', 'workflow:cc:list', 'workflow:instance:mine', 'workflow:instance:start', 'workflow:instance:withdraw', 'workflow:delegate:manage'))))
     OR ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id = '00000000-0000-7000-8000-000000004000')) AND (m.perms IN ('pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit')))
     OR m.id IN ('00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302')
-    OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list', 'bill:ai_draft:list', 'bill:ai_draft:confirm', 'inv:stock:list', 'erp:field:sal_price', 'erp:field:pur_est_price', 'erp:field:inv_cost', 'erp:field:margin', 'erp:field:partner_contact')
+    OR m.perms IN ('bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list', 'bill:ai_draft:list', 'bill:ai_draft:confirm', 'bill:attachment:upload', 'bill:attachment:delete', 'inv:stock:list', 'erp:field:sal_price', 'erp:field:pur_est_price', 'erp:field:inv_cost', 'erp:field:margin', 'erp:field:partner_contact')
     OR (m.module = 'bill' AND m.menu_type = 'D')
   )
 ON CONFLICT (role_id, menu_id) DO NOTHING;
@@ -196,13 +196,14 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003000')
+    m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003000', '00000000-0000-7000-8000-000000003900')
     OR m.perms IN (
       'pur:requisition:list', 'pur:order:list', 'pur:order:push',
+      'pur:shipment:list', 'pur:shipment:deliver',
       'pur:receipt:list', 'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:audit', 'pur:receipt:unaudit', 'pur:receipt:push',
       'pur:return:list', 'pur:return:add', 'pur:return:edit', 'pur:return:remove', 'pur:return:audit', 'pur:return:unaudit',
       'mdm:item:list', 'mdm:warehouse:list', 'mdm:location:list',
-      'bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list',
+      'bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list', 'bill:attachment:upload',
       'inv:stock:list', 'inv:ledger:list'
     )
     OR m.module = 'platform'

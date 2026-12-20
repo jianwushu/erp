@@ -46,6 +46,16 @@ func (s *Service) registerBillTypes() {
 		BeforeSubmit: s.beforePriceListSubmit,
 	})
 
+	// 销售价目变更单审核后即生效，不支持反审核（与采购价目变更单一致）。
+	s.bill.RegisterBillType(billapi.BillTypeSpec{
+		BillType:    billtype.SalPriceChange,
+		Name:        "销售价目变更单",
+		LoadState:   s.loadSalState(billtype.SalPriceChange),
+		UpdateState: s.updateSalState(billtype.SalPriceChange),
+		BuildWfVars: s.buildPriceChangeWfVars,
+		OnApprove:   s.onPriceChangeApprove,
+	})
+
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
 		BillType:      billtype.SalQuotation,
 		Name:          "销售报价单",
@@ -55,9 +65,21 @@ func (s *Service) registerBillTypes() {
 		OnUnaudit:     s.onQuotationUnaudit,
 	})
 
+	p2 := 2
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
-		BillType:      billtype.SalOrder,
-		Name:          "销售订单",
+		BillType: billtype.SalOrder,
+		Name:     "销售订单",
+		WfFormSchema: []billapi.WfFormField{
+			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "currencyCode", Label: "币种", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "deptId", Label: "销售部门", Type: "dept", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "ownerId", Label: "业务员", Type: "user", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "sourceChannel", Label: "来源渠道", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "totalAmountWithTax", Label: "含税总金额", Type: "money", Precision: &p2, Readonly: true, Group: "金额与风控", Span: 1},
+			{Key: "creditExceeded", Label: "超信用额度", Type: "switch", Readonly: true, Group: "金额与风控", Span: 1},
+			{Key: "lowMargin", Label: "低毛利", Type: "switch", Readonly: true, Group: "金额与风控", Span: 1},
+			{Key: "belowFloorPrice", Label: "低于底价", Type: "switch", Readonly: true, Group: "金额与风控", Span: 1},
+		},
 		LoadState:     s.loadSalState(billtype.SalOrder),
 		UpdateState:   s.updateSalState(billtype.SalOrder),
 		BuildWfVars:   s.buildOrderWfVars,
@@ -68,8 +90,14 @@ func (s *Service) registerBillTypes() {
 
 	// 销售订单变更单审核后即生效，不支持反审核（与采购订单变更单一致）。
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
-		BillType:    billtype.SalOrderChange,
-		Name:        "销售订单变更单",
+		BillType: billtype.SalOrderChange,
+		Name:     "销售订单变更单",
+		WfFormSchema: []billapi.WfFormField{
+			{Key: "billNo", Label: "变更单号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "orderBillNo", Label: "原销售订单号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "oldAmountWithTax", Label: "变更前含税金额", Type: "money", Precision: &p2, Readonly: true, Group: "金额对比", Span: 1},
+			{Key: "totalAmountWithTax", Label: "变更后含税金额", Type: "money", Precision: &p2, Readonly: true, Group: "金额对比", Span: 1},
+		},
 		LoadState:   s.loadSalState(billtype.SalOrderChange),
 		UpdateState: s.updateSalState(billtype.SalOrderChange),
 		BuildWfVars: s.buildOrderChangeWfVars,
@@ -115,6 +143,14 @@ func (s *Service) loadSalState(billType string) func(context.Context, uuid.UUID,
 			}
 			st.BillNo, st.BillDate, st.DocStatus = m.BillNo, m.EffectiveFrom, m.DocStatus
 			st.SourceChannel, st.Closed = docstate.ChannelManual, m.Closed
+			st.WfInstanceID, st.Version = m.WfInstanceID, m.Version
+		case billtype.SalPriceChange:
+			var m model.SalPriceChange
+			if err := db.Where("id = ?", id).First(&m).Error; err != nil {
+				return nil, salStateErr(err)
+			}
+			st.BillNo, st.BillDate, st.DocStatus = m.BillNo, m.BillDate, m.DocStatus
+			st.SourceChannel = docstate.ChannelManual
 			st.WfInstanceID, st.Version = m.WfInstanceID, m.Version
 		case billtype.SalQuotation:
 			var m model.SalQuotation
@@ -198,6 +234,8 @@ func (s *Service) updateSalState(billType string) func(context.Context, uuid.UUI
 		case billtype.SalPriceList:
 			applySalClosePatch(upd, patch)
 			target = &model.SalPriceList{}
+		case billtype.SalPriceChange:
+			target = &model.SalPriceChange{}
 		case billtype.SalQuotation:
 			applySalClosePatch(upd, patch)
 			target = &model.SalQuotation{}
@@ -241,6 +279,24 @@ func (s *Service) buildPriceListWfVars(ctx context.Context, id uuid.UUID) (map[s
 		return nil, salStateErr(err)
 	}
 	vars := map[string]any{"billNo": m.BillNo, "customerId": m.CustomerID, "priceLevel": m.PriceLevel, "currencyCode": m.CurrencyCode}
+	if m.CustomerID != nil {
+		vars["customerId"] = m.CustomerID.String()
+	}
+	return vars, nil
+}
+
+func (s *Service) buildPriceChangeWfVars(ctx context.Context, id uuid.UUID) (map[string]any, error) {
+	var m model.SalPriceChange
+	if err := pgdb.DB(ctx).Where("id = ?", id).First(&m).Error; err != nil {
+		return nil, salStateErr(err)
+	}
+	vars := map[string]any{
+		"billNo":          m.BillNo,
+		"priceListBillNo": m.PriceListBillNo,
+		"priceLevel":      m.PriceLevel,
+		"changeSeq":       m.ChangeSeq,
+		"currencyCode":    m.CurrencyCode,
+	}
 	if m.CustomerID != nil {
 		vars["customerId"] = m.CustomerID.String()
 	}
@@ -359,6 +415,9 @@ func (s *Service) SubmitQuotation(ctx context.Context, id uuid.UUID, comment str
 	if s.bill == nil {
 		return nil, httpx.Internal("单据中台未就绪，无法提交审批", nil)
 	}
+	if _, err := visibleQuotation(ctx, pgdb.DB(ctx), id); err != nil {
+		return nil, err
+	}
 	if _, err := s.bill.Submit(ctx, billapi.ActionReq{BillType: billtype.SalQuotation, BillID: id, Comment: comment}); err != nil {
 		return nil, err
 	}
@@ -368,6 +427,9 @@ func (s *Service) SubmitQuotation(ctx context.Context, id uuid.UUID, comment str
 func (s *Service) SubmitOrder(ctx context.Context, id uuid.UUID, comment string) (*OrderDTO, error) {
 	if s.bill == nil {
 		return nil, httpx.Internal("单据中台未就绪，无法提交审批", nil)
+	}
+	if _, err := visibleOrder(ctx, pgdb.DB(ctx), id); err != nil {
+		return nil, err
 	}
 	if _, err := s.bill.Submit(ctx, billapi.ActionReq{BillType: billtype.SalOrder, BillID: id, Comment: comment}); err != nil {
 		return nil, err

@@ -39,9 +39,10 @@ type ReceiptItemReq struct {
 	ScrapQty    decimal.Decimal `json:"scrapQty"`
 	WarehouseID uuid.UUID       `json:"warehouseId" binding:"required"`
 	LocationID  *uuid.UUID      `json:"locationId"`
-	BatchNo     string          `json:"batchNo"`
-	SerialNos   string          `json:"serialNos"`
-	Remark      string          `json:"remark"`
+	BatchNo      string          `json:"batchNo"`
+	SerialNos    string          `json:"serialNos"`
+	SerialPoolID *uuid.UUID      `json:"serialPoolId"`
+	Remark       string          `json:"remark"`
 }
 
 type SaveReceiptReq struct {
@@ -72,6 +73,9 @@ type ReceiptItemView struct {
 	LocationID    *uuid.UUID       `json:"locationId,omitempty"`
 	BatchNo       string           `json:"batchNo"`
 	SerialNos     string           `json:"serialNos"`
+	SerialPoolID  *uuid.UUID       `json:"serialPoolId,omitempty"`
+	SerialCount   int              `json:"serialCount"`
+	SerialPreview []string         `json:"serialPreview,omitempty"`
 	CostUnitPrice *decimal.Decimal `json:"costUnitPrice,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	CostAmount    *decimal.Decimal `json:"costAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	Remark        string           `json:"remark"`
@@ -195,19 +199,50 @@ func (s *Service) buildReceiptLines(ctx context.Context, order model.MfgOrder, r
 		}
 		totalGood = totalGood.Add(it.GoodQty)
 		totalScrap = totalScrap.Add(it.ScrapQty)
+		var lineSerialNos string
+		var linePoolID *uuid.UUID
+		lineSerialCnt := 0
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			pid := *it.SerialPoolID
+			linePoolID = &pid
+		} else if sns := splitCSV(it.SerialNos); len(sns) > 0 {
+			lineSerialNos = strings.TrimSpace(it.SerialNos)
+			lineSerialCnt = len(sns)
+		}
 		lines = append(lines, model.MfgReceiptItem{
-			LineNo:      i + 1,
-			OrderID:     order.ID,
-			ItemID:      order.ItemID,
-			UnitID:      order.UnitID,
-			GoodQty:     it.GoodQty,
-			ScrapQty:    it.ScrapQty,
-			WarehouseID: it.WarehouseID,
-			LocationID:  it.LocationID,
-			BatchNo:     strings.TrimSpace(it.BatchNo),
-			SerialNos:   strings.TrimSpace(it.SerialNos),
-			Remark:      strings.TrimSpace(it.Remark),
+			LineNo:       i + 1,
+			OrderID:      order.ID,
+			ItemID:       order.ItemID,
+			UnitID:       order.UnitID,
+			GoodQty:      it.GoodQty,
+			ScrapQty:     it.ScrapQty,
+			WarehouseID:  it.WarehouseID,
+			LocationID:   it.LocationID,
+			BatchNo:      strings.TrimSpace(it.BatchNo),
+			SerialNos:    lineSerialNos,
+			SerialPoolID: linePoolID,
+			SerialCount:  lineSerialCnt,
+			Remark:       strings.TrimSpace(it.Remark),
 		})
+	}
+	if s.inv != nil {
+		var poolIDs []uuid.UUID
+		for _, ln := range lines {
+			if ln.SerialPoolID != nil && *ln.SerialPoolID != uuid.Nil {
+				poolIDs = append(poolIDs, *ln.SerialPoolID)
+			}
+		}
+		if len(poolIDs) > 0 {
+			sums, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+			if err != nil {
+				return nil, decimal.Zero, decimal.Zero, err
+			}
+			for i := range lines {
+				if lines[i].SerialPoolID != nil {
+					lines[i].SerialCount = sums[*lines[i].SerialPoolID].Count
+				}
+			}
+		}
 	}
 	return lines, totalGood, totalScrap, nil
 }
@@ -429,7 +464,9 @@ func (s *Service) AuditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetai
 				PlanTrackNo: head.PlanTrackNo,
 				Remark:      it.Remark,
 			}
-			if it.SerialNos != "" {
+			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+				pl.SerialPoolID = *it.SerialPoolID
+			} else if it.SerialNos != "" {
 				pl.SerialNos = splitCSV(it.SerialNos)
 			}
 			postLines = append(postLines, pl)
@@ -752,9 +789,30 @@ func (s *Service) enrichReceiptItems(ctx context.Context, rows []model.MfgReceip
 		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
 		whMap, _ = s.mdm.GetWarehouses(ctx, whIDs)
 	}
+	var poolIDs []uuid.UUID
+	for _, r := range rows {
+		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+			poolIDs = append(poolIDs, *r.SerialPoolID)
+		}
+	}
+	var poolSums map[uuid.UUID]invapi.SerialPoolSummary
+	if s.inv != nil && len(poolIDs) > 0 {
+		poolSums, _ = s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+	}
 	out := make([]ReceiptItemView, 0, len(rows))
 	for _, r := range rows {
 		it := itemMap[r.ItemID]
+		snCnt := r.SerialCount
+		var snPreview []string
+		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+			if sum, ok := poolSums[*r.SerialPoolID]; ok {
+				snCnt = sum.Count
+				snPreview = sum.Preview
+			}
+		} else if sns := splitCSV(r.SerialNos); len(sns) > 0 {
+			snCnt = len(sns)
+			snPreview = mfgPreviewSerials(sns)
+		}
 		out = append(out, ReceiptItemView{
 			ID:            r.ID,
 			ReceiptID:     r.ReceiptID,
@@ -774,6 +832,9 @@ func (s *Service) enrichReceiptItems(ctx context.Context, rows []model.MfgReceip
 			LocationID:    r.LocationID,
 			BatchNo:       r.BatchNo,
 			SerialNos:     r.SerialNos,
+			SerialPoolID:  r.SerialPoolID,
+			SerialCount:   snCnt,
+			SerialPreview: snPreview,
 			CostUnitPrice: decPtr(r.CostUnitPrice),
 			CostAmount:    decPtr(r.CostAmount),
 			Remark:        r.Remark,

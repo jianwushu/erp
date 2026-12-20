@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"base-admin/modules/workflow/internal/engine"
 	"base-admin/modules/workflow/model"
@@ -16,16 +17,26 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	// GeneralBizTypeFilter 用于列表筛选“通用审批”（biz_type = ''）的哨兵值。
+	GeneralBizTypeFilter = "__general__"
+
+	ExportSchemaVersion = 1
+	ExportKind          = "workflow.definition"
+)
+
 type DefinitionQuery struct {
 	httpx.PageQuery
 	Keyword  string
 	Category string
+	BizType  string
 	Status   *int16
 }
 
 type SaveDefinitionReq struct {
 	Code        string                  `json:"code" binding:"required,max=64"`
 	Name        string                  `json:"name" binding:"required,max=128"`
+	BizType     string                  `json:"bizType"`
 	Category    string                  `json:"category"`
 	Description string                  `json:"description"`
 	Nodes       []model.NodeConfig      `json:"nodes"`
@@ -34,6 +45,27 @@ type SaveDefinitionReq struct {
 	FormSchema  []model.FormField       `json:"formSchema"`
 	Status      int16                   `json:"status"`
 	Version     int                     `json:"version"`
+}
+
+// DefinitionExportBody 导出的流程定义内容（不含 id/status/version/审计字段）。
+type DefinitionExportBody struct {
+	Code        string                 `json:"code"`
+	Name        string                 `json:"name"`
+	Category    string                 `json:"category"`
+	Description string                 `json:"description"`
+	BizType     string                 `json:"bizType"`
+	Settings    model.WorkflowSettings `json:"settings"`
+	Nodes       []model.NodeConfig     `json:"nodes"`
+	Graph       model.WorkflowGraph    `json:"graph"`
+	FormSchema  []model.FormField      `json:"formSchema"`
+}
+
+// DefinitionExportPayload 流程定义导出 JSON 信封。
+type DefinitionExportPayload struct {
+	SchemaVersion int                  `json:"schemaVersion"`
+	Kind          string               `json:"kind"`
+	ExportedAt    string               `json:"exportedAt"`
+	Definition    DefinitionExportBody `json:"definition"`
 }
 
 // SimulateReq 流程模拟试跑请求。
@@ -73,6 +105,13 @@ func (s *Service) ListDefinitions(ctx context.Context, q DefinitionQuery) (httpx
 	if cat := strings.TrimSpace(q.Category); cat != "" {
 		db = db.Where("category = ?", cat)
 	}
+	if bt := strings.TrimSpace(q.BizType); bt != "" {
+		if bt == GeneralBizTypeFilter {
+			db = db.Where("biz_type = ''")
+		} else {
+			db = db.Where("biz_type = ?", bt)
+		}
+	}
 	if q.Status != nil {
 		db = db.Where("status = ?", *q.Status)
 	}
@@ -98,12 +137,12 @@ type EnabledDefinitionOption struct {
 	FormSchema model.FormFieldList `json:"formSchema"`
 }
 
-// ListEnabledDefinitions 返回所有启用中的流程定义（供发起审批页面选择，仅最小字段集）。
+// ListEnabledDefinitions 返回所有启用中的通用流程定义（biz_type = ''，供手工发起审批页面选择，仅最小字段集）。
 func (s *Service) ListEnabledDefinitions(ctx context.Context) ([]EnabledDefinitionOption, error) {
 	var list []model.WfDefinition
 	err := pgdb.DB(ctx).
 		Select("id", "code", "name", "category", "form_schema").
-		Where("status = 1").Order("category ASC, name ASC").Find(&list).Error
+		Where("status = 1 AND biz_type = ''").Order("category ASC, name ASC").Find(&list).Error
 	if err != nil {
 		return nil, err
 	}
@@ -164,13 +203,38 @@ func (s *Service) CreateDefinition(ctx context.Context, req SaveDefinitionReq) (
 	}
 	code := strings.TrimSpace(req.Code)
 	name := strings.TrimSpace(req.Name)
+	bizType := strings.TrimSpace(req.BizType)
+	if bizType != "" && !s.validateBizType(bizType) {
+		return nil, httpx.BadRequestKey("workflow.invalid_biz_type", bizType)
+	}
+	if err := model.ValidateFormSchema(req.FormSchema); err != nil {
+		return nil, httpx.BadRequestKey("workflow.invalid_form_schema", err.Error())
+	}
+	var dupCount int64
+	if err := pgdb.DB(ctx).Model(&model.WfDefinition{}).Where("code = ?", code).Count(&dupCount).Error; err != nil {
+		return nil, err
+	}
+	if dupCount > 0 {
+		return nil, httpx.ConflictKey("workflow.definition_code_exists", code)
+	}
 	cat := strings.TrimSpace(req.Category)
 	if cat == "" {
 		cat = "general"
 	}
 	status := req.Status
 	if status != 0 && status != 1 {
-		status = 1
+		status = 0
+	}
+	// 若同业务对象已有启用流程，新建强制为停用状态，避免绕过启停切换事务。
+	if status == 1 && bizType != "" {
+		var activeCount int64
+		if err := pgdb.DB(ctx).Model(&model.WfDefinition{}).
+			Where("biz_type = ? AND status = 1", bizType).Count(&activeCount).Error; err != nil {
+			return nil, err
+		}
+		if activeCount > 0 {
+			status = 0
+		}
 	}
 	var settings model.WorkflowSettings
 	if req.Settings != nil {
@@ -180,6 +244,7 @@ func (s *Service) CreateDefinition(ctx context.Context, req SaveDefinitionReq) (
 	def := &model.WfDefinition{
 		Code:        code,
 		Name:        name,
+		BizType:     bizType,
 		Category:    cat,
 		Description: strings.TrimSpace(req.Description),
 		Nodes:       model.NodeList(nodes),
@@ -190,6 +255,9 @@ func (s *Service) CreateDefinition(ctx context.Context, req SaveDefinitionReq) (
 		Version:     1,
 	}
 	if err := pgdb.DB(ctx).Create(def).Error; err != nil {
+		if isUniqueViolation(err) {
+			return nil, mapDefUniqueConflict(err, code)
+		}
 		return nil, err
 	}
 	return def, nil
@@ -200,13 +268,44 @@ func (s *Service) UpdateDefinition(ctx context.Context, id uuid.UUID, req SaveDe
 	if err != nil {
 		return nil, err
 	}
+	code := strings.TrimSpace(req.Code)
+	bizType := strings.TrimSpace(req.BizType)
+	if bizType != "" && !s.validateBizType(bizType) {
+		return nil, httpx.BadRequestKey("workflow.invalid_biz_type", bizType)
+	}
+	if err := model.ValidateFormSchema(req.FormSchema); err != nil {
+		return nil, httpx.BadRequestKey("workflow.invalid_form_schema", err.Error())
+	}
+	var existing model.WfDefinition
+	if err := pgdb.DB(ctx).Where("id = ?", id).First(&existing).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, httpx.NotFoundKey("workflow.definition_not_found")
+		}
+		return nil, err
+	}
+	if code != existing.Code {
+		var dupCount int64
+		if err := pgdb.DB(ctx).Model(&model.WfDefinition{}).Where("code = ? AND id <> ?", code, id).Count(&dupCount).Error; err != nil {
+			return nil, err
+		}
+		if dupCount > 0 {
+			return nil, httpx.ConflictKey("workflow.definition_code_exists", code)
+		}
+	}
+	// 编辑保存不改动启停状态；若当前为启用且变更了 bizType，校验目标业务对象无其他启用定义。
+	if existing.Status == 1 && bizType != "" && bizType != existing.BizType {
+		var activeCount int64
+		if err := pgdb.DB(ctx).Model(&model.WfDefinition{}).
+			Where("biz_type = ? AND status = 1 AND id <> ?", bizType, id).Count(&activeCount).Error; err != nil {
+			return nil, err
+		}
+		if activeCount > 0 {
+			return nil, httpx.ConflictKey("workflow.definition_biz_active_conflict")
+		}
+	}
 	cat := strings.TrimSpace(req.Category)
 	if cat == "" {
 		cat = "general"
-	}
-	status := req.Status
-	if status != 0 && status != 1 {
-		status = 1
 	}
 	var settings model.WorkflowSettings
 	if req.Settings != nil {
@@ -216,18 +315,21 @@ func (s *Service) UpdateDefinition(ctx context.Context, id uuid.UUID, req SaveDe
 	tx := pgdb.DB(ctx).Model(&model.WfDefinition{}).
 		Where("id = ? AND version = ?", id, req.Version).
 		Updates(map[string]any{
-			"code":        strings.TrimSpace(req.Code),
+			"code":        code,
 			"name":        strings.TrimSpace(req.Name),
+			"biz_type":    bizType,
 			"category":    cat,
 			"description": strings.TrimSpace(req.Description),
 			"nodes":       model.NodeList(nodes),
 			"graph":       graph,
 			"settings":    settings,
 			"form_schema": model.FormFieldList(req.FormSchema),
-			"status":      status,
 			"version":     req.Version + 1,
 		})
 	if tx.Error != nil {
+		if isUniqueViolation(tx.Error) {
+			return nil, mapDefUniqueConflict(tx.Error, code)
+		}
 		return nil, tx.Error
 	}
 	if tx.RowsAffected == 0 {
@@ -236,7 +338,80 @@ func (s *Service) UpdateDefinition(ctx context.Context, id uuid.UUID, req SaveDe
 	return s.GetDefinition(ctx, id)
 }
 
+// SetDefinitionStatus 独立切换流程定义启用/停用状态。
+// 启用时若绑定业务对象（biz_type != ''），在单事务内自动停用同业务对象下其他启用定义。
+func (s *Service) SetDefinitionStatus(ctx context.Context, id uuid.UUID, status int16) (*model.WfDefinition, error) {
+	if status != 0 && status != 1 {
+		return nil, httpx.BadRequest("status 仅支持 0 或 1")
+	}
+	var out *model.WfDefinition
+	err := s.k.Tx.InTx(ctx, func(txCtx context.Context) error {
+		var def model.WfDefinition
+		if err := pgdb.DB(txCtx).Where("id = ?", id).First(&def).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFoundKey("workflow.definition_not_found")
+			}
+			return err
+		}
+		if def.Status == status {
+			out = &def
+			return nil
+		}
+		if status == 1 {
+			graph := def.Graph
+			if graph.IsEmpty() && len(def.Nodes) > 0 {
+				graph = engine.LinearNodesToGraph(def.Nodes)
+			}
+			if _, err := engine.ValidateAndNormalizeGraph(graph); err != nil {
+				return err
+			}
+			if def.BizType != "" {
+				if err := pgdb.DB(txCtx).Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "wf_def_biz:"+def.BizType).Error; err != nil {
+					return err
+				}
+				if err := pgdb.DB(txCtx).Model(&model.WfDefinition{}).
+					Where("biz_type = ? AND status = 1 AND id <> ?", def.BizType, def.ID).
+					Updates(map[string]any{
+						"status":  0,
+						"version": gorm.Expr("version + 1"),
+					}).Error; err != nil {
+					return err
+				}
+			}
+		}
+		if err := pgdb.DB(txCtx).Model(&model.WfDefinition{}).
+			Where("id = ?", def.ID).
+			Updates(map[string]any{
+				"status":  status,
+				"version": gorm.Expr("version + 1"),
+			}).Error; err != nil {
+			if isUniqueViolation(err) {
+				return mapDefUniqueConflict(err, def.Code)
+			}
+			return err
+		}
+		def.Status = status
+		def.Version++
+		out = &def
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (s *Service) DeleteDefinition(ctx context.Context, id uuid.UUID) error {
+	var def model.WfDefinition
+	if err := pgdb.DB(ctx).Where("id = ?", id).First(&def).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return httpx.NotFoundKey("workflow.definition_not_found")
+		}
+		return err
+	}
+	if def.Status == 1 {
+		return httpx.BadRequestKey("workflow.definition_enabled_cannot_delete")
+	}
 	var pendingCount int64
 	if err := pgdb.DB(ctx).Model(&model.WfInstance{}).
 		Where("definition_id = ? AND status = 'pending'", id).
@@ -247,6 +422,97 @@ func (s *Service) DeleteDefinition(ctx context.Context, id uuid.UUID) error {
 		return httpx.BadRequestKey("workflow.definition_in_use")
 	}
 	return pgdb.DB(ctx).Where("id = ?", id).Delete(&model.WfDefinition{}).Error
+}
+
+// ExportDefinition 导出单条流程定义为通用 JSON 信封（不含 id/status/version/审计字段）。
+func (s *Service) ExportDefinition(ctx context.Context, id uuid.UUID) (*DefinitionExportPayload, error) {
+	def, err := s.GetDefinition(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	nodes := []model.NodeConfig(def.Nodes)
+	if nodes == nil {
+		nodes = []model.NodeConfig{}
+	}
+	formSchema := []model.FormField(def.FormSchema)
+	if formSchema == nil {
+		formSchema = []model.FormField{}
+	}
+	return &DefinitionExportPayload{
+		SchemaVersion: ExportSchemaVersion,
+		Kind:          ExportKind,
+		ExportedAt:    time.Now().Format(time.RFC3339),
+		Definition: DefinitionExportBody{
+			Code:        def.Code,
+			Name:        def.Name,
+			Category:    def.Category,
+			Description: def.Description,
+			BizType:     def.BizType,
+			Settings:    def.Settings,
+			Nodes:       nodes,
+			Graph:       def.Graph,
+			FormSchema:  formSchema,
+		},
+	}, nil
+}
+
+// ImportDefinition 从通用 JSON 信封导入新建流程定义（强制停用状态、version=1）。
+func (s *Service) ImportDefinition(ctx context.Context, payload DefinitionExportPayload) (*model.WfDefinition, error) {
+	if payload.SchemaVersion != ExportSchemaVersion {
+		return nil, httpx.BadRequestKey("workflow.invalid_import_payload", fmt.Sprintf("unsupported schemaVersion: %d", payload.SchemaVersion))
+	}
+	if strings.TrimSpace(payload.Kind) != ExportKind {
+		return nil, httpx.BadRequestKey("workflow.invalid_import_payload", fmt.Sprintf("invalid kind: %s", payload.Kind))
+	}
+	d := payload.Definition
+	code := strings.TrimSpace(d.Code)
+	name := strings.TrimSpace(d.Name)
+	if code == "" || len(code) > 64 {
+		return nil, httpx.BadRequestKey("workflow.invalid_import_payload", "code 必填且长度不能超过 64")
+	}
+	if name == "" || len(name) > 128 {
+		return nil, httpx.BadRequestKey("workflow.invalid_import_payload", "name 必填且长度不能超过 128")
+	}
+	bizType := strings.TrimSpace(d.BizType)
+	if bizType != "" && !s.validateBizType(bizType) {
+		return nil, httpx.BadRequestKey("workflow.invalid_biz_type", bizType)
+	}
+	if err := model.ValidateFormSchema(d.FormSchema); err != nil {
+		return nil, httpx.BadRequestKey("workflow.invalid_form_schema", err.Error())
+	}
+	var graphPtr *model.WorkflowGraph
+	if !d.Graph.IsEmpty() {
+		g := d.Graph
+		graphPtr = &g
+	}
+	settings := d.Settings
+	return s.CreateDefinition(ctx, SaveDefinitionReq{
+		Code:        code,
+		Name:        name,
+		BizType:     bizType,
+		Category:    d.Category,
+		Description: d.Description,
+		Nodes:       d.Nodes,
+		Graph:       graphPtr,
+		Settings:    &settings,
+		FormSchema:  d.FormSchema,
+		Status:      0, // 强制停用
+	})
+}
+
+func isUniqueViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "23505") || strings.Contains(strings.ToLower(msg), "duplicate key")
+}
+
+func mapDefUniqueConflict(err error, code string) error {
+	if strings.Contains(err.Error(), "uk_wf_definition_code") {
+		return httpx.ConflictKey("workflow.definition_code_exists", code)
+	}
+	return httpx.ConflictKey("workflow.definition_biz_active_conflict")
 }
 
 // SimulateDefinition 模拟试跑流程定义，返回命中路径、命中边、解析出的审批人与告警信息（不写数据库）。

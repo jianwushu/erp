@@ -27,6 +27,7 @@ func (h *Handler) ListQuotes(c *gin.Context) {
 		SupplierID:  supID,
 		QuoteStatus: strings.TrimSpace(c.Query("quoteStatus")),
 		DocStatus:   strings.TrimSpace(c.Query("docStatus")),
+		Status:      strings.TrimSpace(c.Query("status")),
 		Page:        page,
 		PageSize:    size,
 	})

@@ -35,6 +35,7 @@ type ReceiptQuery struct {
 	WarehouseID *uuid.UUID
 	OrderID     *uuid.UUID
 	DocStatus   string
+	Status      string
 	Page        int
 	PageSize    int
 }
@@ -51,6 +52,7 @@ type ReceiptItemReq struct {
 	ProdDate     *time.Time      `json:"prodDate"`
 	ExpiryDate   *time.Time      `json:"expiryDate"`
 	SerialNos    []string        `json:"serialNos"`
+	SerialPoolID *uuid.UUID      `json:"serialPoolId"`
 	Price        decimal.Decimal `json:"price"`
 	TaxRate      decimal.Decimal `json:"taxRate"`
 	PriceWithTax decimal.Decimal `json:"priceWithTax"`
@@ -60,7 +62,7 @@ type ReceiptItemReq struct {
 type SaveReceiptReq struct {
 	BillDate      time.Time        `json:"billDate"`
 	SupplierID    uuid.UUID        `json:"supplierId" binding:"required"`
-	WarehouseID   uuid.UUID        `json:"warehouseId" binding:"required"`
+	WarehouseID   uuid.UUID        `json:"warehouseId"`
 	OrderID       *uuid.UUID       `json:"orderId"`
 	CurrencyCode  string           `json:"currencyCode"`
 	ExchangeRate  decimal.Decimal  `json:"exchangeRate"`
@@ -71,13 +73,15 @@ type SaveReceiptReq struct {
 }
 
 type PushOrderToReceiptLineReq struct {
-	PoItemID   uuid.UUID       `json:"poItemId" binding:"required"`
-	Qty        decimal.Decimal `json:"qty"`
-	LocationID *uuid.UUID      `json:"locationId"`
-	BatchNo    string          `json:"batchNo"`
-	ProdDate   *time.Time      `json:"prodDate"`
-	ExpiryDate *time.Time      `json:"expiryDate"`
-	SerialNos  []string        `json:"serialNos"`
+	PoItemID    uuid.UUID       `json:"poItemId" binding:"required"`
+	Qty         decimal.Decimal `json:"qty"`
+	WarehouseID *uuid.UUID      `json:"warehouseId"`
+	LocationID  *uuid.UUID      `json:"locationId"`
+	BatchNo     string          `json:"batchNo"`
+	ProdDate    *time.Time      `json:"prodDate"`
+	ExpiryDate   *time.Time      `json:"expiryDate"`
+	SerialNos    []string        `json:"serialNos"`
+	SerialPoolID *uuid.UUID      `json:"serialPoolId"`
 }
 
 type PushOrderToReceiptReq struct {
@@ -104,11 +108,15 @@ type ReceiptItemView struct {
 	LinkedQty         decimal.Decimal  `json:"linkedQty"`
 	ReturnedQty       decimal.Decimal  `json:"returnedQty"`
 	WarehouseID       uuid.UUID        `json:"warehouseId"`
+	WarehouseName     string           `json:"warehouseName,omitempty"`
 	LocationID        uuid.UUID        `json:"locationId"`
 	BatchNo           string           `json:"batchNo,omitempty"`
 	ProdDate          *time.Time       `json:"prodDate,omitempty"`
 	ExpiryDate        *time.Time       `json:"expiryDate,omitempty"`
 	SerialNos         []string         `json:"serialNos,omitempty"`
+	SerialPoolID      *uuid.UUID       `json:"serialPoolId,omitempty"`
+	SerialCount       int              `json:"serialCount"`
+	SerialPreview     []string         `json:"serialPreview,omitempty"`
 	Price             *decimal.Decimal `json:"price,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	TaxRate           decimal.Decimal  `json:"taxRate"`
 	PriceWithTax      *decimal.Decimal `json:"priceWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
@@ -132,6 +140,7 @@ type ReceiptView struct {
 	SupplierName       string           `json:"supplierName,omitempty"`
 	WarehouseID        uuid.UUID        `json:"warehouseId"`
 	WarehouseName      string           `json:"warehouseName,omitempty"`
+	WarehouseNames     []string         `json:"warehouseNames,omitempty"`
 	OrderID            *uuid.UUID       `json:"orderId,omitempty"`
 	OrderBillNo        string           `json:"orderBillNo,omitempty"`
 	CurrencyCode       string           `json:"currencyCode"`
@@ -140,6 +149,9 @@ type ReceiptView struct {
 	SourceChannel      string           `json:"sourceChannel"`
 	DocStatus          string           `json:"docStatus"`
 	ExecStatus         string           `json:"execStatus"`
+	Status             string           `json:"status"`
+	StatusLabel        string           `json:"statusLabel"`
+	StatusTag          string           `json:"statusTag"`
 	PostSeq            int              `json:"postSeq"`
 	TotalQty           decimal.Decimal  `json:"totalQty"`
 	TotalAmount        *decimal.Decimal `json:"totalAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
@@ -177,6 +189,10 @@ func (s *Service) checkWarehousePerm(ctx context.Context, whID uuid.UUID) error 
 }
 
 func (s *Service) toReceiptView(r model.PurReceipt, supMap map[uuid.UUID]mdmapi.PartnerInfo, whMap map[uuid.UUID]mdmapi.WarehouseInfo) ReceiptView {
+	proj := docstate.Project(billtype.PurReceipt, docstate.Facts{
+		DocStatus:  r.DocStatus,
+		ExecStatus: r.ExecStatus,
+	})
 	v := ReceiptView{
 		ID:                 r.ID,
 		BillNo:             r.BillNo,
@@ -190,6 +206,9 @@ func (s *Service) toReceiptView(r model.PurReceipt, supMap map[uuid.UUID]mdmapi.
 		SourceChannel:      r.SourceChannel,
 		DocStatus:          r.DocStatus,
 		ExecStatus:         r.ExecStatus,
+		Status:             string(proj.Status),
+		StatusLabel:        proj.Label,
+		StatusTag:          proj.Tag,
 		PostSeq:            r.PostSeq,
 		TotalQty:           r.TotalQty,
 		TotalAmount:        decPtr(r.TotalAmount),
@@ -219,7 +238,7 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 	db := pgdb.DB(ctx).Model(&model.PurReceipt{})
 	if s.mdm != nil {
 		var err error
-		db, err = s.mdm.ApplyWarehouseScope(ctx, db, "warehouse_id")
+		db, err = s.applyMultiWarehouseScope(ctx, db, "pur_receipt", "pur_receipt_item", "receipt_id")
 		if err != nil {
 			return nil, 0, err
 		}
@@ -231,13 +250,20 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 		db = db.Where("supplier_id = ?", *q.SupplierID)
 	}
 	if q.WarehouseID != nil && *q.WarehouseID != uuid.Nil {
-		db = db.Where("warehouse_id = ?", *q.WarehouseID)
+		db = applyMultiWarehouseFilter(db, "pur_receipt", "pur_receipt_item", "receipt_id", *q.WarehouseID)
 	}
 	if q.OrderID != nil && *q.OrderID != uuid.Nil {
 		db = db.Where("order_id = ?", *q.OrderID)
 	}
 	if q.DocStatus != "" {
 		db = db.Where("doc_status = ?", q.DocStatus)
+	}
+	if st := strings.TrimSpace(q.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.PurReceipt, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		db = db.Where(cond)
 	}
 
 	var total int64
@@ -260,6 +286,13 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 			orderIDs = append(orderIDs, *r.OrderID)
 		}
 	}
+	docWhMap, err := loadDocWarehouseIDs(ctx, &model.PurReceiptItem{}, "receipt_id", receiptIDs)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, ids := range docWhMap {
+		whIDs = append(whIDs, ids...)
+	}
 	supMap := s.prefetchSuppliers(ctx, supplierIDs)
 	whMap := s.prefetchWarehouses(ctx, whIDs)
 	orderNoMap := make(map[uuid.UUID]string, len(orderIDs))
@@ -281,6 +314,12 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 	out := make([]ReceiptView, 0, len(rows))
 	for _, r := range rows {
 		v := s.toReceiptView(r, supMap, whMap)
+		if names := collectWarehouseNames(docWhMap[r.ID], whMap); len(names) > 0 {
+			v.WarehouseNames = names
+			if v.WarehouseName == "" {
+				v.WarehouseName = names[0]
+			}
+		}
 		if r.OrderID != nil {
 			v.OrderBillNo = orderNoMap[*r.OrderID]
 		}
@@ -297,26 +336,35 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 	if err := db.Where("id = ?", id).First(&head).Error; err != nil {
 		return nil, err
 	}
-	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
-		return nil, err
-	}
 	var items []model.PurReceiptItem
 	if err := db.Where("receipt_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
 		return nil, err
 	}
+	permWhIDs := make([]uuid.UUID, 0, len(items)+1)
+	permWhIDs = append(permWhIDs, head.WarehouseID)
+	lineWhIDs := make([]uuid.UUID, 0, len(items))
 	itemIDs := make([]uuid.UUID, 0, len(items))
 	for _, it := range items {
 		itemIDs = append(itemIDs, it.ItemID)
+		permWhIDs = append(permWhIDs, it.WarehouseID)
+		lineWhIDs = append(lineWhIDs, it.WarehouseID)
+	}
+	if err := s.checkAnyWarehousePerm(ctx, permWhIDs...); err != nil {
+		return nil, err
 	}
 	var itemMap map[uuid.UUID]mdmapi.ItemInfo
 	if s.mdm != nil && len(itemIDs) > 0 {
 		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
 	}
+	whMap := s.prefetchWarehouses(ctx, permWhIDs)
 
 	resp := &ReceiptDetailResp{
-		ReceiptView: s.toReceiptView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), s.prefetchWarehouses(ctx, []uuid.UUID{head.WarehouseID})),
+		ReceiptView: s.toReceiptView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), whMap),
 		Names:       auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:       make([]ReceiptItemView, 0, len(items)),
+	}
+	if names := collectWarehouseNames(lineWhIDs, whMap); len(names) > 0 {
+		resp.WarehouseNames = names
 	}
 	srcOrderID := head.OrderID
 	if srcOrderID == nil {
@@ -334,11 +382,41 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 			resp.OrderBillNo = po.BillNo
 		}
 	}
+	var poolIDs []uuid.UUID
+	for _, it := range items {
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			poolIDs = append(poolIDs, *it.SerialPoolID)
+		}
+	}
+	var poolSummaries map[uuid.UUID]invapi.SerialPoolSummary
+	if s.inv != nil && len(poolIDs) > 0 {
+		var sErr error
+		poolSummaries, sErr = s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+		if sErr != nil {
+			return nil, sErr
+		}
+	}
+
 	for _, it := range items {
 		if it.Qty.GreaterThan(it.LinkedQty) {
 			resp.RemainQty = resp.RemainQty.Add(it.Qty.Sub(it.LinkedQty))
 		}
 		info := itemMap[it.ItemID]
+		serialCount := it.SerialCount
+		var serialPreview []string
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			if sum, ok := poolSummaries[*it.SerialPoolID]; ok {
+				serialCount = sum.Count
+				serialPreview = sum.Preview
+			}
+		} else if len(it.SerialNos) > 0 {
+			serialCount = len(it.SerialNos)
+			limit := len(it.SerialNos)
+			if limit > 3 {
+				limit = 3
+			}
+			serialPreview = it.SerialNos[:limit]
+		}
 		resp.Items = append(resp.Items, ReceiptItemView{
 			ID:                it.ID,
 			ReceiptID:         it.ReceiptID,
@@ -356,11 +434,15 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 			LinkedQty:         it.LinkedQty,
 			ReturnedQty:       it.ReturnedQty,
 			WarehouseID:       it.WarehouseID,
+			WarehouseName:     whMap[it.WarehouseID].WhName,
 			LocationID:        it.LocationID,
 			BatchNo:           it.BatchNo,
 			ProdDate:          it.ProdDate,
 			ExpiryDate:        it.ExpiryDate,
 			SerialNos:         it.SerialNos,
+			SerialPoolID:      it.SerialPoolID,
+			SerialCount:       serialCount,
+			SerialPreview:     serialPreview,
 			Price:             decPtr(it.Price),
 			TaxRate:           it.TaxRate,
 			PriceWithTax:      decPtr(it.PriceWithTax),
@@ -403,15 +485,17 @@ func (s *Service) buildReceiptItems(
 
 	out := make([]model.PurReceiptItem, 0, len(reqs))
 	calcs := make([]pricing.LineResult, 0, len(reqs))
+	locPairs := make([]whLocPair, 0, len(reqs))
 	totalQty := decimal.Zero
 
 	for idx, r := range reqs {
 		if r.Qty.LessThanOrEqual(decimal.Zero) {
 			return nil, decimal.Zero, pricing.DocResult{}, httpx.BadRequest("实收数量必须大于 0")
 		}
-		whID := headWhID
-		if r.WarehouseID != nil && *r.WarehouseID != uuid.Nil {
-			whID = *r.WarehouseID
+		info := itemMap[r.ItemID]
+		whID := resolveLineWarehouse(r.WarehouseID, info.DefaultWhID, headWhID)
+		if whID == uuid.Nil {
+			return nil, decimal.Zero, pricing.DocResult{}, httpx.BadRequest(fmt.Sprintf("第 %d 行未指定收货仓库", idx+1))
 		}
 		if err := s.checkWarehousePerm(ctx, whID); err != nil {
 			return nil, decimal.Zero, pricing.DocResult{}, err
@@ -420,7 +504,9 @@ func (s *Service) buildReceiptItems(
 		if r.LocationID != nil {
 			locID = *r.LocationID
 		}
-		info := itemMap[r.ItemID]
+		if locID != uuid.Nil && locID != invapi.ZeroUUID {
+			locPairs = append(locPairs, whLocPair{LineNo: idx + 1, WhID: whID, LocID: locID})
+		}
 		unitID := r.UnitID
 		if unitID == uuid.Nil {
 			unitID = info.BaseUnitID
@@ -451,6 +537,17 @@ func (s *Service) buildReceiptItems(
 			invUnitCost = money.RoundPrice(invAmt.Div(baseQty))
 		}
 
+		var lineSerialNos []string
+		var linePoolID *uuid.UUID
+		lineSerialCount := 0
+		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+			pid := *r.SerialPoolID
+			linePoolID = &pid
+		} else if len(r.SerialNos) > 0 {
+			lineSerialNos = r.SerialNos
+			lineSerialCount = len(r.SerialNos)
+		}
+
 		out = append(out, model.PurReceiptItem{
 			ID:                pgdb.NewID(),
 			ReceiptID:         receiptID,
@@ -466,7 +563,9 @@ func (s *Service) buildReceiptItems(
 			BatchNo:           strings.TrimSpace(r.BatchNo),
 			ProdDate:          r.ProdDate,
 			ExpiryDate:        r.ExpiryDate,
-			SerialNos:         r.SerialNos,
+			SerialNos:         lineSerialNos,
+			SerialPoolID:      linePoolID,
+			SerialCount:       lineSerialCount,
 			Price:             calc.Price,
 			TaxRate:           calc.TaxRate,
 			PriceWithTax:      calc.PriceWithTax,
@@ -479,6 +578,28 @@ func (s *Service) buildReceiptItems(
 			InvAmount:         money.RoundAmount(invAmt),
 			Remark:            r.Remark,
 		})
+	}
+	if err := s.validateLineLocations(ctx, locPairs); err != nil {
+		return nil, decimal.Zero, pricing.DocResult{}, err
+	}
+	if s.inv != nil {
+		var poolIDs []uuid.UUID
+		for _, it := range out {
+			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+				poolIDs = append(poolIDs, *it.SerialPoolID)
+			}
+		}
+		if len(poolIDs) > 0 {
+			summaries, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+			if err != nil {
+				return nil, decimal.Zero, pricing.DocResult{}, err
+			}
+			for i := range out {
+				if out[i].SerialPoolID != nil {
+					out[i].SerialCount = summaries[*out[i].SerialPoolID].Count
+				}
+			}
+		}
 	}
 	return out, totalQty, sumPricingLines(calcs), nil
 }
@@ -632,6 +753,9 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 	if err != nil {
 		return nil, err
 	}
+	if head.WarehouseID == uuid.Nil && len(items) > 0 {
+		head.WarehouseID = items[0].WarehouseID
+	}
 	head.TotalQty = totalQty
 	head.TotalAmount = totals.Amount
 	head.TotalTaxAmount = totals.TaxAmount
@@ -690,6 +814,18 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
 		return nil, err
 	}
+	var oldItems []model.PurReceiptItem
+	if err := pgdb.DB(ctx).Where("receipt_id = ?", id).Find(&oldItems).Error; err != nil {
+		return nil, err
+	}
+	oldWhIDs := make([]uuid.UUID, 0, len(oldItems)+1)
+	oldWhIDs = append(oldWhIDs, head.WarehouseID)
+	for _, it := range oldItems {
+		oldWhIDs = append(oldWhIDs, it.WarehouseID)
+	}
+	if err := s.checkWarehousesPerm(ctx, oldWhIDs...); err != nil {
+		return nil, err
+	}
 	if !docstate.CanEdit(head.DocStatus) {
 		return nil, httpx.BadRequestKey("pur.error.doc_not_editable")
 	}
@@ -710,6 +846,10 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 	items, totalQty, totals, err := s.buildReceiptItems(ctx, id, req.WarehouseID, taxIncluded, exchangeRate, deductible, req.Items)
 	if err != nil {
 		return nil, err
+	}
+	headWhID := req.WarehouseID
+	if headWhID == uuid.Nil && len(items) > 0 {
+		headWhID = items[0].WarehouseID
 	}
 
 	links := make([]billapi.LinkInput, 0)
@@ -737,7 +877,7 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 		if err := db.Model(&model.PurReceipt{}).Where("id = ?", id).Updates(map[string]any{
 			"bill_date":             billDate.Truncate(24 * time.Hour),
 			"supplier_id":           req.SupplierID,
-			"warehouse_id":          req.WarehouseID,
+			"warehouse_id":          headWhID,
 			"order_id":              req.OrderID,
 			"currency_code":         currencyCode,
 			"exchange_rate":         exchangeRate,
@@ -782,7 +922,16 @@ func (s *Service) DeleteReceipt(ctx context.Context, id uuid.UUID) error {
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
 		return err
 	}
-	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
+	var items []model.PurReceiptItem
+	if err := pgdb.DB(ctx).Where("receipt_id = ?", id).Find(&items).Error; err != nil {
+		return err
+	}
+	whIDs := make([]uuid.UUID, 0, len(items)+1)
+	whIDs = append(whIDs, head.WarehouseID)
+	for _, it := range items {
+		whIDs = append(whIDs, it.WarehouseID)
+	}
+	if err := s.checkWarehousesPerm(ctx, whIDs...); err != nil {
 		return err
 	}
 	if !docstate.CanDelete(head.DocStatus) {
@@ -816,16 +965,19 @@ func (s *Service) PushOrderToReceipt(ctx context.Context, poID uuid.UUID, req Pu
 		return nil, err
 	}
 	poItemMap := make(map[uuid.UUID]model.PurOrderItem, len(poItems))
+	itemIDs := make([]uuid.UUID, 0, len(poItems))
 	for _, it := range poItems {
 		poItemMap[it.ID] = it
+		itemIDs = append(itemIDs, it.ItemID)
+	}
+	var itemMap map[uuid.UUID]mdmapi.ItemInfo
+	if s.mdm != nil && len(itemIDs) > 0 {
+		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
 	}
 
 	whID := req.WarehouseID
 	if whID == uuid.Nil && po.WarehouseID != nil {
 		whID = *po.WarehouseID
-	}
-	if whID == uuid.Nil {
-		return nil, httpx.BadRequest("请指定收货仓库")
 	}
 
 	receiptItems := make([]ReceiptItemReq, 0)
@@ -847,9 +999,13 @@ func (s *Service) PushOrderToReceipt(ctx context.Context, poID uuid.UUID, req Pu
 			}
 			poIDCopy := po.ID
 			poItemIDCopy := pi.ID
-			lineWh := whID
-			if pi.WarehouseID != nil && *pi.WarehouseID != uuid.Nil {
-				lineWh = *pi.WarehouseID
+			info := itemMap[pi.ItemID]
+			lineWh := resolveLineWarehouse(l.WarehouseID, nil, uuid.Nil)
+			if lineWh == uuid.Nil {
+				lineWh = resolveLineWarehouse(pi.WarehouseID, info.DefaultWhID, whID)
+			}
+			if lineWh == uuid.Nil {
+				return nil, httpx.BadRequest("请指定收货仓库")
 			}
 			receiptItems = append(receiptItems, ReceiptItemReq{
 				PoID:         &poIDCopy,
@@ -863,6 +1019,7 @@ func (s *Service) PushOrderToReceipt(ctx context.Context, poID uuid.UUID, req Pu
 				ProdDate:     l.ProdDate,
 				ExpiryDate:   l.ExpiryDate,
 				SerialNos:    l.SerialNos,
+				SerialPoolID: l.SerialPoolID,
 				Price:        pi.Price,
 				TaxRate:      pi.TaxRate,
 				PriceWithTax: pi.PriceWithTax,
@@ -877,9 +1034,10 @@ func (s *Service) PushOrderToReceipt(ctx context.Context, poID uuid.UUID, req Pu
 			}
 			poIDCopy := po.ID
 			poItemIDCopy := pi.ID
-			lineWh := whID
-			if pi.WarehouseID != nil && *pi.WarehouseID != uuid.Nil {
-				lineWh = *pi.WarehouseID
+			info := itemMap[pi.ItemID]
+			lineWh := resolveLineWarehouse(pi.WarehouseID, info.DefaultWhID, whID)
+			if lineWh == uuid.Nil {
+				return nil, httpx.BadRequest("请指定收货仓库")
 			}
 			receiptItems = append(receiptItems, ReceiptItemReq{
 				PoID:         &poIDCopy,
@@ -930,7 +1088,16 @@ func (s *Service) AuditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetai
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
 		return nil, err
 	}
-	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
+	var items []model.PurReceiptItem
+	if err := pgdb.DB(ctx).Where("receipt_id = ?", id).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	whIDs := make([]uuid.UUID, 0, len(items)+1)
+	whIDs = append(whIDs, head.WarehouseID)
+	for _, it := range items {
+		whIDs = append(whIDs, it.WarehouseID)
+	}
+	if err := s.checkWarehousesPerm(ctx, whIDs...); err != nil {
 		return nil, err
 	}
 	if s.bill == nil {
@@ -951,7 +1118,16 @@ func (s *Service) UnauditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDet
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
 		return nil, err
 	}
-	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
+	var items []model.PurReceiptItem
+	if err := pgdb.DB(ctx).Where("receipt_id = ?", id).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	whIDs := make([]uuid.UUID, 0, len(items)+1)
+	whIDs = append(whIDs, head.WarehouseID)
+	for _, it := range items {
+		whIDs = append(whIDs, it.WarehouseID)
+	}
+	if err := s.checkWarehousesPerm(ctx, whIDs...); err != nil {
 		return nil, err
 	}
 	if s.bill == nil {
@@ -1016,6 +1192,7 @@ func (s *Service) onReceiptApprove(txCtx context.Context, id uuid.UUID) error {
 				TaxAmount:       taxAmtLocal,
 				AmountWithTax:   amtWithTaxLocal,
 				SerialNos:       it.SerialNos,
+				SerialPoolID:    uuidPtrValue(it.SerialPoolID),
 				Remark:          it.Remark,
 			})
 		}
@@ -1213,4 +1390,11 @@ func (p *receiptSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (
 		TotalQty:      head.TotalQty.String(),
 		Remark:        head.Remark,
 	}, nil
+}
+
+func uuidPtrValue(p *uuid.UUID) uuid.UUID {
+	if p == nil {
+		return uuid.Nil
+	}
+	return *p
 }

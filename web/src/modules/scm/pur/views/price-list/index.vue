@@ -37,6 +37,7 @@ import {
   DocColumnSelector,
   DocFormDrawer,
   DocTraceDrawer,
+  ERP_FIELD_PERMS,
   ImpExpDialog,
   ListPageLayout,
   roundPrice,
@@ -45,11 +46,12 @@ import {
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
-  type ColumnPreset,
   type DocBadgeItem,
   type DocSourceRef,
   type DocTabItem,
   type DocTotalItem,
+  buildUnifiedStatusOptions,
+  unifiedStatusMeta,
 } from '@/erp-kit'
 import { exportProvider } from '@/modules/platform/api'
 import LineChangeDrawer from '../../components/LineChangeDrawer.vue'
@@ -84,12 +86,17 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 
+const PRICE_LIST_STATUS_OPTIONS = buildUnifiedStatusOptions(
+  { approved: '已生效', closed: '已截止' },
+  ['draft', 'pending', 'rejected', 'approved', 'closed', 'voided'],
+)
+
 const query = reactive({
   scope: '',
   priceType: '',
   supplierId: '',
   billNo: '',
-  docStatus: '',
+  status: '',
   onlyEffective: false,
 })
 
@@ -171,31 +178,33 @@ const impExtra = computed(() => ({
 }))
 
 // ==================== 明细列筛选 ====================
-const lineColumns = computed<ColumnDef[]>(() => [
-  { key: 'item', label: '物料', group: '核心', locked: true },
-  { key: 'unit', label: '单位', group: '核心', defaultVisible: true },
-  { key: 'minQty', label: '起订量', group: '核心', locked: true },
-  { key: 'changeStatus', label: '变更/行状态', group: '状态', defaultVisible: true },
-  { key: 'refPurPrice', label: '基础资料参考价', group: '价税参考', defaultVisible: true },
-  { key: 'price', label: '未税单价', group: '价税参考', locked: true },
-  { key: 'taxRate', label: '税率%', group: '价税参考', defaultVisible: true },
-  { key: 'priceWithTax', label: '含税单价', group: '价税参考', locked: true },
-  { key: 'leadTimeDays', label: '交期(天)', group: '交货', defaultVisible: true },
-  { key: 'remark', label: '备注', group: '扩展', defaultVisible: false },
-])
-
-const linePresets: ColumnPreset[] = [
-  { key: 'compact', label: '精简', keys: ['item', 'unit', 'minQty', 'changeStatus', 'price', 'priceWithTax'] },
-  { key: 'all', label: '全部列', keys: '*' },
-]
-
 const {
+  columns: lineColumns,
+  presets: linePresets,
   visibleKeys: lineVisibleKeys,
   activePresetKey: lineActivePreset,
   isVisible: isColVisible,
   applyPreset: applyLinePreset,
   resetColumns: resetLineColumns,
-} = useColumnConfig('pur_price_list_lines', lineColumns.value, linePresets)
+} = useColumnConfig(
+  'pur_price_list_lines',
+  [
+    { key: 'item', label: '物料', group: '核心', locked: true },
+    { key: 'unit', label: '单位', group: '核心', defaultVisible: true },
+    { key: 'minQty', label: '起订量', group: '核心', locked: true },
+    { key: 'changeStatus', label: '变更/行状态', group: '状态', defaultVisible: true },
+    { key: 'refPurPrice', label: '基础资料参考价', group: '价税参考', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'price', label: '未税单价', group: '价税参考', locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'taxRate', label: '税率%', group: '价税参考', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'priceWithTax', label: '含税单价', group: '价税参考', locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'leadTimeDays', label: '交期(天)', group: '交货', defaultVisible: true },
+    { key: 'remark', label: '备注', group: '扩展', defaultVisible: false },
+  ],
+  [
+    { key: 'compact', label: '精简', keys: ['item', 'unit', 'minQty', 'changeStatus', 'price', 'priceWithTax'] },
+    { key: 'all', label: '全部列', keys: '*' },
+  ],
+)
 
 // ==================== 抽屉页签与徽标 ====================
 const bodyTabs = computed<DocTabItem[]>(() => {
@@ -361,7 +370,7 @@ async function load() {
       priceType: query.priceType || undefined,
       supplierId: query.scope === 'general' ? undefined : query.supplierId || undefined,
       billNo: query.billNo || undefined,
-      docStatus: query.docStatus || undefined,
+      status: query.status || undefined,
       onlyEffective: query.onlyEffective || undefined,
       page: page.value,
       pageSize: pageSize.value,
@@ -378,7 +387,7 @@ function resetQuery() {
   query.priceType = ''
   query.supplierId = ''
   query.billNo = ''
-  query.docStatus = ''
+  query.status = ''
   query.onlyEffective = false
   page.value = 1
   load()
@@ -711,7 +720,7 @@ async function handleExport(target?: PurPriceList) {
       priceType: query.priceType || undefined,
       supplierId: query.scope === 'general' ? undefined : query.supplierId || undefined,
       billNo: query.billNo.trim() || undefined,
-      docStatus: query.docStatus || undefined,
+      status: query.status || undefined,
       onlyEffective: query.onlyEffective || undefined,
     }
     const res = await exportProvider('pur.price_list', payload, false, '采购价目表汇总.xlsx')
@@ -912,10 +921,10 @@ onMounted(async () => {
             @clear="load"
           />
         </el-form-item>
-        <el-form-item label="单据状态">
-          <el-select v-model="query.docStatus" clearable placeholder="全部" style="width: 115px" @change="load">
+        <el-form-item label="状态">
+          <el-select v-model="query.status" clearable placeholder="全部" style="width: 115px" @change="load">
             <el-option
-              v-for="opt in DOC_STATUS_OPTIONS"
+              v-for="opt in PRICE_LIST_STATUS_OPTIONS"
               :key="opt.value"
               :label="opt.label"
               :value="opt.value"
@@ -994,10 +1003,10 @@ onMounted(async () => {
           </span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="审批状态" width="90" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="90" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -1207,7 +1216,7 @@ onMounted(async () => {
                 />
               </el-select>
             </el-form-item>
-            <el-form-item label="币别" required>
+            <el-form-item v-if="canViewPurPrice" label="币别" required>
               <el-select v-model="form.currencyCode" style="width: 100%">
                 <el-option
                   v-for="c in currencies"
@@ -1217,7 +1226,7 @@ onMounted(async () => {
                 />
               </el-select>
             </el-form-item>
-            <el-form-item label="含税口径">
+            <el-form-item v-if="canViewPurPrice" label="含税口径">
               <el-switch v-model="form.taxIncluded" active-text="含税定价" inactive-text="未税定价" />
             </el-form-item>
             <el-form-item label="默认价目表">
@@ -1272,7 +1281,7 @@ onMounted(async () => {
           >
             导出明细
           </el-button>
-          <el-button v-if="!readonlyMode" size="small" @click="calcBatchViaKit(form.taxIncluded)">
+          <el-button v-if="!readonlyMode && canViewPurPrice" size="small" @click="calcBatchViaKit(form.taxIncluded)">
             按当前口径重算含/未税价
           </el-button>
           <span class="text-xs text-gray-500">

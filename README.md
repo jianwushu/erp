@@ -189,7 +189,7 @@ pnpm verify:pricing      # 前后端价税共享向量校验
 ## 6. 数据库约定
 
 - 仅支持 PostgreSQL；**禁止自动建表/自动迁移**，表结构写在模块 `sql/schema.sql`，菜单/权限/字典写在 `sql/seed.sql`，租户隔离在 `sql/tenant.sql` 中调用 `tenant_enable(...)`，均由人工执行（或通过 `cmd/dbinit`）。
-- 多租户合并模块 `scm` 的合并脚本位于 `server/modules/scm/sql/{schema,seed,tenant}.sql`；各子域 `scm/{inv,pur,sal,mfg}/sql/` 保留为脚本来源与存量升级脚本。
+- 供应链模块 `scm` 不再维护聚合 SQL，各子域脚本独立维护于 `server/modules/scm/{inv,pur,sal,mfg}/sql/{schema,seed,tenant}.sql`，`cmd/dbinit` 按子域顺序直接执行。
 - 业务代码与 SQL 中不得出现 `tenant_id`，隔离由 GORM 回调自动完成；非 HTTP 场景使用 `tenant.Each / With / AsPlatform`。
 
 ## 7. 文档索引

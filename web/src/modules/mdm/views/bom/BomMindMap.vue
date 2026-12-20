@@ -1570,7 +1570,7 @@ function fmtNum(v?: string | number | null): string {
                     v-if="
                       row.itemData.activeChildBomId &&
                       isBomEditable(row.itemData.bomId) &&
-                      hasPerm('mdm:bom:create')
+                      hasPerm('mdm:bom:add')
                     "
                     link
                     type="warning"
@@ -1674,7 +1674,7 @@ function fmtNum(v?: string | number | null): string {
                   设为默认
                 </el-button>
                 <el-button
-                  v-if="hasPerm('mdm:bom:create')"
+                  v-if="hasPerm('mdm:bom:add')"
                   link
                   type="primary"
                   size="small"
@@ -1683,7 +1683,7 @@ function fmtNum(v?: string | number | null): string {
                   克隆
                 </el-button>
                 <el-button
-                  v-if="isBomEditable(row.bomData.id) && hasPerm('mdm:bom:delete')"
+                  v-if="isBomEditable(row.bomData.id) && hasPerm('mdm:bom:remove')"
                   link
                   type="danger"
                   size="small"

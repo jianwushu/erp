@@ -52,9 +52,54 @@ func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service, 
 // MDM 返回 mdm 只读服务供同模块 impexp Provider 使用。
 func (s *Service) MDM() mdmapi.Service { return s.mdm }
 
-// ListOrgOptions 返回当前租户启用中的部门与人员列表（供生产负责人/归属部门选择）。
-func (s *Service) ListOrgOptions(ctx context.Context) (auditmeta.OrgOptions, error) {
-	return auditmeta.ListOrgOptions(ctx)
+// OrgOptions 生产域下拉选项聚合（部门/人员 + 启用物料 + L4 过滤后的启用仓库 + 启用库位）。
+type OrgOptions struct {
+	auditmeta.OrgOptions
+	Items      []mdmapi.ItemOption     `json:"items"`
+	Warehouses []mdmapi.WarehouseInfo  `json:"warehouses"`
+	Locations  []mdmapi.LocationOption `json:"locations"`
+}
+
+// ListOrgOptions 返回当前租户启用中的部门、人员、物料、仓库（按 L4 权限过滤）与库位选项。
+func (s *Service) ListOrgOptions(ctx context.Context) (OrgOptions, error) {
+	org, err := auditmeta.ListOrgOptions(ctx)
+	if err != nil {
+		return OrgOptions{}, err
+	}
+	res := OrgOptions{
+		OrgOptions: org,
+		Items:      []mdmapi.ItemOption{},
+		Warehouses: []mdmapi.WarehouseInfo{},
+		Locations:  []mdmapi.LocationOption{},
+	}
+	if s.mdm == nil {
+		return res, nil
+	}
+	if items, err := s.mdm.ListActiveItems(ctx, "", 500); err == nil && items != nil {
+		res.Items = items
+	}
+	scope, scopeErr := s.mdm.UserWarehouses(ctx)
+	if whs, err := s.mdm.ListActiveWarehouses(ctx); err == nil {
+		if scopeErr == nil && !scope.All {
+			allowed := make(map[uuid.UUID]struct{}, len(scope.WarehouseIDs))
+			for _, id := range scope.WarehouseIDs {
+				allowed[id] = struct{}{}
+			}
+			filtered := make([]mdmapi.WarehouseInfo, 0, len(whs))
+			for _, w := range whs {
+				if _, ok := allowed[w.ID]; ok {
+					filtered = append(filtered, w)
+				}
+			}
+			res.Warehouses = filtered
+		} else if scopeErr == nil {
+			res.Warehouses = whs
+		}
+	}
+	if locs, err := s.mdm.ListActiveLocations(ctx, nil); err == nil && locs != nil {
+		res.Locations = locs
+	}
+	return res, nil
 }
 
 // BindKernel 绑定事务管理器并向 bill/inv 注册提供者。

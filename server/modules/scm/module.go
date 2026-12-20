@@ -67,13 +67,13 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	return nil
 }
 
-// Schema 汇总四个业务域的表声明，DDL/种子/租户脚本合并于 server/modules/scm/sql/。
+// Schema 汇总四个业务域的表声明，DDL/种子/租户脚本各自维护于 server/modules/scm/{inv,pur,sal,mfg}/sql/。
 func (m *Module) Schema() schema.Requirement {
 	req := schema.Requirement{
 		Module:     "scm",
-		SchemaFile: "server/modules/scm/sql/schema.sql",
-		SeedFile:   "server/modules/scm/sql/seed.sql",
-		TenantFile: "server/modules/scm/sql/tenant.sql",
+		SchemaFile: "server/modules/scm/{inv,pur,sal,mfg}/sql/schema.sql",
+		SeedFile:   "server/modules/scm/{inv,pur,sal,mfg}/sql/seed.sql",
+		TenantFile: "server/modules/scm/{inv,pur,sal,mfg}/sql/tenant.sql",
 	}
 	for _, sub := range []interface {
 		Schema() schema.Requirement

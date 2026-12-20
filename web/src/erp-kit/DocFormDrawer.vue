@@ -4,7 +4,9 @@ import { Close } from '@element-plus/icons-vue'
 import { formatDateTime } from './date'
 import DocTraceGraph from './DocTraceGraph.vue'
 import DocLogsPanel from './DocLogsPanel.vue'
+import DocAttachmentsPanel from './DocAttachmentsPanel.vue'
 import type { AuditInfoDoc } from './DocAuditInfo.vue'
+import { useFieldPerm, type ErpFieldPermRequirement } from './useFieldPerm'
 
 export type StatusTagType = 'primary' | 'success' | 'warning' | 'danger' | 'info'
 
@@ -56,6 +58,8 @@ const props = withDefaults(
     closed?: boolean
     /** 关闭/截止原因（仅在 closed 为 true 且非空时自动展示） */
     closeReason?: string
+    /** 底部 totals-note 插槽所需字段权限；无权时自动隐藏说明文案 */
+    totalsNotePerm?: ErpFieldPermRequirement
     /** 额外状态徽标 */
     badges?: DocBadgeItem[]
     /** 表体明细页签标题 */
@@ -68,6 +72,8 @@ const props = withDefaults(
     auditDoc?: AuditInfoDoc | null
     /** 源单信息（展示在表头审计栏） */
     sourceRef?: DocSourceRef | null
+    /** 是否在已有单据时自动展示凭证附件页签（合同/发票/回单） */
+    showAttachmentTab?: boolean
     /** 是否在已有单据时自动展示关联追溯页签 */
     showTraceTab?: boolean
     /** 是否在已有单据时自动展示操作日志页签 */
@@ -93,6 +99,7 @@ const props = withDefaults(
     totals: () => [],
     auditDoc: null,
     sourceRef: null,
+    showAttachmentTab: true,
     showTraceTab: true,
     showLogTab: true,
   },
@@ -132,6 +139,9 @@ const docStatusMeta = computed(() => {
   if (!props.docStatus) return null
   return DOC_STATUS_MAP[props.docStatus] || { label: props.docStatus, type: 'info' as StatusTagType }
 })
+
+const { hasFieldPerm } = useFieldPerm()
+const canViewTotalsNote = computed(() => hasFieldPerm(props.totalsNotePerm))
 
 const hasExistingDoc = computed(() => Boolean(props.billType && props.billId && props.mode !== 'create'))
 
@@ -302,6 +312,16 @@ function handleBodyTabChange(name: string | number) {
               <slot :name="`body-tab-${tab.name}`" />
             </el-tab-pane>
 
+            <!-- 内置凭证附件页签（合同/发票/物流回单/付款凭证，支持已审核单据补传） -->
+            <el-tab-pane v-if="hasExistingDoc && showAttachmentTab" label="凭证附件" name="attachments">
+              <DocAttachmentsPanel
+                v-if="activeBodyTab === 'attachments'"
+                :bill-type="billType"
+                :bill-id="billId"
+                :bill-no="billNo"
+              />
+            </el-tab-pane>
+
             <!-- 内置关联追溯页签（明确显示订单流转顺序与拆分情况） -->
             <el-tab-pane v-if="hasExistingDoc && showTraceTab" label="关联追溯" name="trace">
               <DocTraceGraph
@@ -329,7 +349,7 @@ function handleBodyTabChange(name: string | number) {
             class="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-md border border-slate-200/80 bg-slate-50 px-4 py-2.5 text-sm"
           >
             <div class="text-xs text-gray-500">
-              <slot name="totals-note" />
+              <slot v-if="canViewTotalsNote" name="totals-note" />
             </div>
             <div class="flex flex-wrap items-center gap-6">
               <slot name="totals">

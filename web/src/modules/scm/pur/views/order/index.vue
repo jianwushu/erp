@@ -11,11 +11,12 @@ import {
   DocColumnSelector,
   DocFormDrawer,
   DocTraceDrawer,
+  ERP_FIELD_PERMS,
   ImpExpDialog,
   ListPageLayout,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
-  UNIFIED_STATUS_OPTIONS,
+  buildUnifiedStatusOptions,
   unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
@@ -29,11 +30,9 @@ import LineChangeDrawer from '../../components/LineChangeDrawer.vue'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
 import {
   listItems,
-  listWarehouses,
   pickDefaultWarehouse,
   unwrapList,
   type MdmItem,
-  type MdmWarehouse,
 } from '@/modules/mdm/api'
 import { exportProvider } from '@/modules/platform/api'
 import {
@@ -67,6 +66,7 @@ import {
   type PurOrgUser,
   type PurSupplierOption,
   type PurTaxRateOption,
+  type PurWarehouseOption,
 } from '../../api'
 
 const router = useRouter()
@@ -74,7 +74,7 @@ const authStore = useAuthStore()
 const { canViewPurPrice } = useFieldPerm()
 
 const suppliers = ref<PurSupplierOption[]>([])
-const warehouses = ref<MdmWarehouse[]>([])
+const warehouses = ref<PurWarehouseOption[]>([])
 const items = ref<MdmItem[]>([])
 const currencies = ref<PurCurrencyOption[]>([])
 const taxRates = ref<PurTaxRateOption[]>([])
@@ -111,13 +111,21 @@ const {
 })
 
 async function loadRefs() {
-  const [whRes, itemRes, orgRes] = await Promise.all([
-    listWarehouses(),
+  const [itemRes, orgRes] = await Promise.all([
     listItems({ page: 1, pageSize: 500 }),
-    listPurOrgOptions().catch(() => ({ users: [], depts: [], suppliers: [], taxRates: [], currencies: [] })),
+    listPurOrgOptions().catch(() => ({
+      users: [],
+      depts: [],
+      suppliers: [],
+      taxRates: [],
+      currencies: [],
+      items: [],
+      warehouses: [],
+      locations: [],
+    })),
   ])
   suppliers.value = orgRes?.suppliers || []
-  warehouses.value = unwrapList<MdmWarehouse>(whRes)
+  warehouses.value = orgRes?.warehouses || []
   items.value = unwrapList<MdmItem>(itemRes)
   currencies.value = orgRes?.currencies || []
   taxRates.value = orgRes?.taxRates || []
@@ -130,6 +138,12 @@ useBillNoQuery(query, search)
 onMounted(() => {
   loadRefs()
   refresh()
+})
+
+const ORDER_STATUS_OPTIONS = buildUnifiedStatusOptions({
+  approved: '待收货',
+  in_progress: '部分收货',
+  done: '已收货',
 })
 
 // ==================== 明细列筛选配置 ====================
@@ -149,13 +163,13 @@ const {
     { key: 'qty', label: '采购数量', group: '核心字段', locked: true },
     { key: 'executedQty', label: '已入库/待入库', group: '执行与交付', defaultVisible: true },
     { key: 'expectedDate', label: '预计交期', group: '执行与交付', defaultVisible: true },
-    { key: 'price', label: '未税单价', group: '价税财务', defaultVisible: true },
-    { key: 'priceWithTax', label: '含税单价', group: '价税财务', defaultVisible: true },
-    { key: 'taxRate', label: '税率(%)', group: '价税财务', defaultVisible: true },
-    { key: 'discountRate', label: '折扣(%)', group: '价税财务', defaultVisible: false },
-    { key: 'amount', label: '未税金额', group: '价税财务', defaultVisible: true },
-    { key: 'taxAmount', label: '税额', group: '价税财务', defaultVisible: false },
-    { key: 'amountWithTax', label: '含税金额', group: '价税财务', defaultVisible: true },
+    { key: 'price', label: '未税单价', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'priceWithTax', label: '含税单价', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'taxRate', label: '税率(%)', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'discountRate', label: '折扣(%)', group: '价税财务', defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'amount', label: '未税金额', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'taxAmount', label: '税额', group: '价税财务', defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'amountWithTax', label: '含税金额', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
     { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
   ],
   [
@@ -193,6 +207,7 @@ interface FormLine {
   srcType?: string
   srcId?: string | null
   srcLineId?: string | null
+  warehouseId: string
   remark: string
 }
 
@@ -288,10 +303,42 @@ function canPushOrder(order?: PurOrder | null): boolean {
   )
 }
 
+function warehouseNameOf(whId?: string | null): string {
+  if (!whId) return '-'
+  return warehouses.value.find((w) => w.id === whId)?.whName || '-'
+}
+
+function formatDocWarehouses(row: { warehouseName?: string; warehouseNames?: string[] }): { text: string; tip: string } {
+  const names = (row.warehouseNames || []).filter(Boolean)
+  if (names.length > 1) {
+    return { text: `${names[0]} 等 ${names.length} 仓`, tip: names.join('、') }
+  }
+  const single = names[0] || row.warehouseName || '-'
+  return { text: single, tip: single }
+}
+
+function handleFormWhChange() {
+  if (!form.warehouseId) return
+  for (const row of form.items) {
+    if (!row.warehouseId) {
+      row.warehouseId = form.warehouseId
+    }
+  }
+}
+
+function applyDefaultWhToAllLines() {
+  if (!form.warehouseId) return
+  for (const row of form.items) {
+    row.warehouseId = form.warehouseId
+  }
+  ElMessage.success('已将默认收货仓应用到全部明细行')
+}
+
 function emptyLine(): FormLine {
   return {
     itemId: '',
     unitId: '',
+    warehouseId: form.warehouseId || '',
     qty: '1',
     price: '0',
     taxRate: defaultTaxRate.value,
@@ -365,6 +412,7 @@ async function openDetail(row: PurOrder, mode: 'edit' | 'view') {
         discountRate: String(it.discountRate ?? '0'),
         priceSource: it.priceSource || 'manual',
         expectedDate: it.expectedDate ? formatDate(it.expectedDate) : '',
+        warehouseId: it.warehouseId || '',
         srcType: it.srcType || '',
         srcId: it.srcId || null,
         srcLineId: it.srcLineId || null,
@@ -436,6 +484,11 @@ function onItemChange(line: FormLine) {
   const info = itemMap.value.get(line.itemId)
   if (!info) return
   line.unitId = info.baseUnitId || ''
+  // 策略 A：物料默认仓优先于表头默认仓
+  const nextWh = info.defaultWhId || form.warehouseId || line.warehouseId || ''
+  if (nextWh) {
+    line.warehouseId = nextWh
+  }
   if (Number(line.price || 0) === 0 && Number(line.priceWithTax || 0) === 0) {
     line.priceSource = 'manual'
     void fillOrderLineBestPrice(line, true)
@@ -514,6 +567,7 @@ async function handleSave() {
         discountRate: l.discountRate || '0',
         priceSource: l.priceSource || undefined,
         expectedDate: l.expectedDate ? `${l.expectedDate}T00:00:00Z` : null,
+        warehouseId: l.warehouseId || null,
         srcType: l.srcType || undefined,
         srcId: l.srcId || null,
         srcLineId: l.srcLineId || null,
@@ -612,14 +666,10 @@ function openPushReceipt(row: PurOrder) {
 
 async function confirmPushReceipt() {
   if (!pushOrderRow.value) return
-  if (!pushForm.warehouseId) {
-    ElMessage.warning('请选择收货仓库')
-    return
-  }
   pushing.value = true
   try {
     const grn = await pushOrderToReceipt(pushOrderRow.value.id, {
-      warehouseId: pushForm.warehouseId,
+      warehouseId: pushForm.warehouseId || undefined,
       billDate: `${pushForm.billDate}T00:00:00Z`,
       remark: pushForm.remark,
     })
@@ -864,7 +914,7 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
         </el-form-item>
         <el-form-item label="状态">
           <el-select v-model="query.status" placeholder="全部" clearable style="width: 130px">
-            <el-option v-for="o in UNIFIED_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+            <el-option v-for="o in ORDER_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -899,7 +949,18 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
       <el-table-column v-if="isListColVisible('buyerName')" prop="buyerName" label="采购员" min-width="105" show-overflow-tooltip>
         <template #default="{ row }">{{ row.buyerName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" label="收货仓" min-width="120" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('warehouseName')" label="收货仓" min-width="135">
+        <template #default="{ row }">
+          <el-tooltip
+            v-if="(row.warehouseNames?.length || 0) > 1"
+            :content="formatDocWarehouses(row).tip"
+            placement="top"
+          >
+            <span class="cursor-help">{{ formatDocWarehouses(row).text }}</span>
+          </el-tooltip>
+          <span v-else>{{ formatDocWarehouses(row).text }}</span>
+        </template>
+      </el-table-column>
       <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" label="币种" width="70" align="center" />
       <el-table-column v-if="isListColVisible('totalQty')" label="总数量" width="95" align="right">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
@@ -1102,9 +1163,20 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
               <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
             </el-form-item>
             <el-form-item label="默认收货仓">
-              <el-select v-model="form.warehouseId" filterable clearable placeholder="选择仓库" style="width: 100%">
-                <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
-              </el-select>
+              <div class="flex w-full items-center gap-1">
+                <el-select v-model="form.warehouseId" filterable clearable placeholder="选择仓库" style="flex: 1" @change="handleFormWhChange">
+                  <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
+                </el-select>
+                <el-button
+                  v-if="drawerMode !== 'view' && form.warehouseId && form.items.length"
+                  link
+                  type="primary"
+                  size="small"
+                  @click="applyDefaultWhToAllLines"
+                >
+                  应用全行
+                </el-button>
+              </div>
             </el-form-item>
             <el-form-item label="预计交期">
               <el-date-picker v-model="form.expectedDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
@@ -1153,16 +1225,16 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
                 />
               </el-select>
             </el-form-item>
-            <el-form-item label="币种">
+            <el-form-item v-if="canViewPurPrice" label="币种">
               <el-select v-model="form.currencyCode" style="width: 100%" @change="onCurrencyChange">
                 <el-option v-for="c in currencies" :key="c.currencyCode" :label="`${c.currencyCode} ${c.currencyName}`" :value="c.currencyCode" />
                 <el-option v-if="!currencies.length" label="CNY 人民币" value="CNY" />
               </el-select>
             </el-form-item>
-            <el-form-item label="汇率">
+            <el-form-item v-if="canViewPurPrice" label="汇率">
               <el-input v-model="form.exchangeRate" />
             </el-form-item>
-            <el-form-item label="运费/杂费">
+            <el-form-item v-if="canViewPurPrice" label="运费/杂费">
               <el-input v-model="form.extraFee" placeholder="含税杂费" />
             </el-form-item>
             <el-form-item label="整单备注" class="md:col-span-2">
@@ -1190,10 +1262,11 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
           </el-button>
           <TaxModeSwitch
             v-model="form.taxIncluded"
+            :perm="ERP_FIELD_PERMS.PUR_PRICE"
             :disabled="drawerMode === 'view'"
             @change="(_, prev) => syncPricesOnTaxModeChange(form.items, prev, undefined, form.exchangeRate)"
           />
-          <span class="text-xs text-gray-400">· 币种 {{ form.currencyCode }}</span>
+          <span v-if="canViewPurPrice" class="text-xs text-gray-400">· 币种 {{ form.currencyCode }}</span>
         </div>
         <DocColumnSelector
           v-model="lineVisibleKeys"
@@ -1235,6 +1308,22 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
               <span v-if="(row.changeCount || 0) > 1">({{ row.changeCount }})</span>
             </el-tag>
             <span v-else class="text-gray-400">原始</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="收货仓库" width="145">
+          <template #default="{ row }">
+            <span v-if="drawerMode === 'view'">{{ warehouseNameOf(row.warehouseId) }}</span>
+            <el-select
+              v-else
+              v-model="row.warehouseId"
+              filterable
+              clearable
+              placeholder="默认/指定仓库"
+              size="small"
+              style="width: 100%"
+            >
+              <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
+            </el-select>
           </template>
         </el-table-column>
         <el-table-column label="数量" width="100" align="right">
@@ -1415,8 +1504,8 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
         <el-form-item label="源采购订单">
           <el-input :model-value="pushOrderRow?.billNo" disabled />
         </el-form-item>
-        <el-form-item label="收货仓库" required>
-          <el-select v-model="pushForm.warehouseId" filterable style="width: 100%">
+        <el-form-item label="默认收货仓">
+          <el-select v-model="pushForm.warehouseId" filterable clearable placeholder="留空按订单明细/物料默认仓分配" style="width: 100%">
             <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
           </el-select>
         </el-form-item>

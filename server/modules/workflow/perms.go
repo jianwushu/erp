@@ -14,6 +14,8 @@ var (
 	PermDefAdd         = authz.Perm{Code: "workflow:definition:add", Name: "流程定义新增"}
 	PermDefEdit        = authz.Perm{Code: "workflow:definition:edit", Name: "流程定义修改"}
 	PermDefRemove      = authz.Perm{Code: "workflow:definition:remove", Name: "流程定义删除"}
+	PermDefExport      = authz.Perm{Code: "workflow:definition:export", Name: "流程定义导出"}
+	PermDefImport      = authz.Perm{Code: "workflow:definition:import", Name: "流程定义导入"}
 	PermCCList         = authz.Perm{Code: "workflow:cc:list", Name: "抄送我的查询"}
 	PermDelegateManage = authz.Perm{Code: "workflow:delegate:manage", Name: "审批代理管理"}
 )
@@ -31,6 +33,8 @@ func (m *Module) Perms() []authz.Perm {
 		PermDefAdd,
 		PermDefEdit,
 		PermDefRemove,
+		PermDefExport,
+		PermDefImport,
 		PermCCList,
 		PermDelegateManage,
 	}

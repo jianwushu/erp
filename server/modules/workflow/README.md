@@ -20,13 +20,50 @@
 
 ```go
 res, err := k.Ext.ApprovalGateway.Get().Submit(ctx, ext.ApprovalRequest{
-    BizType:  "purchase_order", // 对应流程定义的 code
+    BizType:  "purchase_order", // 对应流程定义的 biz_type（而非 code）
     BizID:    order.ID,
     Title:    "采购单审批 - PO2026040001",
     Summary:  "金额 ¥120,000.00",
     FormData: map[string]any{"amount": 120000, "dept": "supply"},
 })
 ```
+
+### 2.1.1 业务对象注册与默认表单展示（插拔通用）
+
+`workflow` 本身不内置任何业务类型（零 ERP 耦合），由宿主/业务模块通过 `workflow/api` 主动注册：
+
+```go
+wfapi.RegisterBizObject(k.Ext.ApprovalGateway.Get(), wfapi.BizObjectOption{
+    Code:   "purchase_order",
+    Name:   "采购订单",
+    Module: "pur",
+    FormSchema: []wfapi.FormField{
+        {Key: "billNo", Label: "单据编号", Type: "text", Readonly: true},
+    },
+})
+```
+
+**审批解析与启停语义**：
+- 未注册任何工作流模块 → 内核默认 `DirectApprovalGateway` 直审；
+- 已注册本模块，但 `biz_type` 未绑定任何定义 → 直审（平滑兼容）；
+- 已注册本模块，且 `biz_type` 存在绑定定义但全部停用 → 返回 `workflow.definition_disabled` 拦截提交（禁止静默直审）；
+- 同一 `biz_type` 可有多条流程定义，数据库唯一索引保证同一时刻最多一条启用（多租户下由 `sql/tenant.sql` 改为 `(tenant_id, biz_type)` 唯一）；
+- 启停切换统一走 `PUT /workflow/definitions/:id/status`，启用时自动在单事务内停用同业务其他启用流程；编辑保存 `PUT /workflow/definitions/:id` 不再修改 `status`；
+- 仅停用状态且无 `pending` 实例的定义允许删除。
+
+**替换外部 OA 工作流**：
+只需在 `server/modules/registry.go` 中将 `workflow.New(...)` 替换为实现 `ext.ApprovalGateway` 与 `wfapi.BizHandlerRegistry` 的 OA 适配器模块（`BizObjectRegistry` 可选实现），业务模块无需改动。
+
+### 2.1.2 流程定义导入导出
+
+- 新增按钮权限：`workflow:definition:export`、`workflow:definition:import`（已在 `sql/seed.sql` 中追加）；
+- 导出接口：`GET /workflow/definitions/:id/export`（不含 `id/status/version/审计字段`）；
+- 导入接口：`POST /workflow/definitions/import`（校验 `schemaVersion: 1`、`kind: "workflow.definition"`、图结构与 `formSchema`，强制以 `status = 0`、`version = 1` 创建）。
+
+### 2.1.3 人工升级提醒与沉淀 `base-admin` 说明
+
+- 旧库升级执行 `sql/schema.sql` 与 `sql/tenant.sql`（若启用多租户）后，若旧库存在按 `code == 业务类型` 命名的历史定义，请在宿主项目内人工执行 `biz_type` 回填 SQL（参考 `plan/工作流业务关联与流程管理优化方案.md` §4.3）；创建唯一索引前如遇历史同业务多条启用脏数据，需先人工停用多余定义；
+- 新增前端组件 `FormDataView.vue`、`DefinitionImportDialog.vue` 保持零 `@/erp-kit` 依赖；既有 7 个列表页对 `@/erp-kit`（`ListPageLayout` 等）的依赖在回馈 `base-admin` 时按需替换为底座布局组件。
 
 ### 2.2 同事务同步回调（V2 推荐）
 

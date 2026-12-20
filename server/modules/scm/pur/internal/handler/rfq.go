@@ -22,6 +22,7 @@ func (h *Handler) ListRFQs(c *gin.Context) {
 		Title:     strings.TrimSpace(c.Query("title")),
 		DocStatus: strings.TrimSpace(c.Query("docStatus")),
 		RFQStatus: strings.TrimSpace(c.Query("rfqStatus")),
+		Status:    strings.TrimSpace(c.Query("status")),
 		BuyerID:   buyerID,
 		Page:      page,
 		PageSize:  size,

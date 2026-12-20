@@ -39,9 +39,11 @@ type RFQQuery struct {
 	Title     string
 	DocStatus string
 	RFQStatus string
-	BuyerID   *uuid.UUID
-	Page      int
-	PageSize  int
+	// Status 按统一状态过滤（见 erpkit/docstate.Status）
+	Status   string
+	BuyerID  *uuid.UUID
+	Page     int
+	PageSize int
 }
 
 type RFQItemReq struct {
@@ -91,6 +93,9 @@ type RFQView struct {
 	SourcePRNo     string     `json:"sourcePrNo,omitempty"`
 	DocStatus      string     `json:"docStatus"`
 	RFQStatus      string     `json:"rfqStatus"`
+	Status         string     `json:"status"`
+	StatusLabel    string     `json:"statusLabel"`
+	StatusTag      string     `json:"statusTag"`
 	AwardedAt      *time.Time `json:"awardedAt,omitempty"`
 	AwardReason    string     `json:"awardReason"`
 	Closed         bool       `json:"closed"`
@@ -306,6 +311,13 @@ func (s *Service) ListRFQs(ctx context.Context, q RFQQuery) ([]RFQView, int64, e
 			db = db.Where("rfq_status = ?", st)
 		}
 	}
+	if st := strings.TrimSpace(q.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.PurRFQ, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		db = db.Where(cond)
+	}
 	if q.BuyerID != nil && *q.BuyerID != uuid.Nil {
 		db = db.Where("buyer_id = ?", *q.BuyerID)
 	}
@@ -371,6 +383,11 @@ func (s *Service) ListRFQs(ctx context.Context, q RFQQuery) ([]RFQView, int64, e
 
 	out := make([]RFQView, 0, len(rows))
 	for _, r := range rows {
+		proj := docstate.Project(billtype.PurRFQ, docstate.Facts{
+			DocStatus: r.DocStatus,
+			RFQStatus: r.RFQStatus,
+			Closed:    r.Closed,
+		})
 		v := RFQView{
 			ID:             r.ID,
 			BillNo:         r.BillNo,
@@ -384,6 +401,9 @@ func (s *Service) ListRFQs(ctx context.Context, q RFQQuery) ([]RFQView, int64, e
 			SourcePRID:     r.SourcePRID,
 			DocStatus:      r.DocStatus,
 			RFQStatus:      r.RFQStatus,
+			Status:         string(proj.Status),
+			StatusLabel:    proj.Label,
+			StatusTag:      proj.Tag,
 			AwardedAt:      r.AwardedAt,
 			AwardReason:    r.AwardReason,
 			Closed:         r.Closed,
@@ -550,6 +570,11 @@ func (s *Service) GetRFQ(ctx context.Context, id uuid.UUID) (*RFQDetailResp, err
 
 	pushedOrdersMap := s.loadRFQPushedOrderNos(ctx, []uuid.UUID{head.ID})
 
+	proj := docstate.Project(billtype.PurRFQ, docstate.Facts{
+		DocStatus: head.DocStatus,
+		RFQStatus: head.RFQStatus,
+		Closed:    head.Closed,
+	})
 	resp := &RFQDetailResp{
 		RFQView: RFQView{
 			ID:             head.ID,
@@ -565,6 +590,9 @@ func (s *Service) GetRFQ(ctx context.Context, id uuid.UUID) (*RFQDetailResp, err
 			SourcePRNo:     sourcePRNo,
 			DocStatus:      head.DocStatus,
 			RFQStatus:      head.RFQStatus,
+			Status:         string(proj.Status),
+			StatusLabel:    proj.Label,
+			StatusTag:      proj.Tag,
 			AwardedAt:      head.AwardedAt,
 			AwardReason:    head.AwardReason,
 			Closed:         head.Closed,

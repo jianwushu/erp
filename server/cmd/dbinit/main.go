@@ -32,7 +32,10 @@ var moduleOrder = []string{
 	"platform",
 	"bill",
 	"mdm",
-	"scm",
+	"scm/inv",
+	"scm/pur",
+	"scm/sal",
+	"scm/mfg",
 }
 
 var demoSQLFiles = []string{
@@ -351,7 +354,7 @@ WITH agg AS (
   SELECT src_type, src_line_id,
          COALESCE(SUM(CASE WHEN tgt_status <> 'voided' THEN qty ELSE 0 END), 0) AS lq,
          COALESCE(SUM(CASE WHEN tgt_status = 'approved' THEN qty ELSE 0 END), 0) AS eq
-  FROM bill_link WHERE tenant_id = $1 AND src_type IN ('pur_requisition', 'pur_order')
+  FROM bill_link WHERE tenant_id = $1 AND count_qty = true AND src_type IN ('pur_requisition', 'pur_order')
   GROUP BY src_type, src_line_id
 ),
 lines AS (
@@ -371,7 +374,7 @@ WITH agg AS (
   SELECT src_type, src_line_id,
          COALESCE(SUM(CASE WHEN tgt_status <> 'voided' THEN qty ELSE 0 END), 0) AS lq,
          COALESCE(SUM(CASE WHEN tgt_status = 'approved' THEN qty ELSE 0 END), 0) AS eq
-  FROM bill_link WHERE tenant_id = $1 AND src_type IN ('sal_quotation', 'sal_order')
+  FROM bill_link WHERE tenant_id = $1 AND count_qty = true AND src_type IN ('sal_quotation', 'sal_order')
   GROUP BY src_type, src_line_id
 ),
 lines AS (

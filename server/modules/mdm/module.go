@@ -282,7 +282,6 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/boms/compare", r.Perm(PermBomList), m.h.CompareBoms)
 	g.GET("/boms/where-used/:itemId", r.Perm(PermBomList), m.h.WhereUsedBom)
 	g.GET("/boms/:id", r.Perm(PermBomList), m.h.GetBom)
-	g.GET("/boms/:id/mindmap", r.Perm(PermBomList), m.h.GetBomMindMap)
 	g.PUT("/boms/:id", r.Perm(PermBomEdit), r.OperLog("BOM 物料清单", httpx.OpUpdate), m.h.UpdateBom)
 	g.DELETE("/boms/:id", r.Perm(PermBomRemove), r.OperLog("BOM 物料清单", httpx.OpDelete), m.h.DeleteBom)
 	g.POST("/boms/:id/clone", r.Perm(PermBomAdd), r.OperLog("BOM 克隆派生", httpx.OpCreate), m.h.CloneBom)

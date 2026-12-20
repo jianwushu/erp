@@ -34,6 +34,7 @@ type OutboundFilter struct {
 	CustomerID  *uuid.UUID
 	WarehouseID *uuid.UUID
 	DocStatus   string
+	Status      string
 	Page        int
 	PageSize    int
 }
@@ -48,6 +49,7 @@ type OutboundItemReq struct {
 	LocationID   *uuid.UUID      `json:"locationId"`
 	BatchNo      string          `json:"batchNo"`
 	SerialNos    string          `json:"serialNos"`
+	SerialPoolID *uuid.UUID      `json:"serialPoolId"`
 	Price        decimal.Decimal `json:"price"`
 	TaxRate      decimal.Decimal `json:"taxRate"`
 	PriceWithTax decimal.Decimal `json:"priceWithTax"`
@@ -84,9 +86,13 @@ type OutboundItemDTO struct {
 	LinkedQty         decimal.Decimal  `json:"linkedQty"`
 	ReturnedQty       decimal.Decimal  `json:"returnedQty"`
 	WarehouseID       uuid.UUID        `json:"warehouseId"`
+	WarehouseName     string           `json:"warehouseName,omitempty"`
 	LocationID        *uuid.UUID       `json:"locationId,omitempty"`
 	BatchNo           string           `json:"batchNo"`
 	SerialNos         string           `json:"serialNos"`
+	SerialPoolID      *uuid.UUID       `json:"serialPoolId,omitempty"`
+	SerialCount       int              `json:"serialCount"`
+	SerialPreview     []string         `json:"serialPreview,omitempty"`
 	Price             *decimal.Decimal `json:"price,omitempty" mask:"erp:field:sal_price" sens:"S2"`
 	TaxRate           decimal.Decimal  `json:"taxRate"`
 	PriceWithTax      *decimal.Decimal `json:"priceWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
@@ -111,6 +117,7 @@ type OutboundDTO struct {
 	CustomerName       string            `json:"customerName,omitempty"`
 	WarehouseID        uuid.UUID         `json:"warehouseId"`
 	WarehouseName      string            `json:"warehouseName,omitempty"`
+	WarehouseNames     []string          `json:"warehouseNames,omitempty"`
 	OrderID            *uuid.UUID        `json:"orderId,omitempty"`
 	OrderBillNo        string            `json:"orderBillNo,omitempty"`
 	CurrencyCode       string            `json:"currencyCode"`
@@ -119,6 +126,9 @@ type OutboundDTO struct {
 	SourceChannel      string            `json:"sourceChannel"`
 	DocStatus          string            `json:"docStatus"`
 	ExecStatus         string            `json:"execStatus"`
+	Status             string            `json:"status"`
+	StatusLabel        string            `json:"statusLabel"`
+	StatusTag          string            `json:"statusTag"`
 	PostSeq            int               `json:"postSeq"`
 	TotalQty           decimal.Decimal   `json:"totalQty"`
 	TotalAmount        *decimal.Decimal  `json:"totalAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
@@ -144,11 +154,9 @@ type OutboundDTO struct {
 func (s *Service) ListOutbounds(ctx context.Context, f OutboundFilter) ([]OutboundDTO, int64, error) {
 	page, size := NormalizePage(f.Page, f.PageSize)
 	q := pgdb.DB(ctx).Model(&model.SalOutbound{})
-	if s.mdm != nil {
-		var err error
-		if q, err = s.mdm.ApplyWarehouseScope(ctx, q, "warehouse_id"); err != nil {
-			return nil, 0, err
-		}
+	var err error
+	if q, err = s.applyMultiWarehouseScope(ctx, q, "sal_outbound", "sal_outbound_item", "outbound_id"); err != nil {
+		return nil, 0, err
 	}
 	if kw := strings.TrimSpace(f.BillNo); kw != "" {
 		q = q.Where("bill_no ILIKE ?", "%"+kw+"%")
@@ -157,10 +165,17 @@ func (s *Service) ListOutbounds(ctx context.Context, f OutboundFilter) ([]Outbou
 		q = q.Where("customer_id = ?", *f.CustomerID)
 	}
 	if f.WarehouseID != nil && *f.WarehouseID != uuid.Nil {
-		q = q.Where("warehouse_id = ?", *f.WarehouseID)
+		q = applyMultiWarehouseFilter(q, "sal_outbound", "sal_outbound_item", "outbound_id", *f.WarehouseID)
 	}
 	if st := strings.TrimSpace(f.DocStatus); st != "" {
 		q = q.Where("doc_status = ?", st)
+	}
+	if st := strings.TrimSpace(f.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.SalOutbound, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		q = q.Where(cond)
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
@@ -178,10 +193,25 @@ func (s *Service) ListOutbounds(ctx context.Context, f OutboundFilter) ([]Outbou
 	if err != nil {
 		return nil, 0, err
 	}
+	docWhMap, _ := loadDocWarehouseIDs(ctx, &model.SalOutboundItem{}, "outbound_id", ids)
+	allWhIDs := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		allWhIDs = append(allWhIDs, r.WarehouseID)
+		allWhIDs = append(allWhIDs, docWhMap[r.ID]...)
+	}
+	var whMap map[uuid.UUID]mdmapi.WarehouseInfo
+	if s.mdm != nil && len(allWhIDs) > 0 {
+		whMap, _ = s.mdm.GetWarehouses(ctx, allWhIDs)
+	}
 	out := make([]OutboundDTO, 0, len(rows))
 	for _, r := range rows {
 		dto := s.toOutboundDTO(ctx, &r, false)
 		dto.RemainQty = remainMap[r.ID]
+		whIDs := docWhMap[r.ID]
+		if len(whIDs) == 0 && r.WarehouseID != uuid.Nil {
+			whIDs = []uuid.UUID{r.WarehouseID}
+		}
+		dto.WarehouseNames = collectWarehouseNames(whIDs, whMap)
 		mask.Apply(ctx, &dto)
 		out = append(out, dto)
 	}
@@ -198,7 +228,12 @@ func (s *Service) GetOutbound(ctx context.Context, id uuid.UUID) (*OutboundDTO, 
 		}
 		return nil, err
 	}
-	if err := s.assertWarehouseAllowed(ctx, row.WarehouseID); err != nil {
+	whIDs := make([]uuid.UUID, 0, len(row.Items)+1)
+	whIDs = append(whIDs, row.WarehouseID)
+	for _, it := range row.Items {
+		whIDs = append(whIDs, it.WarehouseID)
+	}
+	if err := s.checkAnyWarehousePerm(ctx, whIDs...); err != nil {
 		return nil, err
 	}
 	dto := s.toOutboundDTO(ctx, &row, true)
@@ -256,6 +291,14 @@ func (s *Service) CreateOutbound(ctx context.Context, req SaveOutboundReq) (*Out
 		if err != nil {
 			return err
 		}
+		whIDs := make([]uuid.UUID, 0, len(items)+1)
+		whIDs = append(whIDs, req.WarehouseID)
+		for _, it := range items {
+			whIDs = append(whIDs, it.WarehouseID)
+		}
+		if err := s.checkWarehousesPerm(txCtx, whIDs...); err != nil {
+			return err
+		}
 		if err := pgdb.DB(txCtx).Create(&items).Error; err != nil {
 			return err
 		}
@@ -307,6 +350,14 @@ func (s *Service) UpdateOutbound(ctx context.Context, id uuid.UUID, req SaveOutb
 		if err != nil {
 			return err
 		}
+		whIDs := make([]uuid.UUID, 0, len(items)+2)
+		whIDs = append(whIDs, hdr.WarehouseID, req.WarehouseID)
+		for _, it := range items {
+			whIDs = append(whIDs, it.WarehouseID)
+		}
+		if err := s.checkWarehousesPerm(txCtx, whIDs...); err != nil {
+			return err
+		}
 		if err := pgdb.DB(txCtx).Create(&items).Error; err != nil {
 			return err
 		}
@@ -340,10 +391,18 @@ func (s *Service) UpdateOutbound(ctx context.Context, id uuid.UUID, req SaveOutb
 func (s *Service) DeleteOutbound(ctx context.Context, id uuid.UUID) error {
 	return s.inTx(ctx, func(txCtx context.Context) error {
 		var hdr model.SalOutbound
-		if err := pgdb.DB(txCtx).First(&hdr, "id = ?", id).Error; err != nil {
+		if err := pgdb.DB(txCtx).Preload("Items").First(&hdr, "id = ?", id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return httpx.NotFound("销售出库单不存在")
 			}
+			return err
+		}
+		whIDs := make([]uuid.UUID, 0, len(hdr.Items)+1)
+		whIDs = append(whIDs, hdr.WarehouseID)
+		for _, it := range hdr.Items {
+			whIDs = append(whIDs, it.WarehouseID)
+		}
+		if err := s.checkWarehousesPerm(txCtx, whIDs...); err != nil {
 			return err
 		}
 		if !docstate.CanEdit(hdr.DocStatus) {
@@ -402,7 +461,12 @@ func (s *Service) onOutboundApprove(txCtx context.Context, id uuid.UUID) error {
 		}
 		return err
 	}
-	if err := s.assertWarehouseAllowed(txCtx, hdr.WarehouseID); err != nil {
+	whIDs := make([]uuid.UUID, 0, len(hdr.Items)+1)
+	whIDs = append(whIDs, hdr.WarehouseID)
+	for _, it := range hdr.Items {
+		whIDs = append(whIDs, it.WarehouseID)
+	}
+	if err := s.checkWarehousesPerm(txCtx, whIDs...); err != nil {
 		return err
 	}
 
@@ -415,17 +479,18 @@ func (s *Service) onOutboundApprove(txCtx context.Context, id uuid.UUID) error {
 			locID = *it.LocationID
 		}
 		pl := invapi.PostLine{
-			BillLineID:  it.ID,
-			Direction:   invapi.DirectionOut,
-			WarehouseID: it.WarehouseID,
-			LocationID:  locID,
-			ItemID:      it.ItemID,
-			BatchID:     invapi.ZeroUUID,
-			BatchNo:     it.BatchNo,
-			StockStatus: invapi.StockStatusNormal,
-			Qty:         it.BaseQty,
-			SerialNos:   splitSerialNos(it.SerialNos),
-			Remark:      it.Remark,
+			BillLineID:   it.ID,
+			Direction:    invapi.DirectionOut,
+			WarehouseID:  it.WarehouseID,
+			LocationID:   locID,
+			ItemID:       it.ItemID,
+			BatchID:      invapi.ZeroUUID,
+			BatchNo:      it.BatchNo,
+			StockStatus:  invapi.StockStatusNormal,
+			Qty:          it.BaseQty,
+			SerialNos:    splitSerialNos(it.SerialNos),
+			SerialPoolID: uuidPtrValue(it.SerialPoolID),
+			Remark:       it.Remark,
 		}
 		if it.SOID != nil && *it.SOID != uuid.Nil && it.SOItemID != nil && *it.SOItemID != uuid.Nil {
 			pl.ReserveBillType = billtype.SalOrder
@@ -536,9 +601,6 @@ func (s *Service) onOutboundUnaudit(txCtx context.Context, id uuid.UUID) error {
 			return httpx.NotFound("销售出库单不存在")
 		}
 		return err
-	}
-	if hdr.DocStatus != docstate.Approved {
-		return httpx.BadRequest("仅已审核销售出库单允许反审核")
 	}
 	if s.bill != nil {
 		if has, err := s.bill.HasActiveDownstream(txCtx, billtype.SalOutbound, id); err != nil {
@@ -668,23 +730,51 @@ func (s *Service) linkOutboundSources(txCtx context.Context, outboundID uuid.UUI
 		}
 	}
 	if len(links) == 0 {
-		return nil
+		return s.bill.UnlinkTarget(txCtx, billtype.SalOutbound, outboundID)
 	}
 	return s.bill.Link(txCtx, billtype.SalOutbound, outboundID, status, links)
 }
 
 func (s *Service) buildOutboundItems(ctx context.Context, hdrID, defaultWh uuid.UUID, taxIncluded bool, rate decimal.Decimal, reqs []OutboundItemReq) ([]model.SalOutboundItem, oppTotals, error) {
+	itemIDs := make([]uuid.UUID, 0, len(reqs))
+	for _, it := range reqs {
+		itemIDs = append(itemIDs, it.ItemID)
+	}
+	var itemMap map[uuid.UUID]mdmapi.ItemInfo
+	if s.mdm != nil && len(itemIDs) > 0 {
+		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
+	}
 	items := make([]model.SalOutboundItem, 0, len(reqs))
 	lineResults := make([]pricing.LineResult, 0, len(reqs))
+	locPairs := make([]whLocPair, 0, len(reqs))
 	totalQty := decimal.Zero
 	for i, it := range reqs {
 		baseQty, err := s.convertBaseQty(ctx, it.ItemID, it.UnitID, it.Qty)
 		if err != nil {
 			return nil, oppTotals{}, err
 		}
-		whID := it.WarehouseID
-		if whID == uuid.Nil {
-			whID = defaultWh
+		var lineWhPtr *uuid.UUID
+		if it.WarehouseID != uuid.Nil {
+			id := it.WarehouseID
+			lineWhPtr = &id
+		}
+		var itemDefaultWh *uuid.UUID
+		if info, ok := itemMap[it.ItemID]; ok {
+			itemDefaultWh = info.DefaultWhID
+		}
+		whID := resolveLineWarehouse(lineWhPtr, itemDefaultWh, defaultWh)
+		if it.LocationID != nil && *it.LocationID != uuid.Nil {
+			locPairs = append(locPairs, whLocPair{LineNo: i + 1, WhID: whID, LocID: *it.LocationID})
+		}
+		var lineSerialNos string
+		var linePoolID *uuid.UUID
+		lineSerialCount := 0
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			pid := *it.SerialPoolID
+			linePoolID = &pid
+		} else if sns := splitSerialNos(it.SerialNos); len(sns) > 0 {
+			lineSerialNos = strings.TrimSpace(it.SerialNos)
+			lineSerialCount = len(sns)
 		}
 		lr := calcPricingLine(it.Qty, it.Price, it.PriceWithTax, it.TaxRate, decimal.Zero, taxIncluded, rate)
 		lineResults = append(lineResults, lr)
@@ -701,7 +791,9 @@ func (s *Service) buildOutboundItems(ctx context.Context, hdrID, defaultWh uuid.
 			WarehouseID:       whID,
 			LocationID:        it.LocationID,
 			BatchNo:           strings.TrimSpace(it.BatchNo),
-			SerialNos:         strings.TrimSpace(it.SerialNos),
+			SerialNos:         lineSerialNos,
+			SerialPoolID:      linePoolID,
+			SerialCount:       lineSerialCount,
 			Price:             lr.Price,
 			TaxRate:           it.TaxRate,
 			PriceWithTax:      lr.PriceWithTax,
@@ -712,6 +804,28 @@ func (s *Service) buildOutboundItems(ctx context.Context, hdrID, defaultWh uuid.
 			BaseAmountWithTax: lr.AmountWithTaxLocal,
 			Remark:            strings.TrimSpace(it.Remark),
 		})
+	}
+	if err := s.validateLineLocations(ctx, locPairs); err != nil {
+		return nil, oppTotals{}, err
+	}
+	if s.inv != nil {
+		var poolIDs []uuid.UUID
+		for _, it := range items {
+			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+				poolIDs = append(poolIDs, *it.SerialPoolID)
+			}
+		}
+		if len(poolIDs) > 0 {
+			summaries, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+			if err != nil {
+				return nil, oppTotals{}, err
+			}
+			for i := range items {
+				if items[i].SerialPoolID != nil {
+					items[i].SerialCount = summaries[*items[i].SerialPoolID].Count
+				}
+			}
+		}
 	}
 	return items, oppTotals{TotalQty: totalQty, DocResult: sumPricingLines(lineResults)}, nil
 }
@@ -735,6 +849,10 @@ func validateOutboundReq(req SaveOutboundReq) error {
 }
 
 func (s *Service) toOutboundDTO(ctx context.Context, hdr *model.SalOutbound, withItems bool) OutboundDTO {
+	proj := docstate.Project(billtype.SalOutbound, docstate.Facts{
+		DocStatus:  hdr.DocStatus,
+		ExecStatus: hdr.ExecStatus,
+	})
 	dto := OutboundDTO{
 		ID:                 hdr.ID,
 		BillNo:             hdr.BillNo,
@@ -748,6 +866,9 @@ func (s *Service) toOutboundDTO(ctx context.Context, hdr *model.SalOutbound, wit
 		SourceChannel:      hdr.SourceChannel,
 		DocStatus:          hdr.DocStatus,
 		ExecStatus:         hdr.ExecStatus,
+		Status:             string(proj.Status),
+		StatusLabel:        proj.Label,
+		StatusTag:          proj.Tag,
 		PostSeq:            hdr.PostSeq,
 		TotalQty:           hdr.TotalQty,
 		TotalAmount:        decPtr(hdr.TotalAmount),
@@ -792,15 +913,46 @@ func (s *Service) toOutboundDTO(ctx context.Context, hdr *model.SalOutbound, wit
 	}
 	if withItems && len(hdr.Items) > 0 {
 		ids := make([]uuid.UUID, 0, len(hdr.Items))
+		whIDs := make([]uuid.UUID, 0, len(hdr.Items))
+		var poolIDs []uuid.UUID
 		for _, it := range hdr.Items {
 			ids = append(ids, it.ItemID)
+			if it.WarehouseID != uuid.Nil {
+				whIDs = append(whIDs, it.WarehouseID)
+			}
+			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+				poolIDs = append(poolIDs, *it.SerialPoolID)
+			}
 		}
 		var itemMap map[uuid.UUID]mdmapi.ItemInfo
+		var whMap map[uuid.UUID]mdmapi.WarehouseInfo
 		if s.mdm != nil {
 			itemMap, _ = s.mdm.GetItems(ctx, ids)
+			if len(whIDs) > 0 {
+				whMap, _ = s.mdm.GetWarehouses(ctx, whIDs)
+			}
+		}
+		var poolSummaries map[uuid.UUID]invapi.SerialPoolSummary
+		if s.inv != nil && len(poolIDs) > 0 {
+			poolSummaries, _ = s.inv.GetSerialPoolSummaries(ctx, poolIDs)
 		}
 		dto.Items = make([]OutboundItemDTO, 0, len(hdr.Items))
 		for _, it := range hdr.Items {
+			serialCount := it.SerialCount
+			var serialPreview []string
+			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+				if sum, ok := poolSummaries[*it.SerialPoolID]; ok {
+					serialCount = sum.Count
+					serialPreview = sum.Preview
+				}
+			} else if sns := splitSerialNos(it.SerialNos); len(sns) > 0 {
+				serialCount = len(sns)
+				limit := len(sns)
+				if limit > 3 {
+					limit = 3
+				}
+				serialPreview = sns[:limit]
+			}
 			line := OutboundItemDTO{
 				ID:                it.ID,
 				OutboundID:        it.OutboundID,
@@ -814,9 +966,13 @@ func (s *Service) toOutboundDTO(ctx context.Context, hdr *model.SalOutbound, wit
 				LinkedQty:         it.LinkedQty,
 				ReturnedQty:       it.ReturnedQty,
 				WarehouseID:       it.WarehouseID,
+				WarehouseName:     whMap[it.WarehouseID].WhName,
 				LocationID:        it.LocationID,
 				BatchNo:           it.BatchNo,
 				SerialNos:         it.SerialNos,
+				SerialPoolID:      it.SerialPoolID,
+				SerialCount:       serialCount,
+				SerialPreview:     serialPreview,
 				Price:             decPtr(it.Price),
 				TaxRate:           it.TaxRate,
 				PriceWithTax:      decPtr(it.PriceWithTax),

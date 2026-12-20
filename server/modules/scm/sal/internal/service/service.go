@@ -51,9 +51,77 @@ func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service, 
 	}
 }
 
-// ListOrgOptions 返回当前租户启用中的部门与人员列表（供销售员/销售部门选择）。
-func (s *Service) ListOrgOptions(ctx context.Context) (auditmeta.OrgOptions, error) {
-	return auditmeta.ListOrgOptions(ctx)
+// RefOptionsResp 销售单据公用下拉选项：部门/人员 + 客户/税率/币种/结算条件/物料/仓库(L4)/库位精简只读选项。
+// 基础资料由 mdm 对外 api 提供精简字段，销售/仓管角色无需被授予 mdm 列表权限即可获取下拉数据。
+type RefOptionsResp struct {
+	auditmeta.OrgOptions
+	Customers    []mdmapi.CustomerOption    `json:"customers"`
+	TaxRates     []mdmapi.TaxRateInfo       `json:"taxRates"`
+	Currencies   []mdmapi.CurrencyInfo      `json:"currencies"`
+	PaymentTerms []mdmapi.PaymentTermOption `json:"paymentTerms"`
+	Items        []mdmapi.ItemOption        `json:"items"`
+	Warehouses   []mdmapi.WarehouseInfo     `json:"warehouses"`
+	Locations    []mdmapi.LocationOption    `json:"locations"`
+}
+
+// ListOrgOptions 返回当前租户启用中的部门/人员与客户/税率/币种/结算条件/物料/仓库（按 L4 权限过滤）/库位精简选项。
+func (s *Service) ListOrgOptions(ctx context.Context) (*RefOptionsResp, error) {
+	org, err := auditmeta.ListOrgOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res := &RefOptionsResp{
+		OrgOptions:   org,
+		Customers:    make([]mdmapi.CustomerOption, 0),
+		TaxRates:     make([]mdmapi.TaxRateInfo, 0),
+		Currencies:   make([]mdmapi.CurrencyInfo, 0),
+		PaymentTerms: make([]mdmapi.PaymentTermOption, 0),
+		Items:        make([]mdmapi.ItemOption, 0),
+		Warehouses:   make([]mdmapi.WarehouseInfo, 0),
+		Locations:    make([]mdmapi.LocationOption, 0),
+	}
+	if s.mdm != nil {
+		if res.Customers, err = s.mdm.ListActiveCustomers(ctx); err != nil {
+			return nil, err
+		}
+		if res.TaxRates, err = s.mdm.ListActiveTaxRates(ctx); err != nil {
+			return nil, err
+		}
+		if res.Currencies, err = s.mdm.ListActiveCurrencies(ctx); err != nil {
+			return nil, err
+		}
+		if res.PaymentTerms, err = s.mdm.ListActivePaymentTerms(ctx); err != nil {
+			return nil, err
+		}
+		if res.Items, err = s.mdm.ListActiveItems(ctx, "", 500); err != nil {
+			return nil, err
+		}
+		scope, err := s.mdm.UserWarehouses(ctx)
+		if err != nil {
+			return nil, err
+		}
+		whs, err := s.mdm.ListActiveWarehouses(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !scope.All {
+			allowed := make(map[uuid.UUID]struct{}, len(scope.WarehouseIDs))
+			for _, id := range scope.WarehouseIDs {
+				allowed[id] = struct{}{}
+			}
+			for _, w := range whs {
+				if _, ok := allowed[w.ID]; ok {
+					res.Warehouses = append(res.Warehouses, w)
+				}
+			}
+		} else {
+			res.Warehouses = whs
+		}
+		if res.Locations, err = s.mdm.ListActiveLocations(ctx, nil); err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 // MDM 返回 mdm 只读服务供同模块 impexp Provider 使用。
@@ -65,6 +133,8 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 		s.tx = k.Tx
 	}
 	if s.bill != nil {
+		s.bill.RegisterSource(billtype.SalPriceList, &salTraceOnlyProvider{bt: billtype.SalPriceList})
+		s.bill.RegisterSource(billtype.SalPriceChange, &salTraceOnlyProvider{bt: billtype.SalPriceChange})
 		s.bill.RegisterSource(billtype.SalQuotation, &quotationSourceProvider{})
 		s.bill.RegisterSource(billtype.SalOrder, &soSourceProvider{})
 		s.bill.RegisterSource(billtype.SalOrderChange, &salTraceOnlyProvider{bt: billtype.SalOrderChange})

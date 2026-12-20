@@ -4,7 +4,10 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
+
+	wfapi "base-admin/modules/workflow/api"
 )
 
 // ConditionRule 条件规则（兼容 JSON 字段 operator 与 op）。
@@ -286,14 +289,92 @@ func (s *StringList) Scan(src any) error {
 	return nil
 }
 
-// FormField 轻量表单字段定义，用于“发起申请”页面动态填写表单数据。
-type FormField struct {
-	Key         string   `json:"key"`                   // 字段键名，与条件表达式中的 field 对应
-	Label       string   `json:"label"`                 // 字段显示标签
-	Type        string   `json:"type"`                  // text | textarea | number | select | date
-	Required    bool     `json:"required,omitempty"`    // 是否必填
-	Placeholder string   `json:"placeholder,omitempty"` // 输入提示
-	Options     []string `json:"options,omitempty"`     // type=select 时的可选项
+// FormFieldOption 与 FormField 直接复用 api 契约类型，避免双份结构。
+type FormFieldOption = wfapi.FormFieldOption
+type FormField = wfapi.FormField
+
+var validFormFieldTypes = map[string]bool{
+	"text":     true,
+	"textarea": true,
+	"number":   true,
+	"money":    true,
+	"date":     true,
+	"datetime": true,
+	"select":   true,
+	"dict":     true,
+	"user":     true,
+	"dept":     true,
+	"switch":   true,
+}
+
+// ValidateFormSchema 校验表单字段配置合法性。
+func ValidateFormSchema(fields []FormField) error {
+	seen := make(map[string]bool, len(fields))
+	for i, f := range fields {
+		key := strings.TrimSpace(f.Key)
+		if key == "" {
+			return fmt.Errorf("第 %d 个字段的键名不能为空", i+1)
+		}
+		if seen[key] {
+			return fmt.Errorf("字段键名重复：%s", key)
+		}
+		seen[key] = true
+		if strings.TrimSpace(f.Label) == "" {
+			return fmt.Errorf("字段「%s」的标签不能为空", key)
+		}
+		t := strings.TrimSpace(f.Type)
+		if t == "" {
+			t = "text"
+		}
+		if !validFormFieldTypes[t] {
+			return fmt.Errorf("字段「%s」的类型无效：%s", key, f.Type)
+		}
+	}
+	return nil
+}
+
+// ValidateFormData 按表单 schema 校验手工发起时的必填与基础类型。
+func ValidateFormData(fields []FormField, data map[string]any) error {
+	for _, f := range fields {
+		key := strings.TrimSpace(f.Key)
+		if key == "" {
+			continue
+		}
+		val, exists := data[key]
+		isEmpty := !exists || val == nil
+		if s, ok := val.(string); ok && strings.TrimSpace(s) == "" {
+			isEmpty = true
+		}
+		if f.Required && isEmpty {
+			return fmt.Errorf("字段「%s」为必填项", f.Label)
+		}
+		if isEmpty {
+			continue
+		}
+		switch strings.TrimSpace(f.Type) {
+		case "number", "money":
+			if !isNumericValue(val) {
+				return fmt.Errorf("字段「%s」必须为数字", f.Label)
+			}
+		case "switch":
+			if _, ok := val.(bool); !ok {
+				return fmt.Errorf("字段「%s」必须为布尔值", f.Label)
+			}
+		}
+	}
+	return nil
+}
+
+func isNumericValue(v any) bool {
+	switch x := v.(type) {
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, json.Number:
+		return true
+	case string:
+		_, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+		return err == nil
+	default:
+		return false
+	}
 }
 
 // NodeList 映射 PostgreSQL jsonb 列（NodeConfig 数组）。

@@ -51,3 +51,7 @@ func (h *Handler) ListDeptOptions(c *gin.Context) {
 	}
 	httpx.OK(c, list)
 }
+
+func (h *Handler) ListBizObjectOptions(c *gin.Context) {
+	httpx.OK(c, h.svc.ListBizObjects())
+}

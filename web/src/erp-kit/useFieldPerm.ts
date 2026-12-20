@@ -11,6 +11,7 @@ export const ERP_FIELD_PERMS = {
 } as const
 
 export type ErpFieldPermCode = (typeof ERP_FIELD_PERMS)[keyof typeof ERP_FIELD_PERMS]
+export type ErpFieldPermRequirement = string | readonly string[]
 
 /**
  * ERP L5 字段级权限 Composable。
@@ -20,10 +21,15 @@ export type ErpFieldPermCode = (typeof ERP_FIELD_PERMS)[keyof typeof ERP_FIELD_P
 export function useFieldPerm() {
   const auth = useAuthStore()
 
-  const hasFieldPerm = (perm?: string): boolean => {
+  const hasFieldPerm = (perm?: ErpFieldPermRequirement): boolean => {
     if (!perm) return true
+    if (typeof perm === 'string') {
+      if (auth.isAdmin) return true
+      return auth.permissions.includes(perm) || auth.permissions.includes('*')
+    }
+    if (perm.length === 0) return true
     if (auth.isAdmin) return true
-    return auth.permissions.includes(perm) || auth.permissions.includes('*')
+    return perm.some((p) => !p || auth.permissions.includes(p) || auth.permissions.includes('*'))
   }
 
   const canViewPurPrice = computed(() => hasFieldPerm(ERP_FIELD_PERMS.PUR_PRICE))
@@ -33,7 +39,7 @@ export function useFieldPerm() {
   const canViewMargin = computed(() => hasFieldPerm(ERP_FIELD_PERMS.MARGIN))
   const canViewPartnerContact = computed(() => hasFieldPerm(ERP_FIELD_PERMS.PARTNER_CONTACT))
 
-  const maskValue = (val: string | number | null | undefined, perm?: string, fallback = '***'): string => {
+  const maskValue = (val: string | number | null | undefined, perm?: ErpFieldPermRequirement, fallback = '***'): string => {
     if (!hasFieldPerm(perm)) return fallback
     if (val === null || val === undefined || val === '') return '-'
     return String(val)

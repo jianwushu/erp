@@ -171,7 +171,7 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		EstRev     decimal.Decimal `gorm:"column:est_rev"`
 		EstProfit  decimal.Decimal `gorm:"column:est_profit"`
 	}
-	_ = db.Model(&model.SalOrder{}).
+	_ = applyDataScope(ctx, db.Model(&model.SalOrder{}), "dept_id", "owner_id").
 		Select("COUNT(*) AS cnt, COALESCE(SUM(base_amount_with_tax), 0) AS amt, COALESCE(SUM(est_revenue), 0) AS est_rev, COALESCE(SUM(est_profit), 0) AS est_profit").
 		Where("doc_status = ? AND bill_date >= ?", docstate.Approved, monthStart).
 		Scan(&monthStats).Error
@@ -182,21 +182,30 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 	}
 
 	var openOutboundSOs int64
-	_ = db.Model(&model.SalOrder{}).
+	_ = applyDataScope(ctx, db.Model(&model.SalOrder{}), "dept_id", "owner_id").
 		Where("doc_status = ? AND closed = false AND exec_status <> ?", docstate.Approved, docstate.ExecDone).
 		Count(&openOutboundSOs).Error
 
 	var pendingCount int64
-	for _, tbl := range []string{"sal_forecast", "sal_price_list", "sal_quotation", "sal_order", "sal_outbound", "sal_return"} {
+	for _, tbl := range []string{"sal_price_list", "sal_price_change", "sal_order_change", "sal_outbound", "sal_return"} {
 		var c int64
 		_ = db.Table(tbl).Where("doc_status = ? AND deleted_at IS NULL", docstate.Pending).Count(&c).Error
+		pendingCount += c
+	}
+	for _, tbl := range []string{"sal_quotation", "sal_order"} {
+		var c int64
+		_ = applyDataScope(ctx, db.Table(tbl), "dept_id", "owner_id").
+			Where("doc_status = ? AND deleted_at IS NULL", docstate.Pending).
+			Count(&c).Error
 		pendingCount += c
 	}
 
 	var aiDraftCount int64
 	for _, tbl := range []string{"sal_quotation", "sal_order"} {
 		var c int64
-		_ = db.Table(tbl).Where("source_channel = 'mcp' AND doc_status = ? AND deleted_at IS NULL", docstate.Draft).Count(&c).Error
+		_ = applyDataScope(ctx, db.Table(tbl), "dept_id", "owner_id").
+			Where("source_channel = 'mcp' AND doc_status = ? AND deleted_at IS NULL", docstate.Draft).
+			Count(&c).Error
 		aiDraftCount += c
 	}
 
@@ -206,7 +215,7 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		Profit decimal.Decimal `gorm:"column:profit"`
 	}
 	var rawTrend []monthPoint
-	_ = db.Model(&model.SalOrder{}).
+	_ = applyDataScope(ctx, db.Model(&model.SalOrder{}), "dept_id", "owner_id").
 		Select("TO_CHAR(bill_date, 'YYYY-MM') AS ym, COALESCE(SUM(base_amount_with_tax), 0) AS amt, COALESCE(SUM(est_profit), 0) AS profit").
 		Where("doc_status = ? AND bill_date >= ?", docstate.Approved, sixMonthsAgo).
 		Group("TO_CHAR(bill_date, 'YYYY-MM')").

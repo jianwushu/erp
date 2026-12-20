@@ -6,11 +6,13 @@ import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
+  buildUnifiedStatusOptions,
   calcDocPricing,
   DocColumnSelector,
   DocFormDrawer,
   DocTraceDrawer,
   ListPageLayout,
+  unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
@@ -19,10 +21,8 @@ import {
 } from '@/erp-kit'
 import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
 import {
-  auditOrderChange,
   createOrderChange,
   deleteOrderChange,
-  DOC_STATUS_OPTIONS,
   formatDate,
   formatMoney,
   formatPrice,
@@ -31,12 +31,13 @@ import {
   getOrderChange,
   listOrderChanges,
   listOrders,
-  metaOf,
   submitOrderChange,
   todayStr,
   type SalOrder,
   type SalOrderChange,
 } from '../../api'
+
+const STATUS_OPTIONS = buildUnifiedStatusOptions({ done: '已生效' }, ['draft', 'pending', 'rejected', 'done'])
 
 const route = useRoute()
 const router = useRouter()
@@ -62,7 +63,7 @@ const {
   reset,
 } = useTable<SalOrderChange>(listOrderChanges, {
   orderBillNo: '',
-  docStatus: '',
+  status: '',
 })
 
 async function loadRefs() {
@@ -314,18 +315,6 @@ async function handleSubmit(row: SalOrderChange) {
   await reloadCurrentIfOpen(row.id)
 }
 
-async function handleAudit(row: SalOrderChange) {
-  await ElMessageBox.confirm(
-    `确认直接审核销售订单变更单「${row.billNo}」？审核后变更将立即生效至原订单「${row.orderBillNo}」，并自动联动重算库存锁库。`,
-    '审核确认',
-    { type: 'warning' },
-  )
-  await auditOrderChange(row.id)
-  ElMessage.success('变更单已审核生效')
-  refresh()
-  await reloadCurrentIfOpen(row.id)
-}
-
 async function handleDelete(row: SalOrderChange) {
   await ElMessageBox.confirm(`确认删除草稿变更单「${row.billNo}」？`, '删除确认', { type: 'warning' })
   await deleteOrderChange(row.id)
@@ -371,7 +360,7 @@ const {
   resetColumns: resetListColumns,
 } = useColumnConfig('sal.order_change.list', allListColumns)
 
-type RowActionKey = 'submit' | 'audit' | 'trace' | 'delete'
+type RowActionKey = 'submit' | 'trace' | 'delete'
 
 interface RowActionItem {
   key: RowActionKey
@@ -390,15 +379,12 @@ function getRowActionLayout(row: SalOrderChange): {
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:order_change:submit')) {
     candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
   }
-  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:order_change:audit')) {
-    candidates.push({ key: 'audit', label: '直审', type: 'success' })
-  }
   candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
   if (row.docStatus === 'draft' && hasPerm('sal:order_change:remove')) {
     candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
   }
 
-  const primaryOrder: RowActionKey[] = ['submit', 'audit', 'trace']
+  const primaryOrder: RowActionKey[] = ['submit', 'trace']
   const primaryIdx = candidates.findIndex((item) => primaryOrder.includes(item.key))
   const primary = primaryIdx >= 0 ? candidates.splice(primaryIdx, 1)[0] : null
 
@@ -426,9 +412,6 @@ function triggerRowAction(row: SalOrderChange, key: RowActionKey) {
   switch (key) {
     case 'submit':
       void handleSubmit(row)
-      break
-    case 'audit':
-      void handleAudit(row)
       break
     case 'trace':
       openTrace(row)
@@ -473,9 +456,9 @@ onMounted(async () => {
         <el-form-item label="单号">
           <el-input v-model="query.orderBillNo" placeholder="变更单号 / 原订单号" clearable style="width: 200px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="审批状态">
-          <el-select v-model="query.docStatus" placeholder="全部" clearable style="width: 120px">
-            <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        <el-form-item label="状态">
+          <el-select v-model="query.status" placeholder="全部" clearable style="width: 120px">
+            <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -511,10 +494,10 @@ onMounted(async () => {
         </template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('changeReason')" prop="changeReason" label="变更原因" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('docStatus')" label="审批状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).type" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -729,15 +712,6 @@ onMounted(async () => {
             @click="handleSubmit(currentDetail)"
           >
             提交审批
-          </el-button>
-          <el-button
-            v-if="currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected'"
-            v-perm="'sal:order_change:audit'"
-            size="small"
-            type="success"
-            @click="handleAudit(currentDetail)"
-          >
-            直审
           </el-button>
           <el-button v-if="currentDetail.docStatus === 'draft'" v-perm="'sal:order_change:remove'" size="small" type="danger" plain @click="handleDelete(currentDetail)">
             删除

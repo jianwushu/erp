@@ -164,7 +164,7 @@ function handleRemoveRow(index: number) {
         <el-button type="primary" size="small" @click="handleAddRow">+ 新增明细行</el-button>
         <slot name="toolbar" />
       </div>
-      <span class="text-xs text-gray-500">
+      <span v-if="canSeePrice" class="text-xs text-gray-500">
         计价模式：{{ taxIncluded ? '含税单价录入' : '未税单价录入' }}（精确四舍五入，与后端一致）
       </span>
     </div>

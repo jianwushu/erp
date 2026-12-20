@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS sal_price_list (
     closed_by      UUID NULL,
     closed_at      TIMESTAMPTZ NULL,
     close_reason   TEXT NOT NULL DEFAULT '',
+    replaced_from_id UUID NULL,
     wf_instance_id UUID NULL,
     created_by     UUID NULL,
     updated_by     UUID NULL,
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS sal_price_list_item (
     price_with_tax       NUMERIC(20,6) NOT NULL DEFAULT 0,
     floor_price          NUMERIC(20,6) NOT NULL DEFAULT 0,
     floor_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0,
+    closed               BOOLEAN NOT NULL DEFAULT FALSE,
     remark               TEXT NOT NULL DEFAULT '',
     created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -293,6 +295,8 @@ CREATE TABLE IF NOT EXISTS sal_outbound_item (
     location_id          UUID NULL,
     batch_no             VARCHAR(64) NOT NULL DEFAULT '',
     serial_nos           TEXT NOT NULL DEFAULT '',
+    serial_pool_id       UUID NULL,
+    serial_count         INT NOT NULL DEFAULT 0,
     price                NUMERIC(20,6) NOT NULL DEFAULT 0,
     tax_rate             NUMERIC(7,4) NOT NULL DEFAULT 13,
     price_with_tax       NUMERIC(20,6) NOT NULL DEFAULT 0,
@@ -396,6 +400,8 @@ CREATE TABLE IF NOT EXISTS sal_return_item (
     location_id          UUID NULL,
     batch_no             VARCHAR(64) NOT NULL DEFAULT '',
     serial_nos           TEXT NOT NULL DEFAULT '',
+    serial_pool_id       UUID NULL,
+    serial_count         INT NOT NULL DEFAULT 0,
     price                NUMERIC(20,6) NOT NULL DEFAULT 0,
     tax_rate             NUMERIC(7,4) NOT NULL DEFAULT 13,
     price_with_tax       NUMERIC(20,6) NOT NULL DEFAULT 0,
@@ -466,6 +472,68 @@ CREATE TABLE IF NOT EXISTS sal_order_change_item (
     remark             VARCHAR(255)  NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_sal_order_change_item_hdr ON sal_order_change_item (change_id, line_no);
+
+-- 销售价目变更单
+CREATE TABLE IF NOT EXISTS sal_price_change (
+    id                 UUID PRIMARY KEY,
+    bill_no            VARCHAR(40)  NOT NULL,
+    bill_date          DATE         NOT NULL,
+    price_list_id      UUID         NOT NULL,
+    price_list_bill_no VARCHAR(40)  NOT NULL DEFAULT '',
+    customer_id        UUID         NULL,
+    price_level        VARCHAR(32)  NOT NULL DEFAULT '',
+    currency_code      VARCHAR(16)  NOT NULL DEFAULT 'CNY',
+    tax_included       BOOLEAN      NOT NULL DEFAULT TRUE,
+    change_seq         INT          NOT NULL DEFAULT 1,
+    change_reason      VARCHAR(500) NOT NULL DEFAULT '',
+    doc_status         VARCHAR(20)  NOT NULL DEFAULT 'draft',
+    remark             VARCHAR(500) NOT NULL DEFAULT '',
+    version            INT          NOT NULL DEFAULT 1,
+    wf_instance_id     UUID         NULL,
+    approved_by        UUID         NULL,
+    approved_at        TIMESTAMPTZ  NULL,
+    created_by         UUID         NULL,
+    updated_by         UUID         NULL,
+    created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    deleted_at         TIMESTAMPTZ  NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_sal_price_change_no ON sal_price_change (bill_no) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_sal_price_change_pl ON sal_price_change (price_list_id, change_seq) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS sal_price_change_item (
+    id                       UUID PRIMARY KEY,
+    change_id                UUID          NOT NULL REFERENCES sal_price_change(id) ON DELETE CASCADE,
+    line_no                  INT           NOT NULL,
+    change_type              VARCHAR(16)   NOT NULL DEFAULT 'modify',
+    price_list_item_id       UUID          NULL,
+    item_id                  UUID          NOT NULL,
+    unit_id                  UUID          NOT NULL,
+    min_qty                  NUMERIC(20,6) NOT NULL DEFAULT 1,
+    old_price                NUMERIC(20,6) NOT NULL DEFAULT 0,
+    new_price                NUMERIC(20,6) NOT NULL DEFAULT 0,
+    old_tax_rate             NUMERIC(7,4)  NOT NULL DEFAULT 0,
+    new_tax_rate             NUMERIC(7,4)  NOT NULL DEFAULT 0,
+    old_price_with_tax       NUMERIC(20,6) NOT NULL DEFAULT 0,
+    new_price_with_tax       NUMERIC(20,6) NOT NULL DEFAULT 0,
+    old_floor_price          NUMERIC(20,6) NOT NULL DEFAULT 0,
+    new_floor_price          NUMERIC(20,6) NOT NULL DEFAULT 0,
+    old_floor_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0,
+    new_floor_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0,
+    old_closed               BOOLEAN       NOT NULL DEFAULT FALSE,
+    new_closed               BOOLEAN       NOT NULL DEFAULT FALSE,
+    remark                   VARCHAR(255)  NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_sal_price_change_item_hdr ON sal_price_change_item (change_id, line_no);
+CREATE INDEX IF NOT EXISTS ix_sal_price_change_item_src ON sal_price_change_item (price_list_item_id);
+
+-- 存量库幂等增量升级段（同步采购设计：价目表替换/行停用 + 出库/退货序列号池）
+ALTER TABLE sal_price_list ADD COLUMN IF NOT EXISTS replaced_from_id UUID;
+ALTER TABLE sal_price_list_item ADD COLUMN IF NOT EXISTS closed BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE sal_outbound_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
+ALTER TABLE sal_outbound_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
+ALTER TABLE sal_return_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
+ALTER TABLE sal_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
 
 -- ============================================================================
 -- WP-18 瀹㈡埛 360锛氭湀搴︿俊瑾夎瘎鍒嗗揩鐓с€佽瘎浠峰崟銆佸紓甯镐簨浠惰褰?

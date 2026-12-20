@@ -29,24 +29,13 @@ import {
 import LineChangeDrawer from '../../components/LineChangeDrawer.vue'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
 import {
-  listCurrencies,
-  listCustomers,
   listItems,
-  listPaymentTerms,
-  listTaxRates,
-  listWarehouses,
   unwrapList,
-  type MdmCurrency,
-  type MdmCustomer,
   type MdmItem,
-  type MdmPaymentTerm,
-  type MdmTaxRate,
-  type MdmWarehouse,
 } from '@/modules/mdm/api'
 import { exportProvider } from '@/modules/platform/api'
 import {
   addDaysStr,
-  auditOrder,
   closeOrder,
   createOrder,
   deleteOrder,
@@ -72,26 +61,31 @@ import {
   todayStr,
   unauditOrder,
   updateOrder,
+  type SalCurrencyOption,
+  type SalCustomerOption,
   type SalHistoryPriceItem,
   type SalOrder,
   type SalOrderChange,
   type SalOrderStock,
   type SalOrgDept,
   type SalOrgUser,
+  type SalPaymentTermOption,
+  type SalTaxRateOption,
+  type SalWarehouseOption,
 } from '../../api'
 
 const router = useRouter()
 const authStore = useAuthStore()
 const { canViewSalPrice, canViewInvCost, canViewMargin } = useFieldPerm()
 
-const customers = ref<MdmCustomer[]>([])
-const warehouses = ref<MdmWarehouse[]>([])
+const customers = ref<SalCustomerOption[]>([])
+const warehouses = ref<SalWarehouseOption[]>([])
 const items = ref<MdmItem[]>([])
-const currencies = ref<MdmCurrency[]>([])
-const taxRates = ref<MdmTaxRate[]>([])
+const currencies = ref<SalCurrencyOption[]>([])
+const taxRates = ref<SalTaxRateOption[]>([])
 const orgUsers = ref<SalOrgUser[]>([])
 const orgDepts = ref<SalOrgDept[]>([])
-const paymentTerms = ref<MdmPaymentTerm[]>([])
+const paymentTerms = ref<SalPaymentTermOption[]>([])
 const sourceQuoteNo = ref('')
 
 const itemMap = computed(() => {
@@ -101,13 +95,13 @@ const itemMap = computed(() => {
 })
 
 // 销售订单默认发货仓优先选成品仓，避免误取“原料仓”
-function pickSalesWarehouse(list: MdmWarehouse[] | null | undefined): MdmWarehouse | undefined {
+function pickSalesWarehouse(list: SalWarehouseOption[] | null | undefined): SalWarehouseOption | undefined {
   const whs = list || []
   const active = whs.filter((w) => !w.status || w.status === 'active')
   const pool = active.length ? active : whs
   const normal = pool.filter((w) => (w.whType || 'normal') === 'normal')
   const base = normal.length ? normal : pool
-  const isRaw = (w: MdmWarehouse) => /原料|raw/i.test(`${w.whName || ''}${w.whCode || ''}`)
+  const isRaw = (w: SalWarehouseOption) => /原料|raw/i.test(`${w.whName || ''}${w.whCode || ''}`)
   return (
     base.find((w) => /成品|finished/i.test(`${w.whName || ''}${w.whCode || ''}`)) ||
     base.find((w) => !isRaw(w)) ||
@@ -139,23 +133,28 @@ const {
 })
 
 async function loadRefs() {
-  const [cRes, whRes, itemRes, curRes, trRes, orgRes, ptRes] = await Promise.all([
-    listCustomers({ page: 1, pageSize: 500 }),
-    listWarehouses(),
+  const [itemRes, orgRes] = await Promise.all([
     listItems({ page: 1, pageSize: 500 }),
-    listCurrencies(),
-    listTaxRates(),
-    listSalOrgOptions().catch(() => ({ users: [], depts: [] })),
-    listPaymentTerms().catch(() => [] as MdmPaymentTerm[]),
+    listSalOrgOptions().catch(() => ({
+      users: [],
+      depts: [],
+      customers: [],
+      taxRates: [],
+      currencies: [],
+      paymentTerms: [],
+      items: [],
+      warehouses: [],
+      locations: [],
+    })),
   ])
-  customers.value = unwrapList<MdmCustomer>(cRes)
-  warehouses.value = unwrapList<MdmWarehouse>(whRes)
+  warehouses.value = orgRes?.warehouses || []
   items.value = unwrapList<MdmItem>(itemRes)
-  currencies.value = unwrapList<MdmCurrency>(curRes)
-  taxRates.value = unwrapList<MdmTaxRate>(trRes)
+  customers.value = orgRes?.customers || []
+  currencies.value = orgRes?.currencies || []
+  taxRates.value = orgRes?.taxRates || []
   orgUsers.value = orgRes?.users || []
   orgDepts.value = orgRes?.depts || []
-  paymentTerms.value = unwrapList<MdmPaymentTerm>(ptRes)
+  paymentTerms.value = orgRes?.paymentTerms || []
 }
 
 useBillNoQuery(query, search)
@@ -346,9 +345,6 @@ function getRowActionLayout(row: SalOrder): {
   if (editable && hasPerm('sal:order:submit')) {
     candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
   }
-  if (editable && hasPerm('sal:order:audit')) {
-    candidates.push({ key: 'audit', label: '直审', type: 'success' })
-  }
   if (canPushOutbound(row) && hasPerm('sal:order:push')) {
     candidates.push({ key: 'push', label: '下推出库', type: 'primary' })
   }
@@ -361,7 +357,7 @@ function getRowActionLayout(row: SalOrder): {
   if (canContinueOrder(row) && hasPerm('sal:order:close')) {
     candidates.push({ key: 'close', label: '关闭', type: 'info' })
   }
-  if (row.status === 'closed' && hasPerm('sal:order:close')) {
+  if (row.status === 'closed' && hasPerm('sal:order:reopen')) {
     candidates.push({ key: 'reopen', label: '反关闭', type: 'primary' })
   }
   candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
@@ -401,9 +397,6 @@ function triggerRowAction(row: SalOrder, key: RowActionKey) {
       break
     case 'submit':
       void handleSubmit(row)
-      break
-    case 'audit':
-      void handleAudit(row)
       break
     case 'push':
       openPushOutbound(row)
@@ -796,14 +789,6 @@ async function handleSubmit(row: SalOrder) {
   await reloadCurrentIfOpen(row.id)
 }
 
-async function handleAudit(row: SalOrder) {
-  await ElMessageBox.confirm(`确认直接审核销售订单「${row.billNo}」？审核后将按参数执行库存锁库。`, '审核确认')
-  await auditOrder(row.id)
-  ElMessage.success('审核成功')
-  refresh()
-  await reloadCurrentIfOpen(row.id)
-}
-
 async function handleUnaudit(row: SalOrder) {
   await ElMessageBox.confirm(`确认反审核销售订单「${row.billNo}」？反审核将释放全部锁库。`, '反审核确认')
   await unauditOrder(row.id)
@@ -1153,15 +1138,6 @@ const {
           >
             提交审批
           </el-button>
-          <el-button
-            v-if="currentOrder.status === 'draft' || currentOrder.status === 'rejected'"
-            v-perm="'sal:order:audit'"
-            size="small"
-            type="success"
-            @click="handleAudit(currentOrder)"
-          >
-            直审
-          </el-button>
           <el-button v-if="canPushOutbound(currentOrder)" v-perm="'sal:order:push'" size="small" type="primary" @click="openPushOutbound(currentOrder)">
             下推出库
           </el-button>
@@ -1187,7 +1163,7 @@ const {
           <el-button v-if="canContinueOrder(currentOrder)" v-perm="'sal:order:close'" size="small" type="info" plain @click="handleClose(currentOrder)">
             关闭订单
           </el-button>
-          <el-button v-if="currentOrder.status === 'closed'" v-perm="'sal:order:close'" size="small" type="primary" plain @click="handleReopen(currentOrder)">
+          <el-button v-if="currentOrder.status === 'closed'" v-perm="'sal:order:reopen'" size="small" type="primary" plain @click="handleReopen(currentOrder)">
             反关闭
           </el-button>
           <el-button v-if="currentOrder.status === 'draft'" v-perm="'sal:order:remove'" size="small" type="danger" plain @click="handleDelete(currentOrder)">

@@ -120,6 +120,56 @@ type SupplierOption struct {
 	CurrencyCode string    `json:"currencyCode,omitempty"`
 }
 
+// CustomerOption 客户下拉精简选项（仅业务引用所需字段，不含联系人/银行/税号等敏感信息）。
+type CustomerOption struct {
+	ID            uuid.UUID  `json:"id"`
+	CustomerCode  string     `json:"customerCode"`
+	CustomerName  string     `json:"customerName"`
+	ShortName     string     `json:"shortName,omitempty"`
+	CurrencyCode  string     `json:"currencyCode,omitempty"`
+	PriceLevel    string     `json:"priceLevel,omitempty"`
+	PaymentTermID *uuid.UUID `json:"paymentTermId,omitempty"`
+}
+
+// PaymentTermOption 结算条件下拉精简选项。
+type PaymentTermOption struct {
+	ID         uuid.UUID `json:"id"`
+	TermCode   string    `json:"termCode"`
+	TermName   string    `json:"termName"`
+	CreditDays int       `json:"creditDays"`
+}
+
+// ItemOption 物料下拉精简只读选项（不含价格/成本等敏感字段）。
+type ItemOption struct {
+	ID          uuid.UUID  `json:"id"`
+	ItemCode    string     `json:"itemCode"`
+	ItemName    string     `json:"itemName"`
+	Spec        string     `json:"spec,omitempty"`
+	Model       string     `json:"model,omitempty"`
+	ItemType    string     `json:"itemType"`
+	SupplyType  string     `json:"supplyType"`
+	CategoryID  *uuid.UUID `json:"categoryId,omitempty"`
+	BaseUnitID  uuid.UUID  `json:"baseUnitId"`
+	TrackMode   string     `json:"trackMode"`
+	DefaultWhID *uuid.UUID `json:"defaultWhId,omitempty"`
+}
+
+// CategoryOption 物料分类下拉精简只读选项。
+type CategoryOption struct {
+	ID       uuid.UUID  `json:"id"`
+	ParentID *uuid.UUID `json:"parentId,omitempty"`
+	CatCode  string     `json:"catCode"`
+	CatName  string     `json:"catName"`
+}
+
+// LocationOption 库位下拉精简只读选项（受 L4 仓库权限过滤）。
+type LocationOption struct {
+	ID          uuid.UUID `json:"id"`
+	WarehouseID uuid.UUID `json:"warehouseId"`
+	LocCode     string    `json:"locCode"`
+	LocName     string    `json:"locName"`
+}
+
 // WarehouseInfo 仓库只读摘要。
 type WarehouseInfo struct {
 	ID             uuid.UUID  `json:"id"`
@@ -295,8 +345,13 @@ type Service interface {
 	// 业务下拉精简只读选项（仅启用状态，字段最小化，不含联系人/银行等敏感信息）：
 	// 供业务模块聚合到本模块 options 接口，避免前端为下拉选项直接调用受权限码保护的基础资料列表接口。
 	ListActiveSuppliers(ctx context.Context) ([]SupplierOption, error)
+	ListActiveCustomers(ctx context.Context) ([]CustomerOption, error)
+	ListActivePaymentTerms(ctx context.Context) ([]PaymentTermOption, error)
 	ListActiveTaxRates(ctx context.Context) ([]TaxRateInfo, error)
 	ListActiveCurrencies(ctx context.Context) ([]CurrencyInfo, error)
+	ListActiveItems(ctx context.Context, keyword string, limit int) ([]ItemOption, error)
+	ListActiveCategories(ctx context.Context) ([]CategoryOption, error)
+	ListActiveLocations(ctx context.Context, warehouseID *uuid.UUID) ([]LocationOption, error)
 
 	// L4 仓库数据权限
 	UserWarehouses(ctx context.Context) (WarehouseScope, error)

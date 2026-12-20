@@ -16,6 +16,16 @@ const (
 	PriceSourceLastPO           = "last_po"
 	PriceSourceRefPrice         = "ref_price"
 	PriceSourceManual           = "manual"
+
+	// 采购发运状态常量（对齐 docstate 发运族）
+	ShipStatusPending   = "pending"
+	ShipStatusShipped   = "shipped"
+	ShipStatusDelivered = "delivered"
+	ShipStatusCancelled = "cancelled"
+
+	// 运费承担方常量
+	FreightPayerSupplier = "supplier"
+	FreightPayerBuyer    = "buyer"
 )
 
 // PriceCandidateLineReq 单个物料的候选价查询入参。

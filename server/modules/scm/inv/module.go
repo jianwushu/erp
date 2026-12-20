@@ -78,9 +78,9 @@ func (m *Module) Setup(k *boot.Kernel) error {
 func (m *Module) Schema() schema.Requirement {
 	return schema.Requirement{
 		Module:     "inv",
-		SchemaFile: "server/modules/inv/sql/schema.sql",
-		SeedFile:   "server/modules/inv/sql/seed.sql",
-		TenantFile: "server/modules/inv/sql/tenant.sql",
+		SchemaFile: "server/modules/scm/inv/sql/schema.sql",
+		SeedFile:   "server/modules/scm/inv/sql/seed.sql",
+		TenantFile: "server/modules/scm/inv/sql/tenant.sql",
 		Tables: []schema.TableSpec{
 			// WP-09 核心 8 表
 			{
@@ -116,6 +116,11 @@ func (m *Module) Schema() schema.Requirement {
 			{
 				Name:    "inv_serial_trace",
 				Columns: []string{"id", "serial_id", "serial_no", "item_id", "warehouse_id", "location_id", "bill_type", "bill_id", "bill_no", "action", "occurred_at"},
+				Tenant:  true,
+			},
+			{
+				Name:    "inv_bill_serial",
+				Columns: []string{"id", "pool_id", "seq_no", "serial_no", "created_at"},
 				Tenant:  true,
 			},
 			{
@@ -196,6 +201,9 @@ func (m *Module) Schema() schema.Requirement {
 func (m *Module) Routes(r *boot.Router) {
 	g := r.Authed.Group("/inv")
 
+	// 业务下拉精简聚合选项（经 mdm/api.Service 只读获取，受 L4 仓库数据权限过滤）
+	g.GET("/options", m.h.GetInvOptions)
+
 	// 实时库存、流水、预留、批次与序列号
 	g.GET("/stocks", r.Perm(PermStockList), m.h.ListStocks)
 	g.GET("/stocks/detail", r.Perm(PermStockList), m.h.GetStockDetail)
@@ -204,6 +212,16 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/batches", r.Perm(PermBatchList), m.h.ListBatches)
 	g.GET("/serials", r.Perm(PermSerialList), m.h.ListSerials)
 	g.GET("/serials/:serialNo/trace", r.Perm(PermSerialList), m.h.GetSerialTrace)
+
+	// 单据序列号池（登录后可用，按租户与仓库范围权限隔离，供各业务单据大批量序列号录入与出库挑号）
+	g.GET("/serial-pools/in-stock", m.h.ListInStockSerialOptions)
+	g.GET("/serial-pools/:poolId", m.h.ListSerialPool)
+	g.POST("/serial-pools/:poolId/append", m.h.AppendSerialPool)
+	g.POST("/serial-pools/:poolId/import", m.h.ImportSerialPool)
+	g.POST("/serial-pools/:poolId/pick-in-stock", m.h.PickInStockSerials)
+	g.POST("/serial-pools/:poolId/validate", m.h.ValidateSerialPool)
+	g.DELETE("/serial-pools/:poolId/items", m.h.RemoveSerialPoolItems)
+	g.GET("/serial-pools/:poolId/export", m.h.ExportSerialPool)
 
 	// 期初库存单
 	g.GET("/init", r.Perm(PermInitList), m.h.ListInits)

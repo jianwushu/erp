@@ -31,6 +31,7 @@ type QuotationFilter struct {
 	BillNo     string
 	CustomerID *uuid.UUID
 	DocStatus  string
+	Status     string
 	Page       int
 	PageSize   int
 }
@@ -126,6 +127,12 @@ type QuotationDTO struct {
 	DocStatus          string             `json:"docStatus"`
 	ExecStatus         string             `json:"execStatus"`
 	Closed             bool               `json:"closed"`
+	ClosedBy           *uuid.UUID         `json:"closedBy,omitempty"`
+	ClosedAt           *time.Time         `json:"closedAt,omitempty"`
+	CloseReason        string             `json:"closeReason,omitempty"`
+	Status             string             `json:"status"`
+	StatusLabel        string             `json:"statusLabel"`
+	StatusTag          string             `json:"statusTag"`
 	TotalQty           decimal.Decimal    `json:"totalQty"`
 	TotalAmount        *decimal.Decimal   `json:"totalAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
 	TotalTaxAmount     *decimal.Decimal   `json:"totalTaxAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
@@ -148,7 +155,7 @@ type QuotationDTO struct {
 
 func (s *Service) ListQuotations(ctx context.Context, f QuotationFilter) ([]QuotationDTO, int64, error) {
 	page, size := NormalizePage(f.Page, f.PageSize)
-	q := pgdb.DB(ctx).Model(&model.SalQuotation{})
+	q := applyDataScope(ctx, pgdb.DB(ctx).Model(&model.SalQuotation{}), "dept_id", "owner_id")
 	if kw := strings.TrimSpace(f.BillNo); kw != "" {
 		q = q.Where("bill_no ILIKE ?", "%"+kw+"%")
 	}
@@ -157,6 +164,13 @@ func (s *Service) ListQuotations(ctx context.Context, f QuotationFilter) ([]Quot
 	}
 	if st := strings.TrimSpace(f.DocStatus); st != "" {
 		q = q.Where("doc_status = ?", st)
+	}
+	if st := strings.TrimSpace(f.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.SalQuotation, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		q = q.Where(cond)
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
@@ -186,7 +200,7 @@ func (s *Service) ListQuotations(ctx context.Context, f QuotationFilter) ([]Quot
 
 func (s *Service) GetQuotation(ctx context.Context, id uuid.UUID) (*QuotationDTO, error) {
 	var row model.SalQuotation
-	if err := pgdb.DB(ctx).Preload("Items", func(db *gorm.DB) *gorm.DB {
+	if err := applyDataScope(ctx, pgdb.DB(ctx), "dept_id", "owner_id").Preload("Items", func(db *gorm.DB) *gorm.DB {
 		return db.Order("line_no ASC")
 	}).First(&row, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -251,6 +265,9 @@ func (s *Service) CreateQuotation(ctx context.Context, req SaveQuotationReq) (*Q
 		if hdr.OwnerID == nil {
 			hdr.OwnerID = currentUserID(txCtx)
 		}
+		if hdr.DeptID == nil && hdr.OwnerID != nil && *hdr.OwnerID != uuid.Nil {
+			hdr.DeptID = auditmeta.UserDeptID(txCtx, *hdr.OwnerID)
+		}
 		if err := pgdb.DB(txCtx).Create(&hdr).Error; err != nil {
 			return err
 		}
@@ -293,13 +310,11 @@ func (s *Service) UpdateQuotation(ctx context.Context, id uuid.UUID, req SaveQuo
 		return nil, err
 	}
 	err := s.inTx(ctx, func(txCtx context.Context) error {
-		var hdr model.SalQuotation
-		if err := pgdb.DB(txCtx).First(&hdr, "id = ?", id).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return httpx.NotFound("销售报价单不存在")
-			}
+		hdrPtr, err := visibleQuotation(txCtx, pgdb.DB(txCtx), id)
+		if err != nil {
 			return err
 		}
+		hdr := *hdrPtr
 		if !docstate.CanEdit(hdr.DocStatus) {
 			return httpx.BadRequest("仅草稿或驳回状态的报价单允许编辑")
 		}
@@ -353,13 +368,11 @@ func (s *Service) UpdateQuotation(ctx context.Context, id uuid.UUID, req SaveQuo
 
 func (s *Service) DeleteQuotation(ctx context.Context, id uuid.UUID) error {
 	return s.inTx(ctx, func(txCtx context.Context) error {
-		var hdr model.SalQuotation
-		if err := pgdb.DB(txCtx).First(&hdr, "id = ?", id).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return httpx.NotFound("销售报价单不存在")
-			}
+		hdrPtr, err := visibleQuotation(txCtx, pgdb.DB(txCtx), id)
+		if err != nil {
 			return err
 		}
+		hdr := *hdrPtr
 		if !docstate.CanEdit(hdr.DocStatus) {
 			return httpx.BadRequest("已审核报价单不可删除")
 		}
@@ -375,24 +388,13 @@ func (s *Service) DeleteQuotation(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
-// AuditQuotation 直审销售报价单（跳过审批流，需具备 sal:quotation:audit 权限）。
-func (s *Service) AuditQuotation(ctx context.Context, id uuid.UUID) (*QuotationDTO, error) {
-	if s.bill == nil {
-		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
-	}
-	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
-		BillType: billtype.SalQuotation,
-		BillID:   id,
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetQuotation(ctx, id)
-}
-
 // UnauditQuotation 反审核销售报价单（守卫：已审核 + 未下推销售订单）。
 func (s *Service) UnauditQuotation(ctx context.Context, id uuid.UUID) (*QuotationDTO, error) {
 	if s.bill == nil {
 		return nil, httpx.Internal("单据中台未就绪，无法反审核", nil)
+	}
+	if _, err := visibleQuotation(ctx, pgdb.DB(ctx), id); err != nil {
+		return nil, err
 	}
 	if _, err := s.bill.Unaudit(ctx, billapi.ActionReq{
 		BillType: billtype.SalQuotation,
@@ -407,15 +409,139 @@ func (s *Service) onQuotationUnaudit(txCtx context.Context, id uuid.UUID) error 
 	return pgdb.DB(txCtx).Model(&model.SalQuotation{}).Where("id = ?", id).Update("approved_by", nil).Error
 }
 
+func (s *Service) quotationOpenRemainQty(ctx context.Context, id uuid.UUID) (decimal.Decimal, error) {
+	rm, err := loadSalRemainQty(ctx, &model.SalQuotationItem{}, "quotation_id", []uuid.UUID{id}, true)
+	if err != nil {
+		return decimal.Zero, err
+	}
+	return rm[id], nil
+}
+
+func (s *Service) loadOpenQuotationDownstreamOrderNos(ctx context.Context, quoteID uuid.UUID) ([]string, error) {
+	var nos []string
+	err := pgdb.DB(ctx).Model(&model.SalOrder{}).
+		Select("bill_no").
+		Where("source_quote_id = ? AND doc_status IN ?", quoteID, []string{docstate.Draft, docstate.Pending, docstate.Rejected}).
+		Order("bill_no ASC").
+		Pluck("bill_no", &nos).Error
+	return nos, err
+}
+
 func (s *Service) CloseQuotation(ctx context.Context, id uuid.UUID, reason string) (*QuotationDTO, error) {
 	err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		head, err := visibleQuotation(txCtx, db.Clauses(clause.Locking{Strength: "UPDATE"}), id)
+		if err != nil {
+			return err
+		}
+		if head.DocStatus != docstate.Approved {
+			return httpx.BadRequest("仅已审核的销售报价单允许关闭")
+		}
+		if head.Closed {
+			return httpx.BadRequest("销售报价单已关闭")
+		}
+		remain, err := s.quotationOpenRemainQty(txCtx, head.ID)
+		if err != nil {
+			return err
+		}
+		if !remain.IsPositive() {
+			return httpx.BadRequest("销售报价单已无剩余可转单数量，无需关闭")
+		}
+		orderNos, err := s.loadOpenQuotationDownstreamOrderNos(txCtx, head.ID)
+		if err != nil {
+			return err
+		}
+		if len(orderNos) > 0 {
+			return httpx.BadRequest("该销售报价单存在未审核的销售订单（" + strings.Join(orderNos, "、") + "），请先处理后再关闭")
+		}
 		now := time.Now()
-		return pgdb.DB(txCtx).Model(&model.SalQuotation{}).Where("id = ?", id).Updates(map[string]any{
+		uid := currentUserID(txCtx)
+		if err := db.Model(head).Updates(map[string]any{
 			"closed":       true,
-			"closed_by":    currentUserID(txCtx),
+			"closed_by":    uid,
 			"closed_at":    &now,
 			"close_reason": strings.TrimSpace(reason),
-		}).Error
+			"updated_by":   uid,
+			"updated_at":   now,
+			"version":      gorm.Expr("version + 1"),
+		}).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			comment := strings.TrimSpace(reason)
+			if comment == "" {
+				comment = "手工关闭销售报价单剩余未转单数量"
+			}
+			if err := s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:      billtype.SalQuotation,
+				BillID:        head.ID,
+				BillNo:        head.BillNo,
+				Action:        docstate.ActionClose,
+				FromStatus:    head.DocStatus,
+				ToStatus:      head.DocStatus,
+				SourceChannel: docstate.ChannelManual,
+				Comment:       comment,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetQuotation(ctx, id)
+}
+
+// ReopenQuotation 重新打开已手工关闭的销售报价单；仅仍有剩余可转单数量时允许。
+func (s *Service) ReopenQuotation(ctx context.Context, id uuid.UUID) (*QuotationDTO, error) {
+	err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		head, err := visibleQuotation(txCtx, db.Clauses(clause.Locking{Strength: "UPDATE"}), id)
+		if err != nil {
+			return err
+		}
+		if head.DocStatus != docstate.Approved {
+			return httpx.BadRequest("仅已审核的销售报价单允许重新打开")
+		}
+		if !head.Closed {
+			return httpx.BadRequest("销售报价单未关闭，无需重新打开")
+		}
+		remain, err := s.quotationOpenRemainQty(txCtx, head.ID)
+		if err != nil {
+			return err
+		}
+		if !remain.IsPositive() {
+			return httpx.BadRequest("销售报价单已无剩余可转单数量，不可重新打开")
+		}
+		now := time.Now()
+		uid := currentUserID(txCtx)
+		if err := db.Model(head).Updates(map[string]any{
+			"closed":       false,
+			"closed_by":    nil,
+			"closed_at":    nil,
+			"close_reason": "",
+			"updated_by":   uid,
+			"updated_at":   now,
+			"version":      gorm.Expr("version + 1"),
+		}).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			if err := s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:      billtype.SalQuotation,
+				BillID:        head.ID,
+				BillNo:        head.BillNo,
+				Action:        docstate.ActionReopen,
+				FromStatus:    head.DocStatus,
+				ToStatus:      head.DocStatus,
+				SourceChannel: docstate.ChannelManual,
+				Comment:       "重新打开销售报价单",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -426,7 +552,7 @@ func (s *Service) CloseQuotation(ctx context.Context, id uuid.UUID, reason strin
 // PushQuotationToOrder 销售报价单下推生成销售订单草稿（校验有效期与剩余可下推量）。
 func (s *Service) PushQuotationToOrder(ctx context.Context, quoteID uuid.UUID) (*OrderDTO, error) {
 	var q model.SalQuotation
-	if err := pgdb.DB(ctx).Preload("Items", func(db *gorm.DB) *gorm.DB {
+	if err := applyDataScope(ctx, pgdb.DB(ctx), "dept_id", "owner_id").Preload("Items", func(db *gorm.DB) *gorm.DB {
 		return db.Order("line_no ASC")
 	}).First(&q, "id = ?", quoteID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -615,6 +741,11 @@ func validateQuotationReq(req SaveQuotationReq) error {
 }
 
 func (s *Service) toQuotationDTO(ctx context.Context, hdr *model.SalQuotation, withItems bool) QuotationDTO {
+	proj := docstate.Project(billtype.SalQuotation, docstate.Facts{
+		DocStatus:  hdr.DocStatus,
+		ExecStatus: hdr.ExecStatus,
+		Closed:     hdr.Closed,
+	})
 	dto := QuotationDTO{
 		ID:                 hdr.ID,
 		BillNo:             hdr.BillNo,
@@ -636,6 +767,12 @@ func (s *Service) toQuotationDTO(ctx context.Context, hdr *model.SalQuotation, w
 		DocStatus:          hdr.DocStatus,
 		ExecStatus:         hdr.ExecStatus,
 		Closed:             hdr.Closed,
+		ClosedBy:           hdr.ClosedBy,
+		ClosedAt:           hdr.ClosedAt,
+		CloseReason:        hdr.CloseReason,
+		Status:             string(proj.Status),
+		StatusLabel:        proj.Label,
+		StatusTag:          proj.Tag,
 		TotalQty:           hdr.TotalQty,
 		TotalAmount:        decPtr(hdr.TotalAmount),
 		TotalTaxAmount:     decPtr(hdr.TotalTaxAmount),

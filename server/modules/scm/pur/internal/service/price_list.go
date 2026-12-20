@@ -704,6 +704,7 @@ type PriceListQuery struct {
 	PriceType     string
 	SupplierID    *uuid.UUID
 	DocStatus     string
+	Status        string
 	EffectiveDate *time.Time
 	OnlyEffective bool
 	Page          int
@@ -768,6 +769,9 @@ type PriceListItemView struct {
 
 type PriceListView struct {
 	model.PurPriceList
+	Status             string `json:"status"`
+	StatusLabel        string `json:"statusLabel"`
+	StatusTag          string `json:"statusTag"`
 	SupplierCode       string `json:"supplierCode,omitempty"`
 	SupplierName       string `json:"supplierName,omitempty"`
 	ReplacedFromBillNo string `json:"replacedFromBillNo,omitempty"`
@@ -900,6 +904,13 @@ func (s *Service) ListPriceLists(ctx context.Context, q PriceListQuery) ([]Price
 	if q.DocStatus != "" {
 		db = db.Where("doc_status = ?", q.DocStatus)
 	}
+	if st := strings.TrimSpace(q.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.PurPriceList, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		db = db.Where(cond)
+	}
 	today := time.Now().Truncate(24 * time.Hour)
 	if q.EffectiveDate != nil && !q.EffectiveDate.IsZero() {
 		d := q.EffectiveDate.Truncate(24 * time.Hour)
@@ -941,8 +952,15 @@ func (s *Service) ListPriceLists(ctx context.Context, q PriceListQuery) ([]Price
 
 	out := make([]PriceListView, 0, len(rows))
 	for _, r := range rows {
+		proj := docstate.Project(billtype.PurPriceList, docstate.Facts{
+			DocStatus: r.DocStatus,
+			Closed:    r.Closed,
+		})
 		v := PriceListView{
 			PurPriceList:    r,
+			Status:          string(proj.Status),
+			StatusLabel:     proj.Label,
+			StatusTag:       proj.Tag,
 			EffectiveStatus: calcPriceListEffectiveStatus(r.DocStatus, r.Closed, r.EffectiveFrom, r.EffectiveTo, today),
 			ItemCount:       itemCounts[r.ID],
 		}
@@ -993,9 +1011,16 @@ func (s *Service) GetPriceList(ctx context.Context, id uuid.UUID) (*PriceListDet
 	}
 
 	today := time.Now().Truncate(24 * time.Hour)
+	proj := docstate.Project(billtype.PurPriceList, docstate.Facts{
+		DocStatus: head.DocStatus,
+		Closed:    head.Closed,
+	})
 	resp := &PriceListDetailResp{
 		PriceListView: PriceListView{
 			PurPriceList:    head,
+			Status:          string(proj.Status),
+			StatusLabel:     proj.Label,
+			StatusTag:       proj.Tag,
 			EffectiveStatus: calcPriceListEffectiveStatus(head.DocStatus, head.Closed, head.EffectiveFrom, head.EffectiveTo, today),
 			ItemCount:       len(items),
 		},

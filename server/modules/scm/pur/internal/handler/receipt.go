@@ -31,6 +31,7 @@ func (h *Handler) ListReceipts(c *gin.Context) {
 		WarehouseID: whID,
 		OrderID:     orderID,
 		DocStatus:   strings.TrimSpace(c.Query("docStatus")),
+		Status:      strings.TrimSpace(c.Query("status")),
 		Page:        page,
 		PageSize:    pageSize,
 	})

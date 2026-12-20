@@ -269,9 +269,45 @@ export interface MfgOrgDept {
   name: string
 }
 
+export interface MfgItemOption {
+  id: string
+  itemCode: string
+  itemName: string
+  spec?: string
+  model?: string
+  itemType: string
+  supplyType: string
+  categoryId?: string | null
+  baseUnitId: string
+  trackMode: string
+  defaultWhId?: string | null
+}
+
+export interface MfgWarehouseOption {
+  id: string
+  whCode: string
+  whName: string
+  whType: string
+  managerId?: string | null
+  allowNegative: boolean
+  enableLocation: boolean
+  isMrpIncluded: boolean
+  status: string
+}
+
+export interface MfgLocationOption {
+  id: string
+  warehouseId: string
+  locCode: string
+  locName: string
+}
+
 export interface MfgOrgOptions {
   users: MfgOrgUser[]
   depts: MfgOrgDept[]
+  items: MfgItemOption[]
+  warehouses: MfgWarehouseOption[]
+  locations: MfgLocationOption[]
 }
 
 export const listMfgOrgOptions = () =>
@@ -401,6 +437,9 @@ export interface MfgPickItemView {
   locationId?: string
   batchNo: string
   serialNos: string
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   costUnitPrice?: string
   costAmount?: string
   remark: string
@@ -451,6 +490,9 @@ export interface MfgReturnItemView {
   locationId?: string
   batchNo: string
   serialNos?: string[]
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   costUnitPrice?: string
   costAmount?: string
   remark: string
@@ -499,6 +541,9 @@ export interface MfgReceiptItemView {
   locationId?: string
   batchNo: string
   serialNos: string
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   costUnitPrice?: string
   costAmount?: string
   remark: string

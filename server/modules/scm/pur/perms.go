@@ -84,6 +84,14 @@ var (
 	PermQuoteRemove  = authz.Perm{Code: "pur:quote:remove", Name: "供应商报价删除"}
 	PermQuoteConfirm = authz.Perm{Code: "pur:quote:confirm", Name: "供应商报价确认"}
 
+	// 采购发运单
+	PermShipmentList     = authz.Perm{Code: "pur:shipment:list", Name: "采购发运查询"}
+	PermShipmentAdd      = authz.Perm{Code: "pur:shipment:add", Name: "采购发运新增"}
+	PermShipmentEdit     = authz.Perm{Code: "pur:shipment:edit", Name: "采购发运编辑"}
+	PermShipmentRemove   = authz.Perm{Code: "pur:shipment:remove", Name: "采购发运删除"}
+	PermShipmentDispatch = authz.Perm{Code: "pur:shipment:dispatch", Name: "采购发运确认发货"}
+	PermShipmentDeliver  = authz.Perm{Code: "pur:shipment:deliver", Name: "采购发运确认签收"}
+
 	// 采购价格与成本分析报表
 	PermAnalyticsView   = authz.Perm{Code: "pur:analytics:view", Name: "采购价格与成本分析查看"}
 	PermAnalyticsExport = authz.Perm{Code: "pur:analytics:export", Name: "采购价格与成本分析导出"}
@@ -100,6 +108,7 @@ func (m *Module) Perms() []authz.Perm {
 		PermOrderChangeList, PermOrderChangeAdd, PermOrderChangeRemove, PermOrderChangeSubmit,
 		PermReceiptList, PermReceiptAdd, PermReceiptEdit, PermReceiptRemove, PermReceiptAudit, PermReceiptUnaudit, PermReceiptPush,
 		PermReturnList, PermReturnAdd, PermReturnEdit, PermReturnRemove, PermReturnAudit, PermReturnUnaudit,
+		PermShipmentList, PermShipmentAdd, PermShipmentEdit, PermShipmentRemove, PermShipmentDispatch, PermShipmentDeliver,
 		PermAnalyticsView, PermAnalyticsExport,
 	}
 }

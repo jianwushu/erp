@@ -117,7 +117,7 @@ function closedLabel(closed: boolean): string {
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="税率变化" width="105" align="right">
+        <el-table-column v-if="canViewPurPrice" label="税率变化" width="105" align="right">
           <template #default="{ row }">{{ row.oldTaxRate }}% → {{ row.newTaxRate }}%</template>
         </el-table-column>
         <el-table-column v-if="isPriceList" label="交期变化(天)" width="120" align="center">

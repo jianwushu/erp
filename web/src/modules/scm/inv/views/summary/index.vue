@@ -2,19 +2,20 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { ListPageLayout, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
-import { listWarehouses, unwrapList, type MdmWarehouse } from '@/modules/mdm/api'
 import {
   formatMoney,
   formatQty,
+  getInvOptions,
   getSummary,
   toNumber,
   type InvSummaryRow,
+  type InvWarehouseOption,
 } from '../../api'
 
 const { canViewInvCost } = useFieldPerm()
 
 const now = new Date()
-const warehouses = ref<MdmWarehouse[]>([])
+const warehouses = ref<InvWarehouseOption[]>([])
 const loading = ref(false)
 const rows = ref<InvSummaryRow[]>([])
 
@@ -63,7 +64,8 @@ async function loadSummary() {
       month: query.month,
       warehouseId: query.warehouseId || undefined,
     })
-    rows.value = unwrapList(res)
+    const raw = res as unknown as InvSummaryRow[] | { items?: InvSummaryRow[]; list?: InvSummaryRow[] }
+    rows.value = Array.isArray(raw) ? raw : (raw?.items ?? raw?.list ?? [])
   } finally {
     loading.value = false
   }
@@ -93,7 +95,8 @@ const {
 } = useColumnConfig('inv.summary.list', listColumnDefs)
 
 onMounted(async () => {
-  warehouses.value = unwrapList(await listWarehouses())
+  const opt = await getInvOptions()
+  warehouses.value = opt.warehouses || []
   await loadSummary()
 })
 </script>

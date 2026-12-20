@@ -1,4 +1,5 @@
 import { computed, ref, watch } from 'vue'
+import { useFieldPerm, type ErpFieldPermRequirement } from './useFieldPerm'
 
 export interface ColumnDef {
   key: string
@@ -9,6 +10,8 @@ export interface ColumnDef {
   defaultVisible?: boolean
   /** 是否锁定不可隐藏（如物料、数量） */
   locked?: boolean
+  /** 字段权限要求（传数组表示任一满足即可见）；无权时自动从列筛选、预设及表格中隐藏 */
+  perm?: ErpFieldPermRequirement
 }
 
 export interface ColumnPreset {
@@ -16,21 +19,75 @@ export interface ColumnPreset {
   label: string
   /** 选中此预设时显示的列 key 列表；传 '*' 表示全部显示 */
   keys: string[] | '*'
+  /** 预设权限要求（可选；未传时也会在过滤掉无权列后若无非锁定列则自动隐藏） */
+  perm?: ErpFieldPermRequirement
 }
 
 /**
  * 明细表 / 列表列显隐筛选与本地持久化 composable。
  */
-export function useColumnConfig(storageKey: string, columns: ColumnDef[], presets: ColumnPreset[] = []) {
-  const defaultKeys = columns
+export function useColumnConfig(storageKey: string, rawColumns: ColumnDef[], rawPresets: ColumnPreset[] = []) {
+  const { hasFieldPerm } = useFieldPerm()
+
+  const defaultKeys = rawColumns
     .filter((c) => c.locked || c.defaultVisible !== false)
     .map((c) => c.key)
 
-  const lockedKeys = new Set(columns.filter((c) => c.locked).map((c) => c.key))
-  const validKeySet = new Set(columns.map((c) => c.key))
+  const lockedKeys = new Set(rawColumns.filter((c) => c.locked).map((c) => c.key))
+  const validKeySet = new Set(rawColumns.map((c) => c.key))
   // 当前列结构快照：用于识别「上次保存后新增的列」，保证新列不被历史本地配置永久隐藏。
-  const columnKeys = columns.map((c) => c.key)
+  const columnKeys = rawColumns.map((c) => c.key)
   const schema = columnKeys.join(',')
+
+  const columns = computed<ColumnDef[]>(() => rawColumns.filter((c) => hasFieldPerm(c.perm)))
+  const authorizedKeySet = computed(() => new Set(columns.value.map((c) => c.key)))
+  const authorizedLockedKeys = computed(() => new Set(columns.value.filter((c) => c.locked).map((c) => c.key)))
+
+  function resolvePresetKeySet(preset: ColumnPreset): Set<string> {
+    if (preset.keys === '*') {
+      return new Set(columns.value.map((c) => c.key))
+    }
+    return new Set([
+      ...authorizedLockedKeys.value,
+      ...preset.keys.filter((k) => authorizedKeySet.value.has(k)),
+    ])
+  }
+
+  function isSameKeySet(a: Set<string>, b: Set<string>): boolean {
+    if (a.size !== b.size) return false
+    for (const k of a) {
+      if (!b.has(k)) return false
+    }
+    return true
+  }
+
+  const presets = computed<ColumnPreset[]>(() => {
+    if (!rawPresets.length) return []
+    const allKeySet = authorizedKeySet.value
+    const hasStarPreset = rawPresets.some((p) => p.keys === '*' && hasFieldPerm(p.perm))
+
+    const filtered: ColumnPreset[] = []
+    for (const p of rawPresets) {
+      if (!hasFieldPerm(p.perm)) continue
+      if (p.keys === '*') {
+        filtered.push(p)
+        continue
+      }
+      const resolved = resolvePresetKeySet(p)
+      // 过滤无权列后若不含任何非锁定列，说明该预设对当前用户无意义，自动隐藏
+      const hasUnlocked = Array.from(resolved).some((k) => !authorizedLockedKeys.value.has(k))
+      if (!hasUnlocked) continue
+      // 若已存在「全部」预设且该预设在当前权限下的可见列与「全部」完全一致，则跳过该冗余预设
+      if (hasStarPreset && isSameKeySet(resolved, allKeySet)) continue
+      filtered.push({
+        ...p,
+        keys: Array.from(resolved),
+      })
+    }
+
+    // 仅剩 1 个预设（例如只剩「全部」）时无需展示预设切换组
+    return filtered.length > 1 ? filtered : []
+  })
 
   function loadSaved(): string[] {
     if (!storageKey || typeof window === 'undefined') return [...defaultKeys]
@@ -56,7 +113,7 @@ export function useColumnConfig(storageKey: string, columns: ColumnDef[], preset
       }
       // 旧版配置只有 key 数组，无法区分「用户主动隐藏」与「新增列未保存」，
       // 因此对旧版按默认可见性补齐；新版按列结构快照只补真正新增的列。
-      for (const col of columns) {
+      for (const col of rawColumns) {
         if (col.locked || merged.has(col.key)) continue
         const isNewColumn = savedSchemaKeys ? !savedSchemaKeys.has(col.key) : col.defaultVisible !== false
         if (isNewColumn && col.defaultVisible !== false) merged.add(col.key)
@@ -88,23 +145,30 @@ export function useColumnConfig(storageKey: string, columns: ColumnDef[], preset
   const visibleSet = computed(() => new Set(visibleKeys.value))
 
   function isVisible(key: string): boolean {
+    if (!authorizedKeySet.value.has(key)) return false
     if (lockedKeys.has(key)) return true
     return visibleSet.value.has(key)
   }
 
   function setVisibleKeys(keys: string[]) {
     const merged = new Set<string>(lockedKeys)
+    // 保留当前用户无权列的原有持久化状态，避免同浏览器切换账号后互相覆盖
+    for (const k of visibleKeys.value) {
+      if (validKeySet.has(k) && !authorizedKeySet.value.has(k)) {
+        merged.add(k)
+      }
+    }
     for (const k of keys) {
-      if (validKeySet.has(k)) merged.add(k)
+      if (authorizedKeySet.value.has(k)) merged.add(k)
     }
     visibleKeys.value = Array.from(merged)
   }
 
   function applyPreset(presetKey: string) {
-    const preset = presets.find((p) => p.key === presetKey)
+    const preset = presets.value.find((p) => p.key === presetKey)
     if (!preset) return
     if (preset.keys === '*') {
-      setVisibleKeys(columns.map((c) => c.key))
+      setVisibleKeys(columns.value.map((c) => c.key))
     } else {
       setVisibleKeys(preset.keys)
     }
@@ -115,24 +179,18 @@ export function useColumnConfig(storageKey: string, columns: ColumnDef[], preset
   }
 
   const hiddenCount = computed(() =>
-    columns.filter((c) => !c.locked && !visibleSet.value.has(c.key)).length,
+    columns.value.filter((c) => !c.locked && !visibleSet.value.has(c.key)).length,
+  )
+
+  const authorizedVisibleSet = computed(
+    () => new Set(columns.value.filter((c) => c.locked || visibleSet.value.has(c.key)).map((c) => c.key)),
   )
 
   const activePresetKey = computed(() => {
-    for (const p of presets) {
-      const target =
-        p.keys === '*'
-          ? new Set(columns.map((c) => c.key))
-          : new Set([...lockedKeys, ...p.keys.filter((k) => validKeySet.has(k))])
-      if (target.size === visibleSet.value.size) {
-        let same = true
-        for (const k of target) {
-          if (!visibleSet.value.has(k)) {
-            same = false
-            break
-          }
-        }
-        if (same) return p.key
+    for (const p of presets.value) {
+      const target = resolvePresetKeySet(p)
+      if (isSameKeySet(target, authorizedVisibleSet.value)) {
+        return p.key
       }
     }
     return ''

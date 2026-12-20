@@ -26,7 +26,7 @@ type SecurityPolicy struct {
 func defaultAllowedExtList() []string {
 	return []string{
 		"jpg", "jpeg", "png", "webp",
-		"pdf", "xlsx", "xls", "csv", "docx",
+		"pdf", "ofd", "xlsx", "xls", "csv", "docx",
 		"dwg", "dxf",
 	}
 }
@@ -144,6 +144,8 @@ func resolveSafeMime(ext, detected, declared string) string {
 		return "image/webp"
 	case ".pdf":
 		return "application/pdf"
+	case ".ofd":
+		return "application/ofd"
 	case ".xlsx":
 		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 	case ".xls":

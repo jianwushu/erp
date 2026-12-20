@@ -2,17 +2,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
-import { ListPageLayout, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
-import {
-  listItems,
-  listWarehouses,
-  unwrapList,
-  type MdmItem,
-  type MdmWarehouse,
-} from '@/modules/mdm/api'
+import { ERP_FIELD_PERMS, ListPageLayout, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
 import {
   formatLocationLabel,
-  useWarehouseLocations,
+  normalizeLocationId,
 } from '../../../components/useWarehouseLocations'
 import {
   BILL_TYPE_OPTIONS,
@@ -20,22 +13,42 @@ import {
   formatDateTime,
   formatMoney,
   formatQty,
+  getInvOptions,
   listLedgers,
   metaOf,
+  type InvItemOption,
+  type InvLocationOption,
+  type InvWarehouseOption,
   type LedgerView,
 } from '../../api'
 
 const { canViewInvCost } = useFieldPerm()
 
-const warehouses = ref<MdmWarehouse[]>([])
-const items = ref<MdmItem[]>([])
+const warehouses = ref<InvWarehouseOption[]>([])
+const items = ref<InvItemOption[]>([])
+const locations = ref<InvLocationOption[]>([])
 const dateRange = ref<[string, string] | null>(null)
-const {
-  locations,
-  loadLocations,
-  getWarehouseLocations,
-  formatLocation,
-} = useWarehouseLocations(warehouses)
+
+const locationMap = computed(() => {
+  const m = new Map<string, InvLocationOption>()
+  for (const loc of locations.value) m.set(loc.id, loc)
+  return m
+})
+
+function getWarehouseLocations(warehouseId?: string | null): InvLocationOption[] {
+  if (!warehouseId) return []
+  return locations.value.filter((l) => l.warehouseId === warehouseId)
+}
+
+function formatLocation(locationId?: string | null, locCode?: string, locName?: string): string {
+  if (locCode && locName) return `${locCode} ${locName}`
+  if (locCode || locName) return locCode || locName || '-'
+  const id = normalizeLocationId(locationId)
+  if (!id) return '-'
+  const found = locationMap.value.get(id)
+  if (found) return formatLocationLabel(found)
+  return id.slice(0, 8)
+}
 
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable<
   LedgerView,
@@ -61,12 +74,12 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
 })
 
 const filterLocations = computed(() =>
-  query.warehouseId ? getWarehouseLocations(query.warehouseId, false) : locations.value,
+  query.warehouseId ? getWarehouseLocations(query.warehouseId) : locations.value,
 )
 
 function handleFilterWhChange() {
   if (query.locationId && query.warehouseId) {
-    const valid = getWarehouseLocations(query.warehouseId, false).some((l) => l.id === query.locationId)
+    const valid = getWarehouseLocations(query.warehouseId).some((l) => l.id === query.locationId)
     if (!valid) query.locationId = ''
   }
 }
@@ -82,13 +95,10 @@ function handleReset() {
 }
 
 async function loadOptions() {
-  const [whRes, itemRes] = await Promise.all([
-    listWarehouses(),
-    listItems({ page: 1, pageSize: 200 }),
-    loadLocations(),
-  ])
-  warehouses.value = unwrapList(whRes)
-  items.value = unwrapList(itemRes)
+  const opt = await getInvOptions()
+  warehouses.value = opt.warehouses || []
+  items.value = opt.items || []
+  locations.value = opt.locations || []
 }
 
 onMounted(async () => {
@@ -99,6 +109,7 @@ onMounted(async () => {
 const allListColumns: ColumnDef[] = [
   { key: 'ledgerNo', label: '流水号', locked: true },
   { key: 'postedAt', label: '过账时间' },
+  { key: 'postedByName', label: '过账人' },
   { key: 'warehouse', label: '仓库' },
   { key: 'location', label: '库位' },
   { key: 'item', label: '物料' },
@@ -108,32 +119,18 @@ const allListColumns: ColumnDef[] = [
   { key: 'qty', label: '变动数量' },
   { key: 'beforeQty', label: '变动前' },
   { key: 'afterQty', label: '变动后' },
-  { key: 'unitCost', label: '单位成本(未税)' },
-  { key: 'amount', label: '变动金额(未税成本)' },
-  { key: 'taxRate', label: '税率(%)', defaultVisible: false },
-  { key: 'unitCostWithTax', label: '含税单位成本', defaultVisible: false },
-  { key: 'taxAmount', label: '变动税额', defaultVisible: false },
-  { key: 'amountWithTax', label: '变动含税金额', defaultVisible: false },
+  { key: 'unitCost', label: '单位成本(未税)', perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'amount', label: '变动金额(未税成本)', perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'taxRate', label: '税率(%)', defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'unitCostWithTax', label: '含税单位成本', defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'taxAmount', label: '变动税额', defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'amountWithTax', label: '变动含税金额', defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
   { key: 'reversal', label: '红冲' },
   { key: 'remark', label: '备注' },
 ]
 
-const listColumnDefs = computed<ColumnDef[]>(() =>
-  allListColumns.filter((c) => {
-    if (
-      (c.key === 'unitCost' ||
-        c.key === 'amount' ||
-        c.key === 'unitCostWithTax' ||
-        c.key === 'taxAmount' ||
-        c.key === 'amountWithTax') &&
-      !canViewInvCost.value
-    )
-      return false
-    return true
-  }),
-)
-
 const {
+  columns: listColumnDefs,
   visibleKeys: listVisibleKeys,
   isVisible: isListColVisible,
   resetColumns: resetListColumns,
@@ -260,6 +257,9 @@ const {
       <el-table-column v-if="isListColVisible('ledgerNo')" prop="ledgerNo" label="流水号" width="160" fixed="left" show-overflow-tooltip />
       <el-table-column v-if="isListColVisible('postedAt')" label="过账时间" width="155" align="center">
         <template #default="{ row }">{{ formatDateTime(row.postedAt) }}</template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('postedByName')" label="过账人" width="110" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.postedByName || '-' }}</template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('warehouse')" label="仓库" min-width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ row.whName || row.warehouseId }}</template>

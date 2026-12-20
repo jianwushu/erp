@@ -24,6 +24,10 @@ const ACTION_LABEL: Record<string, { label: string; type: 'primary' | 'success' 
   void: { label: '作废单据', type: 'danger' },
   push: { label: '下推下游', type: 'primary' },
   change: { label: '变更生效', type: 'warning' },
+  attach_add: { label: '上传凭证', type: 'primary' },
+  attach_remove: { label: '删除凭证', type: 'warning' },
+  dispatch: { label: '确认发运', type: 'primary' },
+  deliver: { label: '确认签收', type: 'success' },
 }
 
 const STATUS_LABEL: Record<string, string> = {

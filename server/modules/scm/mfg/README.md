@@ -27,7 +27,7 @@ psql -d base_admin -f server/modules/scm/sql/seed.sql
 psql -d base_admin -f server/modules/scm/sql/tenant.sql
 ```
 
-> 已有环境升级时请重新执行 `server/modules/scm/sql/schema.sql` 与 `seed.sql`：`schema.sql` 末尾包含 `ALTER TABLE mfg_order ADD COLUMN IF NOT EXISTS wf_instance_id UUID;`（生产订单接入审批流），`seed.sql` 新增 `mfg:order:submit` 权限按钮并包含清理已下线「缺料跟踪」菜单的语句。
+> 已有环境升级时请重新执行 `server/modules/scm/sql/schema.sql` 与 `seed.sql`：`schema.sql` 末尾包含 `ALTER TABLE mfg_order ADD COLUMN IF NOT EXISTS wf_instance_id UUID;`（生产订单接入审批流）以及 `mfg_pick_item / mfg_return_item / mfg_receipt_item` 的 `serial_pool_id / serial_count` 序列号池增量列，`seed.sql` 新增 `mfg:order:submit` 权限按钮并包含清理已下线「缺料跟踪」菜单的语句。
 > 生产退料单序列号支持：`schema.sql` 末尾包含 `ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS serial_nos`，已有库需人工执行。
 > 缺料不再自动建采购申请，原业务参数 `mfg.shortage.action` 已废弃，存量库可手动清理：`DELETE FROM bill_param WHERE param_key = 'mfg.shortage.action';`
 

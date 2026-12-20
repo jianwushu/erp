@@ -43,9 +43,10 @@ type PickItemReq struct {
 	Qty         decimal.Decimal `json:"qty" binding:"required"`
 	WarehouseID uuid.UUID       `json:"warehouseId" binding:"required"`
 	LocationID  *uuid.UUID      `json:"locationId"`
-	BatchNo     string          `json:"batchNo"`
-	SerialNos   string          `json:"serialNos"`
-	Remark      string          `json:"remark"`
+	BatchNo      string          `json:"batchNo"`
+	SerialNos    string          `json:"serialNos"`
+	SerialPoolID *uuid.UUID      `json:"serialPoolId"`
+	Remark       string          `json:"remark"`
 }
 
 type SavePickReq struct {
@@ -97,6 +98,9 @@ type PickItemView struct {
 	LocationID    *uuid.UUID       `json:"locationId,omitempty"`
 	BatchNo       string           `json:"batchNo"`
 	SerialNos     string           `json:"serialNos"`
+	SerialPoolID  *uuid.UUID       `json:"serialPoolId,omitempty"`
+	SerialCount   int              `json:"serialCount"`
+	SerialPreview []string         `json:"serialPreview,omitempty"`
 	CostUnitPrice *decimal.Decimal `json:"costUnitPrice,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	CostAmount    *decimal.Decimal `json:"costAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	Remark        string           `json:"remark"`
@@ -317,21 +321,52 @@ func (s *Service) buildPickLines(
 			}
 		}
 		totalQty = totalQty.Add(baseQty)
+		var lineSerialNos string
+		var linePoolID *uuid.UUID
+		lineSerialCnt := 0
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			pid := *it.SerialPoolID
+			linePoolID = &pid
+		} else if sns := splitCSV(it.SerialNos); len(sns) > 0 {
+			lineSerialNos = strings.TrimSpace(it.SerialNos)
+			lineSerialCnt = len(sns)
+		}
 		lines = append(lines, model.MfgPickItem{
-			LineNo:      i + 1,
-			OrderID:     order.ID,
-			OrderBomID:  it.OrderBomID,
-			ItemID:      it.ItemID,
-			UnitID:      unitID,
-			Qty:         it.Qty,
-			BaseQty:     baseQty,
-			OverQty:     overQty,
-			WarehouseID: it.WarehouseID,
-			LocationID:  it.LocationID,
-			BatchNo:     strings.TrimSpace(it.BatchNo),
-			SerialNos:   strings.TrimSpace(it.SerialNos),
-			Remark:      strings.TrimSpace(it.Remark),
+			LineNo:       i + 1,
+			OrderID:      order.ID,
+			OrderBomID:   it.OrderBomID,
+			ItemID:       it.ItemID,
+			UnitID:       unitID,
+			Qty:          it.Qty,
+			BaseQty:      baseQty,
+			OverQty:      overQty,
+			WarehouseID:  it.WarehouseID,
+			LocationID:   it.LocationID,
+			BatchNo:      strings.TrimSpace(it.BatchNo),
+			SerialNos:    lineSerialNos,
+			SerialPoolID: linePoolID,
+			SerialCount:  lineSerialCnt,
+			Remark:       strings.TrimSpace(it.Remark),
 		})
+	}
+	if s.inv != nil {
+		var poolIDs []uuid.UUID
+		for _, ln := range lines {
+			if ln.SerialPoolID != nil && *ln.SerialPoolID != uuid.Nil {
+				poolIDs = append(poolIDs, *ln.SerialPoolID)
+			}
+		}
+		if len(poolIDs) > 0 {
+			sums, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+			if err != nil {
+				return nil, decimal.Zero, false, "", err
+			}
+			for i := range lines {
+				if lines[i].SerialPoolID != nil {
+					lines[i].SerialCount = sums[*lines[i].SerialPoolID].Count
+				}
+			}
+		}
 	}
 
 	if isOver {
@@ -613,7 +648,9 @@ func (s *Service) AuditPick(ctx context.Context, id uuid.UUID) (*PickDetailResp,
 				PlanTrackNo: head.PlanTrackNo,
 				Remark:      it.Remark,
 			}
-			if it.SerialNos != "" {
+			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+				pl.SerialPoolID = *it.SerialPoolID
+			} else if it.SerialNos != "" {
 				pl.SerialNos = splitCSV(it.SerialNos)
 			}
 			if it.OrderBomID != nil && *it.OrderBomID != uuid.Nil {
@@ -1016,9 +1053,30 @@ func (s *Service) enrichPickItems(ctx context.Context, rows []model.MfgPickItem)
 		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
 		whMap, _ = s.mdm.GetWarehouses(ctx, whIDs)
 	}
+	var poolIDs []uuid.UUID
+	for _, r := range rows {
+		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+			poolIDs = append(poolIDs, *r.SerialPoolID)
+		}
+	}
+	var poolSums map[uuid.UUID]invapi.SerialPoolSummary
+	if s.inv != nil && len(poolIDs) > 0 {
+		poolSums, _ = s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+	}
 	out := make([]PickItemView, 0, len(rows))
 	for _, r := range rows {
 		it := itemMap[r.ItemID]
+		snCnt := r.SerialCount
+		var snPreview []string
+		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+			if sum, ok := poolSums[*r.SerialPoolID]; ok {
+				snCnt = sum.Count
+				snPreview = sum.Preview
+			}
+		} else if sns := splitCSV(r.SerialNos); len(sns) > 0 {
+			snCnt = len(sns)
+			snPreview = mfgPreviewSerials(sns)
+		}
 		out = append(out, PickItemView{
 			ID:            r.ID,
 			PickID:        r.PickID,
@@ -1040,6 +1098,9 @@ func (s *Service) enrichPickItems(ctx context.Context, rows []model.MfgPickItem)
 			LocationID:    r.LocationID,
 			BatchNo:       r.BatchNo,
 			SerialNos:     r.SerialNos,
+			SerialPoolID:  r.SerialPoolID,
+			SerialCount:   snCnt,
+			SerialPreview: snPreview,
 			CostUnitPrice: decPtr(r.CostUnitPrice),
 			CostAmount:    decPtr(r.CostAmount),
 			Remark:        r.Remark,
@@ -1057,4 +1118,18 @@ func splitCSV(raw string) []string {
 		}
 	}
 	return out
+}
+
+func mfgPreviewSerials(sns []string) []string {
+	if len(sns) <= 3 {
+		return sns
+	}
+	return sns[:3]
+}
+
+func mfgUUIDPtrVal(p *uuid.UUID) uuid.UUID {
+	if p == nil {
+		return uuid.Nil
+	}
+	return *p
 }

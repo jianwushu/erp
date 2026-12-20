@@ -23,6 +23,39 @@ func (p *salTraceOnlyProvider) Writeback(_ context.Context, _ []billapi.Writebac
 
 func (p *salTraceOnlyProvider) Summary(ctx context.Context, billID uuid.UUID) (*billapi.DocSummary, error) {
 	switch p.bt {
+	case billtype.SalPriceList:
+		var m model.SalPriceList
+		if err := pgdb.DB(ctx).Select("id, bill_no, doc_status, closed, effective_from").First(&m, "id = ?", billID).Error; err != nil {
+			return nil, nil
+		}
+		proj := docstate.Project(billtype.SalPriceList, docstate.Facts{DocStatus: m.DocStatus, Closed: m.Closed})
+		return &billapi.DocSummary{
+			BillType:    p.bt,
+			BillID:      m.ID.String(),
+			BillNo:      m.BillNo,
+			DocStatus:   m.DocStatus,
+			Closed:      m.Closed,
+			Status:      string(proj.Status),
+			StatusLabel: proj.Label,
+			StatusTag:   proj.Tag,
+			BillDate:    m.EffectiveFrom.Format("2006-01-02"),
+		}, nil
+	case billtype.SalPriceChange:
+		var m model.SalPriceChange
+		if err := pgdb.DB(ctx).Select("id, bill_no, doc_status, bill_date").First(&m, "id = ?", billID).Error; err != nil {
+			return nil, nil
+		}
+		proj := docstate.Project(billtype.SalPriceChange, docstate.Facts{DocStatus: m.DocStatus})
+		return &billapi.DocSummary{
+			BillType:    p.bt,
+			BillID:      m.ID.String(),
+			BillNo:      m.BillNo,
+			DocStatus:   m.DocStatus,
+			Status:      string(proj.Status),
+			StatusLabel: proj.Label,
+			StatusTag:   proj.Tag,
+			BillDate:    m.BillDate.Format("2006-01-02"),
+		}, nil
 	case billtype.SalOrderChange:
 		var m model.SalOrderChange
 		if err := pgdb.DB(ctx).Select("id, bill_no, doc_status, bill_date, new_amount_with_tax").First(&m, "id = ?", billID).Error; err != nil {

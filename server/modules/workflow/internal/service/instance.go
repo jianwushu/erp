@@ -33,6 +33,7 @@ type InstanceQuery struct {
 	httpx.PageQuery
 	Keyword        string
 	DefinitionCode string
+	BizType        string
 	Status         string
 	InitiatorID    *uuid.UUID
 }
@@ -44,29 +45,40 @@ type ReturnableNode struct {
 }
 
 type InstanceDetail struct {
-	Instance        model.WfInstance  `json:"instance"`
-	Tasks           []model.WfTask    `json:"tasks"`
-	History         []model.WfHistory `json:"history"`
-	CCs             []model.WfCC      `json:"ccs"`
-	ReturnableNodes []ReturnableNode  `json:"returnableNodes"`
+	Instance        model.WfInstance    `json:"instance"`
+	FormSchema      model.FormFieldList `json:"formSchema"`
+	Tasks           []model.WfTask      `json:"tasks"`
+	History         []model.WfHistory   `json:"history"`
+	CCs             []model.WfCC        `json:"ccs"`
+	ReturnableNodes []ReturnableNode    `json:"returnableNodes"`
 }
 
 // Submit 实现内核 ext.ApprovalGateway 契约：
-// - 根据 BizType 查找启用中的流程定义；
-// - 若未配置对应流程定义，默认直接通过（平滑回退直审）；
-// - 若存在流程定义，则创建审批实例并自动推进 DAG。
+// - 根据 BizType 查找绑定的流程定义（biz_type = req.BizType）；
+// - 若完全未配置流程定义，默认直接通过（平滑回退直审）；
+// - 若存在绑定定义但全部停用，返回错误拦截（禁止静默直审）；
+// - 若存在启用定义，则创建审批实例并自动推进 DAG。
 func (s *Service) Submit(ctx context.Context, req ext.ApprovalRequest) (ext.ApprovalResult, error) {
-	code := strings.TrimSpace(req.BizType)
-	if code == "" {
+	bizType := strings.TrimSpace(req.BizType)
+	if bizType == "" {
 		return ext.ApprovalResult{Status: wfapi.StatusApproved}, nil
 	}
-	var def model.WfDefinition
-	err := pgdb.DB(ctx).Where("code = ? AND status = 1", code).First(&def).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ext.ApprovalResult{Status: wfapi.StatusApproved}, nil
-		}
+	var defs []model.WfDefinition
+	if err := pgdb.DB(ctx).Where("biz_type = ?", bizType).Order("status DESC, updated_at DESC").Find(&defs).Error; err != nil {
 		return ext.ApprovalResult{}, err
+	}
+	if len(defs) == 0 {
+		return ext.ApprovalResult{Status: wfapi.StatusApproved}, nil
+	}
+	var activeDef *model.WfDefinition
+	for i := range defs {
+		if defs[i].Status == 1 {
+			activeDef = &defs[i]
+			break
+		}
+	}
+	if activeDef == nil {
+		return ext.ApprovalResult{}, httpx.BadRequestKey("workflow.definition_disabled", s.bizObjectName(bizType))
 	}
 
 	var bizID *uuid.UUID
@@ -74,8 +86,8 @@ func (s *Service) Submit(ctx context.Context, req ext.ApprovalRequest) (ext.Appr
 		id := req.BizID
 		bizID = &id
 	}
-	inst, err := s.startWithDefinition(ctx, &def, StartInstanceReq{
-		BizType:  code,
+	inst, err := s.startWithDefinition(ctx, activeDef, StartInstanceReq{
+		BizType:  bizType,
 		BizID:    bizID,
 		Title:    req.Title,
 		Summary:  req.Summary,
@@ -90,14 +102,14 @@ func (s *Service) Submit(ctx context.Context, req ext.ApprovalRequest) (ext.Appr
 	}, nil
 }
 
-// StartInstance 由前端“发起审批”显式发起一个流程实例。
+// StartInstance 由前端“发起审批”显式发起一个通用流程实例（仅允许 biz_type = '' 且启用的定义）。
 func (s *Service) StartInstance(ctx context.Context, req StartInstanceReq) (*model.WfInstance, error) {
 	var def model.WfDefinition
 	var err error
 	if req.DefinitionID != nil && *req.DefinitionID != uuid.Nil {
-		err = pgdb.DB(ctx).Where("id = ? AND status = 1", *req.DefinitionID).First(&def).Error
+		err = pgdb.DB(ctx).Where("id = ? AND status = 1 AND biz_type = ''", *req.DefinitionID).First(&def).Error
 	} else if code := strings.TrimSpace(req.DefinitionCode); code != "" {
-		err = pgdb.DB(ctx).Where("code = ? AND status = 1", code).First(&def).Error
+		err = pgdb.DB(ctx).Where("code = ? AND status = 1 AND biz_type = ''", code).First(&def).Error
 	} else {
 		return nil, httpx.BadRequestKey("workflow.definition_not_found")
 	}
@@ -107,7 +119,28 @@ func (s *Service) StartInstance(ctx context.Context, req StartInstanceReq) (*mod
 		}
 		return nil, err
 	}
+	formData := req.FormData
+	if formData == nil {
+		formData = map[string]any{}
+	}
+	if err := model.ValidateFormData(def.FormSchema, formData); err != nil {
+		return nil, httpx.BadRequestKey("workflow.invalid_form_data", err.Error())
+	}
+	req.BizType = "" // 通用流程实例不将 def.Code 当作伪业务类型
+	req.FormData = formData
 	return s.startWithDefinition(ctx, &def, req)
+}
+
+func (s *Service) resolveFormSchemaSnapshot(def *model.WfDefinition, bizType string) model.FormFieldList {
+	if def != nil && len(def.FormSchema) > 0 {
+		return def.FormSchema
+	}
+	if strings.TrimSpace(bizType) != "" {
+		if opt, ok := s.getBizObject(bizType); ok && len(opt.FormSchema) > 0 {
+			return model.FormFieldList(opt.FormSchema)
+		}
+	}
+	return model.FormFieldList{}
 }
 
 func (s *Service) startWithDefinition(ctx context.Context, def *model.WfDefinition, req StartInstanceReq) (*model.WfInstance, error) {
@@ -120,13 +153,11 @@ func (s *Service) startWithDefinition(ctx context.Context, def *model.WfDefiniti
 		initiatorName = ident.Username
 	}
 	bizType := strings.TrimSpace(req.BizType)
-	if bizType == "" {
-		bizType = def.Code
-	}
 	formData := req.FormData
 	if formData == nil {
 		formData = map[string]any{}
 	}
+	schemaSnapshot := s.resolveFormSchemaSnapshot(def, bizType)
 
 	graph := def.Graph
 	if graph.IsEmpty() {
@@ -148,9 +179,10 @@ func (s *Service) startWithDefinition(ctx context.Context, def *model.WfDefiniti
 			DefinitionCode:    def.Code,
 			DefinitionName:    def.Name,
 			DefinitionVersion: def.Version,
-			NodesSnapshot:     def.Nodes,
-			GraphSnapshot:     graph,
-			ActiveNodes:       model.StringList{},
+			NodesSnapshot:      def.Nodes,
+			GraphSnapshot:      graph,
+			FormSchemaSnapshot: schemaSnapshot,
+			ActiveNodes:        model.StringList{},
 			BizType:           bizType,
 			BizID:             req.BizID,
 			Title:             strings.TrimSpace(req.Title),
@@ -201,6 +233,13 @@ func (s *Service) ListInstances(ctx context.Context, q InstanceQuery) (httpx.Pag
 	}
 	if code := strings.TrimSpace(q.DefinitionCode); code != "" {
 		db = db.Where("definition_code = ?", code)
+	}
+	if bt := strings.TrimSpace(q.BizType); bt != "" {
+		if bt == GeneralBizTypeFilter {
+			db = db.Where("biz_type = ''")
+		} else {
+			db = db.Where("biz_type = ?", bt)
+		}
 	}
 	if status := strings.TrimSpace(q.Status); status != "" {
 		db = db.Where("status = ?", status)
@@ -273,10 +312,28 @@ func (s *Service) GetInstanceDetail(ctx context.Context, id uuid.UUID, allowAll 
 	for _, nid := range inst.ActiveNodes {
 		activeSet[nid] = true
 	}
+	// 仅当当前用户存在待办且该节点配置了 allowRejectTo 白名单时，按白名单过滤可退回节点。
+	var allowRejectSet map[string]bool
+	for _, t := range tasks {
+		if t.Status != wfapi.TaskPending || t.AssigneeID != ident.UserID {
+			continue
+		}
+		if curNode, exists := engine.FindNode(graph, taskNodeID(&t)); exists && len(curNode.AllowRejectTo) > 0 {
+			if allowRejectSet == nil {
+				allowRejectSet = make(map[string]bool, len(curNode.AllowRejectTo))
+			}
+			for _, id := range curNode.AllowRejectTo {
+				allowRejectSet[id] = true
+			}
+		}
+	}
 	seenRet := make(map[string]bool)
 	returnable := make([]ReturnableNode, 0)
 	for _, h := range history {
 		if h.Action != wfapi.ActionApprove || h.NodeKey == "" || seenRet[h.NodeKey] || activeSet[h.NodeKey] {
+			continue
+		}
+		if allowRejectSet != nil && !allowRejectSet[h.NodeKey] {
 			continue
 		}
 		if n, exists := engine.FindNode(graph, h.NodeKey); exists && n.Type == engine.NodeApproval {
@@ -298,8 +355,25 @@ func (s *Service) GetInstanceDetail(ctx context.Context, id uuid.UUID, allowAll 
 		ccs = []model.WfCC{}
 	}
 
+	formSchema := inst.FormSchemaSnapshot
+	if len(formSchema) == 0 {
+		var def model.WfDefinition
+		if err := pgdb.DB(ctx).Select("form_schema").Where("id = ?", inst.DefinitionID).First(&def).Error; err == nil {
+			formSchema = def.FormSchema
+		}
+	}
+	if len(formSchema) == 0 && strings.TrimSpace(inst.BizType) != "" {
+		if opt, ok := s.getBizObject(inst.BizType); ok && len(opt.FormSchema) > 0 {
+			formSchema = model.FormFieldList(opt.FormSchema)
+		}
+	}
+	if formSchema == nil {
+		formSchema = model.FormFieldList{}
+	}
+
 	return &InstanceDetail{
 		Instance:        inst,
+		FormSchema:      formSchema,
 		Tasks:           tasks,
 		History:         history,
 		CCs:             ccs,

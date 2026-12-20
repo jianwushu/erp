@@ -28,12 +28,12 @@ import (
 // 采购申请（pur_requisition）+ bill.SourceProvider
 // ============================================================================
 
-// 采购申请单的采购进度（面向用户展示的三态口径，与内部 exec_status 正交）：
-// pending_order 还有剩余可下推量，或从未转单/到货（含未下推直接关闭）；ordered 已全部转单但未全部到货；received 已全部到货。
+// 采购申请单的转单进度（与统一状态投影同源，聚焦 PR→PO 自身职责）：
+// pending_order 尚未转单；partial_ordered 部分转单（仍有剩余可下推量）；ordered 已全部转单。
 const (
-	RequisitionStagePendingOrder = "pending_order"
-	RequisitionStageOrdered      = "ordered"
-	RequisitionStageReceived     = "received"
+	RequisitionStagePendingOrder   = "pending_order"
+	RequisitionStagePartialOrdered = "partial_ordered"
+	RequisitionStageOrdered        = "ordered"
 )
 
 type RequisitionQuery struct {
@@ -43,7 +43,7 @@ type RequisitionQuery struct {
 	ApplicantKeyword string
 	DocStatus        string
 	ExecStatus       string
-	// ExecStage 按采购进度过滤（pending_order / ordered / received）
+	// ExecStage 按转单进度过滤（pending_order / partial_ordered / ordered）
 	ExecStage string
 	// Status 按统一状态过滤（见 erpkit/docstate.Status）
 	Status   string
@@ -116,16 +116,18 @@ type RequisitionView struct {
 	RequiredDate  *time.Time `json:"requiredDate,omitempty"`
 	DocStatus     string     `json:"docStatus"`
 	ExecStatus    string     `json:"execStatus"`
-	// ExecStage 采购进度：pending_order(待下单) / ordered(已转订单) / received(已到货)
+	// ExecStage 转单进度：pending_order(待下单) / partial_ordered(部分转单) / ordered(已转订单)
 	ExecStage string `json:"execStage"`
 	// Status 统一状态（只读投影）：draft/pending/rejected/approved/in_progress/done/closed/voided
 	Status      string `json:"status"`
 	StatusLabel string `json:"statusLabel"`
 	StatusTag   string `json:"statusTag"`
+	// LinkedQty 已转订单量（各行 linked_qty 之和，含草稿/审批中/已审核 PO）
+	LinkedQty decimal.Decimal `json:"linkedQty"`
 	// RemainQty 剩余可下推量（未关闭行 qty - linked_qty 之和）
 	RemainQty decimal.Decimal `json:"remainQty"`
-	// ReceivedQty 已入库量（各行 executed_qty 之和）
-	ReceivedQty      decimal.Decimal  `json:"receivedQty"`
+	// OrderedQty 已审核订单量（各行 executed_qty 之和，由 bill_link 在下游 PO 审核时反写）
+	OrderedQty decimal.Decimal `json:"orderedQty"`
 	Closed           bool             `json:"closed"`
 	CloseReason      string           `json:"closeReason,omitempty"`
 	SourceChannel    string           `json:"sourceChannel"`
@@ -284,13 +286,13 @@ func (s *Service) ListRequisitions(ctx context.Context, q RequisitionQuery) ([]R
 	return out, total, nil
 }
 
-// requisitionAgg 采购申请单的行级汇总，用于推导采购进度（待下单/已转订单/已到货）。
+// requisitionAgg 采购申请单的行级汇总，用于推导转单进度（待下单/部分转单/已转订单）。
 type requisitionAgg struct {
 	RequisitionID uuid.UUID       `gorm:"column:requisition_id"`
 	TotalQty      decimal.Decimal `gorm:"column:total_qty"`
 	RemainQty     decimal.Decimal `gorm:"column:remain_qty"`
 	LinkedQty     decimal.Decimal `gorm:"column:linked_qty"`
-	ReceivedQty   decimal.Decimal `gorm:"column:received_qty"`
+	ExecutedQty   decimal.Decimal `gorm:"column:executed_qty"`
 }
 
 func loadRequisitionAggs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]requisitionAgg, error) {
@@ -305,7 +307,7 @@ func loadRequisitionAggs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]re
 			COALESCE(SUM(i.qty), 0) AS total_qty,
 			COALESCE(SUM(CASE WHEN h.closed = false AND i.closed = false AND i.qty > i.linked_qty THEN i.qty - i.linked_qty ELSE 0 END), 0) AS remain_qty,
 			COALESCE(SUM(i.linked_qty), 0) AS linked_qty,
-			COALESCE(SUM(i.executed_qty), 0) AS received_qty`).
+			COALESCE(SUM(i.executed_qty), 0) AS executed_qty`).
 		Where("h.deleted_at IS NULL AND i.requisition_id IN ?", ids).
 		Group("i.requisition_id").
 		Scan(&rows).Error; err != nil {
@@ -317,17 +319,15 @@ func loadRequisitionAggs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]re
 	return out, nil
 }
 
-// applyRequisitionStage 按行级汇总填充采购进度与展示用数量。
+// applyRequisitionStage 按行级汇总填充转单进度与统一状态投影。
 func applyRequisitionStage(v *RequisitionView, agg requisitionAgg) {
+	v.LinkedQty = agg.LinkedQty
 	v.RemainQty = agg.RemainQty
-	v.ReceivedQty = agg.ReceivedQty
+	v.OrderedQty = agg.ExecutedQty
 	switch {
-	case agg.RemainQty.IsPositive():
-		v.ExecStage = RequisitionStagePendingOrder
-	case agg.TotalQty.IsPositive() && agg.ReceivedQty.GreaterThanOrEqual(agg.TotalQty):
-		v.ExecStage = RequisitionStageReceived
-	case agg.LinkedQty.IsPositive() || agg.ReceivedQty.IsPositive():
-		// 只有确实发生过转单/到货才认定为已转订单；未下推直接关闭的申请单无剩余可下推量但从未转单
+	case agg.LinkedQty.IsPositive() && agg.RemainQty.IsPositive():
+		v.ExecStage = RequisitionStagePartialOrdered
+	case agg.LinkedQty.IsPositive():
 		v.ExecStage = RequisitionStageOrdered
 	default:
 		v.ExecStage = RequisitionStagePendingOrder
@@ -337,7 +337,7 @@ func applyRequisitionStage(v *RequisitionView, agg requisitionAgg) {
 		Closed:      v.Closed,
 		TotalQty:    agg.TotalQty,
 		LinkedQty:   agg.LinkedQty,
-		ExecutedQty: agg.ReceivedQty,
+		ExecutedQty: agg.ExecutedQty,
 		RemainQty:   agg.RemainQty,
 	})
 	v.Status = string(p.Status)
@@ -345,24 +345,21 @@ func applyRequisitionStage(v *RequisitionView, agg requisitionAgg) {
 	v.StatusTag = p.Tag
 }
 
-// requisitionStageCond 生成按采购进度过滤的 SQL 条件（子查询聚合行数量，避免额外派生列）。
+// requisitionStageCond 生成按转单进度过滤的 SQL 条件（子查询聚合行数量，与 docstate.FilterCond 同源）。
 func requisitionStageCond(stage string) (string, error) {
 	const (
 		remainSub = `(SELECT COALESCE(SUM(CASE WHEN pur_requisition.closed = false AND i.closed = false AND i.qty > i.linked_qty THEN i.qty - i.linked_qty ELSE 0 END), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
-		totalSub  = `(SELECT COALESCE(SUM(i.qty), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
-		recvSub   = `(SELECT COALESCE(SUM(i.executed_qty), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
-		// orderSub 已转单/到货数量合计，用于区分“未下推直接关闭”与“已转订单”
-		orderSub = `(SELECT COALESCE(SUM(i.linked_qty), 0) + COALESCE(SUM(i.executed_qty), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
+		linkedSub = `(SELECT COALESCE(SUM(i.linked_qty), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
 	)
 	switch stage {
 	case RequisitionStagePendingOrder:
-		return remainSub + " > 0 OR " + orderSub + " = 0", nil
-	case RequisitionStageReceived:
-		return remainSub + " = 0 AND " + totalSub + " > 0 AND " + recvSub + " >= " + totalSub, nil
+		return linkedSub + " = 0", nil
+	case RequisitionStagePartialOrdered:
+		return linkedSub + " > 0 AND " + remainSub + " > 0", nil
 	case RequisitionStageOrdered:
-		return remainSub + " = 0 AND " + totalSub + " > 0 AND " + recvSub + " < " + totalSub + " AND " + orderSub + " > 0", nil
+		return linkedSub + " > 0 AND " + remainSub + " = 0", nil
 	default:
-		return "", httpx.BadRequest("采购进度过滤值无效，仅支持 pending_order / ordered / received")
+		return "", httpx.BadRequest("转单进度过滤值无效，仅支持 pending_order / partial_ordered / ordered")
 	}
 }
 
@@ -422,7 +419,7 @@ func (s *Service) GetRequisition(ctx context.Context, id uuid.UUID) (*Requisitio
 	for _, it := range items {
 		agg.TotalQty = agg.TotalQty.Add(it.Qty)
 		agg.LinkedQty = agg.LinkedQty.Add(it.LinkedQty)
-		agg.ReceivedQty = agg.ReceivedQty.Add(it.ExecutedQty)
+		agg.ExecutedQty = agg.ExecutedQty.Add(it.ExecutedQty)
 		if !head.Closed && !it.Closed && it.Qty.GreaterThan(it.LinkedQty) {
 			agg.RemainQty = agg.RemainQty.Add(it.Qty.Sub(it.LinkedQty))
 		}
@@ -1014,7 +1011,7 @@ func (p *prSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 		Closed:      pr.Closed,
 		TotalQty:    agg.TotalQty,
 		LinkedQty:   agg.LinkedQty,
-		ExecutedQty: agg.ReceivedQty,
+		ExecutedQty: agg.ExecutedQty,
 		RemainQty:   agg.RemainQty,
 	})
 	return &billapi.DocSummary{

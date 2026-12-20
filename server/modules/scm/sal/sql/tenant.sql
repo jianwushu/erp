@@ -1,6 +1,8 @@
 -- sal 销售管理模块多租户改造脚本（需在 tenant/sql/schema.sql 之后执行）
 SELECT tenant_enable('sal_price_list');
 SELECT tenant_enable('sal_price_list_item');
+SELECT tenant_enable('sal_price_change');
+SELECT tenant_enable('sal_price_change_item');
 SELECT tenant_enable('sal_quotation');
 SELECT tenant_enable('sal_quotation_item');
 SELECT tenant_enable('sal_order');
@@ -16,6 +18,9 @@ SELECT tenant_enable('sal_return_item');
 -- 将单租户唯一索引重建为租户内唯一索引
 DROP INDEX IF EXISTS ux_sal_price_list_no;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_sal_price_list_no ON sal_price_list (tenant_id, bill_no) WHERE deleted_at IS NULL;
+
+DROP INDEX IF EXISTS ux_sal_price_change_no;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_sal_price_change_no ON sal_price_change (tenant_id, bill_no) WHERE deleted_at IS NULL;
 
 DROP INDEX IF EXISTS ux_sal_quotation_no;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_sal_quotation_no ON sal_quotation (tenant_id, bill_no) WHERE deleted_at IS NULL;

@@ -28,6 +28,7 @@ type PriceChangeQuery struct {
 	PriceListBillNo string
 	Scope           string
 	DocStatus       string
+	Status          string
 	Page            int
 	PageSize        int
 }
@@ -69,6 +70,9 @@ type PriceChangeView struct {
 	ChangeSeq       int        `json:"changeSeq"`
 	ChangeReason    string     `json:"changeReason"`
 	DocStatus       string     `json:"docStatus"`
+	Status          string     `json:"status"`
+	StatusLabel     string     `json:"statusLabel"`
+	StatusTag       string     `json:"statusTag"`
 	ItemCount       int        `json:"itemCount,omitempty"`
 	Remark          string     `json:"remark"`
 	ApprovedAt      *time.Time `json:"approvedAt,omitempty"`
@@ -121,6 +125,13 @@ func (s *Service) ListPriceChanges(ctx context.Context, q PriceChangeQuery) ([]P
 	}
 	if st := strings.TrimSpace(q.DocStatus); st != "" {
 		db = db.Where("doc_status = ?", st)
+	}
+	if st := strings.TrimSpace(q.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.PurPriceChange, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		db = db.Where(cond)
 	}
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
@@ -182,6 +193,7 @@ func (s *Service) ListPriceChanges(ctx context.Context, q PriceChangeQuery) ([]P
 				supName = p.Name
 			}
 		}
+		proj := docstate.Project(billtype.PurPriceChange, docstate.Facts{DocStatus: r.DocStatus})
 		out = append(out, PriceChangeView{
 			ID:              r.ID,
 			BillNo:          r.BillNo,
@@ -198,6 +210,9 @@ func (s *Service) ListPriceChanges(ctx context.Context, q PriceChangeQuery) ([]P
 			ChangeSeq:       r.ChangeSeq,
 			ChangeReason:    r.ChangeReason,
 			DocStatus:       r.DocStatus,
+			Status:          string(proj.Status),
+			StatusLabel:     proj.Label,
+			StatusTag:       proj.Tag,
 			ItemCount:       itemCounts[r.ID],
 			Remark:          r.Remark,
 			ApprovedAt:      r.ApprovedAt,
@@ -264,6 +279,7 @@ func (s *Service) GetPriceChange(ctx context.Context, id uuid.UUID) (*PriceChang
 			Remark:          it.Remark,
 		})
 	}
+	proj := docstate.Project(billtype.PurPriceChange, docstate.Facts{DocStatus: head.DocStatus})
 	resp := &PriceChangeDetailResp{
 		PriceChangeView: PriceChangeView{
 			ID:              head.ID,
@@ -281,6 +297,9 @@ func (s *Service) GetPriceChange(ctx context.Context, id uuid.UUID) (*PriceChang
 			ChangeSeq:       head.ChangeSeq,
 			ChangeReason:    head.ChangeReason,
 			DocStatus:       head.DocStatus,
+			Status:          string(proj.Status),
+			StatusLabel:     proj.Label,
+			StatusTag:       proj.Tag,
 			ItemCount:       len(itemViews),
 			Remark:          head.Remark,
 			ApprovedAt:      head.ApprovedAt,

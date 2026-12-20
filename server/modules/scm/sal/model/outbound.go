@@ -61,6 +61,8 @@ type SalOutboundItem struct {
 	LocationID        *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo           string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
 	SerialNos         string          `gorm:"type:text;not null;default:''" json:"serialNos"`
+	SerialPoolID      *uuid.UUID      `gorm:"type:uuid" json:"serialPoolId,omitempty"`
+	SerialCount       int             `gorm:"not null;default:0" json:"serialCount"`
 	Price             decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"price"`
 	TaxRate           decimal.Decimal `gorm:"type:numeric(7,4);not null;default:13" json:"taxRate"`
 	PriceWithTax      decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"priceWithTax"`

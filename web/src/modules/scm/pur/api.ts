@@ -42,12 +42,48 @@ export interface PurCurrencyOption {
   isBase: boolean
 }
 
+export interface PurItemOption {
+  id: string
+  itemCode: string
+  itemName: string
+  spec?: string
+  model?: string
+  itemType: string
+  supplyType: string
+  categoryId?: string | null
+  baseUnitId: string
+  trackMode: string
+  defaultWhId?: string | null
+}
+
+export interface PurWarehouseOption {
+  id: string
+  whCode: string
+  whName: string
+  whType: string
+  managerId?: string | null
+  allowNegative: boolean
+  enableLocation: boolean
+  isMrpIncluded: boolean
+  status: string
+}
+
+export interface PurLocationOption {
+  id: string
+  warehouseId: string
+  locCode: string
+  locName: string
+}
+
 export interface PurOrgOptions {
   users: PurOrgUser[]
   depts: PurOrgDept[]
   suppliers: PurSupplierOption[]
   taxRates: PurTaxRateOption[]
   currencies: PurCurrencyOption[]
+  items: PurItemOption[]
+  warehouses: PurWarehouseOption[]
+  locations: PurLocationOption[]
 }
 
 export const listPurOrgOptions = () =>
@@ -75,11 +111,11 @@ export const EXEC_STATUS_OPTIONS: readonly OptionMeta[] = [
   { value: 'done', label: '执行完毕', tagType: 'success' },
 ]
 
-// 采购申请单的采购进度（面向用户的三态口径，区别于内部 execStatus）
+// 采购申请单的转单进度（聚焦 PR→PO 自身职责，与统一状态投影同源）
 export const REQUISITION_STAGE_OPTIONS: readonly OptionMeta[] = [
   { value: 'pending_order', label: '待下单', tagType: 'info' },
-  { value: 'ordered', label: '已转订单', tagType: 'warning' },
-  { value: 'received', label: '已到货', tagType: 'success' },
+  { value: 'partial_ordered', label: '部分转单', tagType: 'warning' },
+  { value: 'ordered', label: '已转订单', tagType: 'success' },
 ]
 
 export const SOURCE_CHANNEL_OPTIONS: readonly OptionMeta[] = [
@@ -231,6 +267,9 @@ export interface PurPriceList {
   effectiveFrom: string
   effectiveTo?: string | null
   docStatus: string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   closed: boolean
   closedAt?: string | null
   closeReason?: string
@@ -304,6 +343,9 @@ export interface PurPriceChange {
   changeSeq: number
   changeReason: string
   docStatus: string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   itemCount?: number
   remark?: string
   items?: PurPriceChangeItem[]
@@ -359,16 +401,18 @@ export interface PurRequisition {
   sourceChannel?: string
   docStatus: string
   execStatus: string
-  /** 采购进度：pending_order 待下单 / ordered 已转订单 / received 已到货 */
+  /** 转单进度：pending_order 待下单 / partial_ordered 部分转单 / ordered 已转订单 */
   execStage?: string
   /** 统一状态（只读投影） */
   status?: string
   statusLabel?: string
   statusTag?: string
+  /** 已转订单量（各行 linked_qty 之和） */
+  linkedQty?: string | number
   /** 剩余可下推量 */
   remainQty?: string | number
-  /** 已入库量 */
-  receivedQty?: string | number
+  /** 已审核订单量（各行 executed_qty 之和） */
+  orderedQty?: string | number
   closed: boolean
   closeReason?: string
   closedAt?: string | null
@@ -396,6 +440,7 @@ export const listPriceLists = (params?: {
   supplierId?: string
   billNo?: string
   docStatus?: string
+  status?: string
   effectiveDate?: string
   onlyEffective?: boolean
   page?: number
@@ -436,6 +481,7 @@ export const listPriceChanges = (params?: {
   priceListBillNo?: string
   scope?: string
   docStatus?: string
+  status?: string
   page?: number
   pageSize?: number
 }) => request<PageResult<PurPriceChange>>({ url: '/pur/price-changes', method: 'GET', params })
@@ -526,6 +572,7 @@ export interface PurOrderItem {
   priceSource?: string
   expectedDate?: string | null
   warehouseId?: string | null
+  warehouseName?: string
   srcType?: string
   srcId?: string | null
   srcLineId?: string | null
@@ -556,6 +603,7 @@ export interface PurOrder {
   requesterDeptName?: string
   warehouseId?: string | null
   warehouseName?: string
+  warehouseNames?: string[]
   currencyCode: string
   exchangeRate: string | number
   taxIncluded: boolean
@@ -656,11 +704,15 @@ export interface PurReceiptItem {
   linkedQty?: string | number
   returnedQty?: string | number
   warehouseId?: string
+  warehouseName?: string
   locationId?: string
   batchNo?: string
   prodDate?: string | null
   expiryDate?: string | null
   serialNos?: string[]
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   price?: string | number | null
   taxRate: string | number
   priceWithTax?: string | number | null
@@ -684,6 +736,7 @@ export interface PurReceipt {
   supplierName?: string
   warehouseId: string
   warehouseName?: string
+  warehouseNames?: string[]
   orderId?: string | null
   orderBillNo?: string
   currencyCode: string
@@ -692,6 +745,9 @@ export interface PurReceipt {
   sourceChannel: string
   docStatus: string
   execStatus: string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   postSeq: number
   totalQty: string | number
   totalAmount?: string | number | null
@@ -713,6 +769,7 @@ export const listReceipts = (params?: {
   warehouseId?: string
   orderId?: string
   docStatus?: string
+  status?: string
   page?: number
   pageSize?: number
 }) => request<PageResult<PurReceipt>>({ url: '/pur/receipts', method: 'GET', params })
@@ -757,9 +814,13 @@ export interface PurReturnItem {
   qty: string | number
   baseQty?: string | number
   warehouseId?: string
+  warehouseName?: string
   locationId?: string
   batchNo?: string
   serialNos?: string[]
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   price?: string | number | null
   taxRate: string | number
   priceWithTax?: string | number | null
@@ -782,6 +843,7 @@ export interface PurReturn {
   supplierName?: string
   warehouseId: string
   warehouseName?: string
+  warehouseNames?: string[]
   receiptId?: string | null
   receiptBillNo?: string
   orderId?: string | null
@@ -793,6 +855,9 @@ export interface PurReturn {
   isQualityIssue: boolean
   sourceChannel: string
   docStatus: string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   postSeq: number
   totalQty: string | number
   totalAmount?: string | number | null
@@ -812,6 +877,7 @@ export const listReturns = (params?: {
   warehouseId?: string
   receiptId?: string
   docStatus?: string
+  status?: string
   page?: number
   pageSize?: number
 }) => request<PageResult<PurReturn>>({ url: '/pur/returns', method: 'GET', params })
@@ -874,6 +940,9 @@ export interface PurOrderChange {
   changeSeq: number
   changeReason: string
   docStatus: string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   oldTotalQty: string | number
   newTotalQty: string | number
   oldAmountWithTax?: string | number | null
@@ -888,6 +957,7 @@ export const listOrderChanges = (params?: {
   orderId?: string
   orderBillNo?: string
   docStatus?: string
+  status?: string
   page?: number
   pageSize?: number
 }) => request<PageResult<PurOrderChange>>({ url: '/pur/order-changes', method: 'GET', params })
@@ -1021,6 +1091,10 @@ export interface PurRFQ {
   sourcePrNo?: string
   docStatus: string
   rfqStatus: string
+  /** 统一状态（只读投影） */
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   awardedAt?: string | null
   awardReason?: string
   closed: boolean
@@ -1106,6 +1180,7 @@ export const listRFQs = (params?: {
   title?: string
   docStatus?: string
   rfqStatus?: string
+  status?: string
   buyerId?: string
   page?: number
   pageSize?: number
@@ -1171,6 +1246,10 @@ export interface PurQuote {
   taxIncluded: boolean
   docStatus: string
   quoteStatus: string
+  /** 统一状态（只读投影） */
+  status?: string
+  statusLabel?: string
+  statusTag?: string
   itemCount?: number
   totalAmount?: string | number | null
   totalTaxAmount?: string | number | null
@@ -1188,6 +1267,7 @@ export const listQuotes = (params?: {
   supplierId?: string
   quoteStatus?: string
   docStatus?: string
+  status?: string
   page?: number
   pageSize?: number
 }) => request<PageResult<PurQuote>>({ url: '/pur/quotes', method: 'GET', params })
@@ -1348,3 +1428,64 @@ export const getCostAnalysis = (params?: {
   groupBy?: 'supplier' | 'item'
   taxIncluded?: boolean
 }) => request<CostAnalysisResp>({ url: '/pur/analytics/cost-analysis', method: 'GET', params })
+
+// ==================== 采购发运管理 ====================
+
+export interface PurShipment {
+  id: string
+  shipmentNo: string
+  supplierId: string
+  supplierName?: string
+  warehouseId?: string | null
+  orderIds: string[]
+  orderNos: string
+  receiptIds: string[]
+  receiptNos: string
+  carrier: string
+  trackingNo: string
+  shipStatus: 'pending' | 'shipped' | 'delivered' | 'cancelled' | string
+  status?: string
+  statusLabel?: string
+  statusTag?: string
+  shippedAt?: string | null
+  expectedArrivalAt?: string | null
+  deliveredAt?: string | null
+  senderName: string
+  senderPhone?: string | null
+  shippingAddress: string
+  freightAmount?: string | number | null
+  freightPayer: 'supplier' | 'buyer' | string
+  receiptNote: string
+  remark: string
+  createdAt?: string
+}
+
+export const listShipments = (params?: {
+  keyword?: string
+  supplierId?: string
+  orderId?: string
+  shipStatus?: string
+  status?: string
+  page?: number
+  pageSize?: number
+}) => request<PageResult<PurShipment>>({ url: '/pur/shipments', method: 'GET', params })
+
+export const getShipment = (id: string) =>
+  request<PurShipment>({ url: `/pur/shipments/${id}`, method: 'GET' })
+
+export const createShipment = (data: Record<string, any>) =>
+  request<PurShipment>({ url: '/pur/shipments', method: 'POST', data })
+
+export const updateShipment = (id: string, data: Record<string, any>) =>
+  request<PurShipment>({ url: `/pur/shipments/${id}`, method: 'PUT', data })
+
+export const deleteShipment = (id: string) =>
+  request<void>({ url: `/pur/shipments/${id}`, method: 'DELETE' })
+
+export const dispatchShipment = (
+  id: string,
+  data?: { carrier?: string; trackingNo?: string; expectedArrivalAt?: string | null },
+) => request<PurShipment>({ url: `/pur/shipments/${id}/dispatch`, method: 'POST', data: data || {} })
+
+export const deliverShipment = (id: string, receiptNote = '') =>
+  request<PurShipment>({ url: `/pur/shipments/${id}/deliver`, method: 'POST', data: { receiptNote } })

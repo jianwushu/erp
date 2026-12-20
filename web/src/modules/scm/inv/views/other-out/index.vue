@@ -14,20 +14,11 @@ import {
   type ActionLabelInput,
   type ColumnDef,
 } from '@/erp-kit'
-import {
-  getItem,
-  listItems,
-  listWarehouses,
-  unwrapList,
-  type MdmItem,
-  type MdmWarehouse,
-} from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import {
   formatLocationLabel,
   normalizeLocationId,
   toPayloadLocationId,
-  useWarehouseLocations,
 } from '../../../components/useWarehouseLocations'
 import {
   auditOtherOutDoc,
@@ -37,6 +28,7 @@ import {
   formatDate,
   formatMoney,
   formatQty,
+  getInvOptions,
   getOtherOutDoc,
   listOtherOutDocs,
   metaOf,
@@ -44,26 +36,56 @@ import {
   toNumber,
   unauditOtherOutDoc,
   updateOtherOutDoc,
+  type InvItemOption,
+  type InvLocationOption,
   type InvOtherOutDoc,
   type InvOtherOutLine,
+  type InvWarehouseOption,
 } from '../../api'
 
 const { canViewInvCost } = useFieldPerm()
 
-const warehouses = ref<MdmWarehouse[]>([])
-const items = ref<MdmItem[]>([])
-const {
-  loadLocations,
-  isLocationEnabled,
-  getWarehouseLocations,
-  formatLocation,
-} = useWarehouseLocations(warehouses)
+const warehouses = ref<InvWarehouseOption[]>([])
+const items = ref<InvItemOption[]>([])
+const locations = ref<InvLocationOption[]>([])
+
+const locationMap = computed(() => {
+  const m = new Map<string, InvLocationOption>()
+  for (const loc of locations.value) m.set(loc.id, loc)
+  return m
+})
+
+const warehouseMap = computed(() => {
+  const m = new Map<string, InvWarehouseOption>()
+  for (const w of warehouses.value) m.set(w.id, w)
+  return m
+})
+
+function isLocationEnabled(warehouseId?: string | null): boolean {
+  if (!warehouseId) return false
+  return !!warehouseMap.value.get(warehouseId)?.enableLocation
+}
+
+function getWarehouseLocations(warehouseId?: string | null): InvLocationOption[] {
+  if (!warehouseId) return []
+  return locations.value.filter((l) => l.warehouseId === warehouseId)
+}
+
+function formatLocation(locationId?: string | null, locCode?: string, locName?: string): string {
+  if (locCode && locName) return `${locCode} ${locName}`
+  if (locCode || locName) return locCode || locName || '-'
+  const id = normalizeLocationId(locationId)
+  if (!id) return '-'
+  const found = locationMap.value.get(id)
+  if (found) return formatLocationLabel(found)
+  return id.slice(0, 8)
+}
 
 const formLocEnabled = computed(() => isLocationEnabled(form.warehouseId))
-const formLocations = computed(() => getWarehouseLocations(form.warehouseId, false))
+const formLocations = computed(() => getWarehouseLocations(form.warehouseId))
 
 function handleFormWhChange() {
-  const validIds = new Set(getWarehouseLocations(form.warehouseId, false).map((l) => l.id))
+  const validIds = new Set(getWarehouseLocations(form.warehouseId).map((l) => l.id))
   for (const row of form.items) {
     if (row.locationId && !validIds.has(row.locationId)) {
       row.locationId = ''
@@ -78,7 +100,7 @@ const whMap = computed(() => {
 })
 
 const itemMap = computed(() => {
-  const m = new Map<string, MdmItem>()
+  const m = new Map<string, InvItemOption>()
   for (const it of items.value) m.set(it.id, it)
   return m
 })
@@ -99,17 +121,17 @@ function validateTracking(lines: InvOtherOutLine[]): string | null {
     const line = lines[i]
     const mode = itemTrackMode(line)
     const qty = toNumber(line.qty)
-    const serials = toSerialList(line.serialNos)
+    const serialCnt = line.serialPoolId ? Number(line.serialCount || 0) : toSerialList(line.serialNos).length
     if (mode === 'batch' && !String(line.batchNo || '').trim()) {
       return `第 ${i + 1} 行物料为批次管理，请填写批次号`
     }
     if (mode === 'serial') {
-      if (!serials.length) return `第 ${i + 1} 行物料为序列号管理，请录入序列号`
-      if (!Number.isInteger(qty) || serials.length !== qty) {
-        return `第 ${i + 1} 行序列号数量（${serials.length}）与数量（${qty}）不一致`
+      if (!serialCnt) return `第 ${i + 1} 行物料为序列号管理，请录入序列号`
+      if (!Number.isInteger(qty) || serialCnt !== qty) {
+        return `第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`
       }
-    } else if (serials.length && serials.length !== qty) {
-      return `第 ${i + 1} 行序列号数量（${serials.length}）与数量（${qty}）不一致`
+    } else if (serialCnt && serialCnt !== qty) {
+      return `第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`
     }
   }
   return null
@@ -144,7 +166,7 @@ const form = reactive({
 })
 
 function emptyLine(): InvOtherOutLine {
-  return { itemId: '', locationId: '', batchNo: '', serialNos: [], qty: '1', remark: '' }
+  return { itemId: '', locationId: '', batchNo: '', serialNos: [], serialPoolId: null, serialCount: 0, serialPreview: [], qty: '1', remark: '' }
 }
 
 function openCreate() {
@@ -180,20 +202,14 @@ async function openDetail(row: InvOtherOutDoc, readonly: boolean) {
       ...l,
       locationId: normalizeLocationId(l.locationId),
       serialNos: toSerialList(l.serialNos),
+      serialPoolId: l.serialPoolId || null,
+      serialCount: Number(l.serialCount ?? toSerialList(l.serialNos).length),
+      serialPreview: l.serialPreview || toSerialList(l.serialNos).slice(0, 3),
       qty: String(l.qty ?? '0'),
     })),
   })
   if (!form.items.length && !readonly) form.items.push(emptyLine())
-  await ensureItemMeta(form.items.map((l) => l.itemId))
   drawerVisible.value = true
-}
-
-async function ensureItemMeta(ids: string[]) {
-  const missing = [...new Set(ids)].filter((id) => id && !itemMap.value.has(id))
-  if (!missing.length) return
-  const fetched = await Promise.all(missing.map((id) => getItem(id).catch(() => null)))
-  const extra = fetched.filter((x): x is MdmItem => Boolean(x))
-  if (extra.length) items.value = [...items.value, ...extra]
 }
 
 async function handleSave() {
@@ -222,7 +238,8 @@ async function handleSave() {
         itemId: l.itemId,
         locationId: toPayloadLocationId(l.locationId),
         batchNo: l.batchNo || '',
-        serialNos: toSerialList(l.serialNos),
+        serialPoolId: l.serialPoolId || null,
+        serialNos: !l.serialPoolId ? toSerialList(l.serialNos) : undefined,
         qty: String(l.qty),
         remark: l.remark || '',
       })),
@@ -267,13 +284,10 @@ async function handleDelete(row: InvOtherOutDoc) {
 }
 
 async function loadOptions() {
-  const [whRes, itemRes] = await Promise.all([
-    listWarehouses(),
-    listItems({ page: 1, pageSize: 500 }),
-    loadLocations(),
-  ])
-  warehouses.value = unwrapList(whRes)
-  items.value = unwrapList(itemRes)
+  const opt = await getInvOptions()
+  warehouses.value = opt.warehouses || []
+  items.value = opt.items || []
+  locations.value = opt.locations || []
 }
 
 onMounted(async () => {
@@ -630,11 +644,15 @@ const actionColWidth = useActionColWidth(list, (row) => {
               />
             </template>
           </el-table-column>
-          <el-table-column label="序列号" min-width="240">
+          <el-table-column label="序列号" min-width="200">
             <template #default="{ row }">
               <BatchSerialInput
                 field="serial"
                 v-model="row.serialNos"
+                v-model:pool-id="row.serialPoolId"
+                v-model:serial-count="row.serialCount"
+                v-model:serial-preview="row.serialPreview"
+                pool-mode
                 :item-id="row.itemId"
                 :warehouse-id="form.warehouseId"
                 :track-mode="itemTrackMode(row)"

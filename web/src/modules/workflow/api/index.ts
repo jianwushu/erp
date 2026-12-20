@@ -80,13 +80,80 @@ export interface NodeConfig {
   conditions?: ConditionRule[]
 }
 
+export type FormFieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'money'
+  | 'date'
+  | 'datetime'
+  | 'select'
+  | 'dict'
+  | 'user'
+  | 'dept'
+  | 'switch'
+
+export interface FormFieldOption {
+  label: string
+  value: string
+}
+
 export interface FormField {
   key: string
   label: string
-  type: 'text' | 'textarea' | 'number' | 'select' | 'date'
+  type: FormFieldType
   required?: boolean
   placeholder?: string
-  options?: string[]
+  options?: Array<FormFieldOption | string>
+  dictCode?: string
+  unit?: string
+  precision?: number
+  group?: string
+  span?: number
+  format?: string
+  readonly?: boolean
+  sort?: number
+}
+
+export interface BizObjectOption {
+  code: string
+  name: string
+  module?: string
+  formSchema?: FormField[]
+}
+
+export const GENERAL_BIZ_TYPE_FILTER = '__general__'
+
+export function normalizeFieldOptions(options?: Array<FormFieldOption | string>): FormFieldOption[] {
+  if (!options) return []
+  return options
+    .map((o) => {
+      if (typeof o === 'string') {
+        const v = o.trim()
+        return { label: v, value: v }
+      }
+      const label = (o.label || o.value || '').trim()
+      const value = (o.value || o.label || '').trim()
+      return { label, value }
+    })
+    .filter((o) => o.value !== '')
+}
+
+export interface DefinitionExportPayload {
+  schemaVersion: number
+  kind: string
+  exportedAt?: string
+  definition: {
+    code: string
+    name: string
+    category?: string
+    description?: string
+    bizType?: string
+    settings?: WfDefinitionSettings
+    nodes?: NodeConfig[]
+    graph?: WorkflowGraph
+    formSchema?: FormField[]
+  }
 }
 
 export interface WfDefinitionSettings {
@@ -98,6 +165,7 @@ export interface WfDefinition {
   id: string
   code: string
   name: string
+  bizType: string
   category: string
   description: string
   nodes: NodeConfig[]
@@ -234,12 +302,13 @@ export interface TaskItem extends WfTask {
 }
 
 export interface ReturnableNode {
-  id: string
-  name: string
+  nodeId: string
+  nodeName: string
 }
 
 export interface InstanceDetail {
   instance: WfInstance
+  formSchema?: FormField[]
   tasks: WfTask[]
   history: WfHistory[]
   ccs?: WfCC[]
@@ -275,6 +344,9 @@ export const listRoleOptions = () =>
 export const listDeptOptions = () =>
   request<DeptOption[]>({ url: '/workflow/options/depts', method: 'GET' })
 
+export const listBizObjectOptions = () =>
+  request<BizObjectOption[]>({ url: '/workflow/options/biz-objects', method: 'GET' })
+
 // 流程定义
 export const listDefinitions = (params: Record<string, any>) =>
   request<PageResult<WfDefinition>>({ url: '/workflow/definitions', method: 'GET', params })
@@ -291,8 +363,17 @@ export const createDefinition = (data: Record<string, any>) =>
 export const updateDefinition = (id: string, data: Record<string, any>) =>
   request<WfDefinition>({ url: `/workflow/definitions/${id}`, method: 'PUT', data })
 
+export const setDefinitionStatus = (id: string, status: 0 | 1) =>
+  request<WfDefinition>({ url: `/workflow/definitions/${id}/status`, method: 'PUT', data: { status } })
+
 export const deleteDefinition = (id: string) =>
   request({ url: `/workflow/definitions/${id}`, method: 'DELETE' })
+
+export const exportDefinition = (id: string) =>
+  request<DefinitionExportPayload>({ url: `/workflow/definitions/${id}/export`, method: 'GET' })
+
+export const importDefinition = (payload: DefinitionExportPayload) =>
+  request<WfDefinition>({ url: '/workflow/definitions/import', method: 'POST', data: payload })
 
 export const simulateDefinition = (data: {
   graph?: WorkflowGraph

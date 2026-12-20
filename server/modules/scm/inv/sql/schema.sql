@@ -615,17 +615,23 @@ ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2
 ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
 
 -- 历史存量数据回填（可重复执行）：将此前未落库四元组的采购入库流水与库存成本表按源单补齐
-UPDATE inv_ledger l
-SET
-    tax_rate           = ri.tax_rate,
-    amount_with_tax    = ri.base_amount_with_tax,
-    tax_amount         = ri.base_amount_with_tax - l.amount,
-    unit_cost_with_tax = CASE WHEN l.qty > 0 THEN ROUND(ri.base_amount_with_tax / l.qty, 6) ELSE 0 END
-FROM pur_receipt_item ri
-WHERE l.bill_type = 'pur_receipt'
-  AND l.bill_line_id = ri.id
-  AND l.amount_with_tax = 0
-  AND ri.base_amount_with_tax > 0;
+-- 注意：全新建库按 inv → pur 顺序执行时 pur_receipt_item 尚未创建，需先判表存在
+DO $$
+BEGIN
+  IF to_regclass('pur_receipt_item') IS NOT NULL THEN
+    UPDATE inv_ledger l
+    SET
+        tax_rate           = ri.tax_rate,
+        amount_with_tax    = ri.base_amount_with_tax,
+        tax_amount         = ri.base_amount_with_tax - l.amount,
+        unit_cost_with_tax = CASE WHEN l.qty > 0 THEN ROUND(ri.base_amount_with_tax / l.qty, 6) ELSE 0 END
+    FROM pur_receipt_item ri
+    WHERE l.bill_type = 'pur_receipt'
+      AND l.bill_line_id = ri.id
+      AND l.amount_with_tax = 0
+      AND ri.base_amount_with_tax > 0;
+  END IF;
+END $$;
 
 UPDATE inv_cost c
 SET
@@ -645,3 +651,31 @@ WHERE c.scope_id = agg.cost_scope_id
   AND c.item_id = agg.item_id
   AND c.amount_with_tax = 0
   AND c.amount > 0;
+
+-- 8.1 单据序列号池表（支持大批量序列号草稿暂存、分页检索与批量过账）
+CREATE TABLE IF NOT EXISTS inv_bill_serial (
+    id          uuid         PRIMARY KEY,
+    pool_id     uuid         NOT NULL,
+    seq_no      int          NOT NULL,
+    serial_no   varchar(80)  NOT NULL,
+    created_at  timestamptz  NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_bill_serial_pool_sn
+    ON inv_bill_serial (pool_id, serial_no);
+CREATE INDEX IF NOT EXISTS idx_inv_bill_serial_pool_seq
+    ON inv_bill_serial (pool_id, seq_no);
+
+-- 8.2 增量升级（可重复执行）：库存作业单据与盘点明细接入序列号池（支持 10w+ 批量序列号）
+ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;

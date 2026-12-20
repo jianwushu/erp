@@ -33,7 +33,9 @@ VALUES
   ('00000000-0000-7000-8000-000000000546', '00000000-0000-7000-8000-000000000545', 'workflow', 'B', '定义新增', '', '', '', 'workflow:definition:add', '', 1, true, 1),
   ('00000000-0000-7000-8000-000000000547', '00000000-0000-7000-8000-000000000545', 'workflow', 'B', '定义修改', '', '', '', 'workflow:definition:edit', '', 2, true, 1),
   ('00000000-0000-7000-8000-000000000548', '00000000-0000-7000-8000-000000000545', 'workflow', 'B', '定义删除', '', '', '', 'workflow:definition:remove', '', 3, true, 1),
-  ('00000000-0000-7000-8000-000000000549', '00000000-0000-7000-8000-000000000545', 'workflow', 'M', '流程设计', 'workflow.menu.definitionDesign', 'design', 'workflow/definition-design', '', 'EditPen', 4, false, 1)
+  ('00000000-0000-7000-8000-000000000549', '00000000-0000-7000-8000-000000000545', 'workflow', 'M', '流程设计', 'workflow.menu.definitionDesign', 'design', 'workflow/definition-design', '', 'EditPen', 4, false, 1),
+  ('00000000-0000-7000-8000-00000000054a', '00000000-0000-7000-8000-000000000545', 'workflow', 'B', '定义导出', '', '', '', 'workflow:definition:export', '', 5, true, 1),
+  ('00000000-0000-7000-8000-00000000054b', '00000000-0000-7000-8000-000000000545', 'workflow', 'B', '定义导入', '', '', '', 'workflow:definition:import', '', 6, true, 1)
 ON CONFLICT (id) DO NOTHING;
 
 -- 字典类型

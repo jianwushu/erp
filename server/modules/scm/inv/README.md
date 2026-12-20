@@ -10,9 +10,9 @@
 2. `server/modules/inv/sql/seed.sql`（11 个二级菜单、全部按钮权限码与 7 组库存字典，可重复执行）
 3. `server/modules/inv/sql/tenant.sql`（启用多租户时执行，为全部 24 张表注入 RLS 策略与 `tenant_id`）
 
-> 已有数据库升级：`schema.sql` 末尾的「增量升级」段落包含
-> `ALTER TABLE inv_count_item / inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_nos`，
-> 用于盘点与盘盈盘亏明细支持序列号录入，需人工执行（平台不做自动迁移）。
+> 已有数据库升级：
+> - `schema.sql` 末尾新增单据序列号池表 `inv_bill_serial`（及 `tenant.sql` 中对应的 `tenant_enable('inv_bill_serial')` 与唯一索引），并为 `inv_init_item / inv_other_in_item / inv_other_out_item / inv_transfer_item / inv_count_item / inv_count_diff_item` 增量增加 `serial_pool_id / serial_count`，用于大批量序列号（10w+）暂存、分页查询与批量过账，需人工执行；
+> - `schema.sql` 中包含 `ALTER TABLE inv_count_item / inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_nos`，用于盘点与盘盈盘亏明细支持序列号录入，需人工执行（平台不做自动迁移）。
 
 ## 模块装配与可选注入
 

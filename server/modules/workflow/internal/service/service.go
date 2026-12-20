@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"sync"
 
@@ -22,6 +23,7 @@ type Service struct {
 	bizHandlers       map[string]wfapi.BizHandler
 	defaultBizHandler wfapi.BizHandler
 	approverResolvers map[string]wfapi.ApproverResolverFunc
+	bizObjects        map[string]wfapi.BizObjectOption
 }
 
 func New(k *boot.Kernel, senders ...msgapi.Sender) *Service {
@@ -35,6 +37,7 @@ func New(k *boot.Kernel, senders ...msgapi.Sender) *Service {
 		msg:               sender,
 		bizHandlers:       make(map[string]wfapi.BizHandler),
 		approverResolvers: make(map[string]wfapi.ApproverResolverFunc),
+		bizObjects:        make(map[string]wfapi.BizObjectOption),
 	}
 }
 
@@ -43,6 +46,7 @@ var (
 	_ ext.ApprovalGateway            = (*Service)(nil)
 	_ wfapi.BizHandlerRegistry       = (*Service)(nil)
 	_ wfapi.ApproverResolverRegistry = (*Service)(nil)
+	_ wfapi.BizObjectRegistry        = (*Service)(nil)
 )
 
 // RegisterBizHandler 注册指定业务类型的同步事务回调。
@@ -88,6 +92,69 @@ func (s *Service) getApproverResolver(key string) (wfapi.ApproverResolverFunc, b
 	defer s.mu.RUnlock()
 	fn, ok := s.approverResolvers[strings.TrimSpace(key)]
 	return fn, ok
+}
+
+// RegisterBizObject 注册业务对象及其默认表单展示字段（由宿主/业务模块主动调用）。
+func (s *Service) RegisterBizObject(opt wfapi.BizObjectOption) {
+	code := strings.TrimSpace(opt.Code)
+	if code == "" {
+		return
+	}
+	opt.Code = code
+	if strings.TrimSpace(opt.Name) == "" {
+		opt.Name = code
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bizObjects == nil {
+		s.bizObjects = make(map[string]wfapi.BizObjectOption)
+	}
+	s.bizObjects[code] = opt
+}
+
+// ListBizObjects 返回已注册的业务对象列表（按 module、code 排序）。
+func (s *Service) ListBizObjects() []wfapi.BizObjectOption {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]wfapi.BizObjectOption, 0, len(s.bizObjects))
+	for _, opt := range s.bizObjects {
+		out = append(out, opt)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Module != out[j].Module {
+			return out[i].Module < out[j].Module
+		}
+		return out[i].Code < out[j].Code
+	})
+	return out
+}
+
+func (s *Service) getBizObject(code string) (wfapi.BizObjectOption, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	opt, ok := s.bizObjects[strings.TrimSpace(code)]
+	return opt, ok
+}
+
+func (s *Service) bizObjectName(code string) string {
+	if opt, ok := s.getBizObject(code); ok && strings.TrimSpace(opt.Name) != "" {
+		return opt.Name
+	}
+	return code
+}
+
+func (s *Service) validateBizType(code string) bool {
+	trimmed := strings.TrimSpace(code)
+	if trimmed == "" {
+		return true
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.bizObjects) == 0 {
+		return false
+	}
+	_, ok := s.bizObjects[trimmed]
+	return ok
 }
 
 // invokeBizHandler 在审批终结的同一数据库事务内同步调用业务回调。

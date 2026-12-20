@@ -101,9 +101,12 @@ type CountItemView struct {
 	DiffRate    *decimal.Decimal `json:"diffRate,omitempty"`
 	UnitCost    *decimal.Decimal `json:"unitCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	DiffAmount  *decimal.Decimal `json:"diffAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	NeedRecount bool             `json:"needRecount"`
-	SerialNos   []string         `json:"serialNos,omitempty"`
-	Remark      string           `json:"remark"`
+	NeedRecount   bool             `json:"needRecount"`
+	SerialNos     []string         `json:"serialNos,omitempty"`
+	SerialPoolID  *uuid.UUID       `json:"serialPoolId,omitempty"`
+	SerialCount   int              `json:"serialCount"`
+	SerialPreview []string         `json:"serialPreview,omitempty"`
+	Remark        string           `json:"remark"`
 }
 
 // normalizeSerialNos 去空格、去空值并去重，避免重复序列号触发过账校验失败。
@@ -168,9 +171,10 @@ type CreateCountPlanReq struct {
 type CountItemInput struct {
 	ID         uuid.UUID        `json:"id" binding:"required"`
 	FirstQty   *decimal.Decimal `json:"firstQty"`
-	RecountQty *decimal.Decimal `json:"recountQty"`
-	SerialNos  []string         `json:"serialNos"`
-	Remark     string           `json:"remark"`
+	RecountQty   *decimal.Decimal `json:"recountQty"`
+	SerialNos    []string         `json:"serialNos"`
+	SerialPoolID *uuid.UUID       `json:"serialPoolId"`
+	Remark       string           `json:"remark"`
 }
 
 type UpdateCountItemsReq struct {
@@ -565,35 +569,65 @@ func (s *Service) GetCount(ctx context.Context, id uuid.UUID) (*CountDetailResp,
 		}
 	}
 
+	var poolIDs []uuid.UUID
+	for _, r := range rawItems {
+		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+			poolIDs = append(poolIDs, *r.SerialPoolID)
+		}
+	}
+	var poolSums map[uuid.UUID]invapi.SerialPoolSummary
+	if len(poolIDs) > 0 {
+		var sErr error
+		poolSums, sErr = s.GetSerialPoolSummaries(ctx, poolIDs)
+		if sErr != nil {
+			return nil, sErr
+		}
+	}
+
 	views := make([]CountItemView, 0, len(rawItems))
 	for _, r := range rawItems {
 		bq, dq, dr, uc, da := r.BookQty, r.DiffQty, r.DiffRate, r.UnitCost, r.DiffAmount
 		it := itemMap[r.ItemID]
 		loc := locMap[r.LocationID]
+		sns := splitSerialNos(r.SerialNos)
+		snCnt := r.SerialCount
+		var snPreview []string
+		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+			if sum, ok := poolSums[*r.SerialPoolID]; ok {
+				snCnt = sum.Count
+				snPreview = sum.Preview
+			}
+		} else if len(sns) > 0 {
+			snCnt = len(sns)
+			snPreview = previewOfSlice(sns)
+		}
 		views = append(views, CountItemView{
-			ID:          r.ID,
-			CountID:     r.CountID,
-			LineNo:      r.LineNo,
-			ItemID:      r.ItemID,
-			ItemCode:    it.ItemCode,
-			ItemName:    it.ItemName,
-			Spec:        it.Spec,
-			LocationID:  r.LocationID,
-			LocCode:     loc.LocCode,
-			LocName:     loc.LocName,
-			BatchID:     r.BatchID,
-			StockStatus: r.StockStatus,
-			BookQty:     &bq,
-			FirstQty:    r.FirstQty,
-			RecountQty:  r.RecountQty,
-			FinalQty:    r.FinalQty,
-			DiffQty:     &dq,
-			DiffRate:    &dr,
-			UnitCost:    &uc,
-			DiffAmount:  &da,
-			NeedRecount: r.NeedRecount,
-			SerialNos:   splitSerialNos(r.SerialNos),
-			Remark:      r.Remark,
+			ID:            r.ID,
+			CountID:       r.CountID,
+			LineNo:        r.LineNo,
+			ItemID:        r.ItemID,
+			ItemCode:      it.ItemCode,
+			ItemName:      it.ItemName,
+			Spec:          it.Spec,
+			LocationID:    r.LocationID,
+			LocCode:       loc.LocCode,
+			LocName:       loc.LocName,
+			BatchID:       r.BatchID,
+			StockStatus:   r.StockStatus,
+			BookQty:       &bq,
+			FirstQty:      r.FirstQty,
+			RecountQty:    r.RecountQty,
+			FinalQty:      r.FinalQty,
+			DiffQty:       &dq,
+			DiffRate:      &dr,
+			UnitCost:      &uc,
+			DiffAmount:    &da,
+			NeedRecount:   r.NeedRecount,
+			SerialNos:     sns,
+			SerialPoolID:  r.SerialPoolID,
+			SerialCount:   snCnt,
+			SerialPreview: snPreview,
+			Remark:        r.Remark,
 		})
 	}
 	views = ApplyBlindMode(views, cnt.BlindMode, cnt.Status)
@@ -664,8 +698,18 @@ func (s *Service) UpdateCountItems(ctx context.Context, countID uuid.UUID, req U
 				v := *in.RecountQty
 				row.RecountQty = &v
 			}
-			if in.SerialNos != nil {
-				row.SerialNos = strings.Join(normalizeSerialNos(in.SerialNos), ",")
+			if in.SerialPoolID != nil && *in.SerialPoolID != uuid.Nil {
+				pid := *in.SerialPoolID
+				row.SerialPoolID = &pid
+				row.SerialNos = ""
+				if sums, sErr := s.GetSerialPoolSummaries(txCtx, []uuid.UUID{pid}); sErr == nil {
+					row.SerialCount = sums[pid].Count
+				}
+			} else if in.SerialNos != nil {
+				norm := normalizeSerialNos(in.SerialNos)
+				row.SerialNos = strings.Join(norm, ",")
+				row.SerialPoolID = nil
+				row.SerialCount = len(norm)
 			}
 			if strings.TrimSpace(in.Remark) != "" {
 				row.Remark = strings.TrimSpace(in.Remark)
@@ -680,15 +724,17 @@ func (s *Service) UpdateCountItems(ctx context.Context, countID uuid.UUID, req U
 			row.NeedRecount = ev.NeedRecount
 
 			if err := db.Model(row).Updates(map[string]any{
-				"first_qty":    row.FirstQty,
-				"recount_qty":  row.RecountQty,
-				"final_qty":    row.FinalQty,
-				"diff_qty":     row.DiffQty,
-				"diff_rate":    row.DiffRate,
-				"diff_amount":  row.DiffAmount,
-				"need_recount": row.NeedRecount,
-				"serial_nos":   row.SerialNos,
-				"remark":       row.Remark,
+				"first_qty":      row.FirstQty,
+				"recount_qty":    row.RecountQty,
+				"final_qty":      row.FinalQty,
+				"diff_qty":       row.DiffQty,
+				"diff_rate":      row.DiffRate,
+				"diff_amount":    row.DiffAmount,
+				"need_recount":   row.NeedRecount,
+				"serial_nos":     row.SerialNos,
+				"serial_pool_id": row.SerialPoolID,
+				"serial_count":   row.SerialCount,
+				"remark":         row.Remark,
 			}).Error; err != nil {
 				return httpx.Internal("更新盘点明细失败", err)
 			}
@@ -784,10 +830,12 @@ func (s *Service) GenerateCountDiff(ctx context.Context, countID uuid.UUID) (*Co
 				StockStatus: it.StockStatus,
 				Direction:   dir,
 				Qty:         qty,
-				UnitCost:    it.UnitCost,
-				Amount:      amt,
-				SerialNos:   it.SerialNos,
-				Remark:      it.Remark,
+				UnitCost:     it.UnitCost,
+				Amount:       amt,
+				SerialNos:    it.SerialNos,
+				SerialPoolID: it.SerialPoolID,
+				SerialCount:  it.SerialCount,
+				Remark:       it.Remark,
 			})
 		}
 
@@ -915,6 +963,31 @@ func (s *Service) GetCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffDet
 	if err := pgdb.DB(ctx).Where("diff_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
 		return nil, httpx.Internal("查询盘盈盘亏明细失败", err)
 	}
+	var poolIDs []uuid.UUID
+	for _, it := range items {
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			poolIDs = append(poolIDs, *it.SerialPoolID)
+		}
+	}
+	var poolSums map[uuid.UUID]invapi.SerialPoolSummary
+	if len(poolIDs) > 0 {
+		var sErr error
+		poolSums, sErr = s.GetSerialPoolSummaries(ctx, poolIDs)
+		if sErr != nil {
+			return nil, sErr
+		}
+	}
+	for i := range items {
+		if items[i].SerialPoolID != nil && *items[i].SerialPoolID != uuid.Nil {
+			if sum, ok := poolSums[*items[i].SerialPoolID]; ok {
+				items[i].SerialCount = sum.Count
+				items[i].SerialPreview = sum.Preview
+			}
+		} else if sns := splitSerialNos(items[i].SerialNos); len(sns) > 0 {
+			items[i].SerialCount = len(sns)
+			items[i].SerialPreview = previewOfSlice(sns)
+		}
+	}
 	resp := &CountDiffDetailResp{
 		InvCountDiff: diff,
 		Names:        auditmeta.ResolveNames(ctx, nil, diff.CreatedBy, diff.UpdatedBy, diff.ApprovedBy),
@@ -943,6 +1016,9 @@ func (s *Service) AuditCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffD
 				return httpx.NotFound("盘盈盘亏单不存在")
 			}
 			return httpx.Internal("查询盘盈盘亏单失败", err)
+		}
+		if err := s.checkWarehousePerm(txCtx, diff.WarehouseID); err != nil {
+			return err
 		}
 		if diff.DocStatus != docstate.Draft && diff.DocStatus != docstate.Pending {
 			return httpx.Conflict("只有草稿或待审状态的盘盈盘亏单允许审核")
@@ -979,6 +1055,7 @@ func (s *Service) AuditCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffD
 				TaxAmount:       it.TaxAmount,
 				AmountWithTax:   it.AmountWithTax,
 				SerialNos:       splitSerialNos(it.SerialNos),
+				SerialPoolID:    uuidPtrVal(it.SerialPoolID),
 				Remark:      it.Remark,
 			})
 		}

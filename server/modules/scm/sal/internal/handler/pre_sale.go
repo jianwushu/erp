@@ -15,6 +15,7 @@ func (h *Handler) ListPriceLists(c *gin.Context) {
 		CustomerID: parseOptionalUUID(c.Query("customerId")),
 		PriceLevel: c.Query("priceLevel"),
 		DocStatus:  c.Query("docStatus"),
+		Status:     c.Query("status"),
 		Page:       page,
 		PageSize:   size,
 	})
@@ -80,19 +81,6 @@ func (h *Handler) DeletePriceList(c *gin.Context) {
 	httpx.OK(c, nil)
 }
 
-func (h *Handler) AuditPriceList(c *gin.Context) {
-	id, ok := parseID(c)
-	if !ok {
-		return
-	}
-	res, err := h.svc.AuditPriceList(c.Request.Context(), id)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, res)
-}
-
 func (h *Handler) SubmitPriceList(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
@@ -114,10 +102,16 @@ func (h *Handler) ClosePriceList(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Reason string `json:"reason"`
+		Reason      string `json:"reason"`
+		EffectiveTo string `json:"effectiveTo"`
 	}
 	_ = c.ShouldBindJSON(&body)
-	res, err := h.svc.ClosePriceList(c.Request.Context(), id, body.Reason)
+	effTo, err := service.ParseOptionalDate(body.EffectiveTo)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	res, err := h.svc.ClosePriceList(c.Request.Context(), id, body.Reason, effTo)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -135,6 +129,7 @@ func (h *Handler) ListQuotations(c *gin.Context) {
 		BillNo:     c.Query("billNo"),
 		CustomerID: parseOptionalUUID(c.Query("customerId")),
 		DocStatus:  c.Query("docStatus"),
+		Status:     c.Query("status"),
 		Page:       page,
 		PageSize:   size,
 	})
@@ -215,19 +210,6 @@ func (h *Handler) SubmitQuotation(c *gin.Context) {
 	httpx.OK(c, res)
 }
 
-func (h *Handler) AuditQuotation(c *gin.Context) {
-	id, ok := parseID(c)
-	if !ok {
-		return
-	}
-	res, err := h.svc.AuditQuotation(c.Request.Context(), id)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, res)
-}
-
 func (h *Handler) UnauditQuotation(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
@@ -251,6 +233,19 @@ func (h *Handler) CloseQuotation(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 	res, err := h.svc.CloseQuotation(c.Request.Context(), id, body.Reason)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) ReopenQuotation(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.ReopenQuotation(c.Request.Context(), id)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

@@ -72,9 +72,9 @@ func (m *Module) Setup(k *boot.Kernel) error {
 func (m *Module) Schema() schema.Requirement {
 	return schema.Requirement{
 		Module:     "mfg",
-		SchemaFile: "server/modules/mfg/sql/schema.sql",
-		SeedFile:   "server/modules/mfg/sql/seed.sql",
-		TenantFile: "server/modules/mfg/sql/tenant.sql",
+		SchemaFile: "server/modules/scm/mfg/sql/schema.sql",
+		SeedFile:   "server/modules/scm/mfg/sql/seed.sql",
+		TenantFile: "server/modules/scm/mfg/sql/tenant.sql",
 		Tables: []schema.TableSpec{
 			{Name: "mfg_order", Columns: []string{"id", "bill_no", "bill_date", "item_id", "bom_id", "bom_version", "bom_cover_file_id", "unit_id", "plan_qty", "completed_qty", "scrap_qty", "plan_start_date", "plan_end_date", "plan_track_no", "target_wh_id", "owner_id", "dept_id", "priority", "doc_status", "mfg_status", "exec_status", "closed", "source_channel", "src_type", "src_id", "src_line_id", "kitting_rate", "shortage_count", "est_material_cost", "est_labor_cost", "est_overhead_cost", "est_total_cost", "est_unit_cost", "actual_material_cost", "actual_labor_cost", "actual_overhead_cost", "actual_total_cost", "actual_receipt_cost", "remark", "version", "wf_instance_id", "approved_by", "approved_at", "released_by", "released_at"}, Tenant: true},
 			{Name: "mfg_order_bom", Columns: []string{"id", "order_id", "line_no", "bom_item_id", "child_item_id", "unit_id", "qty_per", "scrap_rate", "required_qty", "reserved_qty", "issued_qty", "returned_qty", "shortage_qty", "pr_qty", "issue_wh_id", "is_key", "is_substituted", "orig_item_id", "remark"}, Tenant: true},
@@ -82,11 +82,11 @@ func (m *Module) Schema() schema.Requirement {
 			{Name: "mfg_order_change_item", Columns: []string{"id", "change_id", "line_no", "change_type", "order_bom_id", "child_item_id", "unit_id", "old_required_qty", "new_required_qty", "issued_qty", "old_issue_wh_id", "new_issue_wh_id", "remark"}, Tenant: true},
 			{Name: "mfg_shortage_log", Columns: []string{"id", "order_id", "order_bom_id", "order_bill_no", "item_id", "warehouse_id", "plan_track_no", "required_qty", "available_qty", "in_transit_qty", "shortage_qty", "pr_qty", "action_taken", "pr_id", "pr_bill_no", "est_amount", "est_amount_with_tax", "notified", "resolved", "resolved_at", "remark"}, Tenant: true},
 			{Name: "mfg_pick", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "warehouse_id", "pick_type", "kit_qty", "is_over_pick", "over_reason", "plan_track_no", "source_channel", "doc_status", "post_seq", "total_qty", "total_cost_amount", "remark", "version", "approved_by", "approved_at"}, Tenant: true},
-			{Name: "mfg_pick_item", Columns: []string{"id", "pick_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "over_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
+			{Name: "mfg_pick_item", Columns: []string{"id", "pick_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "over_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
 			{Name: "mfg_return", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "warehouse_id", "return_type", "return_reason", "plan_track_no", "source_channel", "doc_status", "post_seq", "total_qty", "total_cost_amount", "remark", "version", "approved_by", "approved_at"}, Tenant: true},
-			{Name: "mfg_return_item", Columns: []string{"id", "return_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
+			{Name: "mfg_return_item", Columns: []string{"id", "return_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
 			{Name: "mfg_receipt", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "warehouse_id", "plan_track_no", "source_channel", "doc_status", "post_seq", "total_good_qty", "total_scrap_qty", "total_cost_amount", "remark", "version", "approved_by", "approved_at"}, Tenant: true},
-			{Name: "mfg_receipt_item", Columns: []string{"id", "receipt_id", "line_no", "order_id", "item_id", "unit_id", "good_qty", "scrap_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
+			{Name: "mfg_receipt_item", Columns: []string{"id", "receipt_id", "line_no", "order_id", "item_id", "unit_id", "good_qty", "scrap_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
 		},
 	}
 }

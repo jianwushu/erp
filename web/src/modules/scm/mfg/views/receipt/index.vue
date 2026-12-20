@@ -16,14 +16,12 @@ import {
   type ColumnDef,
   type DocTotalItem,
 } from '@/erp-kit'
-import { listItems, listWarehouses, unwrapList, type MdmItem, type MdmWarehouse } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
 import {
   formatLocationLabel,
   normalizeLocationId,
   toPayloadLocationId,
-  useWarehouseLocations,
 } from '../../../components/useWarehouseLocations'
 import {
   auditMfgReceipt,
@@ -36,29 +34,45 @@ import {
   formatQty,
   getMfgReceipt,
   listMfgOrders,
+  listMfgOrgOptions,
   listMfgReceipts,
   metaOf,
   toSerialList,
   todayStr,
   unauditMfgReceipt,
   updateMfgReceipt,
+  type MfgItemOption,
+  type MfgLocationOption,
   type MfgOrderView,
   type MfgReceiptView,
+  type MfgWarehouseOption,
 } from '../../api'
 
 const router = useRouter()
 const { canViewInvCost } = useFieldPerm()
 
 const orders = ref<MfgOrderView[]>([])
-const warehouses = ref<MdmWarehouse[]>([])
-const items = ref<MdmItem[]>([])
+const warehouses = ref<MfgWarehouseOption[]>([])
+const items = ref<MfgItemOption[]>([])
+const locations = ref<MfgLocationOption[]>([])
 const itemMap = computed(() => new Map(items.value.map((it) => [it.id, it])))
-const {
-  loadLocations,
-  isLocationEnabled,
-  getWarehouseLocations,
-  formatLocation,
-} = useWarehouseLocations(warehouses)
+const warehouseMap = computed(() => new Map(warehouses.value.map((w) => [w.id, w])))
+const locationMap = computed(() => new Map(locations.value.map((l) => [l.id, l])))
+function isLocationEnabled(warehouseId?: string | null): boolean {
+  return !!warehouseId && !!warehouseMap.value.get(warehouseId)?.enableLocation
+}
+function getWarehouseLocations(warehouseId?: string | null): MfgLocationOption[] {
+  if (!warehouseId) return []
+  return locations.value.filter((l) => l.warehouseId === warehouseId)
+}
+function formatLocation(locationId?: string | null, locCode?: string, locName?: string): string {
+  if (locCode && locName) return `${locCode} ${locName}`
+  if (locCode || locName) return locCode || locName || '-'
+  const id = normalizeLocationId(locationId)
+  if (!id) return '-'
+  const found = locationMap.value.get(id)
+  return found ? formatLocationLabel(found) : id.slice(0, 8)
+}
 
 const anyLineLocEnabled = computed(
   () => drawerMode.value === 'view' || form.items.some((r) => isLocationEnabled(r.warehouseId)),
@@ -77,15 +91,14 @@ const { list: rows, total, loading, page, pageSize, query, load: refresh, search
 )
 
 async function loadRefs() {
-  const [oRes, wRes, iRes] = await Promise.all([
+  const [oRes, orgRes] = await Promise.all([
     listMfgOrders({ page: 1, pageSize: 200 }),
-    listWarehouses(),
-    listItems({ page: 1, pageSize: 500 }),
-    loadLocations(),
+    listMfgOrgOptions().catch(() => ({ users: [], depts: [], items: [], warehouses: [], locations: [] })),
   ])
   orders.value = oRes.list || []
-  warehouses.value = unwrapList<MdmWarehouse>(wRes)
-  items.value = unwrapList<MdmItem>(iRes)
+  warehouses.value = orgRes?.warehouses || []
+  items.value = orgRes?.items || []
+  locations.value = orgRes?.locations || []
 }
 
 useBillNoQuery(query, search)
@@ -138,6 +151,9 @@ interface ReceiptFormLine {
   scrapQty: string
   batchNo: string
   serialNos: string[]
+  serialPoolId: string | null
+  serialCount: number
+  serialPreview: string[]
   costUnitPrice?: string
   costAmount?: string
   remark: string
@@ -207,6 +223,9 @@ function emptyLine(ord?: MfgOrderView | null): ReceiptFormLine {
     scrapQty: '0',
     batchNo: '',
     serialNos: [],
+    serialPoolId: null,
+    serialCount: 0,
+    serialPreview: [],
     remark: '',
   }
 }
@@ -264,6 +283,9 @@ async function openDetail(row: MfgReceiptView, mode: 'edit' | 'view') {
         scrapQty: String(it.scrapQty ?? '0'),
         batchNo: it.batchNo || '',
         serialNos: toSerialList(it.serialNos),
+        serialPoolId: it.serialPoolId || null,
+        serialCount: Number(it.serialCount ?? toSerialList(it.serialNos).length),
+        serialPreview: it.serialPreview || toSerialList(it.serialNos).slice(0, 3),
         costUnitPrice: it.costUnitPrice,
         costAmount: it.costAmount,
         remark: it.remark || '',
@@ -290,6 +312,9 @@ function splitRow(index: number) {
     scrapQty: '0',
     batchNo: '',
     serialNos: [],
+    serialPoolId: null,
+    serialCount: 0,
+    serialPreview: [],
     locationId: undefined,
   })
 }
@@ -336,22 +361,22 @@ async function handleSave() {
     }
     const mode = trackModeOf(line)
     const goodQty = Number(line.goodQty || 0)
-    const serials = line.serialNos || []
+    const serialCnt = line.serialPoolId ? Number(line.serialCount || 0) : (line.serialNos || []).length
     if (mode === 'batch' && !String(line.batchNo || '').trim()) {
       ElMessage.warning(`第 ${i + 1} 行物料为批次管理，请填写批次号`)
       return
     }
     if (mode === 'serial') {
-      if (goodQty > 0 && !serials.length) {
+      if (goodQty > 0 && !serialCnt) {
         ElMessage.warning(`第 ${i + 1} 行物料为序列号管理，请录入序列号`)
         return
       }
-      if (serials.length !== goodQty) {
-        ElMessage.warning(`第 ${i + 1} 行序列号数量（${serials.length}）与合格量（${goodQty}）不一致`)
+      if (serialCnt !== goodQty) {
+        ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与合格量（${goodQty}）不一致`)
         return
       }
-    } else if (serials.length && serials.length !== goodQty) {
-      ElMessage.warning(`第 ${i + 1} 行序列号数量（${serials.length}）与合格量（${goodQty}）不一致`)
+    } else if (serialCnt && serialCnt !== goodQty) {
+      ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与合格量（${goodQty}）不一致`)
       return
     }
   }
@@ -368,7 +393,8 @@ async function handleSave() {
         warehouseId: l.warehouseId,
         locationId: toPayloadLocationId(l.locationId),
         batchNo: (l.batchNo || '').trim(),
-        serialNos: (l.serialNos || []).join(','),
+        serialPoolId: l.serialPoolId || null,
+        serialNos: !l.serialPoolId ? (l.serialNos || []).join(',') : '',
         remark: l.remark || '',
       })),
     }
@@ -813,11 +839,15 @@ function handleMoreCommand(row: MfgReceiptView, cmd: string | number | Record<st
               />
             </template>
           </el-table-column>
-          <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="230">
+          <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="200">
             <template #default="{ row }">
               <BatchSerialInput
                 field="serial"
                 v-model="row.serialNos"
+                v-model:pool-id="row.serialPoolId"
+                v-model:serial-count="row.serialCount"
+                v-model:serial-preview="row.serialPreview"
+                pool-mode
                 :item-id="row.itemId"
                 :warehouse-id="row.warehouseId"
                 :track-mode="trackModeOf(row)"

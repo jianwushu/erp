@@ -9,12 +9,15 @@ import {
   DocColumnSelector,
   DocFormDrawer,
   DocTraceDrawer,
+  ERP_FIELD_PERMS,
   ListPageLayout,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
   type DocTotalItem,
+  buildUnifiedStatusOptions,
+  unifiedStatusMeta,
 } from '@/erp-kit'
 import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
 import {
@@ -49,6 +52,11 @@ const itemMap = computed(() => {
   return m
 })
 
+const ORDER_CHANGE_STATUS_OPTIONS = buildUnifiedStatusOptions(
+  { done: '已生效' },
+  ['draft', 'pending', 'rejected', 'done', 'voided'],
+)
+
 const {
   list: rows,
   total,
@@ -61,7 +69,7 @@ const {
   reset,
 } = useTable<PurOrderChange>(listOrderChanges, {
   orderBillNo: '',
-  docStatus: '',
+  status: '',
 })
 
 async function loadRefs() {
@@ -101,8 +109,8 @@ const {
     { key: 'item', label: '物料', group: '核心差异', locked: true },
     { key: 'qtyDiff', label: '数量变化', group: '核心差异', locked: true },
     { key: 'executedQty', label: '已执行量', group: '执行与交付', defaultVisible: true },
-    { key: 'priceDiff', label: '未税单价变化', group: '价格财务', defaultVisible: true },
-    { key: 'priceTaxDiff', label: '含税单价变化', group: '价格财务', defaultVisible: true },
+    { key: 'priceDiff', label: '未税单价变化', group: '价格财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+    { key: 'priceTaxDiff', label: '含税单价变化', group: '价格财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
     { key: 'dateDiff', label: '交期变化', group: '执行与交付', defaultVisible: true },
     { key: 'bizStatus', label: '业务状态变化', group: '执行与交付', defaultVisible: true },
     { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
@@ -533,8 +541,8 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
           <el-input v-model="query.orderBillNo" placeholder="变更单号 / 原订单号" clearable style="width: 200px" @keyup.enter="search" />
         </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="query.docStatus" placeholder="全部" clearable style="width: 120px">
-            <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+          <el-select v-model="query.status" placeholder="全部" clearable style="width: 120px">
+            <el-option v-for="o in ORDER_CHANGE_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -576,10 +584,10 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
         </template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('changeReason')" prop="changeReason" label="变更原因" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('docStatus')" label="审批状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>

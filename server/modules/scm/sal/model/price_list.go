@@ -21,11 +21,12 @@ type SalPriceList struct {
 	EffectiveFrom time.Time          `gorm:"type:date;not null" json:"effectiveFrom"`
 	EffectiveTo   *time.Time         `gorm:"type:date" json:"effectiveTo,omitempty"`
 	DocStatus     string             `gorm:"type:varchar(20);not null;default:'draft'" json:"docStatus"`
-	Closed        bool               `gorm:"not null;default:false" json:"closed"`
-	ClosedBy      *uuid.UUID         `gorm:"type:uuid" json:"closedBy,omitempty"`
-	ClosedAt      *time.Time         `json:"closedAt,omitempty"`
-	CloseReason   string             `gorm:"type:text;not null;default:''" json:"closeReason"`
-	Remark        string             `gorm:"type:text;not null;default:''" json:"remark"`
+	Closed         bool               `gorm:"not null;default:false" json:"closed"`
+	ClosedBy       *uuid.UUID         `gorm:"type:uuid" json:"closedBy,omitempty"`
+	ClosedAt       *time.Time         `json:"closedAt,omitempty"`
+	CloseReason    string             `gorm:"type:text;not null;default:''" json:"closeReason"`
+	ReplacedFromID *uuid.UUID         `gorm:"column:replaced_from_id;type:uuid" json:"replacedFromId,omitempty"`
+	Remark         string             `gorm:"type:text;not null;default:''" json:"remark"`
 	Version       int                `gorm:"not null;default:1" json:"version"`
 	WfInstanceID  *uuid.UUID         `gorm:"type:uuid" json:"wfInstanceId,omitempty"`
 	ApprovedBy    *uuid.UUID         `gorm:"type:uuid" json:"approvedBy,omitempty"`
@@ -48,6 +49,7 @@ type SalPriceListItem struct {
 	PriceWithTax      decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"priceWithTax"`
 	FloorPrice        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"floorPrice"`
 	FloorPriceWithTax decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"floorPriceWithTax"`
+	Closed            bool            `gorm:"not null;default:false" json:"closed"`
 	Remark            string          `gorm:"type:text;not null;default:''" json:"remark"`
 	CreatedAt         time.Time       `json:"createdAt"`
 	UpdatedAt         time.Time       `json:"updatedAt"`

@@ -6,6 +6,7 @@ import type {
   ApproverType,
   ConditionRule,
   DeptOption,
+  FormField,
   GraphEdge,
   GraphNode,
   GraphNodeType,
@@ -25,6 +26,7 @@ const props = withDefaults(
     userOptions?: UserOption[]
     roleOptions?: RoleOption[]
     deptOptions?: DeptOption[]
+    fieldOptions?: FormField[]
     height?: string
   }>(),
   {
@@ -35,6 +37,7 @@ const props = withDefaults(
     userOptions: () => [],
     roleOptions: () => [],
     deptOptions: () => [],
+    fieldOptions: () => [],
     height: '480px',
   },
 )
@@ -89,7 +92,7 @@ const selectedEdge = computed(() => edges.value.find((e) => e.id === selectedEdg
 
 const rejectableNodes = computed(() =>
   nodes.value.filter(
-    (n) => (n.type === 'approval' || n.type === 'start') && n.id !== selectedNodeId.value,
+    (n) => n.type === 'approval' && n.id !== selectedNodeId.value,
   ),
 )
 
@@ -782,7 +785,26 @@ function removeEdgeCondition(idx: number) {
                 v-else-if="selectedNode.approverType === 'form_field'"
                 :label="t('workflow.graph.approverField')"
               >
+                <el-select
+                  v-if="fieldOptions.length > 0"
+                  :model-value="selectedNode.approverField || ''"
+                  filterable
+                  allow-create
+                  default-first-option
+                  clearable
+                  :placeholder="t('workflow.graph.approverFieldPlaceholder')"
+                  class="w-full"
+                  @update:model-value="(v: string) => patchSelectedNode({ approverField: v || '' })"
+                >
+                  <el-option
+                    v-for="f in fieldOptions"
+                    :key="f.key"
+                    :label="`${f.label} (${f.key})`"
+                    :value="f.key"
+                  />
+                </el-select>
                 <el-input
+                  v-else
                   :model-value="selectedNode.approverField || ''"
                   :placeholder="t('workflow.graph.approverFieldPlaceholder')"
                   @update:model-value="(v: string) => patchSelectedNode({ approverField: v })"
@@ -960,7 +982,27 @@ function removeEdgeCondition(idx: number) {
                 class="border rounded p-2 mb-2 bg-slate-50 space-y-1.5"
               >
                 <div class="flex items-center gap-1">
+                  <el-select
+                    v-if="fieldOptions.length > 0"
+                    :model-value="cond.field"
+                    size="small"
+                    filterable
+                    allow-create
+                    default-first-option
+                    clearable
+                    :placeholder="t('workflow.def.condField')"
+                    class="flex-1 min-w-0"
+                    @update:model-value="(v: string) => updateEdgeCondition(idx, { field: v || '' })"
+                  >
+                    <el-option
+                      v-for="f in fieldOptions"
+                      :key="f.key"
+                      :label="`${f.label} (${f.key})`"
+                      :value="f.key"
+                    />
+                  </el-select>
                   <el-input
+                    v-else
                     :model-value="cond.field"
                     size="small"
                     :placeholder="t('workflow.def.condField')"

@@ -33,6 +33,7 @@ type ReturnQuery struct {
 	WarehouseID *uuid.UUID
 	ReceiptID   *uuid.UUID
 	DocStatus   string
+	Status      string
 	Page        int
 	PageSize    int
 }
@@ -49,6 +50,7 @@ type ReturnItemReq struct {
 	LocationID    *uuid.UUID      `json:"locationId"`
 	BatchNo       string          `json:"batchNo"`
 	SerialNos     []string        `json:"serialNos"`
+	SerialPoolID  *uuid.UUID      `json:"serialPoolId"`
 	Price         decimal.Decimal `json:"price"`
 	TaxRate       decimal.Decimal `json:"taxRate"`
 	PriceWithTax  decimal.Decimal `json:"priceWithTax"`
@@ -58,7 +60,7 @@ type ReturnItemReq struct {
 type SaveReturnReq struct {
 	BillDate       time.Time       `json:"billDate"`
 	SupplierID     uuid.UUID       `json:"supplierId" binding:"required"`
-	WarehouseID    uuid.UUID       `json:"warehouseId" binding:"required"`
+	WarehouseID    uuid.UUID       `json:"warehouseId"`
 	ReceiptID      *uuid.UUID      `json:"receiptId"`
 	OrderID        *uuid.UUID      `json:"orderId"`
 	CurrencyCode   string          `json:"currencyCode"`
@@ -75,6 +77,7 @@ type PushReceiptToReturnLineReq struct {
 	ReceiptItemID uuid.UUID       `json:"receiptItemId" binding:"required"`
 	Qty           decimal.Decimal `json:"qty"`
 	SerialNos     []string        `json:"serialNos"`
+	SerialPoolID  *uuid.UUID      `json:"serialPoolId"`
 }
 
 type PushReceiptToReturnReq struct {
@@ -102,9 +105,13 @@ type ReturnItemView struct {
 	Qty               decimal.Decimal  `json:"qty"`
 	BaseQty           decimal.Decimal  `json:"baseQty"`
 	WarehouseID       uuid.UUID        `json:"warehouseId"`
+	WarehouseName     string           `json:"warehouseName,omitempty"`
 	LocationID        uuid.UUID        `json:"locationId"`
 	BatchNo           string           `json:"batchNo,omitempty"`
 	SerialNos         []string         `json:"serialNos,omitempty"`
+	SerialPoolID      *uuid.UUID       `json:"serialPoolId,omitempty"`
+	SerialCount       int              `json:"serialCount"`
+	SerialPreview     []string         `json:"serialPreview,omitempty"`
 	Price             *decimal.Decimal `json:"price,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	TaxRate           decimal.Decimal  `json:"taxRate"`
 	PriceWithTax      *decimal.Decimal `json:"priceWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
@@ -127,6 +134,7 @@ type ReturnView struct {
 	SupplierName       string           `json:"supplierName,omitempty"`
 	WarehouseID        uuid.UUID        `json:"warehouseId"`
 	WarehouseName      string           `json:"warehouseName,omitempty"`
+	WarehouseNames     []string         `json:"warehouseNames,omitempty"`
 	ReceiptID          *uuid.UUID       `json:"receiptId,omitempty"`
 	ReceiptBillNo      string           `json:"receiptBillNo,omitempty"`
 	OrderID            *uuid.UUID       `json:"orderId,omitempty"`
@@ -138,6 +146,9 @@ type ReturnView struct {
 	IsQualityIssue     bool             `json:"isQualityIssue"`
 	SourceChannel      string           `json:"sourceChannel"`
 	DocStatus          string           `json:"docStatus"`
+	Status             string           `json:"status"`
+	StatusLabel        string           `json:"statusLabel"`
+	StatusTag          string           `json:"statusTag"`
 	PostSeq            int              `json:"postSeq"`
 	TotalQty           decimal.Decimal  `json:"totalQty"`
 	TotalAmount        *decimal.Decimal `json:"totalAmount,omitempty" mask:"erp:field:pur_price" sens:"S2"`
@@ -159,6 +170,9 @@ type ReturnDetailResp struct {
 }
 
 func (s *Service) toReturnView(r model.PurReturn, supMap map[uuid.UUID]mdmapi.PartnerInfo, whMap map[uuid.UUID]mdmapi.WarehouseInfo) ReturnView {
+	proj := docstate.Project(billtype.PurReturn, docstate.Facts{
+		DocStatus: r.DocStatus,
+	})
 	v := ReturnView{
 		ID:                 r.ID,
 		BillNo:             r.BillNo,
@@ -174,6 +188,9 @@ func (s *Service) toReturnView(r model.PurReturn, supMap map[uuid.UUID]mdmapi.Pa
 		IsQualityIssue:     r.IsQualityIssue,
 		SourceChannel:      r.SourceChannel,
 		DocStatus:          r.DocStatus,
+		Status:             string(proj.Status),
+		StatusLabel:        proj.Label,
+		StatusTag:          proj.Tag,
 		PostSeq:            r.PostSeq,
 		TotalQty:           r.TotalQty,
 		TotalAmount:        decPtr(r.TotalAmount),
@@ -202,7 +219,7 @@ func (s *Service) ListReturns(ctx context.Context, q ReturnQuery) ([]ReturnView,
 	db := pgdb.DB(ctx).Model(&model.PurReturn{})
 	if s.mdm != nil {
 		var err error
-		db, err = s.mdm.ApplyWarehouseScope(ctx, db, "warehouse_id")
+		db, err = s.applyMultiWarehouseScope(ctx, db, "pur_return", "pur_return_item", "return_id")
 		if err != nil {
 			return nil, 0, err
 		}
@@ -214,13 +231,20 @@ func (s *Service) ListReturns(ctx context.Context, q ReturnQuery) ([]ReturnView,
 		db = db.Where("supplier_id = ?", *q.SupplierID)
 	}
 	if q.WarehouseID != nil && *q.WarehouseID != uuid.Nil {
-		db = db.Where("warehouse_id = ?", *q.WarehouseID)
+		db = applyMultiWarehouseFilter(db, "pur_return", "pur_return_item", "return_id", *q.WarehouseID)
 	}
 	if q.ReceiptID != nil && *q.ReceiptID != uuid.Nil {
 		db = db.Where("receipt_id = ?", *q.ReceiptID)
 	}
 	if q.DocStatus != "" {
 		db = db.Where("doc_status = ?", q.DocStatus)
+	}
+	if st := strings.TrimSpace(q.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.PurReturn, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		db = db.Where(cond)
 	}
 
 	var total int64
@@ -231,11 +255,13 @@ func (s *Service) ListReturns(ctx context.Context, q ReturnQuery) ([]ReturnView,
 	if err := db.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
+	returnIDs := make([]uuid.UUID, 0, len(rows))
 	supplierIDs := make([]uuid.UUID, 0, len(rows))
 	whIDs := make([]uuid.UUID, 0, len(rows))
 	receiptIDs := make([]uuid.UUID, 0, len(rows))
 	orderIDs := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
+		returnIDs = append(returnIDs, r.ID)
 		supplierIDs = append(supplierIDs, r.SupplierID)
 		whIDs = append(whIDs, r.WarehouseID)
 		if r.ReceiptID != nil && *r.ReceiptID != uuid.Nil {
@@ -244,6 +270,13 @@ func (s *Service) ListReturns(ctx context.Context, q ReturnQuery) ([]ReturnView,
 		if r.OrderID != nil && *r.OrderID != uuid.Nil {
 			orderIDs = append(orderIDs, *r.OrderID)
 		}
+	}
+	docWhMap, err := loadDocWarehouseIDs(ctx, &model.PurReturnItem{}, "return_id", returnIDs)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, ids := range docWhMap {
+		whIDs = append(whIDs, ids...)
 	}
 	supMap := s.prefetchSuppliers(ctx, supplierIDs)
 	whMap := s.prefetchWarehouses(ctx, whIDs)
@@ -274,6 +307,12 @@ func (s *Service) ListReturns(ctx context.Context, q ReturnQuery) ([]ReturnView,
 	out := make([]ReturnView, 0, len(rows))
 	for _, r := range rows {
 		v := s.toReturnView(r, supMap, whMap)
+		if names := collectWarehouseNames(docWhMap[r.ID], whMap); len(names) > 0 {
+			v.WarehouseNames = names
+			if v.WarehouseName == "" {
+				v.WarehouseName = names[0]
+			}
+		}
 		if r.ReceiptID != nil {
 			v.ReceiptBillNo = receiptNoMap[*r.ReceiptID]
 		}
@@ -292,26 +331,35 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailRes
 	if err := db.Where("id = ?", id).First(&head).Error; err != nil {
 		return nil, err
 	}
-	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
-		return nil, err
-	}
 	var items []model.PurReturnItem
 	if err := db.Where("return_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
 		return nil, err
 	}
+	permWhIDs := make([]uuid.UUID, 0, len(items)+1)
+	permWhIDs = append(permWhIDs, head.WarehouseID)
+	lineWhIDs := make([]uuid.UUID, 0, len(items))
 	itemIDs := make([]uuid.UUID, 0, len(items))
 	for _, it := range items {
 		itemIDs = append(itemIDs, it.ItemID)
+		permWhIDs = append(permWhIDs, it.WarehouseID)
+		lineWhIDs = append(lineWhIDs, it.WarehouseID)
+	}
+	if err := s.checkAnyWarehousePerm(ctx, permWhIDs...); err != nil {
+		return nil, err
 	}
 	var itemMap map[uuid.UUID]mdmapi.ItemInfo
 	if s.mdm != nil && len(itemIDs) > 0 {
 		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
 	}
+	whMap := s.prefetchWarehouses(ctx, permWhIDs)
 
 	resp := &ReturnDetailResp{
-		ReturnView: s.toReturnView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), s.prefetchWarehouses(ctx, []uuid.UUID{head.WarehouseID})),
+		ReturnView: s.toReturnView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), whMap),
 		Names:      auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:      make([]ReturnItemView, 0, len(items)),
+	}
+	if names := collectWarehouseNames(lineWhIDs, whMap); len(names) > 0 {
+		resp.WarehouseNames = names
 	}
 	srcRecID := head.ReceiptID
 	if srcRecID == nil {
@@ -345,8 +393,38 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailRes
 			resp.OrderBillNo = po.BillNo
 		}
 	}
+	var poolIDs []uuid.UUID
+	for _, it := range items {
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			poolIDs = append(poolIDs, *it.SerialPoolID)
+		}
+	}
+	var poolSummaries map[uuid.UUID]invapi.SerialPoolSummary
+	if s.inv != nil && len(poolIDs) > 0 {
+		var sErr error
+		poolSummaries, sErr = s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+		if sErr != nil {
+			return nil, sErr
+		}
+	}
+
 	for _, it := range items {
 		info := itemMap[it.ItemID]
+		serialCount := it.SerialCount
+		var serialPreview []string
+		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+			if sum, ok := poolSummaries[*it.SerialPoolID]; ok {
+				serialCount = sum.Count
+				serialPreview = sum.Preview
+			}
+		} else if len(it.SerialNos) > 0 {
+			serialCount = len(it.SerialNos)
+			limit := len(it.SerialNos)
+			if limit > 3 {
+				limit = 3
+			}
+			serialPreview = it.SerialNos[:limit]
+		}
 		resp.Items = append(resp.Items, ReturnItemView{
 			ID:                it.ID,
 			ReturnID:          it.ReturnID,
@@ -364,9 +442,13 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailRes
 			Qty:               it.Qty,
 			BaseQty:           it.BaseQty,
 			WarehouseID:       it.WarehouseID,
+			WarehouseName:     whMap[it.WarehouseID].WhName,
 			LocationID:        it.LocationID,
 			BatchNo:           it.BatchNo,
 			SerialNos:         it.SerialNos,
+			SerialPoolID:      it.SerialPoolID,
+			SerialCount:       serialCount,
+			SerialPreview:     serialPreview,
 			Price:             decPtr(it.Price),
 			TaxRate:           it.TaxRate,
 			PriceWithTax:      decPtr(it.PriceWithTax),
@@ -421,15 +503,27 @@ func (s *Service) buildReturnItems(
 
 	out := make([]model.PurReturnItem, 0, len(reqs))
 	calcs := make([]pricing.LineResult, 0, len(reqs))
+	locPairs := make([]whLocPair, 0, len(reqs))
 	totalQty := decimal.Zero
 
 	for idx, r := range reqs {
 		if r.Qty.LessThanOrEqual(decimal.Zero) {
 			return nil, decimal.Zero, pricing.DocResult{}, httpx.BadRequest("退料数量必须大于 0")
 		}
-		whID := headWhID
-		if r.WarehouseID != nil && *r.WarehouseID != uuid.Nil {
-			whID = *r.WarehouseID
+		info := itemMap[r.ItemID]
+		var srcWh *uuid.UUID
+		if r.ReceiptItemID != nil {
+			if rl, ok := recItemMap[*r.ReceiptItemID]; ok && rl.WarehouseID != uuid.Nil {
+				w := rl.WarehouseID
+				srcWh = &w
+			}
+		}
+		whID := resolveLineWarehouse(r.WarehouseID, srcWh, uuid.Nil)
+		if whID == uuid.Nil {
+			whID = resolveLineWarehouse(nil, info.DefaultWhID, headWhID)
+		}
+		if whID == uuid.Nil {
+			return nil, decimal.Zero, pricing.DocResult{}, httpx.BadRequest(fmt.Sprintf("第 %d 行未指定退料仓库", idx+1))
 		}
 		if err := s.checkWarehousePerm(ctx, whID); err != nil {
 			return nil, decimal.Zero, pricing.DocResult{}, err
@@ -438,7 +532,9 @@ func (s *Service) buildReturnItems(
 		if r.LocationID != nil {
 			locID = *r.LocationID
 		}
-		info := itemMap[r.ItemID]
+		if locID != uuid.Nil && locID != invapi.ZeroUUID {
+			locPairs = append(locPairs, whLocPair{LineNo: idx + 1, WhID: whID, LocID: locID})
+		}
 		unitID := r.UnitID
 		if unitID == uuid.Nil {
 			unitID = info.BaseUnitID
@@ -486,6 +582,17 @@ func (s *Service) buildReturnItems(
 			invUnitCost = money.RoundPrice(invAmt.Div(baseQty))
 		}
 
+		var lineSerialNos []string
+		var linePoolID *uuid.UUID
+		lineSerialCount := 0
+		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+			pid := *r.SerialPoolID
+			linePoolID = &pid
+		} else if len(r.SerialNos) > 0 {
+			lineSerialNos = r.SerialNos
+			lineSerialCount = len(r.SerialNos)
+		}
+
 		out = append(out, model.PurReturnItem{
 			ID:                pgdb.NewID(),
 			ReturnID:          returnID,
@@ -501,7 +608,9 @@ func (s *Service) buildReturnItems(
 			WarehouseID:       whID,
 			LocationID:        locID,
 			BatchNo:           strings.TrimSpace(r.BatchNo),
-			SerialNos:         r.SerialNos,
+			SerialNos:         lineSerialNos,
+			SerialPoolID:      linePoolID,
+			SerialCount:       lineSerialCount,
 			Price:             calc.Price,
 			TaxRate:           calc.TaxRate,
 			PriceWithTax:      calc.PriceWithTax,
@@ -514,6 +623,28 @@ func (s *Service) buildReturnItems(
 			InvAmount:         money.RoundAmount(invAmt),
 			Remark:            r.Remark,
 		})
+	}
+	if err := s.validateLineLocations(ctx, locPairs); err != nil {
+		return nil, decimal.Zero, pricing.DocResult{}, err
+	}
+	if s.inv != nil {
+		var poolIDs []uuid.UUID
+		for _, it := range out {
+			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+				poolIDs = append(poolIDs, *it.SerialPoolID)
+			}
+		}
+		if len(poolIDs) > 0 {
+			summaries, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
+			if err != nil {
+				return nil, decimal.Zero, pricing.DocResult{}, err
+			}
+			for i := range out {
+				if out[i].SerialPoolID != nil {
+					out[i].SerialCount = summaries[*out[i].SerialPoolID].Count
+				}
+			}
+		}
 	}
 	return out, totalQty, sumPricingLines(calcs), nil
 }
@@ -621,6 +752,9 @@ func (s *Service) CreateReturn(ctx context.Context, req SaveReturnReq) (*ReturnD
 	if err != nil {
 		return nil, err
 	}
+	if head.WarehouseID == uuid.Nil && len(items) > 0 {
+		head.WarehouseID = items[0].WarehouseID
+	}
 	head.TotalQty = totalQty
 	head.TotalAmount = totals.Amount
 	head.TotalTaxAmount = totals.TaxAmount
@@ -676,6 +810,18 @@ func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturn
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
 		return nil, err
 	}
+	var oldItems []model.PurReturnItem
+	if err := pgdb.DB(ctx).Where("return_id = ?", id).Find(&oldItems).Error; err != nil {
+		return nil, err
+	}
+	oldWhIDs := make([]uuid.UUID, 0, len(oldItems)+1)
+	oldWhIDs = append(oldWhIDs, head.WarehouseID)
+	for _, it := range oldItems {
+		oldWhIDs = append(oldWhIDs, it.WarehouseID)
+	}
+	if err := s.checkWarehousesPerm(ctx, oldWhIDs...); err != nil {
+		return nil, err
+	}
 	if !docstate.CanEdit(head.DocStatus) {
 		return nil, httpx.BadRequestKey("pur.error.doc_not_editable")
 	}
@@ -696,6 +842,10 @@ func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturn
 	items, totalQty, totals, err := s.buildReturnItems(ctx, id, req.WarehouseID, taxIncluded, exchangeRate, deductible, req.Items)
 	if err != nil {
 		return nil, err
+	}
+	headWhID := req.WarehouseID
+	if headWhID == uuid.Nil && len(items) > 0 {
+		headWhID = items[0].WarehouseID
 	}
 
 	links := make([]billapi.LinkInput, 0)
@@ -720,7 +870,7 @@ func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturn
 		if err := db.Model(&model.PurReturn{}).Where("id = ?", id).Updates(map[string]any{
 			"bill_date":             billDate.Truncate(24 * time.Hour),
 			"supplier_id":           req.SupplierID,
-			"warehouse_id":          req.WarehouseID,
+			"warehouse_id":          headWhID,
 			"receipt_id":            req.ReceiptID,
 			"order_id":              req.OrderID,
 			"currency_code":         currencyCode,
@@ -768,7 +918,16 @@ func (s *Service) DeleteReturn(ctx context.Context, id uuid.UUID) error {
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
 		return err
 	}
-	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
+	var items []model.PurReturnItem
+	if err := pgdb.DB(ctx).Where("return_id = ?", id).Find(&items).Error; err != nil {
+		return err
+	}
+	whIDs := make([]uuid.UUID, 0, len(items)+1)
+	whIDs = append(whIDs, head.WarehouseID)
+	for _, it := range items {
+		whIDs = append(whIDs, it.WarehouseID)
+	}
+	if err := s.checkWarehousesPerm(ctx, whIDs...); err != nil {
 		return err
 	}
 	if !docstate.CanDelete(head.DocStatus) {
@@ -833,6 +992,7 @@ func (s *Service) PushReceiptToReturn(ctx context.Context, receiptID uuid.UUID, 
 				LocationID:    &locID,
 				BatchNo:       ri.BatchNo,
 				SerialNos:     l.SerialNos,
+				SerialPoolID:  l.SerialPoolID,
 				Price:         ri.Price,
 				TaxRate:       ri.TaxRate,
 				PriceWithTax:  ri.PriceWithTax,
@@ -904,7 +1064,16 @@ func (s *Service) AuditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailR
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
 		return nil, err
 	}
-	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
+	var items []model.PurReturnItem
+	if err := pgdb.DB(ctx).Where("return_id = ?", id).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	whIDs := make([]uuid.UUID, 0, len(items)+1)
+	whIDs = append(whIDs, head.WarehouseID)
+	for _, it := range items {
+		whIDs = append(whIDs, it.WarehouseID)
+	}
+	if err := s.checkWarehousesPerm(ctx, whIDs...); err != nil {
 		return nil, err
 	}
 	if s.bill == nil {
@@ -925,7 +1094,16 @@ func (s *Service) UnauditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetai
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error; err != nil {
 		return nil, err
 	}
-	if err := s.checkWarehousePerm(ctx, head.WarehouseID); err != nil {
+	var items []model.PurReturnItem
+	if err := pgdb.DB(ctx).Where("return_id = ?", id).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	whIDs := make([]uuid.UUID, 0, len(items)+1)
+	whIDs = append(whIDs, head.WarehouseID)
+	for _, it := range items {
+		whIDs = append(whIDs, it.WarehouseID)
+	}
+	if err := s.checkWarehousesPerm(ctx, whIDs...); err != nil {
 		return nil, err
 	}
 	if s.bill == nil {
@@ -972,10 +1150,11 @@ func (s *Service) onReturnApprove(txCtx context.Context, id uuid.UUID) error {
 				BatchNo:     it.BatchNo,
 				StockStatus: invapi.StockStatusNormal,
 				Qty:         it.BaseQty,
-				UnitCost:    it.InvUnitCost,
-				Amount:      it.InvAmount,
-				SerialNos:   it.SerialNos,
-				Remark:      it.Remark,
+				UnitCost:     it.InvUnitCost,
+				Amount:       it.InvAmount,
+				SerialNos:    it.SerialNos,
+				SerialPoolID: uuidPtrValue(it.SerialPoolID),
+				Remark:       it.Remark,
 			})
 		}
 		ledgers, err := s.inv.Post(txCtx, invapi.PostCmd{

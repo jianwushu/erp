@@ -6,6 +6,7 @@ import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
+  buildUnifiedStatusOptions,
   calcDocPricing,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
@@ -13,6 +14,7 @@ import {
   DocFormDrawer,
   DocTraceDrawer,
   ListPageLayout,
+  unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
@@ -22,14 +24,10 @@ import {
   type DocTotalItem,
 } from '@/erp-kit'
 import {
-  listCustomers,
   listItems,
-  listWarehouses,
   pickDefaultWarehouse,
   unwrapList,
-  type MdmCustomer,
   type MdmItem,
-  type MdmWarehouse,
 } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
@@ -37,20 +35,19 @@ import {
   formatLocationLabel,
   normalizeLocationId,
   toPayloadLocationId,
-  useWarehouseLocations,
 } from '../../../components/useWarehouseLocations'
 import {
   auditOutbound,
   createOutbound,
   createShipment,
   deleteOutbound,
-  DOC_STATUS_OPTIONS,
   formatDate,
   formatMoney,
   formatPrice,
   formatQty,
   getOutbound,
   listOutbounds,
+  listSalOrgOptions,
   listShipments,
   metaOf,
   pushOutboundToReturn,
@@ -59,27 +56,48 @@ import {
   todayStr,
   unauditOutbound,
   updateOutbound,
+  type SalCustomerOption,
+  type SalLocationOption,
   type SalOutbound,
   type SalShipment,
+  type SalWarehouseOption,
 } from '../../api'
 
+const STATUS_OPTIONS = buildUnifiedStatusOptions({ done: '已审核' }, ['draft', 'done'])
 const { canViewSalPrice, canViewInvCost, canViewMargin } = useFieldPerm()
-const customers = ref<MdmCustomer[]>([])
-const warehouses = ref<MdmWarehouse[]>([])
+const customers = ref<SalCustomerOption[]>([])
+const warehouses = ref<SalWarehouseOption[]>([])
+const locations = ref<SalLocationOption[]>([])
 const items = ref<MdmItem[]>([])
 const itemMap = computed(() => new Map(items.value.map((it) => [it.id, it])))
-const {
-  loadLocations,
-  isLocationEnabled,
-  getWarehouseLocations,
-  formatLocation,
-} = useWarehouseLocations(warehouses)
+const warehouseMap = computed(() => new Map(warehouses.value.map((w) => [w.id, w])))
+const locationMap = computed(() => new Map(locations.value.map((l) => [l.id, l])))
+
+function isLocationEnabled(warehouseId?: string | null): boolean {
+  if (!warehouseId) return false
+  return !!warehouseMap.value.get(warehouseId)?.enableLocation
+}
+
+function getWarehouseLocations(warehouseId?: string | null): SalLocationOption[] {
+  if (!warehouseId) return []
+  return locations.value.filter((l) => l.warehouseId === warehouseId)
+}
+
+function formatLocation(locationId?: string | null, locCode?: string, locName?: string): string {
+  if (locCode && locName) return `${locCode} ${locName}`
+  if (locCode || locName) return locCode || locName || '-'
+  const id = normalizeLocationId(locationId)
+  if (!id) return '-'
+  const found = locationMap.value.get(id)
+  if (found) return formatLocationLabel(found)
+  return id.slice(0, 8)
+}
 
 const formLocEnabled = computed(() => isLocationEnabled(form.warehouseId))
-const formLocations = computed(() => getWarehouseLocations(form.warehouseId, false))
+const formLocations = computed(() => getWarehouseLocations(form.warehouseId))
 
 function handleFormWhChange() {
-  const validIds = new Set(getWarehouseLocations(form.warehouseId, false).map((l) => l.id))
+  const validIds = new Set(getWarehouseLocations(form.warehouseId).map((l) => l.id))
   for (const row of form.items) {
     row.warehouseId = form.warehouseId
     if (row.locationId && !validIds.has(row.locationId)) {
@@ -99,17 +117,26 @@ function toSerialList(raw: unknown): string[] {
 }
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } =
-  useTable<SalOutbound>(listOutbounds, { billNo: '', customerId: '', warehouseId: '', docStatus: '' })
+  useTable<SalOutbound>(listOutbounds, { billNo: '', customerId: '', warehouseId: '', status: '' })
 
 async function loadRefs() {
-  const [cRes, wRes, iRes] = await Promise.all([
-    listCustomers({ page: 1, pageSize: 500 }),
-    listWarehouses(),
+  const [iRes, orgRes] = await Promise.all([
     listItems({ page: 1, pageSize: 500 }),
-    loadLocations(),
+    listSalOrgOptions().catch(() => ({
+      users: [],
+      depts: [],
+      customers: [],
+      taxRates: [],
+      currencies: [],
+      paymentTerms: [],
+      items: [],
+      warehouses: [],
+      locations: [],
+    })),
   ])
-  customers.value = unwrapList<MdmCustomer>(cRes)
-  warehouses.value = unwrapList<MdmWarehouse>(wRes)
+  customers.value = orgRes?.customers || []
+  warehouses.value = orgRes?.warehouses || []
+  locations.value = orgRes?.locations || []
   items.value = unwrapList<MdmItem>(iRes)
 }
 
@@ -155,6 +182,9 @@ interface FormLine {
   locationId: string
   batchNo: string
   serialNos: string[]
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   price: string
   priceWithTax: string
   taxRate: string
@@ -198,6 +228,9 @@ function emptyLine(): FormLine {
     locationId: '',
     batchNo: '',
     serialNos: [],
+    serialPoolId: null,
+    serialCount: 0,
+    serialPreview: [],
     price: '0',
     priceWithTax: '0',
     taxRate: '13',
@@ -254,6 +287,9 @@ async function openDetail(row: SalOutbound, mode: 'edit' | 'view') {
         locationId: normalizeLocationId(it.locationId),
         batchNo: it.batchNo || '',
         serialNos: toSerialList(it.serialNos),
+        serialPoolId: it.serialPoolId || null,
+        serialCount: it.serialCount || 0,
+        serialPreview: it.serialPreview || [],
         price: String(it.price ?? '0'),
         priceWithTax: String(it.priceWithTax ?? '0'),
         taxRate: String(it.taxRate ?? '13'),
@@ -338,17 +374,18 @@ async function handleSave() {
       ElMessage.warning(`第 ${i + 1} 行物料为批次管理，请填写批次号`)
       return
     }
+    const serialCnt = line.serialPoolId ? (line.serialCount || 0) : line.serialNos.length
     if (mode === 'serial') {
-      if (!line.serialNos.length) {
+      if (!serialCnt) {
         ElMessage.warning(`第 ${i + 1} 行物料为序列号管理，请录入序列号`)
         return
       }
-      if (line.serialNos.length !== qty) {
-        ElMessage.warning(`第 ${i + 1} 行序列号数量（${line.serialNos.length}）与数量（${qty}）不一致`)
+      if (serialCnt !== qty) {
+        ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`)
         return
       }
-    } else if (line.serialNos.length && line.serialNos.length !== qty) {
-      ElMessage.warning(`第 ${i + 1} 行序列号数量（${line.serialNos.length}）与数量（${qty}）不一致`)
+    } else if (serialCnt && serialCnt !== qty) {
+      ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`)
       return
     }
   }
@@ -371,7 +408,8 @@ async function handleSave() {
         warehouseId: l.warehouseId || form.warehouseId,
         locationId: toPayloadLocationId(l.locationId),
         batchNo: l.batchNo,
-        serialNos: l.serialNos.length ? l.serialNos.join(',') : undefined,
+        serialNos: l.serialPoolId ? undefined : (l.serialNos.length ? l.serialNos.join(',') : undefined),
+        serialPoolId: l.serialPoolId || undefined,
         price: l.price || '0',
         taxRate: l.taxRate || '0',
         priceWithTax: l.priceWithTax || '0',
@@ -648,8 +686,8 @@ onMounted(() => {
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="query.docStatus" clearable placeholder="全部" style="width: 110px">
-            <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+          <el-select v-model="query.status" clearable placeholder="全部" style="width: 110px">
+            <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -689,10 +727,10 @@ onMounted(() => {
           <div class="text-xs text-gray-500">{{ Number(row.actualMarginRate || 0).toFixed(2) }}%</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="审批状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).type" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -893,7 +931,11 @@ onMounted(() => {
           <template #default="{ row }">
             <BatchSerialInput
               field="serial"
+              pool-mode
               v-model="row.serialNos"
+              v-model:pool-id="row.serialPoolId"
+              v-model:serial-count="row.serialCount"
+              v-model:serial-preview="row.serialPreview"
               :item-id="row.itemId"
               :warehouse-id="row.warehouseId || form.warehouseId"
               :track-mode="itemTrackMode(row.itemId)"

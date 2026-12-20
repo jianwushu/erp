@@ -48,6 +48,18 @@ const (
 	ShipShipped   = "shipped"
 	ShipDelivered = "delivered"
 	ShipCancelled = "cancelled"
+
+	RFQDraft      = "draft"
+	RFQInquiring  = "inquiring"
+	RFQEvaluating = "evaluating"
+	RFQAwarded    = "awarded"
+	RFQClosed     = "closed"
+
+	QuoteDraft     = "draft"
+	QuoteConfirmed = "confirmed"
+	QuoteAwarded   = "awarded"
+	QuoteRejected  = "rejected"
+	QuoteExpired   = "expired"
 )
 
 // 统一动作码（在既有 Action* 之外补充业务动作）。
@@ -62,6 +74,7 @@ const (
 	ActionGenerateDiff = "generate_diff"
 	ActionComplete     = "complete"
 	ActionCancel       = "cancel"
+	ActionConfirm      = "confirm"
 )
 
 // Facts 投影输入：单据当前的事实字段与行级数量汇总。
@@ -75,6 +88,8 @@ type Facts struct {
 	InStatus    string
 	CountStatus string
 	ShipStatus  string
+	RFQStatus   string
+	QuoteStatus string
 
 	TotalQty    decimal.Decimal
 	LinkedQty   decimal.Decimal
@@ -106,6 +121,8 @@ const (
 	famCountPlan
 	famCount
 	famShipment
+	famPurRFQ
+	famPurQuote
 )
 
 func familyOf(billType string) family {
@@ -124,7 +141,7 @@ func familyOf(billType string) family {
 		return famPurPriceList
 	case billtype.SalPriceList:
 		return famSalPriceList
-	case billtype.PurPriceChange, billtype.PurOrderChange, billtype.SalOrderChange, billtype.MfgOrderChange:
+	case billtype.PurPriceChange, billtype.PurOrderChange, billtype.SalPriceChange, billtype.SalOrderChange, billtype.MfgOrderChange:
 		return famChangeDoc
 	case billtype.InvInit, billtype.InvOtherIn, billtype.InvOtherOut, billtype.InvCountDiff,
 		billtype.PurReceipt, billtype.PurReturn, billtype.SalOutbound, billtype.SalReturn,
@@ -136,8 +153,12 @@ func familyOf(billType string) family {
 		return famCountPlan
 	case billtype.InvCount:
 		return famCount
-	case billtype.SalShipment:
+	case billtype.SalShipment, billtype.PurShipment:
 		return famShipment
+	case billtype.PurRFQ:
+		return famPurRFQ
+	case billtype.PurQuote:
+		return famPurQuote
 	default:
 		return famUnknown
 	}
@@ -155,6 +176,8 @@ func Project(billType string, f Facts) Projection {
 		return projectCount(f.CountStatus)
 	case famShipment:
 		return projectShipment(f.ShipStatus)
+	case famPurQuote:
+		return projectPurQuote(f)
 	}
 
 	// 审批生命周期优先级最高（作废 > 草稿/审批中/驳回）。
@@ -169,12 +192,21 @@ func Project(billType string, f Facts) Projection {
 		return Projection{Status: StatusRejected, Label: "已驳回", Tag: "danger"}
 	}
 
-	// 关闭优先于执行结果；生产订单 closed 布尔与 mfg_status=closed 任一成立即关闭。
+	// 关闭优先于执行结果；生产订单 closed 布尔与 mfg_status=closed 任一成立即关闭，
+	// 询价单 closed 布尔与 rfq_status=closed 任一成立即关闭。
 	mfgClosed := fam == famMfgOrder && strings.TrimSpace(f.MfgStatus) == MfgClosed
-	if f.Closed || mfgClosed {
+	rfqClosed := fam == famPurRFQ && strings.TrimSpace(f.RFQStatus) == RFQClosed
+	if f.Closed || mfgClosed || rfqClosed {
 		label := "已关闭"
-		if fam == famPurPriceList || fam == famSalPriceList {
+		switch fam {
+		case famPurPriceList, famSalPriceList:
 			label = "已截止"
+		case famPurRFQ:
+			if strings.TrimSpace(f.RFQStatus) == RFQAwarded {
+				label = "已完结"
+			} else {
+				label = "已终止"
+			}
 		}
 		return Projection{Status: StatusClosed, Label: label, Tag: "info"}
 	}
@@ -192,6 +224,8 @@ func Project(billType string, f Facts) Projection {
 		return projectExec(f.ExecStatus, "待转订单", "部分转单", "已转订单")
 	case famRequisition:
 		return projectRequisition(f)
+	case famPurRFQ:
+		return projectPurRFQ(f)
 	case famMfgOrder:
 		return projectMfgOrder(f)
 	case famPurPriceList, famSalPriceList:
@@ -227,15 +261,42 @@ func projectExec(execStatus, pendingLabel, partialLabel, doneLabel string) Proje
 
 func projectRequisition(f Facts) Projection {
 	switch {
-	case f.RemainQty.IsPositive():
-		return Projection{Status: StatusApproved, Label: "待下单", Tag: "primary"}
-	case f.TotalQty.IsPositive() && f.ExecutedQty.GreaterThanOrEqual(f.TotalQty):
-		return Projection{Status: StatusDone, Label: "已到货", Tag: "success"}
-	case f.LinkedQty.IsPositive() || f.ExecutedQty.IsPositive():
-		return Projection{Status: StatusInProgress, Label: "已转订单", Tag: "warning"}
+	case f.LinkedQty.IsPositive() && f.RemainQty.IsPositive():
+		return Projection{Status: StatusInProgress, Label: "部分转单", Tag: "warning"}
+	case f.LinkedQty.IsPositive():
+		return Projection{Status: StatusDone, Label: "已转订单", Tag: "success"}
 	default:
-		// 无剩余可下推量且从未转单/到货（如未下推直接关闭前的异常数据）仍为待下单。
+		// 未转单（含无剩余可下推量但从未转单的异常/归零数据）均为待下单。
 		return Projection{Status: StatusApproved, Label: "待下单", Tag: "primary"}
+	}
+}
+
+func projectPurRFQ(f Facts) Projection {
+	switch strings.TrimSpace(f.RFQStatus) {
+	case RFQAwarded:
+		return Projection{Status: StatusDone, Label: "已定标", Tag: "success"}
+	case RFQEvaluating:
+		return Projection{Status: StatusInProgress, Label: "评标中", Tag: "warning"}
+	default:
+		return Projection{Status: StatusApproved, Label: "询价中", Tag: "primary"}
+	}
+}
+
+func projectPurQuote(f Facts) Projection {
+	if strings.TrimSpace(f.DocStatus) == Voided {
+		return Projection{Status: StatusVoided, Label: "已作废", Tag: "info"}
+	}
+	switch strings.TrimSpace(f.QuoteStatus) {
+	case QuoteAwarded:
+		return Projection{Status: StatusDone, Label: "已中标", Tag: "success"}
+	case QuoteConfirmed:
+		return Projection{Status: StatusApproved, Label: "已确认", Tag: "primary"}
+	case QuoteRejected:
+		return Projection{Status: StatusRejected, Label: "已退回", Tag: "danger"}
+	case QuoteExpired:
+		return Projection{Status: StatusClosed, Label: "已过期", Tag: "info"}
+	default:
+		return Projection{Status: StatusDraft, Label: "草稿", Tag: "info"}
 	}
 }
 
@@ -400,6 +461,28 @@ func AllowedActions(billType string, f Facts) []string {
 		case StatusInProgress:
 			return []string{ActionDeliver}
 		}
+	case famPurRFQ:
+		switch st {
+		case StatusDraft, StatusRejected:
+			return editableActions()
+		case StatusPending:
+			return []string{ActionWithdraw}
+		case StatusApproved, StatusInProgress:
+			return []string{ActionClose}
+		case StatusDone:
+			return []string{ActionClose, ActionPush}
+		case StatusClosed:
+			return []string{ActionReopen}
+		}
+	case famPurQuote:
+		switch st {
+		case StatusDraft, StatusRejected:
+			return []string{ActionEdit, ActionDelete, ActionConfirm}
+		case StatusApproved:
+			return []string{ActionReject}
+		case StatusDone:
+			return []string{ActionPush}
+		}
 	}
 	return nil
 }
@@ -428,6 +511,8 @@ func FilterCond(billType string, s Status) (string, error) {
 		return filterCount(s), nil
 	case famShipment:
 		return filterShipment(s), nil
+	case famPurQuote:
+		return filterPurQuote(s), nil
 	}
 
 	switch s {
@@ -445,6 +530,8 @@ func FilterCond(billType string, s Status) (string, error) {
 			return "doc_status = 'approved' AND closed = true", nil
 		case famMfgOrder:
 			return "doc_status = 'approved' AND (closed = true OR mfg_status = 'closed')", nil
+		case famPurRFQ:
+			return "doc_status = 'approved' AND (closed = true OR rfq_status = 'closed')", nil
 		default:
 			return neverMatch, nil
 		}
@@ -462,6 +549,8 @@ func FilterCond(billType string, s Status) (string, error) {
 		}
 	case famRequisition:
 		return filterRequisition(s), nil
+	case famPurRFQ:
+		return filterPurRFQ(s), nil
 	case famMfgOrder:
 		switch s {
 		case StatusApproved:
@@ -497,17 +586,47 @@ func FilterCond(billType string, s Status) (string, error) {
 func filterRequisition(s Status) string {
 	const (
 		remainSub = `(SELECT COALESCE(SUM(CASE WHEN i.closed = false AND i.qty > i.linked_qty THEN i.qty - i.linked_qty ELSE 0 END), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
-		totalSub  = `(SELECT COALESCE(SUM(i.qty), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
-		recvSub   = `(SELECT COALESCE(SUM(i.executed_qty), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
-		orderSub  = `(SELECT COALESCE(SUM(i.linked_qty), 0) + COALESCE(SUM(i.executed_qty), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
+		linkedSub = `(SELECT COALESCE(SUM(i.linked_qty), 0) FROM pur_requisition_item i WHERE i.requisition_id = pur_requisition.id)`
 	)
 	switch s {
 	case StatusApproved:
-		return "doc_status = 'approved' AND closed = false AND (" + remainSub + " > 0 OR " + orderSub + " = 0)"
+		return "doc_status = 'approved' AND closed = false AND " + linkedSub + " = 0"
 	case StatusInProgress:
-		return "doc_status = 'approved' AND closed = false AND " + remainSub + " = 0 AND " + totalSub + " > 0 AND " + recvSub + " < " + totalSub + " AND " + orderSub + " > 0"
+		return "doc_status = 'approved' AND closed = false AND " + linkedSub + " > 0 AND " + remainSub + " > 0"
 	case StatusDone:
-		return "doc_status = 'approved' AND closed = false AND " + remainSub + " = 0 AND " + totalSub + " > 0 AND " + recvSub + " >= " + totalSub
+		return "doc_status = 'approved' AND closed = false AND " + linkedSub + " > 0 AND " + remainSub + " = 0"
+	default:
+		return neverMatch
+	}
+}
+
+func filterPurRFQ(s Status) string {
+	switch s {
+	case StatusApproved:
+		return "doc_status = 'approved' AND closed = false AND rfq_status NOT IN ('evaluating', 'awarded', 'closed')"
+	case StatusInProgress:
+		return "doc_status = 'approved' AND closed = false AND rfq_status = 'evaluating'"
+	case StatusDone:
+		return "doc_status = 'approved' AND closed = false AND rfq_status = 'awarded'"
+	default:
+		return neverMatch
+	}
+}
+
+func filterPurQuote(s Status) string {
+	switch s {
+	case StatusVoided:
+		return "doc_status = 'voided'"
+	case StatusDraft:
+		return "doc_status <> 'voided' AND quote_status NOT IN ('confirmed', 'awarded', 'rejected', 'expired')"
+	case StatusApproved:
+		return "doc_status <> 'voided' AND quote_status = 'confirmed'"
+	case StatusDone:
+		return "doc_status <> 'voided' AND quote_status = 'awarded'"
+	case StatusRejected:
+		return "doc_status <> 'voided' AND quote_status = 'rejected'"
+	case StatusClosed:
+		return "doc_status <> 'voided' AND quote_status = 'expired'"
 	default:
 		return neverMatch
 	}

@@ -139,6 +139,20 @@ func (s *Service) DeleteWarehouse(ctx context.Context, id uuid.UUID) error {
 	if locCnt > 0 {
 		return httpx.BadRequestKey("mdm.err.warehouseHasLocations")
 	}
+	var itemCnt int64
+	if err := pgdb.DB(ctx).Model(&model.Item{}).Where("default_wh_id = ?", id).Count(&itemCnt).Error; err != nil {
+		return err
+	}
+	if itemCnt > 0 {
+		return httpx.BadRequest("该仓库已被物料设为默认仓库，不允许删除")
+	}
+	var bomItemCnt int64
+	if err := pgdb.DB(ctx).Model(&model.BomItem{}).Where("issue_wh_id = ?", id).Count(&bomItemCnt).Error; err != nil {
+		return err
+	}
+	if bomItemCnt > 0 {
+		return httpx.BadRequest("该仓库已被 BOM 明细设为发料仓，不允许删除")
+	}
 	res := pgdb.DB(ctx).Where("id = ?", id).Delete(&model.Warehouse{})
 	if res.Error != nil {
 		return res.Error

@@ -32,6 +32,18 @@ export function unifiedStatusMeta(status?: string, label?: string, tag?: string)
   }
 }
 
+/** 按单据类型定制统一状态筛选选项，让下拉框文案与列表状态标签完全一致。 */
+export function buildUnifiedStatusOptions(
+  labelOverrides: Partial<Record<string, string>> = {},
+  include?: readonly string[],
+): UnifiedStatusMeta[] {
+  const allow = include ? new Set(include) : null
+  return UNIFIED_STATUS_OPTIONS.filter((o) => !allow || allow.has(o.value)).map((o) => ({
+    ...o,
+    label: labelOverrides[o.value] || o.label,
+  }))
+}
+
 /** 判断统一状态是否属于给定集合（用于按钮显隐守卫）。 */
 export function statusIn(status: string | undefined, allowed: readonly string[]): boolean {
   return !!status && allowed.includes(status)

@@ -43,8 +43,8 @@
 - **订单变更单审核后不支持反审核**（不提供 `unaudit` 接口与权限码）：变更已反写订单与申请单行明细，回滚会破坏追溯链；需要恢复时新增一张反向变更单。
 - 变更单审核生效时同事务反写：订单行（数量/价格/交期/关闭）→ 上游采购申请行（数量/预计金额/关闭，数量归零自动关闭申请行）→ 订单与申请单主表合计；取消/关闭行以 `count_qty = false`（仅追溯）关系保留 `pur_requisition → pur_order` 链路，追溯不因变更断链。
 - 被变更单反写的上游单据行展示变更状态并支持下钻：采购订单行 `changeStatus`（`none` 原始 / `add` 新增 / `modify` 变更 / `cancel` 取消）与采购申请行 `changeStatus`（`none` / `modify` / `cancel`，变更单新增行无申请来源故不产生 `add`），取该行最新一张已审核变更单；订单/申请单列表返回 `changed`、`lastChangeBillNo`、`lastChangeType` 标记。`GET /pur/line-changes?srcType=pur_order|pur_requisition&srcLineId=` 返回该行全部变更明细（变更前后数量/单价/税率/交期/关闭状态），价格字段按 `erp:field:pur_price` 脱敏，复用 `pur:order_change:list` 权限。
-- 采购申请单对外展示「采购进度」而非 `exec_status`：`execStage` = `pending_order`(待下单) / `ordered`(已转订单) / `received`(已到货)，由行级 `qty/linked_qty/executed_qty/closed` 实时推导（`remainQty`、`receivedQty` 一并返回）。仅当存在转单（`linked_qty > 0`）或到货（`executed_qty > 0`）时才判定为 `ordered`，未下推订单/未绑定订单直接关闭的申请单仍为 `pending_order`；列表支持 `?execStage=` 过滤。
-- 统一状态投影（见 `docs/供应链单据统一状态定义.md`）：采购申请单与采购订单的列表/详情额外返回只读字段 `status` / `statusLabel` / `statusTag`，列表支持 `?status=` 按统一状态过滤（`draft/pending/rejected/approved/in_progress/done/closed/voided`），原 `docStatus` / `execStatus` / `closed` / `execStage` 字段保持兼容。
+- 采购申请单对外展示聚焦「申请 → 转单」自身职责（与 `bill_link` 语义一致）：`execStage` = `pending_order`(待下单) / `partial_ordered`(部分转单) / `ordered`(已转订单)，由行级 `qty/linked_qty/closed` 实时推导（`linkedQty`、`orderedQty`、`remainQty` 一并返回；`executed_qty` 为下游已审核订单量而非到货量）；列表支持 `?execStage=` 与 `?status=` 过滤。
+- 统一状态投影（见 `docs/供应链单据统一状态定义.md`）：采购模块全部 9 类单据（采购申请、采购询价、供应商报价、采购订单、订单变更单、采购入库单、采购退料单、采购价目表、价目变更单）的列表/详情与追溯均已接入 `docstate.Project`，统一返回 `status` / `statusLabel` / `statusTag` 并支持 `?status=` 过滤，原 `docStatus` / `execStatus` / `rfqStatus` / `quoteStatus` / `closed` / `execStage` 字段保持兼容。
 - 全流程写 `bill_doc_log`，可通过 `GET /bill/doc-logs` 与 `GET /bill/trace` 追溯。
 - 审批节点配置 `dedupeInitiator: true` 时，审批人与制单人相同会自动跳过，杜绝自审自批。
 
@@ -91,3 +91,18 @@
 `GET /api/v1/pur/org-options` 一次返回采购单据所需的下拉选项：`users` / `depts`（需求部门、需求人、采购员）与 `suppliers` / `taxRates` / `currencies`（供应商、税率、币种精简只读选项）。供应商/税率/币种经 `mdm/api.Service` 的 `ListActiveSuppliers` / `ListActiveTaxRates` / `ListActiveCurrencies` 获取，仅返回启用状态与最小字段（供应商不含联系人、银行、税号等敏感列），采购前端各页面统一从该接口取选项，不直接调用受 `mdm:supplier:list` / `mdm:tax_rate:list` / `mdm:currency:list` 权限码保护的基础资料列表接口，避免仅具备采购角色（如仓库主管、成品仓管员）打开页面时出现 403 提示或选项为空。
 
 > 例外：询价单录入报价需要自动带出供应商默认联系人（`erp:field:partner_contact` 敏感字段），该页面仍调用 `mdm` 供应商列表，仅采购专员/采购经理可用（二者具备 mdm 模块权限）。
+
+## 增量升级 SQL（人工执行）
+
+采购入库单（`pur_receipt_item`）与采购退料单（`pur_return_item`）已接入 `inv` 序列号池以支持 10w+ 级序列号录入与过账，已有数据库需人工执行 `server/modules/scm/pur/sql/schema.sql` 末尾增量升级段（同时需先在 `inv` 模块建好 `inv_bill_serial` 表）：
+
+```sql
+ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
+ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
+ALTER TABLE pur_return_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
+ALTER TABLE pur_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
+```
+
+### 采购发运管理（`pur_shipment`）升级 SQL
+
+已合并至 `server/modules/scm/pur/sql/{schema,seed,tenant}.sql`（可重复执行），已有数据库重新执行三份脚本即可启用 `pur_shipment` 表、菜单权限（`pur:shipment:*`）与租户隔离。

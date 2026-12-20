@@ -5,7 +5,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
-  QUOTE_STATUS_OPTIONS,
   addDaysStr,
   confirmQuote,
   createQuote,
@@ -19,7 +18,6 @@ import {
   listPurOrgOptions,
   listQuotes,
   listRFQs,
-  metaOf,
   pushRFQToOrder,
   rejectQuote,
   todayStr,
@@ -34,12 +32,15 @@ import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
 import {
   DocFormDrawer,
   DocTraceDrawer,
+  ERP_FIELD_PERMS,
   ListPageLayout,
   TaxModeSwitch,
+  buildUnifiedStatusOptions,
   calcDocPricing,
   roundPrice,
   syncPricesOnTaxModeChange,
   toDecimal,
+  unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
@@ -74,10 +75,20 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 
+const QUOTE_UNIFIED_STATUS_OPTIONS = buildUnifiedStatusOptions(
+  {
+    approved: '已确认',
+    done: '已中标',
+    rejected: '已退回',
+    closed: '已过期',
+  },
+  ['draft', 'approved', 'done', 'rejected', 'closed'],
+)
+
 const query = reactive({
   billNo: '',
   supplierId: '',
-  quoteStatus: '',
+  status: '',
 })
 
 const items = ref<MdmItem[]>([])
@@ -128,8 +139,8 @@ const form = reactive({
 
 const headerBadges = computed<DocBadgeItem[]>(() => {
   const badges: DocBadgeItem[] = []
-  if (currentDetail.value?.quoteStatus) {
-    const m = metaOf(QUOTE_STATUS_OPTIONS, currentDetail.value.quoteStatus)
+  if (currentDetail.value) {
+    const m = unifiedStatusMeta(currentDetail.value.status, currentDetail.value.statusLabel, currentDetail.value.statusTag)
     badges.push({ label: m.label, type: m.tagType || 'info', effect: 'light' })
   }
   return badges
@@ -323,7 +334,7 @@ async function load() {
     const res = await listQuotes({
       billNo: query.billNo || undefined,
       supplierId: query.supplierId || undefined,
-      quoteStatus: query.quoteStatus || undefined,
+      status: query.status || undefined,
       page: page.value,
       pageSize: pageSize.value,
     })
@@ -337,7 +348,7 @@ async function load() {
 function resetQuery() {
   query.billNo = ''
   query.supplierId = ''
-  query.quoteStatus = ''
+  query.status = ''
   page.value = 1
   load()
 }
@@ -618,9 +629,9 @@ onMounted(async () => {
             <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="报价状态">
-          <el-select v-model="query.quoteStatus" clearable placeholder="全部" style="width: 115px" @change="load">
-            <el-option v-for="o in QUOTE_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        <el-form-item label="状态">
+          <el-select v-model="query.status" clearable placeholder="全部" style="width: 115px" @change="load">
+            <el-option v-for="o in QUOTE_UNIFIED_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -662,10 +673,10 @@ onMounted(async () => {
           <span class="font-mono font-medium">{{ row.currencyCode }} {{ formatPrice(row.totalAmountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('quoteStatus')" label="报价状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('quoteStatus')" label="状态" width="95" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(QUOTE_STATUS_OPTIONS, row.quoteStatus).tagType" size="small">
-            {{ metaOf(QUOTE_STATUS_OPTIONS, row.quoteStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -796,12 +807,12 @@ onMounted(async () => {
               <el-form-item label="有效截止">
                 <el-date-picker v-model="form.validTo" type="date" clearable value-format="YYYY-MM-DD" style="width: 100%" />
               </el-form-item>
-              <el-form-item label="币别 / 口径">
+              <el-form-item v-if="canViewPurPrice" label="币别 / 口径">
                 <div class="flex w-full items-center gap-2">
                   <el-select v-model="form.currencyCode" style="width: 110px">
                     <el-option v-for="c in currencies" :key="c.currencyCode" :label="c.currencyCode" :value="c.currencyCode" />
                   </el-select>
-                  <TaxModeSwitch v-model="form.taxIncluded" :disabled="readonlyMode" label="" @change="onTaxModeChange" />
+                  <TaxModeSwitch v-model="form.taxIncluded" :perm="ERP_FIELD_PERMS.PUR_PRICE" :disabled="readonlyMode" label="" @change="onTaxModeChange" />
                 </div>
               </el-form-item>
               <el-form-item label="备注" class="md:col-span-3">
@@ -848,7 +859,7 @@ onMounted(async () => {
               <span v-else class="font-mono text-gray-600">{{ formatPrice(linePricing.lines[$index]?.price ?? row.price) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="税率%" width="80" align="right">
+          <el-table-column v-if="canViewPurPrice" label="税率%" width="80" align="right">
             <template #default="{ row }">
               <el-input v-if="!readonlyMode" v-model="row.taxRate" size="small" @change="recalcLine(row, form.taxIncluded)" />
               <span v-else>{{ row.taxRate }}%</span>

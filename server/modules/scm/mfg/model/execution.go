@@ -64,6 +64,8 @@ type MfgPickItem struct {
 	LocationID    *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo       string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
 	SerialNos     string          `gorm:"type:text;not null;default:''" json:"serialNos"`
+	SerialPoolID  *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
+	SerialCount   int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
 	CostUnitPrice        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
 	CostAmount           decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"costAmount"`
 	TaxRate              decimal.Decimal `gorm:"column:tax_rate;type:numeric(8,4);not null;default:0" json:"taxRate"`
@@ -126,6 +128,8 @@ type MfgReturnItem struct {
 	LocationID    *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo       string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
 	SerialNos     string          `gorm:"type:text;not null;default:''" json:"serialNos"`
+	SerialPoolID  *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
+	SerialCount   int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
 	CostUnitPrice        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
 	CostAmount           decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"costAmount"`
 	TaxRate              decimal.Decimal `gorm:"column:tax_rate;type:numeric(8,4);not null;default:0" json:"taxRate"`
@@ -186,6 +190,8 @@ type MfgReceiptItem struct {
 	LocationID    *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo       string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
 	SerialNos     string          `gorm:"type:text;not null;default:''" json:"serialNos"`
+	SerialPoolID  *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
+	SerialCount   int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
 	CostUnitPrice        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
 	CostAmount           decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"costAmount"`
 	TaxRate              decimal.Decimal `gorm:"column:tax_rate;type:numeric(8,4);not null;default:0" json:"taxRate"`

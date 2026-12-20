@@ -40,6 +40,12 @@ func (m *Module) DependsOn() []string { return []string{"core"} }
 // API 返回供业务模块（mdm/inv/pur/sal/plan/mfg/fin）依赖的 api.Service。
 func (m *Module) API() api.Service { return m.svc }
 
+// WithFileService 注入 platform/file 对外服务契约，启用单据凭证附件能力。
+func (m *Module) WithFileService(svc msgapi.Service) *Module {
+	m.svc.SetFileService(svc)
+	return m
+}
+
 func (m *Module) Setup(k *boot.Kernel) error {
 	if err := k.I18n.Register(m.Name(), locales.FS); err != nil {
 		return err
@@ -134,6 +140,11 @@ func (m *Module) Schema() schema.Requirement {
 				Columns: []string{"id", "bill_type", "bill_id", "bill_no", "title", "tool_name", "token_name", "prompt_summary", "confirm_url", "status", "confirmed_by", "confirmed_at"},
 				Tenant:  true,
 			},
+			{
+				Name:    "bill_attachment",
+				Columns: []string{"id", "bill_type", "bill_id", "file_id", "category", "doc_no", "doc_date", "amount", "file_name", "mime_type", "size_bytes", "has_thumb", "remark", "uploaded_by", "uploaded_by_name"},
+				Tenant:  true,
+			},
 		},
 	}
 }
@@ -166,4 +177,12 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/ai-drafts", r.Perm(PermAIDraftList), m.h.ListAIDrafts)
 	g.POST("/ai-drafts/:id/confirm", r.Perm(PermAIDraftConfirm), r.OperLog("确认AI草稿", httpx.OpUpdate), m.h.ConfirmAIDraft)
 	g.POST("/ai-drafts/:id/void", r.Perm(PermAIDraftConfirm), r.OperLog("作废AI草稿", httpx.OpUpdate), m.h.VoidAIDraft)
+
+	// 单据凭证附件（合同、发票、物流回单、收付款凭证等）
+	g.GET("/attachments", m.h.ListAttachments)
+	g.GET("/attachments/counts", m.h.CountAttachments)
+	g.POST("/attachments", r.Perm(PermAttachmentUpload), r.OperLog("上传单据凭证附件", httpx.OpCreate), m.h.UploadAttachment)
+	g.POST("/attachments/link-file", r.Perm(PermAttachmentUpload), r.OperLog("关联单据凭证附件", httpx.OpCreate), m.h.LinkAttachmentFile)
+	g.PUT("/attachments/:id", r.Perm(PermAttachmentUpload), r.OperLog("编辑单据凭证附件", httpx.OpUpdate), m.h.UpdateAttachment)
+	g.DELETE("/attachments/:id", r.Perm(PermAttachmentDelete), r.OperLog("删除单据凭证附件", httpx.OpDelete), m.h.DeleteAttachment)
 }

@@ -23,10 +23,11 @@ DECLARE
         'sal_outbound_item', 'sal_outbound',
         'sal_order_item', 'sal_order',
         'sal_quotation_item', 'sal_quotation',
+        'sal_price_change_item', 'sal_price_change',
         'sal_price_list_item', 'sal_price_list',
         -- 3. pur（变更单与执行单据先于 pur_order 删除）
         'pur_order_change_item', 'pur_order_change',
-        'pur_return_item', 'pur_return',
+        'pur_return_item', 'pur_return', 'pur_shipment',
         'pur_receipt_item', 'pur_receipt',
         'pur_order_item', 'pur_order',
         'pur_quote_item', 'pur_quote',
@@ -38,7 +39,7 @@ DECLARE
         'inv_count_diff_item', 'inv_count_diff', 'inv_count_item', 'inv_count', 'inv_count_plan',
         'inv_transfer_item', 'inv_transfer', 'inv_other_out_item', 'inv_other_out',
         'inv_other_in_item', 'inv_other_in', 'inv_init_item', 'inv_init',
-        'inv_freeze', 'inv_serial_trace', 'inv_serial', 'inv_batch',
+        'inv_freeze', 'inv_bill_serial', 'inv_serial_trace', 'inv_serial', 'inv_batch',
         'inv_reserve', 'inv_ledger', 'inv_cost', 'inv_stock',
         -- 5. mdm
         'mdm_bom_image', 'mdm_bom_substitute', 'mdm_bom_item', 'mdm_bom',
@@ -47,7 +48,7 @@ DECLARE
         'mdm_item_image', 'mdm_item_uom', 'mdm_item',
         'mdm_payment_term', 'mdm_currency', 'mdm_tax_rate', 'mdm_unit', 'mdm_category',
         -- 6. bill
-        'bill_ai_draft', 'bill_reconcile_log',
+        'bill_attachment', 'bill_ai_draft', 'bill_reconcile_log',
         'bill_doc_log', 'bill_param',
         'bill_link', 'bill_convert_rule', 'bill_code_seq', 'bill_code_rule',
         -- 7. message / impexp / file / workflow / mcp / notice

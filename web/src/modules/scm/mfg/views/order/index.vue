@@ -24,14 +24,9 @@ import {
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
 import { exportProvider } from '@/modules/platform/api'
 import {
-  listItems,
   listBomsByParent,
-  listWarehouses,
   pickDefaultWarehouse,
-  unwrapList,
   type MdmBom,
-  type MdmItem,
-  type MdmWarehouse,
 } from '@/modules/mdm/api'
 import {
   applyMfgSubstitute,
@@ -53,6 +48,7 @@ import {
   unauditMfgOrder,
   updateMfgOrder,
   type BomRelatedDoc,
+  type MfgItemOption,
   type MfgOrderBomView,
   type MfgOrderChange,
   type MfgOrderDetailResp,
@@ -60,6 +56,7 @@ import {
   type MfgOrderView,
   type MfgOrgDept,
   type MfgOrgUser,
+  type MfgWarehouseOption,
   type SubstituteCandidate,
 } from '../../api'
 
@@ -212,13 +209,13 @@ const {
 
 useBillNoQuery(query, search)
 
-const items = ref<MdmItem[]>([])
-const warehouses = ref<MdmWarehouse[]>([])
+const items = ref<MfgItemOption[]>([])
+const warehouses = ref<MfgWarehouseOption[]>([])
 const orgUsers = ref<MfgOrgUser[]>([])
 const orgDepts = ref<MfgOrgDept[]>([])
 
 const itemMap = computed(() => {
-  const m = new Map<string, MdmItem>()
+  const m = new Map<string, MfgItemOption>()
   for (const it of items.value) m.set(it.id, it)
   return m
 })
@@ -227,13 +224,15 @@ const warehouseNameOf = (id?: string | null) =>
   (id ? warehouses.value.find((w) => w.id === id)?.whName || '' : '')
 
 async function loadRefs() {
-  const [itemRes, whRes, orgRes] = await Promise.all([
-    listItems({ page: 1, pageSize: 500 }),
-    listWarehouses(),
-    listMfgOrgOptions().catch(() => ({ users: [], depts: [] })),
-  ])
-  items.value = unwrapList<MdmItem>(itemRes)
-  warehouses.value = unwrapList<MdmWarehouse>(whRes)
+  const orgRes = await listMfgOrgOptions().catch(() => ({
+    users: [],
+    depts: [],
+    items: [],
+    warehouses: [],
+    locations: [],
+  }))
+  items.value = orgRes?.items || []
+  warehouses.value = orgRes?.warehouses || []
   orgUsers.value = orgRes?.users || []
   orgDepts.value = orgRes?.depts || []
 }

@@ -31,6 +31,7 @@ type PriceListFilter struct {
 	CustomerID *uuid.UUID
 	PriceLevel string
 	DocStatus  string
+	Status     string
 	Page       int
 	PageSize   int
 }
@@ -48,15 +49,16 @@ type PriceListItemReq struct {
 }
 
 type SavePriceListReq struct {
-	Name          string             `json:"name"`
-	CustomerID    *uuid.UUID         `json:"customerId"`
-	PriceLevel    string             `json:"priceLevel"`
-	CurrencyCode  string             `json:"currencyCode"`
-	TaxIncluded   bool               `json:"taxIncluded"`
-	EffectiveFrom time.Time          `json:"effectiveFrom"`
-	EffectiveTo   *time.Time         `json:"effectiveTo"`
-	Remark        string             `json:"remark"`
-	Items         []PriceListItemReq `json:"items"`
+	Name           string             `json:"name"`
+	CustomerID     *uuid.UUID         `json:"customerId"`
+	PriceLevel     string             `json:"priceLevel"`
+	CurrencyCode   string             `json:"currencyCode"`
+	TaxIncluded    bool               `json:"taxIncluded"`
+	EffectiveFrom  time.Time          `json:"effectiveFrom"`
+	EffectiveTo    *time.Time         `json:"effectiveTo"`
+	ReplacedFromID *uuid.UUID         `json:"replacedFromId"`
+	Remark         string             `json:"remark"`
+	Items          []PriceListItemReq `json:"items"`
 }
 
 // PriceListItemDTO 销售价目表明细 DTO（应用 erp:field:sal_price 脱敏）。
@@ -76,27 +78,35 @@ type PriceListItemDTO struct {
 	PriceWithTax      *decimal.Decimal `json:"priceWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
 	FloorPrice        *decimal.Decimal `json:"floorPrice,omitempty" mask:"erp:field:sal_price" sens:"S2"`
 	FloorPriceWithTax *decimal.Decimal `json:"floorPriceWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	Closed            bool             `json:"closed"`
+	ChangeStatus      string           `json:"changeStatus,omitempty"`
 	Remark            string           `json:"remark"`
 }
 
 type PriceListDTO struct {
-	ID            uuid.UUID          `json:"id"`
-	BillNo        string             `json:"billNo"`
-	Name          string             `json:"name"`
-	CustomerID    *uuid.UUID         `json:"customerId,omitempty"`
-	CustomerCode  string             `json:"customerCode,omitempty"`
-	CustomerName  string             `json:"customerName,omitempty"`
-	PriceLevel    string             `json:"priceLevel"`
-	CurrencyCode  string             `json:"currencyCode"`
-	TaxIncluded   bool               `json:"taxIncluded"`
-	EffectiveFrom time.Time          `json:"effectiveFrom"`
-	EffectiveTo   *time.Time         `json:"effectiveTo,omitempty"`
-	DocStatus     string             `json:"docStatus"`
-	Closed        bool               `json:"closed"`
-	ClosedBy      *uuid.UUID         `json:"closedBy,omitempty"`
-	ClosedAt      *time.Time         `json:"closedAt,omitempty"`
-	CloseReason   string             `json:"closeReason,omitempty"`
-	Remark        string             `json:"remark"`
+	ID               uuid.UUID          `json:"id"`
+	BillNo           string             `json:"billNo"`
+	Name             string             `json:"name"`
+	CustomerID       *uuid.UUID         `json:"customerId,omitempty"`
+	CustomerCode     string             `json:"customerCode,omitempty"`
+	CustomerName     string             `json:"customerName,omitempty"`
+	PriceLevel       string             `json:"priceLevel"`
+	CurrencyCode     string             `json:"currencyCode"`
+	TaxIncluded      bool               `json:"taxIncluded"`
+	EffectiveFrom    time.Time          `json:"effectiveFrom"`
+	EffectiveTo      *time.Time         `json:"effectiveTo,omitempty"`
+	DocStatus        string             `json:"docStatus"`
+	Closed           bool               `json:"closed"`
+	Status           string             `json:"status"`
+	StatusLabel      string             `json:"statusLabel"`
+	StatusTag        string             `json:"statusTag"`
+	ClosedBy         *uuid.UUID         `json:"closedBy,omitempty"`
+	ClosedAt         *time.Time         `json:"closedAt,omitempty"`
+	CloseReason      string             `json:"closeReason,omitempty"`
+	ReplacedFromID   *uuid.UUID         `json:"replacedFromId,omitempty"`
+	Changed          bool               `json:"changed"`
+	LastChangeBillNo string             `json:"lastChangeBillNo,omitempty"`
+	Remark           string             `json:"remark"`
 	Version       int                `json:"version"`
 	ApprovedBy    *uuid.UUID         `json:"approvedBy,omitempty"`
 	ApprovedAt    *time.Time         `json:"approvedAt,omitempty"`
@@ -121,6 +131,13 @@ func (s *Service) ListPriceLists(ctx context.Context, f PriceListFilter) ([]Pric
 	if st := strings.TrimSpace(f.DocStatus); st != "" {
 		q = q.Where("doc_status = ?", st)
 	}
+	if st := strings.TrimSpace(f.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.SalPriceList, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		q = q.Where(cond)
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -129,9 +146,18 @@ func (s *Service) ListPriceLists(ctx context.Context, f PriceListFilter) ([]Pric
 	if err := q.Order("created_at DESC").Offset((page - 1) * size).Limit(size).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	flags, _ := loadSalPriceListChangeFlags(ctx, ids)
 	out := make([]PriceListDTO, 0, len(rows))
 	for _, r := range rows {
 		dto := s.toPriceListDTO(ctx, &r, false)
+		if fl, ok := flags[r.ID]; ok {
+			dto.Changed = true
+			dto.LastChangeBillNo = fl.BillNo
+		}
 		mask.Apply(ctx, &dto)
 		out = append(out, dto)
 	}
@@ -170,16 +196,17 @@ func (s *Service) CreatePriceList(ctx context.Context, req SavePriceListReq) (*P
 			cur = "CNY"
 		}
 		hdr := model.SalPriceList{
-			BillNo:        billNo,
-			Name:          strings.TrimSpace(req.Name),
-			CustomerID:    req.CustomerID,
-			PriceLevel:    strings.TrimSpace(req.PriceLevel),
-			CurrencyCode:  cur,
-			TaxIncluded:   req.TaxIncluded,
-			EffectiveFrom: req.EffectiveFrom.Truncate(24 * time.Hour),
-			EffectiveTo:   req.EffectiveTo,
-			DocStatus:     docstate.Draft,
-			Remark:        strings.TrimSpace(req.Remark),
+			BillNo:         billNo,
+			Name:           strings.TrimSpace(req.Name),
+			CustomerID:     req.CustomerID,
+			PriceLevel:     strings.TrimSpace(req.PriceLevel),
+			CurrencyCode:   cur,
+			TaxIncluded:    req.TaxIncluded,
+			EffectiveFrom:  req.EffectiveFrom.Truncate(24 * time.Hour),
+			EffectiveTo:    req.EffectiveTo,
+			ReplacedFromID: req.ReplacedFromID,
+			DocStatus:      docstate.Draft,
+			Remark:         strings.TrimSpace(req.Remark),
 		}
 		if err := pgdb.DB(txCtx).Create(&hdr).Error; err != nil {
 			return err
@@ -222,10 +249,11 @@ func (s *Service) UpdatePriceList(ctx context.Context, id uuid.UUID, req SavePri
 			"price_level":    strings.TrimSpace(req.PriceLevel),
 			"currency_code":  cur,
 			"tax_included":   req.TaxIncluded,
-			"effective_from": req.EffectiveFrom.Truncate(24 * time.Hour),
-			"effective_to":   req.EffectiveTo,
-			"remark":         strings.TrimSpace(req.Remark),
-			"version":        hdr.Version + 1,
+			"effective_from":   req.EffectiveFrom.Truncate(24 * time.Hour),
+			"effective_to":     req.EffectiveTo,
+			"replaced_from_id": req.ReplacedFromID,
+			"remark":           strings.TrimSpace(req.Remark),
+			"version":          hdr.Version + 1,
 		}
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(updates).Error; err != nil {
 			return err
@@ -266,30 +294,61 @@ func (s *Service) DeletePriceList(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
-// AuditPriceList 直审销售价目表（跳过审批流，需具备 sal:price_list:audit 权限）。
-func (s *Service) AuditPriceList(ctx context.Context, id uuid.UUID) (*PriceListDTO, error) {
-	if s.bill == nil {
-		return nil, httpx.Internal("单据中台未就绪，无法审核", nil)
-	}
-	if _, err := s.bill.Audit(ctx, billapi.ActionReq{
-		BillType: billtype.SalPriceList,
-		BillID:   id,
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetPriceList(ctx, id)
-}
-
 // ClosePriceList 手动截止销售价目表（审核后不再支持反审核，到期替换请新建下期价目表并截止旧表）。
-func (s *Service) ClosePriceList(ctx context.Context, id uuid.UUID, reason string) (*PriceListDTO, error) {
-	now := time.Now()
-	if err := pgdb.DB(ctx).Model(&model.SalPriceList{}).Where("id = ?", id).Updates(map[string]any{
-		"closed":       true,
-		"closed_by":    currentUserID(ctx),
-		"closed_at":    &now,
-		"close_reason": strings.TrimSpace(reason),
-		"version":      gorm.Expr("version + 1"),
-	}).Error; err != nil {
+func (s *Service) ClosePriceList(ctx context.Context, id uuid.UUID, reason string, effectiveTo *time.Time) (*PriceListDTO, error) {
+	err := s.inTx(ctx, func(txCtx context.Context) error {
+		var hdr model.SalPriceList
+		if err := pgdb.DB(txCtx).First(&hdr, "id = ?", id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("销售价目表不存在")
+			}
+			return err
+		}
+		if hdr.DocStatus != docstate.Approved {
+			return httpx.BadRequest("仅已审核的销售价目表允许截止")
+		}
+		if hdr.Closed {
+			return httpx.BadRequest("销售价目表已截止")
+		}
+		now := time.Now()
+		upd := map[string]any{
+			"closed":       true,
+			"closed_by":    currentUserID(txCtx),
+			"closed_at":    &now,
+			"close_reason": strings.TrimSpace(reason),
+			"version":      gorm.Expr("version + 1"),
+		}
+		if effectiveTo != nil && !effectiveTo.IsZero() {
+			t := effectiveTo.Truncate(24 * time.Hour)
+			if t.Before(hdr.EffectiveFrom) {
+				return httpx.BadRequest("截止日期不能早于生效日期")
+			}
+			upd["effective_to"] = &t
+		}
+		if err := pgdb.DB(txCtx).Model(&hdr).Updates(upd).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			comment := strings.TrimSpace(reason)
+			if comment == "" {
+				comment = "手工截止销售价目表"
+			}
+			if err := s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:      billtype.SalPriceList,
+				BillID:        hdr.ID,
+				BillNo:        hdr.BillNo,
+				Action:        docstate.ActionClose,
+				FromStatus:    hdr.DocStatus,
+				ToStatus:      hdr.DocStatus,
+				SourceChannel: docstate.ChannelManual,
+				Comment:       comment,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return s.GetPriceList(ctx, id)
@@ -356,6 +415,10 @@ func buildPriceListItems(hdrID uuid.UUID, taxIncluded bool, reqs []PriceListItem
 }
 
 func (s *Service) toPriceListDTO(ctx context.Context, hdr *model.SalPriceList, withItems bool) PriceListDTO {
+	proj := docstate.Project(billtype.SalPriceList, docstate.Facts{
+		DocStatus: hdr.DocStatus,
+		Closed:    hdr.Closed,
+	})
 	dto := PriceListDTO{
 		ID:            hdr.ID,
 		BillNo:        hdr.BillNo,
@@ -368,10 +431,14 @@ func (s *Service) toPriceListDTO(ctx context.Context, hdr *model.SalPriceList, w
 		EffectiveTo:   hdr.EffectiveTo,
 		DocStatus:     hdr.DocStatus,
 		Closed:        hdr.Closed,
-		ClosedBy:      hdr.ClosedBy,
-		ClosedAt:      hdr.ClosedAt,
-		CloseReason:   hdr.CloseReason,
-		Remark:        hdr.Remark,
+		Status:        string(proj.Status),
+		StatusLabel:   proj.Label,
+		StatusTag:     proj.Tag,
+		ClosedBy:       hdr.ClosedBy,
+		ClosedAt:       hdr.ClosedAt,
+		CloseReason:    hdr.CloseReason,
+		ReplacedFromID: hdr.ReplacedFromID,
+		Remark:         hdr.Remark,
 		Version:       hdr.Version,
 		ApprovedBy:    hdr.ApprovedBy,
 		ApprovedAt:    hdr.ApprovedAt,
@@ -392,8 +459,17 @@ func (s *Service) toPriceListDTO(ctx context.Context, hdr *model.SalPriceList, w
 		if s.mdm != nil {
 			itemMap, _ = s.mdm.GetItems(ctx, ids)
 		}
+		lineIDs := make([]uuid.UUID, 0, len(hdr.Items))
+		for _, it := range hdr.Items {
+			lineIDs = append(lineIDs, it.ID)
+		}
+		changeStatusMap, _ := loadSalPriceListItemChangeStatus(ctx, lineIDs)
 		dto.Items = make([]PriceListItemDTO, 0, len(hdr.Items))
 		for _, it := range hdr.Items {
+			cs := changeStatusMap[it.ID]
+			if cs == "" {
+				cs = "none"
+			}
 			line := PriceListItemDTO{
 				ID:                it.ID,
 				PriceListID:       it.PriceListID,
@@ -406,6 +482,8 @@ func (s *Service) toPriceListDTO(ctx context.Context, hdr *model.SalPriceList, w
 				PriceWithTax:      decPtr(it.PriceWithTax),
 				FloorPrice:        decPtr(it.FloorPrice),
 				FloorPriceWithTax: decPtr(it.FloorPriceWithTax),
+				Closed:            it.Closed,
+				ChangeStatus:      cs,
 				Remark:            it.Remark,
 			}
 			if info, ok := itemMap[it.ItemID]; ok {
@@ -536,7 +614,7 @@ func (s *Service) queryPriceListHit(ctx context.Context, customerID *uuid.UUID, 
 	q := db.Table("sal_price_list_item AS i").
 		Select("h.bill_no, h.currency_code, i.price, i.tax_rate, i.price_with_tax, i.floor_price, i.floor_price_with_tax").
 		Joins("JOIN sal_price_list AS h ON h.id = i.price_list_id AND h.deleted_at IS NULL").
-		Where("h.doc_status = ? AND h.closed = ? AND i.item_id = ? AND i.min_qty <= ?", docstate.Approved, false, itemID, qty).
+		Where("h.doc_status = ? AND h.closed = ? AND i.closed = ? AND i.item_id = ? AND i.min_qty <= ?", docstate.Approved, false, false, itemID, qty).
 		Where("h.effective_from <= ? AND (h.effective_to IS NULL OR h.effective_to >= ?)", billDate, billDate)
 	if customerID != nil {
 		q = q.Where("h.customer_id = ?", *customerID)

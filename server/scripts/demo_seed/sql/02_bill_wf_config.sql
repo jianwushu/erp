@@ -16,9 +16,11 @@ VALUES
   ('00000099-0000-7000-8000-000200010034', '00000000-0000-7000-8000-000000000099', 'pur_order_change', '采购订单变更单', 'POC', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010007', '00000000-0000-7000-8000-000000000099', 'pur_receipt',      '采购入库单',     'GRN', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010008', '00000000-0000-7000-8000-000000000099', 'pur_return',       '采购退料单',     'PRT', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
+  ('00000099-0000-7000-8000-000200010041', '00000000-0000-7000-8000-000000000099', 'pur_shipment',     '采购发运物流单', 'PSH', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   -- 销售 (sal)
   ('00000099-0000-7000-8000-000200010011', '00000000-0000-7000-8000-000000000099', 'sal_quotation',    '销售报价单',     'SQ',  'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010012', '00000000-0000-7000-8000-000000000099', 'sal_price_list',   '销售价目表',     'SPL', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
+  ('00000099-0000-7000-8000-000200010042', '00000000-0000-7000-8000-000000000099', 'sal_price_change', '销售价目变更单', 'SPC', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010013', '00000000-0000-7000-8000-000000000099', 'sal_order',        '销售订单',       'SO',  'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010035', '00000000-0000-7000-8000-000000000099', 'sal_order_change', '销售订单变更单', 'SOC', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010014', '00000000-0000-7000-8000-000000000099', 'sal_outbound',     '销售出库单',     'SOT', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
@@ -70,14 +72,15 @@ ON CONFLICT (id) DO NOTHING;
 
 -- 4. 9 条可视化 DAG 审批流定义（wf_definition，无预设运行实例）
 --    审批节点统一开启 dedupeInitiator：审批人与制单人相同时自动跳过，杜绝自审自批。
-INSERT INTO wf_definition (id, tenant_id, code, name, category, description, nodes, graph, settings, form_schema, status, version, created_by)
+INSERT INTO wf_definition (id, tenant_id, code, biz_type, name, category, description, nodes, graph, settings, form_schema, status, version, created_by)
 VALUES
   (
     '00000099-0000-7000-8000-000200060001',
     '00000000-0000-7000-8000-000000000099',
     'pur_order',
+    'pur_order',
     '采购订单分级审批（已批申请未超预算简化/金额分流）',
-    'pur',
+    'business',
     '来自已审核采购申请且金额未超剩余预算（fromApprovedPr=true 且 prAmountExceedPct<=0）由采购经理单签复核；其余订单（手工单、手工询价单、超申请预算单）含税金额 <= 50,000 由采购经理审批，> 50,000 由采购经理与总经理并行会签',
     '[
       {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]},
@@ -114,8 +117,9 @@ VALUES
     '00000099-0000-7000-8000-000200060002',
     '00000000-0000-7000-8000-000000000099',
     'sal_order',
+    'sal_order',
     '销售订单审批（超信用/低毛利特批）',
-    'sal',
+    'business',
     '常规订单由销售经理审批；超信用或低毛利订单追加总经理特批',
     '[
       {"key":"sal_mgr_approve","name":"销售经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"]},
@@ -147,8 +151,9 @@ VALUES
     '00000099-0000-7000-8000-000200060003',
     '00000000-0000-7000-8000-000000000099',
     'inv_count_diff',
+    'inv_count_diff',
     '盘盈盘亏调账审批',
-    'inv',
+    'business',
     '盘点差异单经租户管理员复核后过账生效',
     '[
       {"key":"admin_check","name":"管理员复核","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"]}
@@ -174,8 +179,9 @@ VALUES
     '00000099-0000-7000-8000-000200060004',
     '00000000-0000-7000-8000-000000000099',
     'mdm_bom',
+    'mdm_bom',
     'BOM 版本发布与变更审批',
-    'mdm',
+    'business',
     'BOM 变更经生产主管审核后正式启用',
     '[
       {"key":"mfg_lead_approve","name":"生产主管审核","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010007"]}
@@ -201,8 +207,9 @@ VALUES
     '00000099-0000-7000-8000-000200060005',
     '00000000-0000-7000-8000-000000000099',
     'pur_requisition',
+    'pur_requisition',
     '采购申请分级审批（金额分流）',
-    'pur',
+    'business',
     '预估含税金额 <= 50,000 由采购经理审批；> 50,000 由采购经理与总经理会签；制单人自动跳过',
     '[
       {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]},
@@ -234,8 +241,9 @@ VALUES
     '00000099-0000-7000-8000-000200060006',
     '00000000-0000-7000-8000-000000000099',
     'pur_price_list',
+    'pur_price_list',
     '采购价目表审批',
-    'pur',
+    'business',
     '供应商协议价生效前由采购经理复核，防止越权定价',
     '[
       {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]}
@@ -261,8 +269,9 @@ VALUES
     '00000099-0000-7000-8000-000200060007',
     '00000000-0000-7000-8000-000000000099',
     'pur_order_change',
+    'pur_order_change',
     '采购订单变更分级审批（增额超阈值会签）',
-    'pur',
+    'business',
     '已审核采购订单的数量/价格/交期变更：变更后含税金额 > 50,000 且金额增加（amountDiff > 0）由采购经理与总经理会签，其余由采购经理单签审批后原子生效',
     '[
       {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]},
@@ -294,8 +303,9 @@ VALUES
     '00000099-0000-7000-8000-000200060008',
     '00000000-0000-7000-8000-000000000099',
     'pur_price_change',
+    'pur_price_change',
     '采购价目变更审批',
-    'pur',
+    'business',
     '已审核价目表的调价/增行/停用需经采购经理审批后生效',
     '[
       {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]}
@@ -321,8 +331,9 @@ VALUES
     '00000099-0000-7000-8000-000200060009',
     '00000000-0000-7000-8000-000000000099',
     'pur_rfq',
+    'pur_rfq',
     '采购询价审批',
-    'pur',
+    'business',
     '采购询价单发布前由采购经理审批；制单人自动跳过',
     '[
       {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]}
@@ -344,7 +355,9 @@ VALUES
     1,
     '00000099-0000-7000-8000-000100020001'
   )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (id) DO UPDATE
+SET biz_type = EXCLUDED.biz_type
+WHERE wf_definition.biz_type = '';
 
 -- 5. 幂等修正：为既有流程定义的审批节点补 dedupeInitiator（审批人与制单人相同时自动跳过，杜绝自审自批）
 --    因第 4 步使用 ON CONFLICT DO NOTHING，历史库中已存在的定义不会随 INSERT 更新，故此处单独兜底。

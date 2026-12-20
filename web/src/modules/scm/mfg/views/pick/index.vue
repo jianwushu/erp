@@ -16,14 +16,12 @@ import {
   type ColumnDef,
   type DocTotalItem,
 } from '@/erp-kit'
-import { listWarehouses, unwrapList, type MdmWarehouse } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import { useBillNoQuery } from '../../../components/useBillNoQuery'
 import {
   formatLocationLabel,
   normalizeLocationId,
   toPayloadLocationId,
-  useWarehouseLocations,
 } from '../../../components/useWarehouseLocations'
 import {
   auditMfgPick,
@@ -36,6 +34,7 @@ import {
   formatQty,
   getMfgPick,
   listMfgOrders,
+  listMfgOrgOptions,
   listMfgPicks,
   metaOf,
   PICK_TYPE_OPTIONS,
@@ -46,21 +45,35 @@ import {
   todayStr,
   unauditMfgPick,
   updateMfgPick,
+  type MfgLocationOption,
   type MfgOrderView,
   type MfgPickView,
+  type MfgWarehouseOption,
 } from '../../api'
 
 const router = useRouter()
 const { canViewInvCost } = useFieldPerm()
 
 const orders = ref<MfgOrderView[]>([])
-const warehouses = ref<MdmWarehouse[]>([])
-const {
-  loadLocations,
-  isLocationEnabled,
-  getWarehouseLocations,
-  formatLocation,
-} = useWarehouseLocations(warehouses)
+const warehouses = ref<MfgWarehouseOption[]>([])
+const locations = ref<MfgLocationOption[]>([])
+const warehouseMap = computed(() => new Map(warehouses.value.map((w) => [w.id, w])))
+const locationMap = computed(() => new Map(locations.value.map((l) => [l.id, l])))
+function isLocationEnabled(warehouseId?: string | null): boolean {
+  return !!warehouseId && !!warehouseMap.value.get(warehouseId)?.enableLocation
+}
+function getWarehouseLocations(warehouseId?: string | null, _activeOnly = true): MfgLocationOption[] {
+  if (!warehouseId) return []
+  return locations.value.filter((l) => l.warehouseId === warehouseId)
+}
+function formatLocation(locationId?: string | null, locCode?: string, locName?: string): string {
+  if (locCode && locName) return `${locCode} ${locName}`
+  if (locCode || locName) return locCode || locName || '-'
+  const id = normalizeLocationId(locationId)
+  if (!id) return '-'
+  const found = locationMap.value.get(id)
+  return found ? formatLocationLabel(found) : id.slice(0, 8)
+}
 
 const anyLineLocEnabled = computed(
   () => drawerMode.value === 'view' || form.items.some((r) => isLocationEnabled(r.warehouseId)),
@@ -79,13 +92,13 @@ const { list: rows, total, loading, page, pageSize, query, load: refresh, search
 )
 
 async function loadRefs() {
-  const [oRes, wRes] = await Promise.all([
+  const [oRes, orgRes] = await Promise.all([
     listMfgOrders({ page: 1, pageSize: 200 }),
-    listWarehouses(),
-    loadLocations(),
+    listMfgOrgOptions().catch(() => ({ users: [], depts: [], items: [], warehouses: [], locations: [] })),
   ])
   orders.value = oRes.list || []
-  warehouses.value = unwrapList<MdmWarehouse>(wRes)
+  warehouses.value = orgRes?.warehouses || []
+  locations.value = orgRes?.locations || []
 }
 
 useBillNoQuery(query, search)
@@ -143,6 +156,9 @@ interface PickFormLine {
   locationId?: string
   batchNo: string
   serialNos: string[]
+  serialPoolId: string | null
+  serialCount: number
+  serialPreview: string[]
   overQty?: string | number
   costUnitPrice?: string
   costAmount?: string
@@ -242,6 +258,9 @@ async function openDetail(row: MfgPickView, mode: 'edit' | 'view') {
         locationId: normalizeLocationId(it.locationId),
         batchNo: it.batchNo || '',
         serialNos: toSerialList(it.serialNos),
+        serialPoolId: it.serialPoolId || null,
+        serialCount: Number(it.serialCount ?? toSerialList(it.serialNos).length),
+        serialPreview: it.serialPreview || toSerialList(it.serialNos).slice(0, 3),
         overQty: it.overQty,
         costUnitPrice: it.costUnitPrice,
         costAmount: it.costAmount,
@@ -277,6 +296,9 @@ async function loadKitSuggest() {
     warehouseId: r.warehouseId || defaultWh,
     batchNo: '',
     serialNos: [],
+    serialPoolId: null,
+    serialCount: 0,
+    serialPreview: [],
     remark: '',
   }))
 }
@@ -296,6 +318,9 @@ function splitRow(index: number) {
     qty: '0',
     batchNo: '',
     serialNos: [],
+    serialPoolId: null,
+    serialCount: 0,
+    serialPreview: [],
     locationId: undefined,
   })
 }
@@ -335,22 +360,22 @@ async function handleSave() {
   for (let i = 0; i < validLines.length; i += 1) {
     const line = validLines[i]
     const qty = Number(line.qty)
-    const serials = line.serialNos || []
+    const serialCnt = line.serialPoolId ? Number(line.serialCount || 0) : (line.serialNos || []).length
     if (line.trackMode === 'batch' && !String(line.batchNo || '').trim()) {
       ElMessage.warning(`第 ${i + 1} 行物料为批次管理，请填写批次号`)
       return
     }
     if (line.trackMode === 'serial') {
-      if (!serials.length) {
+      if (!serialCnt) {
         ElMessage.warning(`第 ${i + 1} 行物料为序列号管理，请录入序列号`)
         return
       }
-      if (serials.length !== qty) {
-        ElMessage.warning(`第 ${i + 1} 行序列号数量（${serials.length}）与领料量（${qty}）不一致`)
+      if (serialCnt !== qty) {
+        ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与领料量（${qty}）不一致`)
         return
       }
-    } else if (serials.length && serials.length !== qty) {
-      ElMessage.warning(`第 ${i + 1} 行序列号数量（${serials.length}）与领料量（${qty}）不一致`)
+    } else if (serialCnt && serialCnt !== qty) {
+      ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与领料量（${qty}）不一致`)
       return
     }
   }
@@ -372,7 +397,8 @@ async function handleSave() {
         warehouseId: l.warehouseId,
         locationId: toPayloadLocationId(l.locationId),
         batchNo: (l.batchNo || '').trim(),
-        serialNos: (l.serialNos || []).join(','),
+        serialPoolId: l.serialPoolId || null,
+        serialNos: !l.serialPoolId ? (l.serialNos || []).join(',') : '',
         remark: l.remark || '',
       })),
     }
@@ -889,11 +915,15 @@ function handleMoreCommand(row: MfgPickView, cmd: string | number | Record<strin
               />
             </template>
           </el-table-column>
-          <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="230">
+          <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="200">
             <template #default="{ row }">
               <BatchSerialInput
                 field="serial"
                 v-model="row.serialNos"
+                v-model:pool-id="row.serialPoolId"
+                v-model:serial-count="row.serialCount"
+                v-model:serial-preview="row.serialPreview"
+                pool-mode
                 :item-id="row.itemId"
                 :warehouse-id="row.warehouseId"
                 :track-mode="row.trackMode"

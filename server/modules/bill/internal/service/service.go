@@ -22,6 +22,7 @@ type Service struct {
 	ext       *ext.Registry
 	logger    *zap.Logger
 	msgSender msgapi.Sender
+	fileSvc   msgapi.Service
 
 	mu            sync.RWMutex
 	specs         map[string]api.BillTypeSpec

@@ -63,9 +63,9 @@ func (m *Module) Setup(k *boot.Kernel) error {
 func (m *Module) Schema() schema.Requirement {
 	return schema.Requirement{
 		Module:     "pur",
-		SchemaFile: "server/modules/pur/sql/schema.sql",
-		SeedFile:   "server/modules/pur/sql/seed.sql",
-		TenantFile: "server/modules/pur/sql/tenant.sql",
+		SchemaFile: "server/modules/scm/pur/sql/schema.sql",
+		SeedFile:   "server/modules/scm/pur/sql/seed.sql",
+		TenantFile: "server/modules/scm/pur/sql/tenant.sql",
 		Tables: []schema.TableSpec{
 			{
 				Name:    "pur_price_list",
@@ -89,12 +89,12 @@ func (m *Module) Schema() schema.Requirement {
 			},
 			{
 				Name:    "pur_requisition",
-				Columns: []string{"id", "bill_no", "bill_date", "dept_id", "applicant_id", "required_date", "doc_status", "exec_status", "closed", "closed_by", "closed_at", "close_reason", "source_channel", "total_qty", "est_amount", "est_amount_with_tax", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
+				Columns: []string{"id", "bill_no", "bill_date", "dept_id", "applicant_id", "required_date", "doc_status", "exec_status", "closed", "closed_by", "closed_at", "close_reason", "source_channel", "total_qty", "tax_included", "est_amount", "est_tax_amount", "est_amount_with_tax", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
 				Tenant:  true,
 			},
 			{
 				Name:    "pur_requisition_item",
-				Columns: []string{"id", "requisition_id", "line_no", "item_id", "unit_id", "qty", "linked_qty", "executed_qty", "suggested_supplier_id", "est_price", "tax_rate", "est_price_with_tax", "est_amount", "est_amount_with_tax", "required_date", "closed", "remark"},
+				Columns: []string{"id", "requisition_id", "line_no", "item_id", "unit_id", "qty", "linked_qty", "executed_qty", "suggested_supplier_id", "est_price", "tax_rate", "est_price_with_tax", "est_amount", "est_tax_amount", "est_amount_with_tax", "required_date", "closed", "remark"},
 				Tenant:  true,
 			},
 			{
@@ -124,7 +124,7 @@ func (m *Module) Schema() schema.Requirement {
 			},
 			{
 				Name:    "pur_receipt_item",
-				Columns: []string{"id", "receipt_id", "line_no", "po_id", "po_item_id", "item_id", "unit_id", "qty", "base_qty", "linked_qty", "returned_qty", "warehouse_id", "location_id", "batch_no", "prod_date", "expiry_date", "serial_nos", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "inv_unit_cost", "inv_amount", "on_time", "remark"},
+				Columns: []string{"id", "receipt_id", "line_no", "po_id", "po_item_id", "item_id", "unit_id", "qty", "base_qty", "linked_qty", "returned_qty", "warehouse_id", "location_id", "batch_no", "prod_date", "expiry_date", "serial_nos", "serial_pool_id", "serial_count", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "inv_unit_cost", "inv_amount", "on_time", "remark"},
 				Tenant:  true,
 			},
 			{
@@ -134,7 +134,7 @@ func (m *Module) Schema() schema.Requirement {
 			},
 			{
 				Name:    "pur_return_item",
-				Columns: []string{"id", "return_id", "line_no", "receipt_id", "receipt_item_id", "po_id", "po_item_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "inv_unit_cost", "inv_amount", "remark"},
+				Columns: []string{"id", "return_id", "line_no", "receipt_id", "receipt_item_id", "po_id", "po_item_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "serial_pool_id", "serial_count", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "inv_unit_cost", "inv_amount", "remark"},
 				Tenant:  true,
 			},
 			{
@@ -160,6 +160,11 @@ func (m *Module) Schema() schema.Requirement {
 			{
 				Name:    "pur_quote_item",
 				Columns: []string{"id", "quote_id", "rfq_item_id", "line_no", "item_id", "unit_id", "qty", "min_qty", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "lead_time_days", "is_winner", "win_qty", "remark"},
+				Tenant:  true,
+			},
+			{
+				Name:    "pur_shipment",
+				Columns: []string{"id", "shipment_no", "supplier_id", "warehouse_id", "order_ids", "order_nos", "receipt_ids", "receipt_nos", "carrier", "tracking_no", "ship_status", "shipped_at", "expected_arrival_at", "delivered_at", "sender_name", "sender_phone", "shipping_address", "freight_amount", "freight_payer", "receipt_note", "remark", "version"},
 				Tenant:  true,
 			},
 		},
@@ -266,6 +271,15 @@ func (m *Module) Routes(r *boot.Router) {
 	g.DELETE("/returns/:id", r.Perm(PermReturnRemove), r.OperLog("采购退料单", httpx.OpDelete), m.h.DeleteReturn)
 	g.POST("/returns/:id/audit", r.Perm(PermReturnAudit), r.OperLog("采购退料审核过账", httpx.OpUpdate), m.h.AuditReturn)
 	g.POST("/returns/:id/unaudit", r.Perm(PermReturnUnaudit), r.OperLog("采购退料反审核冲销", httpx.OpUpdate), m.h.UnauditReturn)
+
+	// 采购发运管理
+	g.GET("/shipments", r.Perm(PermShipmentList), m.h.ListShipments)
+	g.POST("/shipments", r.Perm(PermShipmentAdd), r.OperLog("采购发运单", httpx.OpCreate), m.h.CreateShipment)
+	g.GET("/shipments/:id", r.Perm(PermShipmentList), m.h.GetShipment)
+	g.PUT("/shipments/:id", r.Perm(PermShipmentEdit), r.OperLog("采购发运单", httpx.OpUpdate), m.h.UpdateShipment)
+	g.DELETE("/shipments/:id", r.Perm(PermShipmentRemove), r.OperLog("采购发运单", httpx.OpDelete), m.h.DeleteShipment)
+	g.POST("/shipments/:id/dispatch", r.Perm(PermShipmentDispatch), r.OperLog("采购发运确认发货", httpx.OpUpdate), m.h.DispatchShipment)
+	g.POST("/shipments/:id/deliver", r.Perm(PermShipmentDeliver), r.OperLog("采购发运确认签收", httpx.OpUpdate), m.h.DeliverShipment)
 
 	// 采购价格趋势、历史采购价格对比与采购成本分析报表
 	g.GET("/analytics/price-trend", r.Perm(PermAnalyticsView), m.h.GetPriceTrend)

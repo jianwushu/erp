@@ -154,6 +154,18 @@ type InvSerialTrace struct {
 
 func (InvSerialTrace) TableName() string { return "inv_serial_trace" }
 
+// InvBillSerial 单据序列号池表（inv_bill_serial）。
+// 通过 pool_id 关联任意业务单据明细行，支持 10w+ 级大批量序列号的草稿暂存、分页查询与批量过账。
+type InvBillSerial struct {
+	ID        uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
+	PoolID    uuid.UUID `gorm:"column:pool_id;type:uuid;not null" json:"poolId"`
+	SeqNo     int       `gorm:"column:seq_no;not null" json:"seqNo"`
+	SerialNo  string    `gorm:"column:serial_no;size:80;not null" json:"serialNo"`
+	CreatedAt time.Time `gorm:"column:created_at;not null" json:"createdAt"`
+}
+
+func (InvBillSerial) TableName() string { return "inv_bill_serial" }
+
 // InvFreeze 盘点库存冻结记录表（inv_freeze）。
 type InvFreeze struct {
 	ID          uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`

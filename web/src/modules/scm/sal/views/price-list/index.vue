@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
+  buildUnifiedStatusOptions,
   calcDocPricing,
   calcUnitPricePair,
   DocColumnSelector,
@@ -13,6 +15,7 @@ import {
   ListPageLayout,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
@@ -20,47 +23,46 @@ import {
   type DocTotalItem,
 } from '@/erp-kit'
 import {
-  listCustomers,
   listItems,
   unwrapList,
-  type MdmCustomer,
   type MdmItem,
 } from '@/modules/mdm/api'
 import { exportProvider } from '@/modules/platform/api'
 import {
   addDaysStr,
-  auditPriceList,
   closePriceList,
   createPriceList,
   deletePriceList,
-  DOC_STATUS_OPTIONS,
   formatDate,
   formatMoney,
   formatPrice,
   formatQty,
   getPriceList,
   listPriceLists,
-  metaOf,
+  listSalOrgOptions,
   submitPriceList,
   todayStr,
   updatePriceList,
+  type SalCustomerOption,
   type SalPriceList,
 } from '../../api'
 
+const STATUS_OPTIONS = buildUnifiedStatusOptions({ approved: '已生效', closed: '已截止' }, ['draft', 'pending', 'rejected', 'approved', 'closed'])
+const router = useRouter()
 const { canViewSalPrice } = useFieldPerm()
-const customers = ref<MdmCustomer[]>([])
+const customers = ref<SalCustomerOption[]>([])
 const items = ref<MdmItem[]>([])
 const itemMap = computed(() => new Map(items.value.map((it) => [it.id, it])))
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } =
-  useTable<SalPriceList>(listPriceLists, { billNo: '', customerId: '', priceLevel: '', docStatus: '' })
+  useTable<SalPriceList>(listPriceLists, { billNo: '', customerId: '', priceLevel: '', status: '' })
 
 async function loadRefs() {
-  const [cRes, iRes] = await Promise.all([
-    listCustomers({ page: 1, pageSize: 500 }),
+  const [iRes, orgRes] = await Promise.all([
     listItems({ page: 1, pageSize: 500 }),
+    listSalOrgOptions().catch(() => ({ users: [], depts: [], customers: [], taxRates: [], currencies: [], paymentTerms: [], items: [], warehouses: [], locations: [] })),
   ])
-  customers.value = unwrapList<MdmCustomer>(cRes)
+  customers.value = orgRes?.customers || []
   items.value = unwrapList<MdmItem>(iRes)
 }
 
@@ -306,17 +308,9 @@ async function handleSubmit(row: SalPriceList) {
   await reloadCurrentIfOpen(row.id)
 }
 
-async function handleAudit(row: SalPriceList) {
-  await ElMessageBox.confirm(`确认直接审核销售价目表「${row.billNo}」？审核后即生效。`, '审核确认')
-  await auditPriceList(row.id)
-  ElMessage.success('审核成功')
-  refresh()
-  await reloadCurrentIfOpen(row.id)
-}
-
 async function handleClose(row: SalPriceList) {
   const { value } = await ElMessageBox.prompt(
-    '销售价目表审核后不支持反审核；到期或替换请手动截止，局部调价请新建下期价目表并截止旧表。',
+    '销售价目表审核后不支持反审核；局部调价请发起「价目变更单」，整表到期请手动截止并新建下期价目表。',
     `截止销售价目表 ${row.billNo}`,
     { inputPlaceholder: '截止原因（选填）' },
   )
@@ -324,6 +318,10 @@ async function handleClose(row: SalPriceList) {
   ElMessage.success('价目表已截止')
   refresh()
   await reloadCurrentIfOpen(row.id)
+}
+
+function goPriceChange(row: SalPriceList) {
+  router.push({ path: '/sal/price-change', query: { priceListId: row.id } })
 }
 
 async function handleDelete(row: SalPriceList) {
@@ -335,7 +333,7 @@ async function handleDelete(row: SalPriceList) {
 }
 
 async function handleExport() {
-  await exportProvider('sal.price_list', { docStatus: query.docStatus || '' })
+  await exportProvider('sal.price_list', { status: query.status || '' })
   ElMessage.success('导出任务已完成')
 }
 
@@ -355,7 +353,7 @@ const {
   resetColumns: resetListColumns,
 } = useColumnConfig('sal.price_list.list', listColumnDefs)
 
-type RowActionKey = 'edit' | 'submit' | 'audit' | 'close' | 'delete'
+type RowActionKey = 'edit' | 'submit' | 'change' | 'close' | 'delete'
 
 interface RowActionItem {
   key: RowActionKey
@@ -377,8 +375,8 @@ function getRowActionLayout(row: SalPriceList): {
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:price_list:submit')) {
     candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
   }
-  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:price_list:audit')) {
-    candidates.push({ key: 'audit', label: '直审', type: 'success' })
+  if (row.docStatus === 'approved' && !row.closed && hasPerm('sal:price_change:add')) {
+    candidates.push({ key: 'change', label: '调价变更', type: 'primary' })
   }
   if (row.docStatus === 'approved' && !row.closed && hasPerm('sal:price_list:close')) {
     candidates.push({ key: 'close', label: '截止', type: 'warning' })
@@ -387,7 +385,7 @@ function getRowActionLayout(row: SalPriceList): {
     candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
   }
 
-  const primaryOrder: RowActionKey[] = ['edit', 'submit', 'close']
+  const primaryOrder: RowActionKey[] = ['edit', 'submit', 'change', 'close']
   const primaryIdx = candidates.findIndex((item) => primaryOrder.includes(item.key))
   const primary = primaryIdx >= 0 ? candidates.splice(primaryIdx, 1)[0] : null
 
@@ -419,8 +417,8 @@ function triggerRowAction(row: SalPriceList, key: RowActionKey) {
     case 'submit':
       void handleSubmit(row)
       break
-    case 'audit':
-      void handleAudit(row)
+    case 'change':
+      goPriceChange(row)
       break
     case 'close':
       void handleClose(row)
@@ -467,8 +465,8 @@ onMounted(() => {
           <el-input v-model="query.priceLevel" placeholder="如 VIP/A" clearable style="width: 110px" @keyup.enter="search" />
         </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="query.docStatus" clearable placeholder="全部" style="width: 110px">
-            <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+          <el-select v-model="query.status" clearable placeholder="全部" style="width: 120px">
+            <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -510,9 +508,8 @@ onMounted(() => {
       </el-table-column>
       <el-table-column v-if="isListColVisible('status')" label="状态" width="95" align="center">
         <template #default="{ row }">
-          <el-tag v-if="row.closed" type="info" size="small">已截止</el-tag>
-          <el-tag v-else :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).type" size="small">
-            {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -577,7 +574,7 @@ onMounted(() => {
       :close-reason="currentDetail?.closeReason || ''"
       :totals="totalBarItems"
       :audit-doc="currentDetail"
-      :show-trace-tab="false"
+      :show-trace-tab="true"
       size="90%"
     >
       <template #toolbar>
@@ -596,13 +593,14 @@ onMounted(() => {
             提交审批
           </el-button>
           <el-button
-            v-if="currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected'"
-            v-perm="'sal:price_list:audit'"
+            v-if="currentDetail.docStatus === 'approved' && !currentDetail.closed"
+            v-perm="'sal:price_change:add'"
             size="small"
-            type="success"
-            @click="handleAudit(currentDetail)"
+            type="primary"
+            plain
+            @click="drawerVisible = false; goPriceChange(currentDetail)"
           >
-            直审
+            发起价目变更
           </el-button>
           <el-button
             v-if="currentDetail.docStatus === 'approved' && !currentDetail.closed"

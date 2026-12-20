@@ -14,16 +14,16 @@ import {
   type CostAnalysisResp,
   type PriceCompareRow,
   type PriceTrendResp,
+  type PurItemOption,
   type PurSupplierOption,
 } from '../../api'
-import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
 import { useFieldPerm } from '@/erp-kit'
 
 const router = useRouter()
 const { canViewPurPrice } = useFieldPerm()
 
 const activeTab = ref<'trend' | 'compare' | 'cost'>('trend')
-const items = ref<MdmItem[]>([])
+const items = ref<PurItemOption[]>([])
 const suppliers = ref<PurSupplierOption[]>([])
 
 function yearAgoStr(): string {
@@ -335,11 +335,8 @@ watch(activeTab, async (tab) => {
 
 onMounted(async () => {
   window.addEventListener('resize', handleResize)
-  const [itRes, orgRes] = await Promise.all([
-    listItems({ pageSize: 500 }),
-    listPurOrgOptions().catch(() => ({ suppliers: [] })),
-  ])
-  items.value = unwrapList(itRes)
+  const orgRes = await listPurOrgOptions().catch(() => ({ suppliers: [], items: [] }))
+  items.value = orgRes?.items || []
   suppliers.value = orgRes?.suppliers || []
   if (items.value.length && !trendQuery.itemId) {
     trendQuery.itemId = items.value[0].id

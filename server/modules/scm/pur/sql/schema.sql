@@ -256,6 +256,8 @@ CREATE TABLE IF NOT EXISTS pur_receipt_item (
   prod_date            DATE,
   expiry_date          DATE,
   serial_nos           JSONB,
+  serial_pool_id       UUID,
+  serial_count         INT           NOT NULL DEFAULT 0,
   price                NUMERIC(20,6) NOT NULL DEFAULT 0,
   tax_rate             NUMERIC(10,4) NOT NULL DEFAULT 0,
   price_with_tax       NUMERIC(20,6) NOT NULL DEFAULT 0,
@@ -328,6 +330,8 @@ CREATE TABLE IF NOT EXISTS pur_return_item (
   location_id          UUID          NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
   batch_no             VARCHAR(64)   NOT NULL DEFAULT '',
   serial_nos           JSONB,
+  serial_pool_id       UUID,
+  serial_count         INT           NOT NULL DEFAULT 0,
   price                NUMERIC(20,6) NOT NULL DEFAULT 0,
   tax_rate             NUMERIC(10,4) NOT NULL DEFAULT 0,
   price_with_tax       NUMERIC(20,6) NOT NULL DEFAULT 0,
@@ -592,5 +596,48 @@ CREATE INDEX IF NOT EXISTS ix_pur_quote_item_item ON pur_quote_item (item_id);
 ALTER TABLE pur_requisition ADD COLUMN IF NOT EXISTS tax_included BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE pur_requisition ADD COLUMN IF NOT EXISTS est_tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
 ALTER TABLE pur_requisition_item ADD COLUMN IF NOT EXISTS est_tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
+
+-- 增量升级（可重复执行）：采购入库单/采购退料单接入序列号池（支持 10w+ 批量序列号）
+ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
+ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
+ALTER TABLE pur_return_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
+ALTER TABLE pur_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
+
+-- ============================================================================
+-- 采购发运管理（支持单 PO 多物流单号与多 PO 合发、在途跟踪与到货签收回执）
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS pur_shipment (
+  id                  UUID          PRIMARY KEY,
+  shipment_no         VARCHAR(64)   NOT NULL,
+  supplier_id         UUID          NOT NULL,
+  warehouse_id        UUID,
+  order_ids           TEXT          NOT NULL DEFAULT '[]',
+  order_nos           TEXT          NOT NULL DEFAULT '',
+  receipt_ids         TEXT          NOT NULL DEFAULT '[]',
+  receipt_nos         TEXT          NOT NULL DEFAULT '',
+  carrier             VARCHAR(100)  NOT NULL DEFAULT '',
+  tracking_no         VARCHAR(100)  NOT NULL DEFAULT '',
+  ship_status         VARCHAR(20)   NOT NULL DEFAULT 'pending', -- pending | shipped | delivered | cancelled
+  shipped_at          TIMESTAMPTZ,
+  expected_arrival_at DATE,
+  delivered_at        TIMESTAMPTZ,
+  sender_name         VARCHAR(64)   NOT NULL DEFAULT '',
+  sender_phone        VARCHAR(32)   NOT NULL DEFAULT '',
+  shipping_address    TEXT          NOT NULL DEFAULT '',
+  freight_amount      NUMERIC(20,2) NOT NULL DEFAULT 0,
+  freight_payer       VARCHAR(16)   NOT NULL DEFAULT 'supplier', -- supplier | buyer
+  receipt_note        TEXT          NOT NULL DEFAULT '',
+  remark              TEXT          NOT NULL DEFAULT '',
+  version             INT           NOT NULL DEFAULT 1,
+  created_by          UUID,
+  updated_by          UUID,
+  created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  deleted_at          TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_pur_shipment_no ON pur_shipment (shipment_no) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_shipment_supplier ON pur_shipment (supplier_id, ship_status) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_shipment_tracking ON pur_shipment (tracking_no) WHERE deleted_at IS NULL AND tracking_no <> '';
 
 

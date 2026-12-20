@@ -94,3 +94,19 @@ func RegisterApproverResolver(gw any, key string, fn ApproverResolverFunc) bool 
 	reg.RegisterApproverResolver(key, fn)
 	return true
 }
+
+// BizObjectRegistry 业务对象注册契约（由支持流程配置的审批网关实现，OA 适配器可不实现）。
+type BizObjectRegistry interface {
+	RegisterBizObject(opt BizObjectOption)
+}
+
+// RegisterBizObject 将业务对象及其默认展示字段注册到审批网关（通常传入 k.Ext.ApprovalGateway.Get()）。
+// 未注册 workflow 模块或网关未实现 BizObjectRegistry 时安全空操作并返回 false。
+func RegisterBizObject(gw any, opt BizObjectOption) bool {
+	reg, ok := gw.(BizObjectRegistry)
+	if !ok || reg == nil || opt.Code == "" {
+		return false
+	}
+	reg.RegisterBizObject(opt)
+	return true
+}

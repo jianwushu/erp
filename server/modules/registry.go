@@ -19,7 +19,7 @@ import (
 // 通知公告（notice）已并入 core。
 func All() []boot.Module {
 	platformMod := platform.New()
-	billMod := bill.New(platformMod.Sender())
+	billMod := bill.New(platformMod.Sender()).WithFileService(platformMod.FileAPI())
 	mdmMod := mdm.New(platformMod.Registry())
 	scmMod := scm.New(mdmMod.API(), billMod.API(), platformMod.Sender(), platformMod.Registry())
 

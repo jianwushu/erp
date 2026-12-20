@@ -7,6 +7,7 @@ type WfDefinition struct {
 	pgdb.BaseModel
 	Code        string           `gorm:"size:64;not null" json:"code"`
 	Name        string           `gorm:"size:128;not null" json:"name"`
+	BizType     string           `gorm:"size:64;not null;default:''" json:"bizType"`
 	Category    string           `gorm:"size:64;default:general" json:"category"`
 	Description string           `gorm:"size:500" json:"description"`
 	Nodes       NodeList         `gorm:"type:jsonb;default:'[]'" json:"nodes"`

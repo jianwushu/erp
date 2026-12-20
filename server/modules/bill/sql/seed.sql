@@ -29,6 +29,8 @@ VALUES
   ('00000000-0000-7000-8000-000000001082', '00000000-0000-7000-8000-000000001080', 'bill', 'M', 'AI 草稿箱', 'bill.menu.aiDrafts', 'ai-drafts', 'bill/ai-drafts/index', 'bill:ai_draft:list', 'MagicStick', 2, true, 1),
   ('00000000-0000-7000-8000-000000001083', '00000000-0000-7000-8000-000000001082', 'bill', 'B', '确认或作废AI草稿', '', '', '', 'bill:ai_draft:confirm', '', 1, true, 1),
   ('00000000-0000-7000-8000-000000001084', '00000000-0000-7000-8000-000000001081', 'bill', 'B', '单据全链路追溯', '', '', '', 'bill:trace:view', '', 1, true, 1),
+  ('00000000-0000-7000-8000-000000001085', '00000000-0000-7000-8000-000000001000', 'bill', 'B', '单据凭证附件上传与编辑', '', '', '', 'bill:attachment:upload', '', 88, true, 1),
+  ('00000000-0000-7000-8000-000000001086', '00000000-0000-7000-8000-000000001000', 'bill', 'B', '单据凭证附件删除', '', '', '', 'bill:attachment:delete', '', 89, true, 1),
 
   -- L5 字段级敏感权限
   ('00000000-0000-7000-8000-000000001071', '00000000-0000-7000-8000-000000001000', 'bill', 'B', '字段权限：查看采购价', '', '', '', 'erp:field:pur_price', '', 91, true, 1),
@@ -45,7 +47,8 @@ VALUES
   ('00000000-0000-7000-8000-000000001101', '单据审批状态', 'erp_doc_status',     1, 'ERP 单据统一审批生命周期状态'),
   ('00000000-0000-7000-8000-000000001102', '单据执行状态', 'erp_exec_status',    1, 'ERP 执行型单据执行进度'),
   ('00000000-0000-7000-8000-000000001103', '单据来源渠道', 'erp_source_channel', 1, 'ERP 单据来源渠道'),
-  ('00000000-0000-7000-8000-000000001104', '单据动作',     'erp_doc_action',     1, 'ERP 单据动作日志枚举')
+  ('00000000-0000-7000-8000-000000001104', '单据动作',     'erp_doc_action',     1, 'ERP 单据动作日志枚举'),
+  ('00000000-0000-7000-8000-000000001105', '单据凭证附件分类', 'bill_attachment_category', 1, 'ERP 单据合同、发票、回单等凭证附件分类')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO sys_dict_data (id, dict_code, label, label_i18n, value, tag_type, sort, status)
@@ -78,7 +81,16 @@ VALUES
   ('00000000-0000-7000-8000-000000001150', 'erp_doc_action', '反关闭',    '{"en-US":"Reopen"}'::jsonb,     'reopen',     'primary', 10, 1),
   ('00000000-0000-7000-8000-000000001151', 'erp_doc_action', '下推',      '{"en-US":"Push"}'::jsonb,       'push',       'primary', 11, 1),
   ('00000000-0000-7000-8000-000000001152', 'erp_doc_action', '导入',      '{"en-US":"Import"}'::jsonb,     'import',     'warning', 12, 1),
-  ('00000000-0000-7000-8000-000000001153', 'erp_doc_action', '确认AI草稿','{"en-US":"Confirm AI"}'::jsonb, 'confirm_ai', 'success', 13, 1)
+  ('00000000-0000-7000-8000-000000001153', 'erp_doc_action', '确认AI草稿','{"en-US":"Confirm AI"}'::jsonb, 'confirm_ai', 'success', 13, 1),
+  ('00000000-0000-7000-8000-000000001154', 'erp_doc_action', '上传凭证',  '{"en-US":"Upload Attachment"}'::jsonb, 'attach_add',    'primary', 14, 1),
+  ('00000000-0000-7000-8000-000000001155', 'erp_doc_action', '删除凭证',  '{"en-US":"Remove Attachment"}'::jsonb, 'attach_remove', 'warning', 15, 1),
+
+  ('00000000-0000-7000-8000-000000001161', 'bill_attachment_category', '合同协议',      '{"en-US":"Contract"}'::jsonb,        'contract',        'primary', 1, 1),
+  ('00000000-0000-7000-8000-000000001162', 'bill_attachment_category', '发票凭证',      '{"en-US":"Invoice"}'::jsonb,         'invoice',         'success', 2, 1),
+  ('00000000-0000-7000-8000-000000001163', 'bill_attachment_category', '送货/物流回单', '{"en-US":"Delivery Note"}'::jsonb,   'delivery_note',   'warning', 3, 1),
+  ('00000000-0000-7000-8000-000000001164', 'bill_attachment_category', '收付款回单',    '{"en-US":"Payment Voucher"}'::jsonb, 'payment_voucher', 'info',    4, 1),
+  ('00000000-0000-7000-8000-000000001165', 'bill_attachment_category', '质检报告',      '{"en-US":"Quality Cert"}'::jsonb,    'quality_cert',    'primary', 5, 1),
+  ('00000000-0000-7000-8000-000000001166', 'bill_attachment_category', '其他附件',      '{"en-US":"Other"}'::jsonb,           'other',           'info',    6, 1)
 ON CONFLICT (id) DO NOTHING;
 
 -- 3. 预置核心单据转换规则（BOTP）

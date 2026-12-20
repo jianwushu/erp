@@ -17,6 +17,7 @@ import {
 } from '../api'
 import { ensureGraphLayout } from '../utils/graph'
 import FlowCanvas from './FlowCanvas.vue'
+import FormDataView from './FormDataView.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -96,11 +97,6 @@ const visitedNodeIds = computed(() => {
 
 const returnableNodes = computed(() => detail.value?.returnableNodes || [])
 
-const formEntries = computed(() => {
-  const data = detail.value?.instance?.formData || {}
-  return Object.entries(data)
-})
-
 const activeStep = computed(() => {
   const inst = detail.value?.instance
   if (!inst) return 0
@@ -147,6 +143,8 @@ watch(
 function formatHistoryComment(raw: string) {
   if (raw === 'condition_skipped') return t('workflow.detail.conditionSkipped')
   if (raw === 'empty_approver_skipped') return t('workflow.detail.emptyApproverSkipped')
+  if (raw === 'dedupe_initiator_skipped') return t('workflow.detail.dedupeInitiatorSkipped')
+  if (raw === 'dedupe_adjacent_skipped') return t('workflow.detail.dedupeAdjacentSkipped')
   return raw
 }
 
@@ -163,6 +161,7 @@ function actionTagType(action: string): 'primary' | 'success' | 'warning' | 'dan
     case 'reject':
       return 'danger'
     case 'return':
+    case 'return_to':
       return 'warning'
     case 'add_sign':
       return 'primary'
@@ -233,7 +232,7 @@ async function onConfirmTransfer() {
 }
 
 function openReturn() {
-  returnTargetNodeId.value = returnableNodes.value[0]?.id || ''
+  returnTargetNodeId.value = returnableNodes.value[0]?.nodeId || ''
   returnComment.value = comment.value
   returnVisible.value = true
 }
@@ -340,13 +339,13 @@ async function onConfirmAddSign() {
           </div>
 
           <!-- 表单数据 -->
-          <div v-if="formEntries.length > 0">
+          <div v-if="Object.keys(detail.instance.formData || {}).length > 0 || (detail.formSchema && detail.formSchema.length > 0)">
             <h4 class="text-sm font-semibold text-slate-700 mb-2">{{ t('workflow.detail.formData') }}</h4>
-            <el-descriptions :column="2" border size="small">
-              <el-descriptions-item v-for="[k, v] in formEntries" :key="k" :label="k">
-                {{ typeof v === 'object' ? JSON.stringify(v) : String(v ?? '') }}
-              </el-descriptions-item>
-            </el-descriptions>
+            <FormDataView
+              :schema="detail.formSchema || []"
+              :data="detail.instance.formData || {}"
+              :users="userOptions"
+            />
           </div>
 
           <!-- V1 线性节点进度（无 graphSnapshot 时展示） -->
@@ -504,7 +503,7 @@ async function onConfirmAddSign() {
     <el-form label-width="88px">
       <el-form-item :label="t('workflow.task.returnTargetNode')" required>
         <el-select v-model="returnTargetNodeId" :placeholder="t('workflow.task.selectReturnNode')" class="w-full">
-          <el-option v-for="n in returnableNodes" :key="n.id" :label="n.name" :value="n.id" />
+          <el-option v-for="n in returnableNodes" :key="n.nodeId" :label="n.nodeName" :value="n.nodeId" />
         </el-select>
       </el-form-item>
       <el-form-item :label="t('workflow.common.comment')">

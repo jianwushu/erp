@@ -597,21 +597,6 @@ func (s *Service) GetItemBomMindMap(ctx context.Context, itemID uuid.UUID, opts 
 	return resp, nil
 }
 
-func (s *Service) GetBomMindMap(ctx context.Context, bomID uuid.UUID, opts BomMindMapOpts) (*BomMindMapResp, error) {
-	var bom model.Bom
-	if err := pgdb.DB(ctx).Where("id = ?", bomID).First(&bom).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, httpx.NotFoundKey("mdm.err.bomNotFound")
-		}
-		return nil, err
-	}
-	if opts.BomID == nil {
-		id := bom.ID
-		opts.BomID = &id
-	}
-	return s.GetItemBomMindMap(ctx, bom.ParentItemID, opts)
-}
-
 // CloneBom 从源 BOM 克隆/派生新版本或定制版 BOM（深拷贝子件、替代料、图纸，状态置为草稿）。
 func (s *Service) CloneBom(ctx context.Context, sourceID uuid.UUID, req CloneBomReq) (*BomResp, error) {
 	var src model.Bom

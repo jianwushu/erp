@@ -40,3 +40,32 @@ func TestWorkflowGraphLegacyJSONCompat(t *testing.T) {
 		t.Fatal("expected legacy allowWithdraw to populate AllowWithdrawAfterFirstApprove")
 	}
 }
+
+func TestFormFieldListLegacyOptionsAndValidation(t *testing.T) {
+	var list FormFieldList
+	raw := `[
+		{"key":"leaveType","label":"请假类型","type":"select","required":true,"options":["年假","事假"]},
+		{"key":"amount","label":"报销金额","type":"money","unit":"¥","precision":2,"options":[{"label":"小额","value":"small"}]}
+	]`
+	if err := list.Scan(raw); err != nil {
+		t.Fatalf("FormFieldList.Scan failed: %v", err)
+	}
+	if len(list) != 2 || len(list[0].Options) != 2 {
+		t.Fatalf("unexpected options parsed: %+v", list)
+	}
+	if list[0].Options[0].Label != "年假" || list[0].Options[0].Value != "年假" {
+		t.Fatalf("expected legacy string option normalized, got %+v", list[0].Options[0])
+	}
+	if list[1].Options[0].Label != "小额" || list[1].Options[0].Value != "small" {
+		t.Fatalf("expected object option preserved, got %+v", list[1].Options[0])
+	}
+	if err := ValidateFormSchema(list); err != nil {
+		t.Fatalf("ValidateFormSchema failed: %v", err)
+	}
+	if err := ValidateFormData(list, map[string]any{"leaveType": "年假", "amount": "120.50"}); err != nil {
+		t.Fatalf("ValidateFormData should pass: %v", err)
+	}
+	if err := ValidateFormData(list, map[string]any{"amount": "abc"}); err == nil {
+		t.Fatal("expected missing required field and invalid number to fail")
+	}
+}

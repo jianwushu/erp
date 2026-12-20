@@ -16,11 +16,14 @@ import {
   rejectQuote,
   todayStr,
   updateQuote,
+  type PurCurrencyOption,
   type PurQuote,
   type PurRFQ,
+  type PurSupplierOption,
+  type PurTaxRateOption,
 } from '../api'
-import type { MdmCurrency, MdmItem, MdmSupplier, MdmTaxRate } from '@/modules/mdm/api'
-import { TaxModeSwitch, calcDocPricing, roundPrice, syncPricesOnTaxModeChange, toDecimal, useFieldPerm } from '@/erp-kit'
+import type { MdmItem } from '@/modules/mdm/api'
+import { ERP_FIELD_PERMS, TaxModeSwitch, calcDocPricing, roundPrice, syncPricesOnTaxModeChange, toDecimal, useFieldPerm } from '@/erp-kit'
 
 interface EditableQuoteLine {
   rfqItemId?: string | null
@@ -43,9 +46,9 @@ const props = defineProps<{
   initialSupplierId?: string
   quoteId?: string
   items: MdmItem[]
-  suppliers: MdmSupplier[]
-  currencies: MdmCurrency[]
-  taxRates: MdmTaxRate[]
+  suppliers: PurSupplierOption[]
+  currencies: PurCurrencyOption[]
+  taxRates: PurTaxRateOption[]
 }>()
 
 const emit = defineEmits<{
@@ -74,7 +77,7 @@ const itemMap = computed(() => {
 })
 
 const supplierMap = computed(() => {
-  const m = new Map<string, MdmSupplier>()
+  const m = new Map<string, PurSupplierOption>()
   for (const s of props.suppliers) m.set(s.id, s)
   return m
 })
@@ -467,12 +470,12 @@ function handleGoCompare() {
           <el-form-item label="有效期至">
             <el-date-picker v-model="form.validTo" type="date" clearable value-format="YYYY-MM-DD" placeholder="长期有效可留空" style="width: 100%" />
           </el-form-item>
-          <el-form-item label="币别 / 口径">
+          <el-form-item v-if="canViewPurPrice" label="币别 / 口径">
             <div class="flex w-full items-center gap-2">
               <el-select v-model="form.currencyCode" style="width: 105px">
                 <el-option v-for="c in currencies" :key="c.currencyCode" :label="c.currencyCode" :value="c.currencyCode" />
               </el-select>
-              <TaxModeSwitch v-model="form.taxIncluded" :disabled="readonlyMode" label="" @change="onTaxModeChange" />
+              <TaxModeSwitch v-model="form.taxIncluded" :perm="ERP_FIELD_PERMS.PUR_PRICE" :disabled="readonlyMode" label="" @change="onTaxModeChange" />
             </div>
           </el-form-item>
           <el-form-item label="报价条款" class="md:col-span-2">
@@ -523,7 +526,7 @@ function handleGoCompare() {
             <span v-else class="font-mono text-gray-600">{{ formatPrice(linePricing.lines[$index]?.price ?? row.price) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="税率%" width="72" align="right">
+        <el-table-column v-if="canViewPurPrice" label="税率%" width="72" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonlyMode" v-model="row.taxRate" size="small" @change="recalcLine(row, form.taxIncluded)" />
             <span v-else>{{ row.taxRate }}%</span>

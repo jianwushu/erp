@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS wf_definition (
     id          uuid         PRIMARY KEY,
     code        varchar(64)  NOT NULL,
     name        varchar(128) NOT NULL,
+    biz_type    varchar(64)  NOT NULL DEFAULT '',
     category    varchar(64)  NOT NULL DEFAULT 'general',
     description varchar(500) NOT NULL DEFAULT '',
     nodes       jsonb        NOT NULL DEFAULT '[]'::jsonb,
@@ -20,42 +21,43 @@ CREATE TABLE IF NOT EXISTS wf_definition (
     updated_at  timestamptz  NOT NULL DEFAULT now(),
     deleted_at  timestamptz
 );
-ALTER TABLE wf_definition ADD COLUMN IF NOT EXISTS graph    jsonb NOT NULL DEFAULT '{}'::jsonb;
-ALTER TABLE wf_definition ADD COLUMN IF NOT EXISTS settings jsonb NOT NULL DEFAULT '{}'::jsonb;
 CREATE UNIQUE INDEX IF NOT EXISTS uk_wf_definition_code ON wf_definition (code) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_wf_definition_category ON wf_definition (category) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_wf_definition_biz ON wf_definition (biz_type) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_wf_definition_biz_active
+  ON wf_definition (biz_type)
+  WHERE deleted_at IS NULL AND status = 1 AND biz_type <> '';
 
 -- 2. 审批流程实例表
 CREATE TABLE IF NOT EXISTS wf_instance (
-    id                 uuid         PRIMARY KEY,
-    definition_id      uuid         NOT NULL,
-    definition_code    varchar(64)  NOT NULL,
-    definition_name    varchar(128) NOT NULL,
-    definition_version int          NOT NULL DEFAULT 1,
-    nodes_snapshot     jsonb        NOT NULL DEFAULT '[]'::jsonb,
-    graph_snapshot     jsonb        NOT NULL DEFAULT '{}'::jsonb,
-    active_nodes       jsonb        NOT NULL DEFAULT '[]'::jsonb,
-    biz_type           varchar(64)  NOT NULL DEFAULT '',
-    biz_id             uuid,
-    title              varchar(200) NOT NULL,
-    summary            varchar(500) NOT NULL DEFAULT '',
-    form_data          jsonb        NOT NULL DEFAULT '{}'::jsonb,
-    initiator_id       uuid         NOT NULL,
-    initiator_name     varchar(64)  NOT NULL DEFAULT '',
-    initiator_dept_id  uuid,
-    current_node_index int          NOT NULL DEFAULT 0,
-    current_node_name  varchar(128) NOT NULL DEFAULT '',
-    status             varchar(32)  NOT NULL DEFAULT 'pending', -- pending | approved | rejected | withdrawn
-    finished_at        timestamptz,
-    version            int          NOT NULL DEFAULT 1,
-    created_by         uuid,
-    created_at         timestamptz  NOT NULL DEFAULT now(),
-    updated_by         uuid,
-    updated_at         timestamptz  NOT NULL DEFAULT now(),
-    deleted_at         timestamptz
+    id                   uuid         PRIMARY KEY,
+    definition_id        uuid         NOT NULL,
+    definition_code      varchar(64)  NOT NULL,
+    definition_name      varchar(128) NOT NULL,
+    definition_version   int          NOT NULL DEFAULT 1,
+    nodes_snapshot       jsonb        NOT NULL DEFAULT '[]'::jsonb,
+    graph_snapshot       jsonb        NOT NULL DEFAULT '{}'::jsonb,
+    form_schema_snapshot jsonb        NOT NULL DEFAULT '[]'::jsonb,
+    active_nodes         jsonb        NOT NULL DEFAULT '[]'::jsonb,
+    biz_type             varchar(64)  NOT NULL DEFAULT '',
+    biz_id               uuid,
+    title                varchar(200) NOT NULL,
+    summary              varchar(500) NOT NULL DEFAULT '',
+    form_data            jsonb        NOT NULL DEFAULT '{}'::jsonb,
+    initiator_id         uuid         NOT NULL,
+    initiator_name       varchar(64)  NOT NULL DEFAULT '',
+    initiator_dept_id    uuid,
+    current_node_index   int          NOT NULL DEFAULT 0,
+    current_node_name    varchar(128) NOT NULL DEFAULT '',
+    status               varchar(32)  NOT NULL DEFAULT 'pending', -- pending | approved | rejected | withdrawn
+    finished_at          timestamptz,
+    version              int          NOT NULL DEFAULT 1,
+    created_by           uuid,
+    created_at           timestamptz  NOT NULL DEFAULT now(),
+    updated_by           uuid,
+    updated_at           timestamptz  NOT NULL DEFAULT now(),
+    deleted_at           timestamptz
 );
-ALTER TABLE wf_instance ADD COLUMN IF NOT EXISTS graph_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb;
-ALTER TABLE wf_instance ADD COLUMN IF NOT EXISTS active_nodes   jsonb NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_wf_instance_initiator ON wf_instance (initiator_id, status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_wf_instance_biz       ON wf_instance (biz_type, biz_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_wf_instance_status    ON wf_instance (status, created_at DESC) WHERE deleted_at IS NULL;

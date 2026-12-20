@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"strings"
+
 	"base-admin/modules/scm/pur/internal/service"
 	"base-admin/pkg/appkit/httpx"
 	"github.com/gin-gonic/gin"
@@ -16,7 +18,8 @@ func (h *Handler) ListOrderChanges(c *gin.Context) {
 	list, total, err := h.svc.ListOrderChanges(c.Request.Context(), service.OrderChangeQuery{
 		OrderID:     orderID,
 		OrderBillNo: c.Query("orderBillNo"),
-		DocStatus:   c.Query("docStatus"),
+		DocStatus:   strings.TrimSpace(c.Query("docStatus")),
+		Status:      strings.TrimSpace(c.Query("status")),
 		Page:        page,
 		PageSize:    size,
 	})

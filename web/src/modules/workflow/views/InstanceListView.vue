@@ -8,13 +8,21 @@ import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
 import { formatDateTime } from '@/utils/time'
-import { listAllInstances, type WfInstance } from '../api'
+import {
+  GENERAL_BIZ_TYPE_FILTER,
+  listAllInstances,
+  listBizObjectOptions,
+  type BizObjectOption,
+  type WfInstance,
+} from '../api'
 import InstanceDetailDrawer from '../components/InstanceDetailDrawer.vue'
 
 const { t } = useI18n()
 const statusDict = useDict('wf_instance_status')
+const bizObjectOptions = ref<BizObjectOption[]>([])
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable(listAllInstances, {
   keyword: '',
+  bizType: '',
   definitionCode: '',
   status: '',
 })
@@ -39,7 +47,10 @@ function openDetail(row: WfInstance) {
   drawerVisible.value = true
 }
 
-onMounted(load)
+onMounted(async () => {
+  bizObjectOptions.value = (await listBizObjectOptions().catch(() => [])) || []
+  await load()
+})
 </script>
 
 <template>
@@ -58,6 +69,12 @@ onMounted(load)
       <el-form :inline="true" @submit.prevent="search">
         <el-form-item :label="t('workflow.common.keyword')">
           <el-input v-model="query.keyword" :placeholder="t('workflow.common.keywordPlaceholder')" clearable />
+        </el-form-item>
+        <el-form-item :label="t('workflow.biz.label')">
+          <el-select v-model="query.bizType" :placeholder="t('workflow.biz.allPlaceholder')" clearable filterable style="width: 170px">
+            <el-option :label="t('workflow.biz.general')" :value="GENERAL_BIZ_TYPE_FILTER" />
+            <el-option v-for="b in bizObjectOptions" :key="b.code" :label="b.name" :value="b.code" />
+          </el-select>
         </el-form-item>
         <el-form-item :label="t('workflow.instance.code')">
           <el-input v-model="query.definitionCode" clearable style="width: 150px" />

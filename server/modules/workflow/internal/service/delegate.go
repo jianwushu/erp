@@ -68,6 +68,10 @@ func (s *Service) CreateDelegate(ctx context.Context, req SaveDelegateReq) (*mod
 	if !req.EndAt.After(req.StartAt) {
 		return nil, httpx.BadRequestKey("workflow.delegate_invalid_time")
 	}
+	bizType := strings.TrimSpace(req.BizType)
+	if bizType != "" && !s.validateBizType(bizType) {
+		return nil, httpx.BadRequestKey("workflow.invalid_biz_type", bizType)
+	}
 	delegatee, err := s.org.FindUserByID(ctx, req.DelegateeID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -90,7 +94,7 @@ func (s *Service) CreateDelegate(ctx context.Context, req SaveDelegateReq) (*mod
 		DelegatorName: delegatorName,
 		DelegateeID:   delegatee.ID,
 		DelegateeName: delegatee.DisplayName(),
-		BizType:       strings.TrimSpace(req.BizType),
+		BizType:       bizType,
 		StartAt:       req.StartAt,
 		EndAt:         req.EndAt,
 		Status:        status,
@@ -124,6 +128,10 @@ func (s *Service) UpdateDelegate(ctx context.Context, id uuid.UUID, req SaveDele
 	if !req.EndAt.After(req.StartAt) {
 		return nil, httpx.BadRequestKey("workflow.delegate_invalid_time")
 	}
+	bizType := strings.TrimSpace(req.BizType)
+	if bizType != "" && !s.validateBizType(bizType) {
+		return nil, httpx.BadRequestKey("workflow.invalid_biz_type", bizType)
+	}
 	delegatee, err := s.org.FindUserByID(ctx, req.DelegateeID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -139,7 +147,7 @@ func (s *Service) UpdateDelegate(ctx context.Context, id uuid.UUID, req SaveDele
 	updates := map[string]any{
 		"delegatee_id":   delegatee.ID,
 		"delegatee_name": delegatee.DisplayName(),
-		"biz_type":       strings.TrimSpace(req.BizType),
+		"biz_type":       bizType,
 		"start_at":       req.StartAt,
 		"end_at":         req.EndAt,
 		"status":         status,

@@ -39,17 +39,31 @@ func (s *Service) registerBillTypes() {
 		return
 	}
 
+	p2 := 2
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
-		BillType:    billtype.PurRequisition,
-		Name:        "采购申请单",
+		BillType: billtype.PurRequisition,
+		Name:     "采购申请单",
+		WfFormSchema: []billapi.WfFormField{
+			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "deptId", Label: "申请部门", Type: "dept", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "applicantId", Label: "申请人", Type: "user", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "totalQty", Label: "合计数量", Type: "number", Precision: &p2, Readonly: true, Group: "金额与数量", Span: 1},
+			{Key: "totalAmountWithTax", Label: "预估含税金额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额与数量", Span: 1},
+			{Key: "sourceChannel", Label: "来源渠道", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+		},
 		LoadState:   s.loadPurState(billtype.PurRequisition),
 		UpdateState: s.updatePurState(billtype.PurRequisition),
 		BuildWfVars: s.buildRequisitionWfVars,
 	})
 
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
-		BillType:     billtype.PurPriceList,
-		Name:         "采购价目表",
+		BillType: billtype.PurPriceList,
+		Name:     "采购价目表",
+		WfFormSchema: []billapi.WfFormField{
+			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "scope", Label: "适用范围", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "priceType", Label: "价格类型", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+		},
 		LoadState:    s.loadPurState(billtype.PurPriceList),
 		UpdateState:  s.updatePurState(billtype.PurPriceList),
 		BuildWfVars:  s.buildPriceListWfVars,
@@ -59,8 +73,14 @@ func (s *Service) registerBillTypes() {
 
 	// 采购价目变更单审核后即生效，不支持反审核，需要再次调价请新增变更单。
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
-		BillType:     billtype.PurPriceChange,
-		Name:         "采购价目变更单",
+		BillType: billtype.PurPriceChange,
+		Name:     "采购价目变更单",
+		WfFormSchema: []billapi.WfFormField{
+			{Key: "billNo", Label: "变更单号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "priceListBillNo", Label: "原价目表号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "scope", Label: "适用范围", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "priceType", Label: "价格类型", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+		},
 		LoadState:    s.loadPurState(billtype.PurPriceChange),
 		UpdateState:  s.updatePurState(billtype.PurPriceChange),
 		BuildWfVars:  s.buildPriceChangeWfVars,
@@ -69,8 +89,16 @@ func (s *Service) registerBillTypes() {
 	})
 
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
-		BillType:    billtype.PurRFQ,
-		Name:        "采购询价单",
+		BillType: billtype.PurRFQ,
+		Name:     "采购询价单",
+		WfFormSchema: []billapi.WfFormField{
+			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "deptId", Label: "申请部门", Type: "dept", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "buyerId", Label: "采购员", Type: "user", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "supplierCount", Label: "询价供应商数", Type: "number", Readonly: true, Group: "询价统计", Span: 1},
+			{Key: "itemCount", Label: "询价物料行数", Type: "number", Readonly: true, Group: "询价统计", Span: 1},
+			{Key: "sourceChannel", Label: "来源渠道", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+		},
 		LoadState:   s.loadPurState(billtype.PurRFQ),
 		UpdateState: s.updatePurState(billtype.PurRFQ),
 		BuildWfVars: s.buildRFQWfVars,
@@ -85,8 +113,20 @@ func (s *Service) registerBillTypes() {
 	})
 
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
-		BillType:      billtype.PurOrder,
-		Name:          "采购订单",
+		BillType: billtype.PurOrder,
+		Name:     "采购订单",
+		WfFormSchema: []billapi.WfFormField{
+			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "currencyCode", Label: "币种", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "sourceChannel", Label: "来源渠道", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "totalAmountWithTax", Label: "预估含税总额(本位币)", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额与预算", Span: 1},
+			{Key: "amountWithTax", Label: "订单含税金额(原币)", Type: "money", Precision: &p2, Readonly: true, Group: "金额与预算", Span: 1},
+			{Key: "fromApprovedPr", Label: "来自已审采购申请", Type: "switch", Readonly: true, Group: "金额与预算", Span: 1},
+			{Key: "fromApprovedRfq", Label: "来自已审询价定标", Type: "switch", Readonly: true, Group: "金额与预算", Span: 1},
+			{Key: "prBudgetRemain", Label: "申请单预算余额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额与预算", Span: 1},
+			{Key: "prAmountExceedPct", Label: "超预算比例", Type: "number", Unit: "%", Precision: &p2, Readonly: true, Group: "金额与预算", Span: 1},
+			{Key: "prQtyExceeded", Label: "是否超数量", Type: "switch", Readonly: true, Group: "金额与预算", Span: 1},
+		},
 		LoadState:     s.loadPurState(billtype.PurOrder),
 		UpdateState:   s.updatePurState(billtype.PurOrder),
 		BuildWfVars:   s.buildOrderWfVars,
@@ -97,8 +137,15 @@ func (s *Service) registerBillTypes() {
 	// 采购订单变更单审核后即生效，不支持反审核（回滚会破坏订单/申请单追溯），
 	// 需恢复时由用户新增一张反向变更单。
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
-		BillType:    billtype.PurOrderChange,
-		Name:        "采购订单变更单",
+		BillType: billtype.PurOrderChange,
+		Name:     "采购订单变更单",
+		WfFormSchema: []billapi.WfFormField{
+			{Key: "billNo", Label: "变更单号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "orderBillNo", Label: "原采购订单号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "oldAmountWithTax", Label: "变更前含税金额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额对比", Span: 1},
+			{Key: "totalAmountWithTax", Label: "变更后含税金额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额对比", Span: 1},
+			{Key: "amountDiff", Label: "金额变动差额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额对比", Span: 1},
+		},
 		LoadState:   s.loadPurState(billtype.PurOrderChange),
 		UpdateState: s.updatePurState(billtype.PurOrderChange),
 		BuildWfVars: s.buildOrderChangeWfVars,

@@ -5,16 +5,8 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
 import { ListPageLayout, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
 import {
-  getItem,
-  listItems,
-  listWarehouses,
-  unwrapList,
-  type MdmItem,
-  type MdmWarehouse,
-} from '@/modules/mdm/api'
-import {
   formatLocationLabel,
-  useWarehouseLocations,
+  normalizeLocationId,
 } from '../../../components/useWarehouseLocations'
 import {
   BILL_TYPE_OPTIONS,
@@ -22,11 +14,15 @@ import {
   formatDateTime,
   formatMoney,
   formatQty,
+  getInvOptions,
   getStockDetail,
   listStocks,
   metaOf,
   STOCK_STATUS_OPTIONS,
   toNumber,
+  type InvItemOption,
+  type InvLocationOption,
+  type InvWarehouseOption,
   type StockDetailResp,
   type StockView,
 } from '../../api'
@@ -34,14 +30,30 @@ import {
 const { canViewInvCost } = useFieldPerm()
 
 const route = useRoute()
-const warehouses = ref<MdmWarehouse[]>([])
-const items = ref<MdmItem[]>([])
-const {
-  locations,
-  loadLocations,
-  getWarehouseLocations,
-  formatLocation,
-} = useWarehouseLocations(warehouses)
+const warehouses = ref<InvWarehouseOption[]>([])
+const items = ref<InvItemOption[]>([])
+const locations = ref<InvLocationOption[]>([])
+
+const locationMap = computed(() => {
+  const m = new Map<string, InvLocationOption>()
+  for (const loc of locations.value) m.set(loc.id, loc)
+  return m
+})
+
+function getWarehouseLocations(warehouseId?: string | null): InvLocationOption[] {
+  if (!warehouseId) return []
+  return locations.value.filter((l) => l.warehouseId === warehouseId)
+}
+
+function formatLocation(locationId?: string | null, locCode?: string, locName?: string): string {
+  if (locCode && locName) return `${locCode} ${locName}`
+  if (locCode || locName) return locCode || locName || '-'
+  const id = normalizeLocationId(locationId)
+  if (!id) return '-'
+  const found = locationMap.value.get(id)
+  if (found) return formatLocationLabel(found)
+  return id.slice(0, 8)
+}
 
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable<
   StockView,
@@ -61,12 +73,12 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
 })
 
 const filterLocations = computed(() =>
-  query.warehouseId ? getWarehouseLocations(query.warehouseId, false) : locations.value,
+  query.warehouseId ? getWarehouseLocations(query.warehouseId) : locations.value,
 )
 
 function handleFilterWhChange() {
   if (query.locationId && query.warehouseId) {
-    const valid = getWarehouseLocations(query.warehouseId, false).some((l) => l.id === query.locationId)
+    const valid = getWarehouseLocations(query.warehouseId).some((l) => l.id === query.locationId)
     if (!valid) query.locationId = ''
   }
 }
@@ -81,13 +93,10 @@ const detailTarget = ref<StockView | null>(null)
 const stockDetail = ref<StockDetailResp | null>(null)
 
 async function loadOptions() {
-  const [whRes, itemRes] = await Promise.all([
-    listWarehouses(),
-    listItems({ page: 1, pageSize: 200 }),
-    loadLocations(),
-  ])
-  warehouses.value = unwrapList(whRes)
-  items.value = unwrapList(itemRes)
+  const opt = await getInvOptions()
+  warehouses.value = opt.warehouses || []
+  items.value = opt.items || []
+  locations.value = opt.locations || []
 }
 
 async function openStockDetail(row: StockView) {
@@ -117,18 +126,7 @@ async function applyRouteQuery() {
   const qWh = typeof route.query.warehouseId === 'string' ? route.query.warehouseId : ''
   const qItem = typeof route.query.itemId === 'string' ? route.query.itemId : ''
   query.warehouseId = qWh
-  query.itemId = ''
-  if (qItem) {
-    if (!items.value.some((it) => it.id === qItem)) {
-      try {
-        const it = await getItem(qItem)
-        if (it) items.value = [...items.value, it]
-      } catch {
-        // 物料档案不可读时仍保留原始 itemId 过滤
-      }
-    }
-    query.itemId = qItem
-  }
+  query.itemId = qItem
 }
 
 watch(

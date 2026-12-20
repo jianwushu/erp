@@ -248,3 +248,14 @@ export function ensureGraphLayout(graph: WorkflowGraph): WorkflowGraph {
   const needsLayout = (graph.nodes || []).some((n) => typeof n.x !== 'number' || typeof n.y !== 'number')
   return needsLayout ? autoLayoutGraph(graph) : cloneGraph(graph)
 }
+
+/**
+ * 解析流程定义的流程图（优先 V2 DAG，兼容回退 V1 线性节点列表）
+ */
+export function resolveDefinitionGraph(row?: { graph?: WorkflowGraph; nodes?: NodeConfig[] }): WorkflowGraph {
+  if (!row) return createDefaultGraph()
+  if (row.graph && row.graph.nodes && row.graph.nodes.length > 0) {
+    return ensureGraphLayout(row.graph)
+  }
+  return convertV1NodesToGraph(row.nodes || [])
+}

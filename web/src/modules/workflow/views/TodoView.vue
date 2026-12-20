@@ -91,7 +91,7 @@ async function openReturnDialog(row: TaskItem) {
       ElMessage.warning(t('workflow.task.noReturnableNodes'))
       return
     }
-    returnTargetNodeId.value = returnNodes.value[0].id
+    returnTargetNodeId.value = returnNodes.value[0].nodeId
     returnVisible.value = true
   } finally {
     returnLoading.value = false
@@ -244,7 +244,7 @@ onMounted(load)
         <el-form label-width="88px">
           <el-form-item :label="t('workflow.task.returnTargetNode')" required>
             <el-select v-model="returnTargetNodeId" :placeholder="t('workflow.task.selectReturnNode')" class="w-full">
-              <el-option v-for="n in returnNodes" :key="n.id" :label="n.name" :value="n.id" />
+              <el-option v-for="n in returnNodes" :key="n.nodeId" :label="n.nodeName" :value="n.nodeId" />
             </el-select>
           </el-form-item>
           <el-form-item :label="t('workflow.common.comment')">

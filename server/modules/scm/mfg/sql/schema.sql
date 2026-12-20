@@ -355,3 +355,13 @@ ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS cost_unit_price_with_tax N
 ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
 ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
 
+-- ============================================================================
+-- 增量升级（可重复执行）：生产领料/退料/完工入库接入序列号池（支持 10w+ 批量序列号）
+-- ============================================================================
+ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
+ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
+ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
+ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
+ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
+ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
+

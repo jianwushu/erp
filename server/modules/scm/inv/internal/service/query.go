@@ -11,6 +11,7 @@ import (
 	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/auditmeta"
 	"base-admin/pkg/erpkit/mask"
 	"base-admin/pkg/erpkit/money"
 	"github.com/google/uuid"
@@ -76,14 +77,16 @@ type LedgerView struct {
 	AfterQty    decimal.Decimal  `json:"afterQty"`
 	UnitCost        *decimal.Decimal `json:"unitCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	Amount          *decimal.Decimal `json:"amount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	TaxRate         *decimal.Decimal `json:"taxRate,omitempty"`
+	TaxRate         *decimal.Decimal `json:"taxRate,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	UnitCostWithTax *decimal.Decimal `json:"unitCostWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	TaxAmount       *decimal.Decimal `json:"taxAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	AmountWithTax   *decimal.Decimal `json:"amountWithTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	CostMethod      string           `json:"costMethod"`
-	ReversalOf  *uuid.UUID       `json:"reversalOf,omitempty"`
-	Remark      string           `json:"remark"`
-	PostedAt    time.Time        `json:"postedAt"`
+	ReversalOf   *uuid.UUID       `json:"reversalOf,omitempty"`
+	Remark       string           `json:"remark"`
+	PostedAt     time.Time        `json:"postedAt"`
+	PostedBy     *uuid.UUID       `json:"postedBy,omitempty"`
+	PostedByName string           `json:"postedByName,omitempty"`
 }
 
 type SerialTraceResp struct {
@@ -513,6 +516,7 @@ func (s *Service) ListLedgers(ctx context.Context, q LedgerQuery) ([]LedgerView,
 	whSeen := make(map[uuid.UUID]struct{})
 	itemSeen := make(map[uuid.UUID]struct{})
 	locSeen := make(map[uuid.UUID]struct{})
+	var userIDs []uuid.UUID
 	for _, r := range rows {
 		if _, ok := whSeen[r.WarehouseID]; !ok {
 			whSeen[r.WarehouseID] = struct{}{}
@@ -527,6 +531,9 @@ func (s *Service) ListLedgers(ctx context.Context, q LedgerQuery) ([]LedgerView,
 				locSeen[r.LocationID] = struct{}{}
 				locIDs = append(locIDs, r.LocationID)
 			}
+		}
+		if r.PostedBy != nil && *r.PostedBy != uuid.Nil {
+			userIDs = append(userIDs, *r.PostedBy)
 		}
 	}
 
@@ -546,6 +553,10 @@ func (s *Service) ListLedgers(ctx context.Context, q LedgerQuery) ([]LedgerView,
 			}
 		}
 	}
+	userMap := make(map[uuid.UUID]auditmeta.UserOption)
+	if len(userIDs) > 0 {
+		userMap, _ = auditmeta.ResolveUserDeptMaps(ctx, userIDs, nil)
+	}
 
 	out := make([]LedgerView, 0, len(rows))
 	for _, r := range rows {
@@ -562,6 +573,15 @@ func (s *Service) ListLedgers(ctx context.Context, q LedgerQuery) ([]LedgerView,
 		wh := whMap[r.WarehouseID]
 		it := itemMap[r.ItemID]
 		loc := locMap[r.LocationID]
+		postedByName := ""
+		if r.PostedBy != nil {
+			if u, ok := userMap[*r.PostedBy]; ok {
+				postedByName = strings.TrimSpace(u.Nickname)
+				if postedByName == "" {
+					postedByName = u.Username
+				}
+			}
+		}
 		out = append(out, LedgerView{
 			ID:          r.ID,
 			LedgerNo:    r.LedgerNo,
@@ -591,9 +611,11 @@ func (s *Service) ListLedgers(ctx context.Context, q LedgerQuery) ([]LedgerView,
 			TaxAmount:       &ta,
 			AmountWithTax:   &awt,
 			CostMethod:      r.CostMethod,
-			ReversalOf:  r.ReversalOf,
-			Remark:      r.Remark,
-			PostedAt:    r.PostedAt,
+			ReversalOf:   r.ReversalOf,
+			Remark:       r.Remark,
+			PostedAt:     r.PostedAt,
+			PostedBy:     r.PostedBy,
+			PostedByName: postedByName,
 		})
 	}
 

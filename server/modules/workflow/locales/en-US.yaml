@@ -25,7 +25,15 @@ graph_unreachable_node: Node "%s" is unreachable from the start node
 graph_dead_end_node: Node "%s" cannot reach any end node
 no_matching_branch: Exclusive gateway "%s" matched no branch and has no default edge
 definition_not_found: Workflow definition not found or disabled
+definition_disabled: Approval workflow for "%s" is disabled; enable or remove it first
 definition_in_use: Cannot delete definition while pending instances exist
+definition_enabled_cannot_delete: Cannot delete an enabled workflow definition; disable or switch it first
+definition_code_exists: Workflow code "%s" already exists
+definition_biz_active_conflict: Another workflow definition is already enabled for this business object; please refresh and retry
+invalid_biz_type: "Invalid business object: %s"
+invalid_import_payload: "Invalid workflow import payload: %s"
+invalid_form_schema: "Invalid form schema: %s"
+invalid_form_data: "Invalid form data: %s"
 instance_not_found: Workflow instance not found
 instance_forbidden: You do not have permission to view this workflow instance
 instance_finished: Workflow instance has already finished

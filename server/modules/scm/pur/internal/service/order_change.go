@@ -28,6 +28,7 @@ type OrderChangeQuery struct {
 	OrderID     *uuid.UUID
 	OrderBillNo string
 	DocStatus   string
+	Status      string
 	Page        int
 	PageSize    int
 }
@@ -65,6 +66,9 @@ type OrderChangeView struct {
 	ChangeSeq        int              `json:"changeSeq"`
 	ChangeReason     string           `json:"changeReason"`
 	DocStatus        string           `json:"docStatus"`
+	Status           string           `json:"status"`
+	StatusLabel      string           `json:"statusLabel"`
+	StatusTag        string           `json:"statusTag"`
 	OldTotalQty      decimal.Decimal  `json:"oldTotalQty"`
 	NewTotalQty      decimal.Decimal  `json:"newTotalQty"`
 	OldAmountWithTax *decimal.Decimal `json:"oldAmountWithTax,omitempty" mask:"erp:field:pur_price" sens:"S2"`
@@ -120,6 +124,13 @@ func (s *Service) ListOrderChanges(ctx context.Context, q OrderChangeQuery) ([]O
 	if st := strings.TrimSpace(q.DocStatus); st != "" {
 		db = db.Where("doc_status = ?", st)
 	}
+	if st := strings.TrimSpace(q.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.PurOrderChange, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		db = db.Where(cond)
+	}
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -140,6 +151,7 @@ func (s *Service) ListOrderChanges(ctx context.Context, q OrderChangeQuery) ([]O
 		if p, ok := supMap[r.SupplierID]; ok {
 			supName = p.Name
 		}
+		proj := docstate.Project(billtype.PurOrderChange, docstate.Facts{DocStatus: r.DocStatus})
 		out = append(out, OrderChangeView{
 			ID:               r.ID,
 			BillNo:           r.BillNo,
@@ -151,6 +163,9 @@ func (s *Service) ListOrderChanges(ctx context.Context, q OrderChangeQuery) ([]O
 			ChangeSeq:        r.ChangeSeq,
 			ChangeReason:     r.ChangeReason,
 			DocStatus:        r.DocStatus,
+			Status:           string(proj.Status),
+			StatusLabel:      proj.Label,
+			StatusTag:        proj.Tag,
 			OldTotalQty:      r.OldTotalQty,
 			NewTotalQty:      r.NewTotalQty,
 			OldAmountWithTax: decPtr(r.OldAmountTax),
@@ -224,6 +239,7 @@ func (s *Service) GetOrderChange(ctx context.Context, id uuid.UUID) (*OrderChang
 			Remark:          it.Remark,
 		})
 	}
+	proj := docstate.Project(billtype.PurOrderChange, docstate.Facts{DocStatus: head.DocStatus})
 	resp := &OrderChangeDetailResp{
 		OrderChangeView: OrderChangeView{
 			ID:               head.ID,
@@ -236,6 +252,9 @@ func (s *Service) GetOrderChange(ctx context.Context, id uuid.UUID) (*OrderChang
 			ChangeSeq:        head.ChangeSeq,
 			ChangeReason:     head.ChangeReason,
 			DocStatus:        head.DocStatus,
+			Status:           string(proj.Status),
+			StatusLabel:      proj.Label,
+			StatusTag:        proj.Tag,
 			OldTotalQty:      head.OldTotalQty,
 			NewTotalQty:      head.NewTotalQty,
 			OldAmountWithTax: decPtr(head.OldAmountTax),

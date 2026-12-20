@@ -123,7 +123,8 @@ type PostLine struct {
 	UnitCostWithTax decimal.Decimal `json:"unitCostWithTax,omitempty"` // 入库含税单价，可选
 	TaxAmount       decimal.Decimal `json:"taxAmount,omitempty"`       // 入库税额（本位币），可选
 	AmountWithTax   decimal.Decimal `json:"amountWithTax,omitempty"`   // 入库含税金额（本位币），可选
-	SerialNos       []string        `json:"serialNos,omitempty"`       // 序列号管理物料必填
+	SerialNos       []string        `json:"serialNos,omitempty"`       // 序列号管理物料必填（小批量直传兼容）
+	SerialPoolID    uuid.UUID       `json:"serialPoolId,omitempty"`    // 序列号池 ID（大批量托管，优先于 SerialNos）
 	ReserveBillType string          `json:"reserveBillType,omitempty"`
 	ReserveBillID   uuid.UUID       `json:"reserveBillId,omitempty"`
 	ReserveLineID   uuid.UUID       `json:"reserveLineId,omitempty"`
@@ -262,6 +263,13 @@ type FreezeTarget struct {
 	ItemID      uuid.UUID `json:"itemId"`
 }
 
+// SerialPoolSummary 序列号池摘要信息（供业务单据展示总数与样本预览，避免传输全量数组）。
+type SerialPoolSummary struct {
+	PoolID  uuid.UUID `json:"poolId"`
+	Count   int       `json:"count"`
+	Preview []string  `json:"preview,omitempty"`
+}
+
 // Service inv 库存核心对外服务接口（全系统唯一写库存入口）。
 type Service interface {
 	Post(txCtx context.Context, cmd PostCmd) ([]LedgerResult, error)
@@ -274,4 +282,5 @@ type Service interface {
 	Unfreeze(txCtx context.Context, planID uuid.UUID) error
 	GetAvgCost(ctx context.Context, whID, itemID uuid.UUID) (decimal.Decimal, error)
 	ActiveLedgerBillIDs(ctx context.Context, billType string) (map[uuid.UUID]bool, error)
+	GetSerialPoolSummaries(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.UUID]SerialPoolSummary, error)
 }

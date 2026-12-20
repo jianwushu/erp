@@ -9,12 +9,12 @@ import { formatDateTime } from '@/utils/time'
 import {
   createDelegate,
   deleteDelegate,
+  listBizObjectOptions,
   listDelegates,
-  listEnabledDefinitions,
   listUserOptions,
   updateDelegate,
+  type BizObjectOption,
   type UserOption,
-  type WfDefinition,
   type WfDelegate,
 } from '../api'
 
@@ -38,7 +38,7 @@ const editingId = ref('')
 const saving = ref(false)
 
 const userOptions = ref<UserOption[]>([])
-const defOptions = ref<WfDefinition[]>([])
+const bizObjectOptions = ref<BizObjectOption[]>([])
 
 const form = reactive({
   delegateeId: '',
@@ -49,14 +49,20 @@ const form = reactive({
 })
 
 async function ensureOptionsLoaded() {
-  if (userOptions.value.length === 0) {
-    const [users, defs] = await Promise.all([
+  if (userOptions.value.length === 0 || bizObjectOptions.value.length === 0) {
+    const [users, bizObjs] = await Promise.all([
       listUserOptions().catch(() => []),
-      listEnabledDefinitions().catch(() => []),
+      listBizObjectOptions().catch(() => []),
     ])
     userOptions.value = users || []
-    defOptions.value = defs || []
+    bizObjectOptions.value = bizObjs || []
   }
+}
+
+function bizTypeLabel(code?: string): string {
+  if (!code) return t('workflow.delegate.allBizTypes')
+  const hit = bizObjectOptions.value.find((b) => b.code === code)
+  return hit ? hit.name : code
 }
 
 async function openDialog(row?: WfDelegate) {
@@ -134,7 +140,10 @@ async function onDelete(row: WfDelegate) {
   await load()
 }
 
-onMounted(load)
+onMounted(async () => {
+  await ensureOptionsLoaded()
+  await load()
+})
 </script>
 
 <template>
@@ -184,7 +193,7 @@ onMounted(load)
         show-overflow-tooltip
       >
         <template #default="{ row }">
-          {{ row.bizType || t('workflow.delegate.allBizTypes') }}
+          {{ bizTypeLabel(row.bizType) }}
         </template>
       </el-table-column>
       <el-table-column v-if="isVisible('startAt')" :label="t('workflow.delegate.startAt')" width="175">
@@ -261,16 +270,14 @@ onMounted(load)
               v-model="form.bizType"
               clearable
               filterable
-              allow-create
-              default-first-option
-              :placeholder="t('workflow.delegate.bizTypePlaceholder')"
+              :placeholder="t('workflow.delegate.allBizTypes')"
               class="w-full"
             >
               <el-option
-                v-for="d in defOptions"
-                :key="d.code"
-                :label="`${d.name} (${d.code})`"
-                :value="d.code"
+                v-for="b in bizObjectOptions"
+                :key="b.code"
+                :label="`${b.name} (${b.code})`"
+                :value="b.code"
               />
             </el-select>
           </el-form-item>

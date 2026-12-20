@@ -7,6 +7,7 @@ SELECT tenant_enable('bill_param');
 SELECT tenant_enable('bill_doc_log');
 SELECT tenant_enable('bill_reconcile_log');
 SELECT tenant_enable('bill_ai_draft');
+SELECT tenant_enable('bill_attachment');
 
 -- 唯一索引改造为租户内唯一
 DROP INDEX IF EXISTS uk_bill_code_rule_bill_type;

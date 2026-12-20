@@ -297,6 +297,12 @@ func (s *Service) DeleteUnit(ctx context.Context, id uuid.UUID) error {
 	if cnt > 0 {
 		return httpx.BadRequestKey("mdm.err.unitInUse")
 	}
+	if err := pgdb.DB(ctx).Model(&model.BomItem{}).Where("unit_id = ?", id).Count(&cnt).Error; err != nil {
+		return err
+	}
+	if cnt > 0 {
+		return httpx.BadRequestKey("mdm.err.unitInUse")
+	}
 	res := pgdb.DB(ctx).Where("id = ?", id).Delete(&model.Unit{})
 	if res.Error != nil {
 		return res.Error
@@ -576,6 +582,16 @@ func (s *Service) UpdateCurrency(ctx context.Context, id uuid.UUID, req SaveCurr
 }
 
 func (s *Service) DeleteCurrency(ctx context.Context, id uuid.UUID) error {
+	var cur model.Currency
+	if err := pgdb.DB(ctx).Where("id = ?", id).First(&cur).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return httpx.NotFoundKey("mdm.err.currencyNotFound")
+		}
+		return err
+	}
+	if cur.IsBase {
+		return httpx.BadRequest("本位币不允许删除")
+	}
 	res := pgdb.DB(ctx).Where("id = ?", id).Delete(&model.Currency{})
 	if res.Error != nil {
 		return res.Error

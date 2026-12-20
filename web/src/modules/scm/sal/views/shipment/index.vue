@@ -4,8 +4,17 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
-import { DocFormDrawer, DocTraceDrawer, ListPageLayout, useColumnConfig, useRowActionColWidth, type ColumnDef } from '@/erp-kit'
-import { listCustomers, unwrapList, type MdmCustomer } from '@/modules/mdm/api'
+import {
+  buildUnifiedStatusOptions,
+  DocFormDrawer,
+  DocTraceDrawer,
+  ListPageLayout,
+  unifiedStatusMeta,
+  useColumnConfig,
+  useFieldPerm,
+  useRowActionColWidth,
+  type ColumnDef,
+} from '@/erp-kit'
 import {
   createShipment,
   deleteShipment,
@@ -14,26 +23,28 @@ import {
   formatDate,
   formatMoney,
   listOutbounds,
+  listSalOrgOptions,
   listShipments,
-  metaOf,
-  SHIP_STATUS_OPTIONS,
   updateShipment,
+  type SalCustomerOption,
   type SalOutbound,
   type SalShipment,
 } from '../../api'
 
-const customers = ref<MdmCustomer[]>([])
+const STATUS_OPTIONS = buildUnifiedStatusOptions({ approved: '待发运', in_progress: '在途', done: '已签收', voided: '已取消' }, ['approved', 'in_progress', 'done', 'voided'])
+const { canViewPartnerContact } = useFieldPerm()
+const customers = ref<SalCustomerOption[]>([])
 const outbounds = ref<SalOutbound[]>([])
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } =
-  useTable<SalShipment>(listShipments, { keyword: '', customerId: '', shipStatus: '' })
+  useTable<SalShipment>(listShipments, { keyword: '', customerId: '', status: '' })
 
 async function loadRefs() {
-  const [cRes, obRes] = await Promise.all([
-    listCustomers({ page: 1, pageSize: 500 }),
-    listOutbounds({ page: 1, pageSize: 200, docStatus: 'approved' }),
+  const [orgRes, obRes] = await Promise.all([
+    listSalOrgOptions().catch(() => ({ users: [], depts: [], customers: [], taxRates: [], currencies: [], paymentTerms: [] })),
+    listOutbounds({ page: 1, pageSize: 200, status: 'done' }),
   ])
-  customers.value = unwrapList<MdmCustomer>(cRes)
+  customers.value = orgRes?.customers || []
   outbounds.value = obRes.list || []
 }
 
@@ -281,9 +292,9 @@ onMounted(() => {
             <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="物流状态">
-          <el-select v-model="query.shipStatus" clearable placeholder="全部" style="width: 120px">
-            <el-option v-for="o in SHIP_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        <el-form-item label="状态">
+          <el-select v-model="query.status" clearable placeholder="全部" style="width: 120px">
+            <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -310,10 +321,10 @@ onMounted(() => {
       <el-table-column v-if="isListColVisible('freightAmount')" label="运费(含税)" width="100" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.freightAmount) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('shipStatus')" label="物流状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('shipStatus')" label="状态" width="95" align="center">
         <template #default="{ row }">
-          <el-tag :type="metaOf(SHIP_STATUS_OPTIONS, row.shipStatus).type" size="small">
-            {{ metaOf(SHIP_STATUS_OPTIONS, row.shipStatus).label }}
+          <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+            {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
@@ -398,8 +409,8 @@ onMounted(() => {
               </el-select>
             </el-form-item>
             <el-form-item label="物流状态">
-              <el-tag v-if="currentDetail" :type="metaOf(SHIP_STATUS_OPTIONS, currentDetail.shipStatus).type" size="small">
-                {{ metaOf(SHIP_STATUS_OPTIONS, currentDetail.shipStatus).label }}
+              <el-tag v-if="currentDetail" :type="unifiedStatusMeta(currentDetail.status, currentDetail.statusLabel, currentDetail.statusTag).tagType" size="small">
+                {{ unifiedStatusMeta(currentDetail.status, currentDetail.statusLabel, currentDetail.statusTag).label }}
               </el-tag>
               <span v-else class="text-xs text-gray-400">保存后为待发运</span>
             </el-form-item>
@@ -411,7 +422,7 @@ onMounted(() => {
             <el-form-item label="承运商"><el-input v-model="form.carrier" placeholder="如：顺丰 / 德邦 / 自提" /></el-form-item>
             <el-form-item label="运单号"><el-input v-model="form.trackingNo" placeholder="物流单号" /></el-form-item>
             <el-form-item label="收货人"><el-input v-model="form.receiverName" /></el-form-item>
-            <el-form-item label="联系电话"><el-input v-model="form.receiverPhone" /></el-form-item>
+            <el-form-item v-if="canViewPartnerContact || drawerMode !== 'view'" label="联系电话"><el-input v-model="form.receiverPhone" /></el-form-item>
             <el-form-item label="运费(含税)"><el-input v-model="form.freightAmount" /></el-form-item>
             <el-form-item label="收货地址"><el-input v-model="form.shippingAddress" /></el-form-item>
             <el-form-item label="备注" class="md:col-span-2"><el-input v-model="form.remark" type="textarea" :rows="2" /></el-form-item>

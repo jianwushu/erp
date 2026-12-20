@@ -14,11 +14,13 @@ import (
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
 	"base-admin/pkg/erpkit/billtype"
+	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
 	"base-admin/pkg/erpkit/money"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ============================================================================
@@ -30,6 +32,7 @@ type ShipmentFilter struct {
 	CustomerID *uuid.UUID
 	OutboundID *uuid.UUID
 	ShipStatus string
+	Status     string
 	Page       int
 	PageSize   int
 }
@@ -56,6 +59,9 @@ type ShipmentDTO struct {
 	Carrier         string          `json:"carrier"`
 	TrackingNo      string          `json:"trackingNo"`
 	ShipStatus      string          `json:"shipStatus"`
+	Status          string          `json:"status"`
+	StatusLabel     string          `json:"statusLabel"`
+	StatusTag       string          `json:"statusTag"`
 	ShippedAt       *time.Time      `json:"shippedAt,omitempty"`
 	DeliveredAt     *time.Time      `json:"deliveredAt,omitempty"`
 	ReceiverName    string          `json:"receiverName"`
@@ -81,6 +87,13 @@ func (s *Service) ListShipments(ctx context.Context, f ShipmentFilter) ([]Shipme
 	}
 	if st := strings.TrimSpace(f.ShipStatus); st != "" {
 		q = q.Where("ship_status = ?", st)
+	}
+	if st := strings.TrimSpace(f.Status); st != "" {
+		cond, err := docstate.FilterCond(billtype.SalShipment, docstate.Status(st))
+		if err != nil {
+			return nil, 0, httpx.BadRequest(err.Error())
+		}
+		q = q.Where(cond)
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
@@ -161,8 +174,8 @@ func (s *Service) UpdateShipment(ctx context.Context, id uuid.UUID, req SaveShip
 			}
 			return err
 		}
-		if hdr.ShipStatus == salapi.ShipStatusDelivered {
-			return httpx.BadRequest("已签收的发运记录不可修改")
+		if hdr.ShipStatus == salapi.ShipStatusShipped || hdr.ShipStatus == salapi.ShipStatusDelivered || hdr.ShipStatus == "cancelled" {
+			return httpx.BadRequest("已发货、已签收或已取消的发运记录不可修改")
 		}
 		idsJSON, nos := s.resolveOutboundRefs(txCtx, req.OutboundIDs)
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
@@ -208,11 +221,36 @@ func (s *Service) DeleteShipment(ctx context.Context, id uuid.UUID) error {
 
 func (s *Service) DispatchShipment(ctx context.Context, id uuid.UUID) (*ShipmentDTO, error) {
 	err := s.inTx(ctx, func(txCtx context.Context) error {
+		var hdr model.SalShipment
+		if err := pgdb.DB(txCtx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&hdr, "id = ?", id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("发运记录不存在")
+			}
+			return err
+		}
+		if hdr.ShipStatus != salapi.ShipStatusPending {
+			return httpx.BadRequest("仅待发运状态的记录可执行确认发运")
+		}
 		now := time.Now()
-		return pgdb.DB(txCtx).Model(&model.SalShipment{}).Where("id = ?", id).Updates(map[string]any{
+		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
 			"ship_status": salapi.ShipStatusShipped,
 			"shipped_at":  &now,
-		}).Error
+			"version":     gorm.Expr("version + 1"),
+		}).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			return s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:   billtype.SalShipment,
+				BillID:     hdr.ID,
+				BillNo:     hdr.ShipmentNo,
+				Action:     "dispatch",
+				FromStatus: hdr.ShipStatus,
+				ToStatus:   salapi.ShipStatusShipped,
+				Comment:    "确认发运",
+			})
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -222,12 +260,41 @@ func (s *Service) DispatchShipment(ctx context.Context, id uuid.UUID) (*Shipment
 
 func (s *Service) DeliverShipment(ctx context.Context, id uuid.UUID, receiptNote string) (*ShipmentDTO, error) {
 	err := s.inTx(ctx, func(txCtx context.Context) error {
+		var hdr model.SalShipment
+		if err := pgdb.DB(txCtx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&hdr, "id = ?", id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("发运记录不存在")
+			}
+			return err
+		}
+		if hdr.ShipStatus != salapi.ShipStatusPending && hdr.ShipStatus != salapi.ShipStatusShipped {
+			return httpx.BadRequest("当前状态不允许确认签收")
+		}
 		now := time.Now()
-		return pgdb.DB(txCtx).Model(&model.SalShipment{}).Where("id = ?", id).Updates(map[string]any{
+		updates := map[string]any{
 			"ship_status":  salapi.ShipStatusDelivered,
 			"delivered_at": &now,
 			"receipt_note": strings.TrimSpace(receiptNote),
-		}).Error
+			"version":      gorm.Expr("version + 1"),
+		}
+		if hdr.ShippedAt == nil {
+			updates["shipped_at"] = &now
+		}
+		if err := pgdb.DB(txCtx).Model(&hdr).Updates(updates).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			return s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:   billtype.SalShipment,
+				BillID:     hdr.ID,
+				BillNo:     hdr.ShipmentNo,
+				Action:     "deliver",
+				FromStatus: hdr.ShipStatus,
+				ToStatus:   salapi.ShipStatusDelivered,
+				Comment:    strings.TrimSpace(receiptNote),
+			})
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -297,6 +364,7 @@ func (s *Service) toShipmentDTO(ctx context.Context, hdr *model.SalShipment) Shi
 		p := hdr.ReceiverPhone
 		phone = &p
 	}
+	proj := docstate.Project(billtype.SalShipment, docstate.Facts{ShipStatus: hdr.ShipStatus})
 	dto := ShipmentDTO{
 		ID:              hdr.ID,
 		ShipmentNo:      hdr.ShipmentNo,
@@ -306,6 +374,9 @@ func (s *Service) toShipmentDTO(ctx context.Context, hdr *model.SalShipment) Shi
 		Carrier:         hdr.Carrier,
 		TrackingNo:      hdr.TrackingNo,
 		ShipStatus:      hdr.ShipStatus,
+		Status:          string(proj.Status),
+		StatusLabel:     proj.Label,
+		StatusTag:       proj.Tag,
 		ShippedAt:       hdr.ShippedAt,
 		DeliveredAt:     hdr.DeliveredAt,
 		ReceiverName:    hdr.ReceiverName,

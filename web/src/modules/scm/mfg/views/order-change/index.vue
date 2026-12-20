@@ -26,9 +26,10 @@ import {
   getMfgOrderChange,
   listMfgOrderChanges,
   listMfgOrders,
+  listMfgOrgOptions,
   metaOf,
-  searchItems,
   todayStr,
+  type MfgItemOption,
   type MfgOrderChange,
   type MfgOrderDetailResp,
   type MfgOrderView,
@@ -38,7 +39,7 @@ const route = useRoute()
 const router = useRouter()
 
 const approvedOrders = ref<MfgOrderView[]>([])
-const mdmItems = ref<Array<{ id: string; itemCode: string; itemName: string; baseUnitId: string; baseUnitName: string }>>([])
+const mdmItems = ref<MfgItemOption[]>([])
 const itemMap = computed(() => {
   const m = new Map<string, (typeof mdmItems.value)[number]>()
   for (const it of mdmItems.value) m.set(it.id, it)
@@ -51,14 +52,14 @@ const { list: rows, total, loading, page, pageSize, query, load: refresh, search
 )
 
 async function loadRefs() {
-  const [ordRes, itemRes] = await Promise.all([
+  const [ordRes, orgRes] = await Promise.all([
     listMfgOrders({ docStatus: 'approved', page: 1, pageSize: 200 }),
-    searchItems(''),
+    listMfgOrgOptions().catch(() => ({ users: [], depts: [], items: [], warehouses: [], locations: [] })),
   ])
   approvedOrders.value = (ordRes.list || []).filter(
     (o) => !o.closed && o.mfgStatus !== 'finished' && o.mfgStatus !== 'closed',
   )
-  mdmItems.value = itemRes.list || []
+  mdmItems.value = orgRes.items || []
 }
 
 onMounted(async () => {

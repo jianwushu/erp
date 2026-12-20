@@ -5,36 +5,42 @@
 ```text
 server/modules/scm/
 ├── module.go          # 根模块：Name=scm，聚合 Perms/Schema/Routes/Setup
-├── sql/
-│   ├── schema.sql     # inv + pur + sal + mfg 全部建表 DDL 合并
-│   ├── seed.sql       # 菜单/按钮/字典合并（sys_menu.module 统一为 scm，含历史数据迁移）
-│   └── tenant.sql     # 四域全部租户表 tenant_enable(...) 与租户内唯一索引
-├── inv/               # 库存域：/api/v1/inv/*（表前缀 inv_，权限码 inv:*）
-├── pur/               # 采购域：/api/v1/pur/*（表前缀 pur_，权限码 pur:*）
-├── sal/               # 销售域：/api/v1/sal/*（表前缀 sal_，权限码 sal:*）
-└── mfg/               # 生产域：/api/v1/mfg/*（表前缀 mfg_，权限码 mfg:*）
+├── inv/               # 库存域：/api/v1/inv/*（表前缀 inv_，权限码 inv:*，含 sql/）
+├── pur/               # 采购域：/api/v1/pur/*（表前缀 pur_，权限码 pur:*，含 sql/）
+├── sal/               # 销售域：/api/v1/sal/*（表前缀 sal_，权限码 sal:*，含 sql/）
+└── mfg/               # 生产域：/api/v1/mfg/*（表前缀 mfg_，权限码 mfg:*，含 sql/）
 ```
 
 约定：
 
 - 四个子域仍各自保留 `api/ model/ internal/service internal/handler internal/impexp locales/ sql/ perms.go` 分层；跨子域只允许 import 对方 `api` 包（`pur → inv/api`、`sal → inv/api + pur/api`、`mfg → inv/api + pur/api`）。
+- **不再维护 `scm/sql/{schema,seed,tenant}.sql` 聚合脚本**，各子域 `scm/{inv,pur,sal,mfg}/sql/` 为唯一事实来源，`cmd/dbinit` 按 `inv → pur → sal → mfg` 顺序直接执行各子域脚本。
 - 对外 HTTP 路由前缀、数据库表名、权限码与前端菜单 `component` 保持兼容，无需修改既有调用方。
 - 前端对应单一模块 `web/src/modules/scm/`，通过 `index.ts` 统一注册四域视图，语言命名空间仍保留 `inv.* / pur.* / sal.* / mfg.*`。
 
 ## 人工执行 SQL 顺序
 
-```powershell
-psql $DSN -f server/modules/scm/sql/schema.sql
-psql $DSN -f server/modules/scm/sql/seed.sql
-# 多租户环境额外执行：
-psql $DSN -f server/modules/scm/sql/tenant.sql
-```
+按 `inv → pur → sal → mfg` 依次执行各子域脚本（推荐使用 `go run ./cmd/dbinit -mode init`）：
 
-> 存量库从旧四模块升级：
-> 1. 重新执行 `server/modules/scm/sql/seed.sql`（内含 `UPDATE sys_menu SET module='scm' WHERE module IN ('inv','pur','sal','mfg')`，菜单即可在合并模块下显示）；
-> 2. 执行 `server/modules/scm/sal/sql/upgrade_20261215_lifecycle.sql`（为销售单据补齐 `wf_instance_id` 与价目表截止字段）。
->
-> 原 `server/modules/{inv,pur,sal,mfg}/sql/` 保留为各子域脚本来源，部署时以 `scm/sql/` 合并脚本为准。
+```powershell
+# 1. 建表（schema.sql）
+psql $DSN -f server/modules/scm/inv/sql/schema.sql
+psql $DSN -f server/modules/scm/pur/sql/schema.sql
+psql $DSN -f server/modules/scm/sal/sql/schema.sql
+psql $DSN -f server/modules/scm/mfg/sql/schema.sql
+
+# 2. 多租户隔离（tenant.sql）
+psql $DSN -f server/modules/scm/inv/sql/tenant.sql
+psql $DSN -f server/modules/scm/pur/sql/tenant.sql
+psql $DSN -f server/modules/scm/sal/sql/tenant.sql
+psql $DSN -f server/modules/scm/mfg/sql/tenant.sql
+
+# 3. 种子数据（seed.sql）
+psql $DSN -f server/modules/scm/inv/sql/seed.sql
+psql $DSN -f server/modules/scm/pur/sql/seed.sql
+psql $DSN -f server/modules/scm/sal/sql/seed.sql
+psql $DSN -f server/modules/scm/mfg/sql/seed.sql
+```
 
 ## 销售域对齐采购方案（2026-12-15）
 

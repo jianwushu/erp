@@ -6,6 +6,7 @@ SELECT tenant_enable('inv_reserve');
 SELECT tenant_enable('inv_batch');
 SELECT tenant_enable('inv_serial');
 SELECT tenant_enable('inv_serial_trace');
+SELECT tenant_enable('inv_bill_serial');
 SELECT tenant_enable('inv_freeze');
 
 -- WP-10 库内单据、盘点、预警与月结快照
@@ -53,6 +54,10 @@ CREATE UNIQUE INDEX uk_inv_batch_item_no
 DROP INDEX IF EXISTS uk_inv_serial_no;
 CREATE UNIQUE INDEX uk_inv_serial_no
     ON inv_serial (tenant_id, serial_no);
+
+DROP INDEX IF EXISTS uk_inv_bill_serial_pool_sn;
+CREATE UNIQUE INDEX uk_inv_bill_serial_pool_sn
+    ON inv_bill_serial (tenant_id, pool_id, serial_no);
 
 DROP INDEX IF EXISTS uk_inv_init_bill_no;
 CREATE UNIQUE INDEX uk_inv_init_bill_no

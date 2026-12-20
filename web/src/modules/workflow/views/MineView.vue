@@ -11,10 +11,15 @@ import { hasPerm } from '@/kernel/directives/perm'
 import { resolveDictLabel } from '@/kernel/i18n'
 import { formatDateTime } from '@/utils/time'
 import {
+  listDeptOptions,
   listEnabledDefinitions,
   listMyInstances,
+  listUserOptions,
   startInstance,
   withdrawInstance,
+  type DeptOption,
+  type FormField,
+  type UserOption,
   type WfDefinition,
   type WfInstance,
 } from '../api'
@@ -49,6 +54,9 @@ const activeInstanceId = ref('')
 const startVisible = ref(false)
 const saving = ref(false)
 const enabledDefs = ref<WfDefinition[]>([])
+const userOptions = ref<UserOption[]>([])
+const deptOptions = ref<DeptOption[]>([])
+const orgOptionsLoaded = ref({ users: false, depts: false })
 const startForm = reactive({
   definitionId: '',
   title: '',
@@ -58,17 +66,55 @@ const startForm = reactive({
 
 const selectedDef = computed(() => enabledDefs.value.find((d) => d.id === startForm.definitionId) || null)
 
+function getDictOptions(dictCode?: string) {
+  return dictCode ? useDict(dictCode).value : []
+}
+
+async function ensureFieldOptions(fields: FormField[] = selectedDef.value?.formSchema || []) {
+  const tasks: Promise<void>[] = []
+  if (!orgOptionsLoaded.value.users && fields.some((f) => f.type === 'user')) {
+    tasks.push(
+      listUserOptions()
+        .then((res) => {
+          userOptions.value = res || []
+          orgOptionsLoaded.value.users = true
+        })
+        .catch(() => {}),
+    )
+  }
+  if (!orgOptionsLoaded.value.depts && fields.some((f) => f.type === 'dept')) {
+    tasks.push(
+      listDeptOptions()
+        .then((res) => {
+          deptOptions.value = res || []
+          orgOptionsLoaded.value.depts = true
+        })
+        .catch(() => {}),
+    )
+  }
+  if (tasks.length > 0) await Promise.all(tasks)
+}
+
+function isEmptyFieldValue(val: unknown): boolean {
+  if (val === undefined || val === null) return true
+  if (typeof val === 'string') return val.trim() === ''
+  if (Array.isArray(val)) return val.length === 0
+  return false
+}
+
 async function openStartDialog() {
   enabledDefs.value = (await listEnabledDefinitions().catch(() => [])) || []
   startForm.definitionId = enabledDefs.value[0]?.id || ''
   startForm.title = ''
   startForm.summary = ''
   startForm.formData = {}
+  await ensureFieldOptions()
   startVisible.value = true
 }
 
 function onDefChange() {
   startForm.formData = {}
+  void ensureFieldOptions()
 }
 
 async function submitStart() {
@@ -82,8 +128,8 @@ async function submitStart() {
   }
   const fields = selectedDef.value?.formSchema || []
   for (const f of fields) {
-    if (f.required && (startForm.formData[f.key] === undefined || startForm.formData[f.key] === '')) {
-      ElMessage.warning(`${f.label} is required`)
+    if (f.required && isEmptyFieldValue(startForm.formData[f.key])) {
+      ElMessage.warning(`${f.label}（${t('workflow.def.fieldRequired')}）`)
       return
     }
   }
@@ -237,9 +283,14 @@ onMounted(load)
               :required="field.required"
             >
               <el-input-number
-                v-if="field.type === 'number'"
+                v-if="field.type === 'number' || field.type === 'money'"
                 v-model="startForm.formData[field.key]"
+                :precision="field.precision ?? (field.type === 'money' ? 2 : undefined)"
                 class="w-full"
+              />
+              <el-switch
+                v-else-if="field.type === 'switch'"
+                v-model="startForm.formData[field.key]"
               />
               <el-select
                 v-else-if="field.type === 'select'"
@@ -247,13 +298,70 @@ onMounted(load)
                 class="w-full"
                 clearable
               >
-                <el-option v-for="opt in field.options || []" :key="opt" :label="opt" :value="opt" />
+                <el-option
+                  v-for="opt in field.options || []"
+                  :key="typeof opt === 'string' ? opt : opt.value"
+                  :label="typeof opt === 'string' ? opt : opt.label"
+                  :value="typeof opt === 'string' ? opt : opt.value"
+                />
+              </el-select>
+              <el-select
+                v-else-if="field.type === 'dict'"
+                v-model="startForm.formData[field.key]"
+                class="w-full"
+                clearable
+                filterable
+                :placeholder="field.placeholder"
+              >
+                <el-option
+                  v-for="d in getDictOptions(field.dictCode)"
+                  :key="d.value"
+                  :label="resolveDictLabel(d)"
+                  :value="d.value"
+                />
+              </el-select>
+              <el-select
+                v-else-if="field.type === 'user'"
+                v-model="startForm.formData[field.key]"
+                class="w-full"
+                clearable
+                filterable
+                :placeholder="field.placeholder || t('workflow.def.selectUsers')"
+              >
+                <el-option
+                  v-for="u in userOptions"
+                  :key="u.id"
+                  :label="u.nickname ? `${u.nickname} (${u.username})` : u.username"
+                  :value="u.id"
+                />
+              </el-select>
+              <el-select
+                v-else-if="field.type === 'dept'"
+                v-model="startForm.formData[field.key]"
+                class="w-full"
+                clearable
+                filterable
+                :placeholder="field.placeholder || t('workflow.simulate.initiatorDeptPlaceholder')"
+              >
+                <el-option
+                  v-for="d in deptOptions"
+                  :key="d.id"
+                  :label="d.name"
+                  :value="d.id"
+                />
               </el-select>
               <el-date-picker
                 v-else-if="field.type === 'date'"
                 v-model="startForm.formData[field.key]"
                 type="date"
                 value-format="YYYY-MM-DD"
+                class="w-full"
+              />
+              <el-date-picker
+                v-else-if="field.type === 'datetime'"
+                v-model="startForm.formData[field.key]"
+                type="datetime"
+                value-format="YYYY-MM-DD HH:mm:ss"
                 class="w-full"
               />
               <el-input

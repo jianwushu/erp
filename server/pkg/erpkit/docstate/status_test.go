@@ -39,11 +39,11 @@ func TestProject(t *testing.T) {
 		{"销售订单部分出库", billtype.SalOrder, Facts{DocStatus: Approved, ExecStatus: ExecPartial}, StatusInProgress, "部分出库"},
 		{"销售订单已出库", billtype.SalOrder, Facts{DocStatus: Approved, ExecStatus: ExecDone}, StatusDone, "已出库"},
 
-		// 采购申请：行级数量推导
-		{"采购申请有剩余待下单", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("60"), RemainQty: d("40")}, StatusApproved, "待下单"},
-		{"采购申请已转订单未到货", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("100"), RemainQty: d("0")}, StatusInProgress, "已转订单"},
-		{"采购申请部分到货仍为已转订单", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("100"), ExecutedQty: d("60"), RemainQty: d("0")}, StatusInProgress, "已转订单"},
-		{"采购申请全部到货", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("100"), ExecutedQty: d("100"), RemainQty: d("0")}, StatusDone, "已到货"},
+		// 采购申请：按有效行转单进度推导（待下单 / 部分转单 / 已转订单）
+		{"采购申请未转单待下单", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("0"), RemainQty: d("100")}, StatusApproved, "待下单"},
+		{"采购申请部分转单", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("60"), RemainQty: d("40")}, StatusInProgress, "部分转单"},
+		{"采购申请全部转单(下游PO草稿)", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("100"), RemainQty: d("0")}, StatusDone, "已转订单"},
+		{"采购申请全部转单(下游PO已审)", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("100"), ExecutedQty: d("100"), RemainQty: d("0")}, StatusDone, "已转订单"},
 		{"采购申请未下推直接关闭", billtype.PurRequisition, Facts{DocStatus: Approved, Closed: true, TotalQty: d("100"), RemainQty: d("0")}, StatusClosed, "已关闭"},
 		{"采购申请无剩余无转单兜底待下单", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), RemainQty: d("0")}, StatusApproved, "待下单"},
 
@@ -109,6 +109,23 @@ func TestProject(t *testing.T) {
 		{"发运单已签收", billtype.SalShipment, Facts{ShipStatus: ShipDelivered}, StatusDone, "已签收"},
 		{"发运单已取消", billtype.SalShipment, Facts{ShipStatus: ShipCancelled}, StatusVoided, "已取消"},
 
+		// 采购询价单
+		{"采购询价单草稿", billtype.PurRFQ, Facts{DocStatus: Draft, RFQStatus: RFQDraft}, StatusDraft, "草稿"},
+		{"采购询价单审批中", billtype.PurRFQ, Facts{DocStatus: Pending, RFQStatus: RFQDraft}, StatusPending, "审批中"},
+		{"采购询价单询价中", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQInquiring}, StatusApproved, "询价中"},
+		{"采购询价单评标中", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQEvaluating}, StatusInProgress, "评标中"},
+		{"采购询价单已定标", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQAwarded}, StatusDone, "已定标"},
+		{"采购询价单定标后关闭为已完结", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQAwarded, Closed: true}, StatusClosed, "已完结"},
+		{"采购询价单未定标关闭为已终止", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQInquiring, Closed: true}, StatusClosed, "已终止"},
+
+		// 供应商报价单
+		{"供应商报价草稿", billtype.PurQuote, Facts{QuoteStatus: QuoteDraft}, StatusDraft, "草稿"},
+		{"供应商报价已确认", billtype.PurQuote, Facts{QuoteStatus: QuoteConfirmed}, StatusApproved, "已确认"},
+		{"供应商报价已中标", billtype.PurQuote, Facts{QuoteStatus: QuoteAwarded}, StatusDone, "已中标"},
+		{"供应商报价已退回", billtype.PurQuote, Facts{QuoteStatus: QuoteRejected}, StatusRejected, "已退回"},
+		{"供应商报价已过期", billtype.PurQuote, Facts{QuoteStatus: QuoteExpired}, StatusClosed, "已过期"},
+		{"供应商报价作废优先", billtype.PurQuote, Facts{DocStatus: Voided, QuoteStatus: QuoteAwarded}, StatusVoided, "已作废"},
+
 		// 未登记类型兜底
 		{"未知类型已审核兜底", "unknown_doc", Facts{DocStatus: Approved}, StatusApproved, "已审核"},
 	}
@@ -140,7 +157,8 @@ func TestAllowedActions(t *testing.T) {
 		{"采购订单已收货", billtype.PurOrder, Facts{DocStatus: Approved, ExecStatus: ExecDone}, []string{ActionUnaudit, ActionClose}},
 		{"采购订单已关闭可反关闭", billtype.PurOrder, Facts{DocStatus: Approved, Closed: true}, []string{ActionReopen}},
 		{"采购申请已关闭可重新打开", billtype.PurRequisition, Facts{DocStatus: Approved, Closed: true}, []string{ActionReopen}},
-		{"采购申请部分到货可下推", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("100"), ExecutedQty: d("40"), RemainQty: d("0")}, []string{ActionUnaudit, ActionClose, ActionPush}},
+		{"采购申请部分转单可继续下推", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("40"), RemainQty: d("60")}, []string{ActionUnaudit, ActionClose, ActionPush}},
+		{"采购申请已转订单不可再下推", billtype.PurRequisition, Facts{DocStatus: Approved, TotalQty: d("100"), LinkedQty: d("100"), RemainQty: d("0")}, []string{ActionUnaudit, ActionClose}},
 		{"生产订单待下达", billtype.MfgOrder, Facts{DocStatus: Approved, MfgStatus: MfgPlanned}, []string{ActionUnaudit, ActionRelease, ActionClose}},
 		{"生产订单已下达可反审核", billtype.MfgOrder, Facts{DocStatus: Approved, MfgStatus: MfgReleased}, []string{ActionUnaudit, ActionClose}},
 		{"生产订单生产中不可反审核", billtype.MfgOrder, Facts{DocStatus: Approved, MfgStatus: MfgStarted}, []string{ActionClose}},
@@ -157,6 +175,10 @@ func TestAllowedActions(t *testing.T) {
 		{"盘点单已生成盈亏单", billtype.InvCount, Facts{CountStatus: CountDiffGenerated}, []string{ActionComplete, ActionCancel}},
 		{"发运单待发运", billtype.SalShipment, Facts{ShipStatus: ShipPending}, []string{ActionShip, ActionCancel}},
 		{"发运单在途", billtype.SalShipment, Facts{ShipStatus: ShipShipped}, []string{ActionDeliver}},
+		{"采购询价单已定标可关闭与下推", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQAwarded}, []string{ActionClose, ActionPush}},
+		{"采购询价单已关闭可反关闭", billtype.PurRFQ, Facts{DocStatus: Approved, Closed: true}, []string{ActionReopen}},
+		{"供应商报价草稿可编辑确认", billtype.PurQuote, Facts{QuoteStatus: QuoteDraft}, []string{ActionEdit, ActionDelete, ActionConfirm}},
+		{"供应商报价已中标可下推", billtype.PurQuote, Facts{QuoteStatus: QuoteAwarded}, []string{ActionPush}},
 	}
 	for _, c := range cases {
 		got := AllowedActions(c.billType, c.facts)
@@ -171,7 +193,7 @@ func TestAllowedActions(t *testing.T) {
 
 func scmBillTypes() []string {
 	out := []string{
-		billtype.PurRequisition, billtype.PurPriceList, billtype.PurPriceChange,
+		billtype.PurRequisition, billtype.PurRFQ, billtype.PurQuote, billtype.PurPriceList, billtype.PurPriceChange,
 		billtype.PurOrder, billtype.PurOrderChange, billtype.PurReceipt, billtype.PurReturn,
 		billtype.SalQuotation, billtype.SalPriceList, billtype.SalOrder, billtype.SalOrderChange,
 		billtype.SalOutbound, billtype.SalShipment, billtype.SalReturn,
@@ -222,8 +244,9 @@ func TestFilterCondRules(t *testing.T) {
 		{"采购订单已作废", billtype.PurOrder, StatusVoided, nil, "doc_status = 'voided'"},
 		{"生产订单已关闭包含mfg_status", billtype.MfgOrder, StatusClosed, []string{"mfg_status = 'closed'", "closed = true"}, ""},
 		{"生产订单执行中", billtype.MfgOrder, StatusInProgress, []string{"mfg_status IN ('released', 'started')"}, ""},
-		{"采购申请待下单含行级子查询", billtype.PurRequisition, StatusApproved, []string{"pur_requisition_item", "i.qty > i.linked_qty", "linked_qty"}, ""},
-		{"采购申请已到货", billtype.PurRequisition, StatusDone, []string{"executed_qty", ">="}, ""},
+		{"采购申请待下单含行级子查询", billtype.PurRequisition, StatusApproved, []string{"pur_requisition_item", "linked_qty", "= 0"}, ""},
+		{"采购申请部分转单", billtype.PurRequisition, StatusInProgress, []string{"pur_requisition_item", "i.qty > i.linked_qty", "> 0"}, ""},
+		{"采购申请已转订单", billtype.PurRequisition, StatusDone, []string{"pur_requisition_item", "linked_qty", "= 0"}, ""},
 		{"价目表已生效", billtype.PurPriceList, StatusApproved, nil, "doc_status = 'approved' AND closed = false"},
 		{"变更单已生效", billtype.PurOrderChange, StatusDone, nil, "doc_status = 'approved'"},
 		{"变更单不可能为待执行", billtype.PurOrderChange, StatusApproved, nil, neverMatch},
@@ -234,6 +257,10 @@ func TestFilterCondRules(t *testing.T) {
 		{"盘点单已生成盈亏单", billtype.InvCount, StatusApproved, nil, "status = 'diff_generated'"},
 		{"发运单在途", billtype.SalShipment, StatusInProgress, nil, "ship_status = 'shipped'"},
 		{"发运单不可能为草稿", billtype.SalShipment, StatusDraft, nil, neverMatch},
+		{"采购询价单询价中", billtype.PurRFQ, StatusApproved, []string{"doc_status = 'approved'", "closed = false", "rfq_status NOT IN"}, ""},
+		{"采购询价单已关闭含rfq_status", billtype.PurRFQ, StatusClosed, []string{"closed = true", "rfq_status = 'closed'"}, ""},
+		{"供应商报价已中标", billtype.PurQuote, StatusDone, nil, "doc_status <> 'voided' AND quote_status = 'awarded'"},
+		{"供应商报价不可能为审批中", billtype.PurQuote, StatusPending, nil, neverMatch},
 	}
 	for _, c := range cases {
 		cond, err := FilterCond(c.billType, c.status)

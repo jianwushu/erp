@@ -444,7 +444,12 @@ func (s *Service) HasActiveDownstream(ctx context.Context, srcType string, srcID
 	if err != nil {
 		return false, err
 	}
-	return len(links) > 0, nil
+	for _, lk := range links {
+		if lk.CountQty {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // loadActiveSummary 解析单据摘要；若注册了 SourceProvider 且目标已被软删除或已作废，返回 active=false。
@@ -685,7 +690,7 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 				ExecStatus: node.ExecStatus,
 				Closed:     node.Closed,
 			}
-			if item.billType == billtype.SalShipment {
+			if item.billType == billtype.SalShipment || item.billType == billtype.PurShipment {
 				facts.ShipStatus = node.DocStatus
 			}
 			if mfgStatus, ok := node.Extra["mfgStatus"]; ok {

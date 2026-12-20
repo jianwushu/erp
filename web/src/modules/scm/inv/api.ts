@@ -1,6 +1,57 @@
 import { request } from '@/kernel/http'
 import type { PageResult } from '@/kernel/composables/useTable'
 
+// ==================== 业务下拉精简聚合选项 ====================
+
+export interface InvItemOption {
+  id: string
+  itemCode: string
+  itemName: string
+  spec?: string
+  model?: string
+  itemType: string
+  supplyType: string
+  categoryId?: string
+  baseUnitId: string
+  trackMode: string
+  defaultWhId?: string
+}
+
+export interface InvWarehouseOption {
+  id: string
+  whCode: string
+  whName: string
+  whType: string
+  allowNegative: boolean
+  enableLocation: boolean
+  isMrpIncluded: boolean
+  status: string
+}
+
+export interface InvCategoryOption {
+  id: string
+  parentId?: string
+  catCode: string
+  catName: string
+}
+
+export interface InvLocationOption {
+  id: string
+  warehouseId: string
+  locCode: string
+  locName: string
+}
+
+export interface InvOptionsResp {
+  items: InvItemOption[]
+  warehouses: InvWarehouseOption[]
+  categories: InvCategoryOption[]
+  locations: InvLocationOption[]
+}
+
+export const getInvOptions = (params?: { warehouseId?: string; keyword?: string }) =>
+  request<InvOptionsResp>({ url: '/inv/options', method: 'GET', params })
+
 // ==================== 选项与枚举常量 ====================
 
 export type TagType = 'primary' | 'success' | 'warning' | 'danger' | 'info'
@@ -289,6 +340,8 @@ export interface LedgerView {
   reversalOf?: string | null
   remark?: string
   postedAt: string
+  postedBy?: string | null
+  postedByName?: string
 }
 
 export interface InvBatch {
@@ -356,6 +409,9 @@ export interface InvInitLine {
   locationId?: string | null
   batchNo?: string
   serialNos?: string[]
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   prodDate?: string | null
   expiryDate?: string | null
   qty: string | number
@@ -397,6 +453,9 @@ export interface InvOtherInLine {
   locationId?: string | null
   batchNo?: string
   serialNos?: string[]
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   qty: string | number
   unitCost: string | number
   unitCostWithTax?: string | number
@@ -437,6 +496,9 @@ export interface InvOtherOutLine {
   locationId?: string | null
   batchNo?: string
   serialNos?: string[]
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   qty: string | number
   unitCost?: string | number | null
   amount?: string | number | null
@@ -471,6 +533,9 @@ export interface InvTransferLine {
   toLocationId?: string | null
   batchNo?: string
   serialNos?: string[]
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   qty: string | number
   unitCost?: string | number | null
   amount?: string | number | null
@@ -539,6 +604,9 @@ export interface InvCountItem {
   diffAmount?: string | number | null
   exceedThreshold?: boolean
   serialNos?: string[]
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   remark?: string
 }
 
@@ -571,6 +639,10 @@ export interface InvCountDiffItem {
   diffQty: string | number
   unitCost?: string | number | null
   diffAmount?: string | number | null
+  serialNos?: string
+  serialPoolId?: string | null
+  serialCount?: number
+  serialPreview?: string[]
   remark?: string
 }
 
@@ -887,6 +959,7 @@ export const updateCountItems = (
     firstQty?: string | number | null
     recountQty?: string | number | null
     serialNos?: string[]
+    serialPoolId?: string | null
     remark?: string
   }[],
 ) => request<void>({ url: `/inv/counts/${id}/items`, method: 'PUT', data: { items } })
@@ -919,4 +992,130 @@ export const getSummary = (params: {
     url: '/inv/summary',
     method: 'GET',
     params,
+  })
+
+// 10. 单据序列号池（支持 10w+ 批量录入、文件导入、分页检索、预校验与出库挑号）
+export interface SerialPoolListResp {
+  poolId: string
+  list: string[]
+  total: number
+  poolTotal: number
+  preview: string[]
+  page: number
+  pageSize: number
+}
+
+export interface SerialPoolMutateResp {
+  poolId: string
+  added: number
+  duplicates: number
+  invalid: number
+  total: number
+  preview: string[]
+}
+
+export interface InStockSerialOption {
+  serialNo: string
+  batchId: string
+  locationId: string
+  createdAt: string
+}
+
+export interface SerialValidationIssue {
+  serialNo: string
+  reason: string
+}
+
+export interface ValidateSerialPoolResp {
+  valid: boolean
+  total: number
+  errorCount: number
+  errors: SerialValidationIssue[]
+}
+
+export const listSerialPool = (
+  poolId: string,
+  params?: { keyword?: string; page?: number; pageSize?: number },
+) =>
+  request<SerialPoolListResp>({
+    url: `/inv/serial-pools/${poolId}`,
+    method: 'GET',
+    params,
+  })
+
+export const appendSerialPool = (
+  poolId: string,
+  data: { serialNos?: string[]; text?: string },
+) =>
+  request<SerialPoolMutateResp>({
+    url: `/inv/serial-pools/${poolId}/append`,
+    method: 'POST',
+    data,
+  })
+
+export const importSerialPool = (poolId: string, file: File) => {
+  const form = new FormData()
+  form.append('file', file)
+  return request<SerialPoolMutateResp>({
+    url: `/inv/serial-pools/${poolId}/import`,
+    method: 'POST',
+    data: form,
+  })
+}
+
+export const listInStockSerialOptions = (params: {
+  warehouseId?: string
+  itemId?: string
+  keyword?: string
+  excludePoolId?: string
+  page?: number
+  pageSize?: number
+}) =>
+  request<PageResult<InStockSerialOption>>({
+    url: '/inv/serial-pools/in-stock',
+    method: 'GET',
+    params,
+  })
+
+export const pickInStockSerials = (
+  poolId: string,
+  data: {
+    warehouseId?: string
+    itemId?: string
+    keyword?: string
+    count?: number
+    serialNos?: string[]
+  },
+) =>
+  request<SerialPoolMutateResp>({
+    url: `/inv/serial-pools/${poolId}/pick-in-stock`,
+    method: 'POST',
+    data,
+  })
+
+export const validateSerialPool = (
+  poolId: string,
+  data: { direction: 'in' | 'out'; warehouseId?: string; itemId?: string },
+) =>
+  request<ValidateSerialPoolResp>({
+    url: `/inv/serial-pools/${poolId}/validate`,
+    method: 'POST',
+    data,
+  })
+
+export const removeSerialPoolItems = (
+  poolId: string,
+  data: { serialNos?: string[]; clearAll?: boolean },
+) =>
+  request<SerialPoolMutateResp>({
+    url: `/inv/serial-pools/${poolId}/items`,
+    method: 'DELETE',
+    data,
+  })
+
+export const fetchSerialPoolCsvBlob = (poolId: string) =>
+  request<Blob>({
+    url: `/inv/serial-pools/${poolId}/export`,
+    method: 'GET',
+    responseType: 'blob',
   })
