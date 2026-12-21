@@ -102,3 +102,12 @@ VALUES
   ('00000000-0000-7000-8000-000000003171', 'inv_transfer_mode', '一步调拨',     '{"en-US":"One-Step"}'::jsonb, 'one_step', 'primary', 1, 1),
   ('00000000-0000-7000-8000-000000003172', 'inv_transfer_mode', '两步在途调拨', '{"en-US":"Two-Step"}'::jsonb, 'two_step', 'warning', 2, 1)
 ON CONFLICT (id) DO NOTHING;
+
+-- 3. 库存单据专属新建/编辑/查看页（隐藏路由，不出现在侧边栏；perms 留空，权限由页面内 add/edit/list 权限码校验）
+INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
+VALUES
+  ('00000000-0000-7000-8000-0000000030e1', '00000000-0000-7000-8000-000000003000', 'scm', 'M', '期初库存编辑', 'inv.menu.initEdit', 'init/edit', 'inv/init/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000030e2', '00000000-0000-7000-8000-000000003000', 'scm', 'M', '其他入库编辑', 'inv.menu.otherInEdit', 'other-in/edit', 'inv/other-in/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000030e3', '00000000-0000-7000-8000-000000003000', 'scm', 'M', '其他出库编辑', 'inv.menu.otherOutEdit', 'other-out/edit', 'inv/other-out/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000030e4', '00000000-0000-7000-8000-000000003000', 'scm', 'M', '库存调拨编辑', 'inv.menu.transferEdit', 'transfer/edit', 'inv/transfer/edit/index', '', '', 0, false, 1)
+ON CONFLICT (id) DO NOTHING;

@@ -127,6 +127,8 @@ func (m *Module) Routes(r *boot.Router) {
 
 	// 销售订单（统一走审批流）
 	g.GET("/order-stock", r.Perm(PermOrderList), m.h.LookupOrderStock)
+	g.POST("/order-stock/batch", r.Perm(PermOrderList), m.h.LookupOrderStockBatch)
+	g.GET("/order-stock/options", r.Perm(PermOrderList), m.h.ListOrderStockOptions)
 	g.GET("/orders", r.Perm(PermOrderList), m.h.ListOrders)
 	g.POST("/orders", r.Perm(PermOrderAdd), r.OperLog("销售订单", httpx.OpCreate), m.h.CreateOrder)
 	g.GET("/orders/:id", r.Perm(PermOrderList), m.h.GetOrder)

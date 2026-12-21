@@ -41,3 +41,7 @@ invMod := inv.New(
 - **6 类盘点体系**：支持 `full` / `cycle` / `spot` / `moved` / `location` / `category`，支持盲盘（`blind_mode`）、冻结库存（`freeze_stock`）、一盘/复盘阈值判定与盘盈盘亏过账自动解冻。
 - **多维度预警中心**：支持 `below_safety` / `below_rop` / `above_max` / `near_expiry` / `expired` / `slow_moving`，未解除前按 `(warehouse_id, item_id, alert_type)` 去重，恢复正常自动 `resolved`，并向 `scheduler` 注册每日任务 `inv.alert.scan`。
 - **供需推演、收发存汇总与月结关账**：实时库存增强 `expectedInQty`/`expectedOutQty`/`projectedAvailableQty`，`/supply-demand` 逐笔明细，`/projection` 未来 N 天结余曲线与跌破预警，`/summary` 收发存汇总（金额列按 `erp:field:inv_cost` 脱敏），`/period-close` 校验无待审单据并生成 `inv_period_balance` 快照。
+
+## 库存单据隐藏菜单路由（`seed.sql` 第 3 段）
+
+期初库存、其他入库、其他出库、库存调拨 4 类单据的新建、编辑、查看统一改为隐藏菜单专属页（`/inv/<doc>/edit`，无 `id` 为新建、`?id=xxx` 为编辑、`?id=xxx&mode=view` 为只读查看），隐藏菜单 ID 段 `00000000-0000-7000-8000-0000000030e1` ~ `30e4`。已有库升级请重新执行 `server/modules/scm/inv/sql/seed.sql`（幂等插入隐藏菜单并自动按租户复制授权给已拥有对应列表菜单的角色）。

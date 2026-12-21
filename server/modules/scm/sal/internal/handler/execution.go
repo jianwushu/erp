@@ -61,6 +61,42 @@ func (h *Handler) LookupOrderStock(c *gin.Context) {
 	httpx.OK(c, res)
 }
 
+// LookupOrderStockBatch POST /api/v1/sal/order-stock/batch — 销售订单录单/详情批量实时可用量查询。
+func (h *Handler) LookupOrderStockBatch(c *gin.Context) {
+	var req service.BatchLookupOrderStockReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := h.svc.LookupOrderStockBatch(c.Request.Context(), req.Items)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+// ListOrderStockOptions GET /api/v1/sal/order-stock/options — 销售录单库存选择器（仓库+物料汇总，分页）。
+func (h *Handler) ListOrderStockOptions(c *gin.Context) {
+	page, size := parsePage(c)
+	onlyNonZero := true
+	if raw := strings.TrimSpace(c.Query("onlyNonZero")); raw != "" {
+		onlyNonZero = raw == "true" || raw == "1"
+	}
+	list, total, err := h.svc.ListOrderStockOptions(c.Request.Context(), service.OrderStockPickFilter{
+		Keyword:     c.Query("keyword"),
+		WarehouseID: parseOptionalUUID(c.Query("warehouseId")),
+		ItemID:      parseOptionalUUID(c.Query("itemId")),
+		OnlyNonZero: onlyNonZero,
+		Page:        page,
+		PageSize:    size,
+	})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	okPage(c, list, total, page, size)
+}
+
 func (h *Handler) GetOrder(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {

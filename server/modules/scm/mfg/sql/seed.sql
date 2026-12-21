@@ -85,3 +85,26 @@ VALUES
   ('00000000-0000-7000-8000-000000007141', 'mfg_return_type', '余料退库', 'surplus', 1, 1, ''),
   ('00000000-0000-7000-8000-000000007142', 'mfg_return_type', '来料不良退库', 'defect', 2, 1, '')
 ON CONFLICT (id) DO NOTHING;
+
+-- 生产单据专属新建/编辑/查看页（隐藏路由，不出现在侧边栏；perms 留空，权限由页面内 add/edit/list 权限码校验）
+INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
+VALUES
+  ('00000000-0000-7000-8000-0000000070e1', '00000000-0000-7000-8000-000000007000', 'scm', 'M', '生产订单编辑', 'mfg.menu.orderEdit', 'order/edit', 'mfg/order/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000070e2', '00000000-0000-7000-8000-000000007000', 'scm', 'M', '生产订单变更编辑', 'mfg.menu.orderChangeEdit', 'order-change/edit', 'mfg/order-change/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000070e3', '00000000-0000-7000-8000-000000007000', 'scm', 'M', '生产领料编辑', 'mfg.menu.pickEdit', 'pick/edit', 'mfg/pick/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000070e4', '00000000-0000-7000-8000-000000007000', 'scm', 'M', '生产退料编辑', 'mfg.menu.returnEdit', 'return/edit', 'mfg/return/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000070e5', '00000000-0000-7000-8000-000000007000', 'scm', 'M', '生产入库编辑', 'mfg.menu.receiptEdit', 'receipt/edit', 'mfg/receipt/edit/index', '', '', 0, false, 1)
+ON CONFLICT (id) DO NOTHING;
+
+-- 已拥有对应单据列表菜单的角色自动获得隐藏编辑页路由（幂等；按租户复制授权）
+INSERT INTO sys_role_menu (role_id, menu_id, tenant_id)
+SELECT DISTINCT rm.role_id, v.edit_menu_id::uuid, rm.tenant_id
+FROM (VALUES
+  ('00000000-0000-7000-8000-000000007010'::uuid, '00000000-0000-7000-8000-0000000070e1'),
+  ('00000000-0000-7000-8000-000000007060'::uuid, '00000000-0000-7000-8000-0000000070e2'),
+  ('00000000-0000-7000-8000-000000007030'::uuid, '00000000-0000-7000-8000-0000000070e3'),
+  ('00000000-0000-7000-8000-000000007040'::uuid, '00000000-0000-7000-8000-0000000070e4'),
+  ('00000000-0000-7000-8000-000000007050'::uuid, '00000000-0000-7000-8000-0000000070e5')
+) AS v(list_menu_id, edit_menu_id)
+JOIN sys_role_menu rm ON rm.menu_id = v.list_menu_id
+ON CONFLICT (role_id, menu_id) DO NOTHING;

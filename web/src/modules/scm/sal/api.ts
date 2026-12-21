@@ -800,6 +800,35 @@ export interface SalOrderStock {
 // 销售订单录单可用量查询（只读，遵循仓库权限）
 export const lookupOrderStock = (params: { itemId: string; warehouseId: string }) =>
   get<SalOrderStock>('/sal/order-stock', params)
+
+// 销售订单批量可用量查询（只读，遵循仓库权限）
+export const lookupOrderStockBatch = (items: { itemId: string; warehouseId: string }[]) =>
+  post<SalOrderStock[]>('/sal/order-stock/batch', { items })
+
+export interface SalOrderStockOption {
+  warehouseId: string
+  whCode?: string
+  whName?: string
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitName?: string
+  onHandQty: string
+  reservedQty: string
+  availableQty: string
+  inTransitQty: string
+}
+
+// 销售录单库存选择器（仓库+物料汇总，分页，不含成本字段）
+export const listOrderStockOptions = (params?: {
+  keyword?: string
+  warehouseId?: string
+  itemId?: string
+  onlyNonZero?: boolean
+  page?: number
+  pageSize?: number
+}) => get<PageResult<SalOrderStockOption>>('/sal/order-stock/options', params)
 export const getOrder = (id: string) => get<SalOrder>(`/sal/orders/${id}`)
 export const createOrder = (data: Record<string, any>) => post<SalOrder>('/sal/orders', data)
 export const updateOrder = (id: string, data: Record<string, any>) => put<SalOrder>(`/sal/orders/${id}`, data)

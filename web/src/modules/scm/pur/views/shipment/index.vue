@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
   buildUnifiedStatusOptions,
-  DocFormDrawer,
   DocTraceDrawer,
   formatDate,
   ListPageLayout,
@@ -17,20 +17,16 @@ import {
   type ColumnDef,
 } from '@/erp-kit'
 import {
-  createShipment,
   deleteShipment,
   deliverShipment,
   dispatchShipment,
-  listOrders,
   listPurOrgOptions,
-  listReceipts,
   listShipments,
-  updateShipment,
-  type PurOrder,
-  type PurReceipt,
   type PurShipment,
   type PurSupplierOption,
 } from '../../api'
+
+const router = useRouter()
 
 const STATUS_OPTIONS = buildUnifiedStatusOptions(
   { approved: '待发运', in_progress: '在途', done: '已签收', voided: '已取消' },
@@ -48,147 +44,27 @@ function formatMoney(v?: string | number | null): string {
   return Number.isFinite(n) ? n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v)
 }
 
-const { canViewPartnerContact, canViewPurPrice } = useFieldPerm()
+const { canViewPurPrice } = useFieldPerm()
 const suppliers = ref<PurSupplierOption[]>([])
-const orders = ref<PurOrder[]>([])
-const receipts = ref<PurReceipt[]>([])
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } =
   useTable<PurShipment>(listShipments, { keyword: '', supplierId: '', status: '' })
 
 async function loadRefs() {
-  const [orgRes, orderRes, receiptRes] = await Promise.all([
-    listPurOrgOptions().catch(() => ({ users: [], depts: [], suppliers: [], taxRates: [], currencies: [] })),
-    listOrders({ page: 1, pageSize: 200, docStatus: 'approved' }).catch(() => ({ list: [], total: 0 })),
-    listReceipts({ page: 1, pageSize: 200 }).catch(() => ({ list: [], total: 0 })),
-  ])
+  const orgRes = await listPurOrgOptions().catch(() => ({ users: [], depts: [], suppliers: [], taxRates: [], currencies: [] }))
   suppliers.value = orgRes?.suppliers || []
-  orders.value = orderRes.list || []
-  receipts.value = receiptRes.list || []
-}
-
-const filteredOrders = computed(() => {
-  if (!form.supplierId) return orders.value
-  return orders.value.filter((o) => o.supplierId === form.supplierId)
-})
-
-const filteredReceipts = computed(() => {
-  if (!form.supplierId) return receipts.value
-  return receipts.value.filter((r) => r.supplierId === form.supplierId)
-})
-
-const drawerVisible = ref(false)
-const drawerMode = ref<'create' | 'edit' | 'view'>('create')
-const saving = ref(false)
-const editingId = ref('')
-const currentDetail = ref<PurShipment | null>(null)
-
-const form = reactive({
-  supplierId: '',
-  orderIds: [] as string[],
-  receiptIds: [] as string[],
-  carrier: '',
-  trackingNo: '',
-  expectedArrivalAt: '' as string | null,
-  senderName: '',
-  senderPhone: '',
-  shippingAddress: '',
-  freightAmount: '0',
-  freightPayer: 'supplier',
-  remark: '',
-})
-
-function resetForm() {
-  Object.assign(form, {
-    supplierId: '',
-    orderIds: [],
-    receiptIds: [],
-    carrier: '',
-    trackingNo: '',
-    expectedArrivalAt: null,
-    senderName: '',
-    senderPhone: '',
-    shippingAddress: '',
-    freightAmount: '0',
-    freightPayer: 'supplier',
-    remark: '',
-  })
-}
-
-function fillForm(row: PurShipment) {
-  Object.assign(form, {
-    supplierId: row.supplierId,
-    orderIds: row.orderIds || [],
-    receiptIds: row.receiptIds || [],
-    carrier: row.carrier || '',
-    trackingNo: row.trackingNo || '',
-    expectedArrivalAt: row.expectedArrivalAt ? formatDate(row.expectedArrivalAt) : null,
-    senderName: row.senderName || '',
-    senderPhone: row.senderPhone || '',
-    shippingAddress: row.shippingAddress || '',
-    freightAmount: row.freightAmount !== undefined && row.freightAmount !== null ? String(row.freightAmount) : '0',
-    freightPayer: row.freightPayer || 'supplier',
-    remark: row.remark || '',
-  })
 }
 
 function openCreate() {
-  drawerMode.value = 'create'
-  editingId.value = ''
-  currentDetail.value = null
-  resetForm()
-  drawerVisible.value = true
+  router.push('/logistics/pur-shipment/edit')
 }
 
 function openEdit(row: PurShipment) {
-  drawerMode.value = 'edit'
-  editingId.value = row.id
-  currentDetail.value = row
-  fillForm(row)
-  drawerVisible.value = true
+  router.push({ path: '/logistics/pur-shipment/edit', query: { id: row.id } })
 }
 
 function openDetail(row: PurShipment) {
-  drawerMode.value = 'view'
-  editingId.value = row.id
-  currentDetail.value = row
-  fillForm(row)
-  drawerVisible.value = true
-}
-
-async function handleSave() {
-  if (!form.supplierId) {
-    ElMessage.warning('请选择供应商')
-    return
-  }
-  saving.value = true
-  try {
-    const payload = {
-      supplierId: form.supplierId,
-      orderIds: form.orderIds,
-      receiptIds: form.receiptIds,
-      carrier: form.carrier,
-      trackingNo: form.trackingNo,
-      expectedArrivalAt: form.expectedArrivalAt ? `${form.expectedArrivalAt}T00:00:00Z` : null,
-      senderName: form.senderName,
-      senderPhone: form.senderPhone,
-      shippingAddress: form.shippingAddress,
-      freightAmount: form.freightAmount || '0',
-      freightPayer: form.freightPayer || 'supplier',
-      remark: form.remark,
-    }
-    if (drawerMode.value === 'edit' && editingId.value) {
-      await updateShipment(editingId.value, payload)
-      ElMessage.success('采购发运记录已更新')
-    } else {
-      await createShipment(payload)
-      ElMessage.success('采购发运记录创建成功')
-    }
-    drawerVisible.value = false
-    refresh()
-  } finally {
-    saving.value = false
-  }
+  router.push({ path: '/logistics/pur-shipment/edit', query: { id: row.id, mode: 'view' } })
 }
 
 async function handleDispatch(row: PurShipment) {
@@ -318,8 +194,17 @@ function handleMoreCommand(row: PurShipment, cmd: string | number | Record<strin
   triggerRowAction(row, cmd as RowActionKey)
 }
 
+let firstActivation = true
 onMounted(() => {
   loadRefs()
+  refresh()
+})
+
+onActivated(() => {
+  if (firstActivation) {
+    firstActivation = false
+    return
+  }
   refresh()
 })
 </script>
@@ -451,149 +336,9 @@ onMounted(() => {
         </template>
       </el-table-column>
     </el-table>
-  </ListPageLayout>
 
-  <DocFormDrawer
-    v-model="drawerVisible"
-    :title="drawerMode === 'create' ? '新建采购发运' : drawerMode === 'edit' ? '编辑采购发运' : '采购发运详情'"
-    :mode="drawerMode"
-    size="78%"
-    bill-type="pur_shipment"
-    :bill-id="editingId"
-    :bill-no="currentDetail?.shipmentNo"
-    :exec-label="currentDetail ? unifiedStatusMeta(currentDetail.status, currentDetail.statusLabel, currentDetail.statusTag).label : ''"
-    :exec-tag-type="currentDetail ? unifiedStatusMeta(currentDetail.status, currentDetail.statusLabel, currentDetail.statusTag).tagType : 'info'"
-    detail-tab-label="物流与收发货信息"
-  >
-    <template #toolbar>
-      <template v-if="drawerMode !== 'view'">
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-      </template>
-      <template v-else-if="currentDetail">
-        <el-button
-          v-if="currentDetail.shipStatus !== 'delivered' && hasPerm('pur:shipment:edit')"
-          size="small"
-          type="primary"
-          @click="drawerMode = 'edit'"
-        >
-          编辑
-        </el-button>
-        <el-button
-          v-if="currentDetail.shipStatus === 'pending' && hasPerm('pur:shipment:dispatch')"
-          size="small"
-          type="primary"
-          @click="handleDispatch(currentDetail)"
-        >
-          确认发货
-        </el-button>
-        <el-button
-          v-if="currentDetail.shipStatus !== 'delivered' && hasPerm('pur:shipment:deliver')"
-          size="small"
-          type="success"
-          @click="handleDeliver(currentDetail)"
-        >
-          到货签收
-        </el-button>
-      </template>
+    <template #extra>
+      <DocTraceDrawer v-model="traceVisible" bill-type="pur_shipment" :bill-id="traceBillId" />
     </template>
-
-    <el-form :model="form" :disabled="drawerMode === 'view'" label-width="108px" size="small">
-      <div class="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-        <el-form-item label="供应商" required>
-          <el-select v-model="form.supplierId" filterable placeholder="选择供应商" class="w-full">
-            <el-option v-for="s in suppliers" :key="s.id" :label="s.supplierName" :value="s.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="预计到货日">
-          <el-date-picker
-            v-model="form.expectedArrivalAt"
-            type="date"
-            value-format="YYYY-MM-DD"
-            placeholder="选择预计到货日"
-            class="!w-full"
-          />
-        </el-form-item>
-
-        <el-form-item label="关联采购订单" class="md:col-span-2">
-          <el-select
-            v-model="form.orderIds"
-            multiple
-            filterable
-            collapse-tags
-            collapse-tags-tooltip
-            placeholder="可多选采购订单（同一订单支持登记多个物流单号）"
-            class="w-full"
-          >
-            <el-option
-              v-for="o in filteredOrders"
-              :key="o.id"
-              :label="`${o.billNo}${o.supplierName ? ' · ' + o.supplierName : ''}`"
-              :value="o.id"
-            />
-          </el-select>
-        </el-form-item>
-
-        <el-form-item label="关联采购入库" class="md:col-span-2">
-          <el-select
-            v-model="form.receiptIds"
-            multiple
-            filterable
-            collapse-tags
-            collapse-tags-tooltip
-            placeholder="选填，可关联对应的采购入库单"
-            class="w-full"
-          >
-            <el-option
-              v-for="r in filteredReceipts"
-              :key="r.id"
-              :label="`${r.billNo}${r.supplierName ? ' · ' + r.supplierName : ''}`"
-              :value="r.id"
-            />
-          </el-select>
-        </el-form-item>
-
-        <el-form-item label="承运商">
-          <el-input v-model="form.carrier" placeholder="如 顺丰 / 德邦 / 专车物流" />
-        </el-form-item>
-        <el-form-item label="运单号">
-          <el-input v-model="form.trackingNo" placeholder="物流运单号 / 快递单号" />
-        </el-form-item>
-
-        <el-form-item label="运费(含税)">
-          <el-input v-model="form.freightAmount" :disabled="drawerMode === 'view' || !canViewPurPrice" />
-        </el-form-item>
-        <el-form-item label="运费承担方">
-          <el-radio-group v-model="form.freightPayer">
-            <el-radio value="supplier">供方承担</el-radio>
-            <el-radio value="buyer">我方承担</el-radio>
-          </el-radio-group>
-        </el-form-item>
-
-        <el-form-item label="供方发货人">
-          <el-input v-model="form.senderName" placeholder="选填" />
-        </el-form-item>
-        <el-form-item label="发货人电话">
-          <el-input
-            v-model="form.senderPhone"
-            :disabled="drawerMode === 'view' || !canViewPartnerContact"
-            :placeholder="canViewPartnerContact ? '选填' : '无权查看'"
-          />
-        </el-form-item>
-
-        <el-form-item label="收货地址" class="md:col-span-2">
-          <el-input v-model="form.shippingAddress" placeholder="收货仓库地址或交货地点" />
-        </el-form-item>
-
-        <el-form-item v-if="currentDetail?.receiptNote" label="签收回执备注" class="md:col-span-2">
-          <el-input :model-value="currentDetail.receiptNote" disabled />
-        </el-form-item>
-
-        <el-form-item label="备注" class="md:col-span-2">
-          <el-input v-model="form.remark" type="textarea" :rows="2" />
-        </el-form-item>
-      </div>
-    </el-form>
-  </DocFormDrawer>
-
-  <DocTraceDrawer v-model="traceVisible" bill-type="pur_shipment" :bill-id="traceBillId" />
+  </ListPageLayout>
 </template>

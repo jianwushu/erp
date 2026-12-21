@@ -82,6 +82,7 @@ func (s *Service) registerBillTypes() {
 		},
 		LoadState:     s.loadSalState(billtype.SalOrder),
 		UpdateState:   s.updateSalState(billtype.SalOrder),
+		BeforeSubmit:  s.beforeOrderSubmit,
 		BuildWfVars:   s.buildOrderWfVars,
 		OnApprove:     s.onOrderApprove,
 		BeforeUnaudit: s.beforeOrderUnaudit,

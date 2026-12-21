@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/csv"
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -39,12 +40,14 @@ type SerialPoolListResp struct {
 
 // SerialPoolMutateResp 序列号池写入/导入/挑号统计结果。
 type SerialPoolMutateResp struct {
-	PoolID     uuid.UUID `json:"poolId"`
-	Added      int       `json:"added"`
-	Duplicates int       `json:"duplicates"`
-	Invalid    int       `json:"invalid"`
-	Total      int64     `json:"total"`
-	Preview    []string  `json:"preview"`
+	PoolID          uuid.UUID `json:"poolId"`
+	Added           int       `json:"added"`
+	Duplicates      int       `json:"duplicates"`
+	Conflicts       int       `json:"conflicts,omitempty"`
+	ConflictPreview []string  `json:"conflictPreview,omitempty"`
+	Invalid         int       `json:"invalid"`
+	Total           int64     `json:"total"`
+	Preview         []string  `json:"preview"`
 }
 
 // InStockSerialOption 在库序列号精简只读选项（供出库弹窗分页选号）。
@@ -57,28 +60,31 @@ type InStockSerialOption struct {
 
 // InStockSerialQuery 在库序列号分页搜索条件。
 type InStockSerialQuery struct {
-	WarehouseID   *uuid.UUID
-	ItemID        *uuid.UUID
-	Keyword       string
-	ExcludePoolID *uuid.UUID
-	Page          int
-	PageSize      int
+	WarehouseID    *uuid.UUID
+	ItemID         *uuid.UUID
+	Keyword        string
+	ExcludePoolID  *uuid.UUID
+	ExcludePoolIDs []uuid.UUID
+	Page           int
+	PageSize       int
 }
 
 // PickInStockSerialReq 出库挑号入参。
 type PickInStockSerialReq struct {
-	WarehouseID uuid.UUID `json:"warehouseId"`
-	ItemID      uuid.UUID `json:"itemId"`
-	Keyword     string    `json:"keyword"`
-	Count       int       `json:"count"`     // >0 时按 FIFO 自动挑选前 N 个未入池的在库序列号
-	SerialNos   []string  `json:"serialNos"` // 显式勾选的序列号
+	WarehouseID    uuid.UUID   `json:"warehouseId"`
+	ItemID         uuid.UUID   `json:"itemId"`
+	Keyword        string      `json:"keyword"`
+	Count          int         `json:"count"`          // >0 时按 FIFO 自动挑选前 N 个未入池的在库序列号
+	SerialNos      []string    `json:"serialNos"`      // 显式勾选的序列号
+	ExcludePoolIDs []uuid.UUID `json:"excludePoolIds"` // 同单其他明细行已占用的序列号池
 }
 
 // ValidateSerialPoolReq 序列号池预校验入参。
 type ValidateSerialPoolReq struct {
-	Direction   string    `json:"direction"` // in | out
-	WarehouseID uuid.UUID `json:"warehouseId"`
-	ItemID      uuid.UUID `json:"itemId"`
+	Direction      string      `json:"direction"` // in | out
+	WarehouseID    uuid.UUID   `json:"warehouseId"`
+	ItemID         uuid.UUID   `json:"itemId"`
+	ExcludePoolIDs []uuid.UUID `json:"excludePoolIds"` // 同单其他明细行已占用的序列号池
 }
 
 // SerialValidationIssue 单条序列号预校验异常。
@@ -231,17 +237,33 @@ func (s *Service) ListSerialPool(ctx context.Context, poolID uuid.UUID, keyword 
 	}, nil
 }
 
-// AppendSerialPool 批量追加序列号到指定池（自动清洗、去重、分块写入，支持 10w+ 级输入）。
-func (s *Service) AppendSerialPool(ctx context.Context, poolID uuid.UUID, rawSerials []string) (*SerialPoolMutateResp, error) {
+func normalizePoolIDs(excludeSelf uuid.UUID, ids ...uuid.UUID) []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(ids))
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil || id == excludeSelf {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+// AppendSerialPool 批量追加序列号到指定池（自动清洗、去重、排除同单其他行冲突、分块写入，支持 10w+ 级输入）。
+func (s *Service) AppendSerialPool(ctx context.Context, poolID uuid.UUID, rawSerials []string, excludePoolIDs ...uuid.UUID) (*SerialPoolMutateResp, error) {
 	if poolID == uuid.Nil {
 		return nil, httpx.BadRequest("poolId 不能为空")
 	}
 	cleaned, inputDups, invalid := normalizeSerialInputs(rawSerials)
-	return s.insertSerialsIntoPool(ctx, poolID, cleaned, inputDups, invalid)
+	return s.insertSerialsIntoPool(ctx, poolID, cleaned, inputDups, invalid, excludePoolIDs)
 }
 
 // ImportSerialPool 从上传文件（.xlsx / .csv / .txt）流式解析并分批导入序列号池。
-func (s *Service) ImportSerialPool(ctx context.Context, poolID uuid.UUID, filename string, r io.Reader) (*SerialPoolMutateResp, error) {
+func (s *Service) ImportSerialPool(ctx context.Context, poolID uuid.UUID, filename string, r io.Reader, excludePoolIDs ...uuid.UUID) (*SerialPoolMutateResp, error) {
 	if poolID == uuid.Nil {
 		return nil, httpx.BadRequest("poolId 不能为空")
 	}
@@ -265,22 +287,59 @@ func (s *Service) ImportSerialPool(ctx context.Context, poolID uuid.UUID, filena
 		return nil, httpx.BadRequest("未在文件中解析到有效序列号")
 	}
 	cleaned, inputDups, invalid := normalizeSerialInputs(raw)
-	return s.insertSerialsIntoPool(ctx, poolID, cleaned, inputDups, invalid)
+	return s.insertSerialsIntoPool(ctx, poolID, cleaned, inputDups, invalid, excludePoolIDs)
 }
 
 func lockSerialPool(txCtx context.Context, poolID uuid.UUID) error {
 	return pgdb.DB(txCtx).Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "inv_serial_pool:"+poolID.String()).Error
 }
 
-func (s *Service) insertSerialsIntoPool(ctx context.Context, poolID uuid.UUID, cleaned []string, inputDups, invalid int) (*SerialPoolMutateResp, error) {
+func (s *Service) insertSerialsIntoPool(ctx context.Context, poolID uuid.UUID, cleaned []string, inputDups, invalid int, excludePoolIDs []uuid.UUID) (*SerialPoolMutateResp, error) {
 	var totalBefore, totalAfter int64
 	var preview []string
+	otherPools := normalizePoolIDs(poolID, excludePoolIDs...)
+	conflicts := 0
+	conflictPreview := make([]string, 0, 5)
+	filtered := cleaned
 
 	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
 		if err := lockSerialPool(txCtx, poolID); err != nil {
 			return httpx.Internal("锁定序列号池失败", err)
 		}
 		db := pgdb.DB(txCtx)
+
+		if len(otherPools) > 0 && len(cleaned) > 0 {
+			occupied := make(map[string]struct{})
+			for start := 0; start < len(cleaned); start += serialChunkSize {
+				end := start + serialChunkSize
+				if end > len(cleaned) {
+					end = len(cleaned)
+				}
+				var hits []string
+				if err := db.Model(&model.InvBillSerial{}).
+					Where("pool_id IN ? AND serial_no IN ?", otherPools, cleaned[start:end]).
+					Pluck("serial_no", &hits).Error; err != nil {
+					return httpx.Internal("检查同单其他行序列号冲突失败", err)
+				}
+				for _, sn := range hits {
+					occupied[sn] = struct{}{}
+				}
+			}
+			if len(occupied) > 0 {
+				filtered = make([]string, 0, len(cleaned)-len(occupied))
+				for _, sn := range cleaned {
+					if _, dup := occupied[sn]; dup {
+						conflicts++
+						if len(conflictPreview) < 5 {
+							conflictPreview = append(conflictPreview, sn)
+						}
+						continue
+					}
+					filtered = append(filtered, sn)
+				}
+			}
+		}
+
 		var maxSeq int
 		if err := db.Model(&model.InvBillSerial{}).
 			Select("COALESCE(MAX(seq_no), 0)").
@@ -294,13 +353,13 @@ func (s *Service) insertSerialsIntoPool(ctx context.Context, poolID uuid.UUID, c
 
 		now := time.Now()
 		seq := maxSeq
-		for start := 0; start < len(cleaned); start += serialChunkSize {
+		for start := 0; start < len(filtered); start += serialChunkSize {
 			end := start + serialChunkSize
-			if end > len(cleaned) {
-				end = len(cleaned)
+			if end > len(filtered) {
+				end = len(filtered)
 			}
 			batch := make([]model.InvBillSerial, 0, end-start)
-			for _, sn := range cleaned[start:end] {
+			for _, sn := range filtered[start:end] {
 				seq++
 				batch = append(batch, model.InvBillSerial{
 					ID:        pgdb.NewID(),
@@ -327,17 +386,19 @@ func (s *Service) insertSerialsIntoPool(ctx context.Context, poolID uuid.UUID, c
 	}
 
 	added := int(totalAfter - totalBefore)
-	dbDups := len(cleaned) - added
+	dbDups := len(filtered) - added
 	if dbDups < 0 {
 		dbDups = 0
 	}
 	return &SerialPoolMutateResp{
-		PoolID:     poolID,
-		Added:      added,
-		Duplicates: inputDups + dbDups,
-		Invalid:    invalid,
-		Total:      totalAfter,
-		Preview:    preview,
+		PoolID:          poolID,
+		Added:           added,
+		Duplicates:      inputDups + dbDups,
+		Conflicts:       conflicts,
+		ConflictPreview: conflictPreview,
+		Invalid:         invalid,
+		Total:           totalAfter,
+		Preview:         preview,
 	}, nil
 }
 
@@ -361,8 +422,14 @@ func (s *Service) ListInStockSerialOptions(ctx context.Context, q InStockSerialQ
 	if kw := strings.TrimSpace(q.Keyword); kw != "" {
 		db = db.Where("serial_no ILIKE ?", "%"+kw+"%")
 	}
+	allExclude := make([]uuid.UUID, 0, len(q.ExcludePoolIDs)+1)
 	if q.ExcludePoolID != nil && *q.ExcludePoolID != uuid.Nil {
-		db = db.Where("NOT EXISTS (SELECT 1 FROM inv_bill_serial bs WHERE bs.pool_id = ? AND bs.serial_no = inv_serial.serial_no)", *q.ExcludePoolID)
+		allExclude = append(allExclude, *q.ExcludePoolID)
+	}
+	allExclude = append(allExclude, q.ExcludePoolIDs...)
+	excludeIDs := normalizePoolIDs(uuid.Nil, allExclude...)
+	if len(excludeIDs) > 0 {
+		db = db.Where("NOT EXISTS (SELECT 1 FROM inv_bill_serial bs WHERE bs.pool_id IN ? AND bs.serial_no = inv_serial.serial_no)", excludeIDs)
 	}
 
 	var total int64
@@ -397,7 +464,7 @@ func (s *Service) PickInStockSerials(ctx context.Context, poolID uuid.UUID, req 
 		}
 	}
 	if len(req.SerialNos) > 0 {
-		return s.AppendSerialPool(ctx, poolID, req.SerialNos)
+		return s.AppendSerialPool(ctx, poolID, req.SerialNos, req.ExcludePoolIDs...)
 	}
 	if req.WarehouseID == uuid.Nil || req.ItemID == uuid.Nil {
 		return nil, httpx.BadRequest("自动挑号必须指定仓库与物料")
@@ -406,10 +473,11 @@ func (s *Service) PickInStockSerials(ctx context.Context, poolID uuid.UUID, req 
 		return nil, httpx.BadRequest("挑号数量必须大于 0")
 	}
 
+	excludeIDs := normalizePoolIDs(uuid.Nil, append([]uuid.UUID{poolID}, req.ExcludePoolIDs...)...)
 	db := pgdb.DB(ctx).Model(&model.InvSerial{}).
 		Select("serial_no").
 		Where("warehouse_id = ? AND item_id = ? AND status = ?", req.WarehouseID, req.ItemID, invapi.SerialStatusInStock).
-		Where("NOT EXISTS (SELECT 1 FROM inv_bill_serial bs WHERE bs.pool_id = ? AND bs.serial_no = inv_serial.serial_no)", poolID)
+		Where("NOT EXISTS (SELECT 1 FROM inv_bill_serial bs WHERE bs.pool_id IN ? AND bs.serial_no = inv_serial.serial_no)", excludeIDs)
 	if kw := strings.TrimSpace(req.Keyword); kw != "" {
 		db = db.Where("serial_no ILIKE ?", "%"+kw+"%")
 	}
@@ -418,7 +486,7 @@ func (s *Service) PickInStockSerials(ctx context.Context, poolID uuid.UUID, req 
 	if err := db.Order("created_at ASC, id ASC").Limit(req.Count).Pluck("serial_no", &picked).Error; err != nil {
 		return nil, httpx.Internal("自动挑选在库序列号失败", err)
 	}
-	return s.insertSerialsIntoPool(ctx, poolID, picked, 0, 0)
+	return s.insertSerialsIntoPool(ctx, poolID, picked, 0, 0, req.ExcludePoolIDs)
 }
 
 // ValidateSerialPool 过账前预校验序列号池（分块集合查询，支持 10w+ 规模）。
@@ -454,12 +522,26 @@ func (s *Service) ValidateSerialPool(ctx context.Context, poolID uuid.UUID, req 
 		}
 	}
 
+	otherPools := normalizePoolIDs(poolID, req.ExcludePoolIDs...)
+
 	for start := 0; start < len(sns); start += serialChunkSize {
 		end := start + serialChunkSize
 		if end > len(sns) {
 			end = len(sns)
 		}
 		chunk := sns[start:end]
+
+		if len(otherPools) > 0 {
+			var dupHits []string
+			if err := db.Model(&model.InvBillSerial{}).
+				Where("pool_id IN ? AND serial_no IN ?", otherPools, chunk).
+				Pluck("serial_no", &dupHits).Error; err != nil {
+				return nil, httpx.Internal("预校验检查同单其他行序列号冲突失败", err)
+			}
+			for _, sn := range dupHits {
+				addIssue(sn, "已被本单其他明细行录入")
+			}
+		}
 
 		var existing []model.InvSerial
 		if err := db.Where("serial_no IN ?", chunk).Find(&existing).Error; err != nil {
@@ -517,6 +599,79 @@ func (s *Service) ValidateSerialPool(ctx context.Context, poolID uuid.UUID, req 
 		}
 	}
 	return resp, nil
+}
+
+// CheckDuplicateSerialsAcrossLines 校验同一单据内多个明细行之间是否存在重复序列号（兼容序列号池与旧数组）。
+func (s *Service) CheckDuplicateSerialsAcrossLines(ctx context.Context, lines []invapi.SerialLineRef) error {
+	if len(lines) <= 1 {
+		return nil
+	}
+	poolIDs := make([]uuid.UUID, 0, len(lines))
+	poolToLines := make(map[uuid.UUID][]int, len(lines))
+	for _, ln := range lines {
+		if ln.SerialPoolID != nil && *ln.SerialPoolID != uuid.Nil {
+			pid := *ln.SerialPoolID
+			if prev, exists := poolToLines[pid]; exists && len(prev) > 0 {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行与第 %d 行引用了相同的序列号池，请重新录入序列号", prev[0], ln.LineNo))
+			}
+			poolToLines[pid] = append(poolToLines[pid], ln.LineNo)
+			poolIDs = append(poolIDs, pid)
+		}
+	}
+
+	poolSerials := make(map[uuid.UUID][]string, len(poolIDs))
+	if len(poolIDs) > 0 {
+		var rows []struct {
+			PoolID   uuid.UUID `gorm:"column:pool_id"`
+			SerialNo string    `gorm:"column:serial_no"`
+		}
+		if err := pgdb.DB(ctx).Model(&model.InvBillSerial{}).
+			Select("pool_id, serial_no").
+			Where("pool_id IN ?", poolIDs).
+			Order("seq_no ASC, id ASC").
+			Scan(&rows).Error; err != nil {
+			return httpx.Internal("校验跨行重复序列号失败", err)
+		}
+		for _, r := range rows {
+			poolSerials[r.PoolID] = append(poolSerials[r.PoolID], r.SerialNo)
+		}
+	}
+
+	// 同单内按序列号全局查重（序列号全局唯一，跨行同物料或异物料均不允许重复）
+	seen := make(map[string]int)
+	for _, ln := range lines {
+		var sns []string
+		if ln.SerialPoolID != nil && *ln.SerialPoolID != uuid.Nil {
+			sns = poolSerials[*ln.SerialPoolID]
+		} else if len(ln.SerialNos) > 0 {
+			sns = ln.SerialNos
+		}
+		if len(sns) == 0 {
+			continue
+		}
+		var dupList []string
+		firstConflictLine := 0
+		for _, raw := range sns {
+			sn := strings.TrimSpace(raw)
+			if sn == "" {
+				continue
+			}
+			if prevLine, ok := seen[sn]; ok && prevLine != ln.LineNo {
+				if firstConflictLine == 0 {
+					firstConflictLine = prevLine
+				}
+				if len(dupList) < 5 {
+					dupList = append(dupList, sn)
+				}
+				continue
+			}
+			seen[sn] = ln.LineNo
+		}
+		if len(dupList) > 0 {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行与第 %d 行存在重复序列号：%s", firstConflictLine, ln.LineNo, strings.Join(dupList, ", ")))
+		}
+	}
+	return nil
 }
 
 // RemoveSerialPoolItems 删除池中指定序列号或清空整个池。

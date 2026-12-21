@@ -809,11 +809,21 @@ func (s *Service) buildOutboundItems(ctx context.Context, hdrID, defaultWh uuid.
 		return nil, oppTotals{}, err
 	}
 	if s.inv != nil {
+		serialLines := make([]invapi.SerialLineRef, 0, len(items))
 		var poolIDs []uuid.UUID
 		for _, it := range items {
 			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
 				poolIDs = append(poolIDs, *it.SerialPoolID)
 			}
+			serialLines = append(serialLines, invapi.SerialLineRef{
+				LineNo:       it.LineNo,
+				ItemID:       it.ItemID,
+				SerialPoolID: it.SerialPoolID,
+				SerialNos:    splitSerialNos(it.SerialNos),
+			})
+		}
+		if err := s.inv.CheckDuplicateSerialsAcrossLines(ctx, serialLines); err != nil {
+			return nil, oppTotals{}, err
 		}
 		if len(poolIDs) > 0 {
 			summaries, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)

@@ -42,6 +42,30 @@ ALTER TABLE sal_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL D
 
 `GET /api/v1/sal/org-options` 一次返回销售单据所需的下拉选项：`users` / `depts` 与 `customers` / `taxRates` / `currencies` / `paymentTerms`（经 `mdm/api.Service` 精简只读选项获取，不含联系人、银行、税号等敏感字段）。销售前端各页面统一从该接口取选项，不直接调用受 `mdm:*:list` 权限保护的基础资料列表接口。
 
+## 销售单据专属新建/编辑/查看页（隐藏菜单路由）与库存选择器
+
+- 全部 8 类销售单据的新建、编辑、查看统一改为专属页面（复用同一条隐藏菜单路由）：无 `id` 为新建、`?id=xxx` 为编辑、`?id=xxx&mode=view` 为只读查看；列表页已彻底移除 `DocFormDrawer`。
+- 路由来自隐藏菜单（`sal/sql/seed.sql` 第 6~7 段，`visible=false`、`perms=''`）。**页面内校验权限**：新建需 `add`、编辑需 `edit`、查看需 `list`，后端接口鉴权不变。
+- 升级已有库需重新执行 `seed.sql`：会幂等插入隐藏菜单，并把隐藏菜单自动授予已拥有对应列表菜单的角色；若角色是在 seed 之后新建/调整的，请在角色管理菜单树中勾选对应隐藏菜单或重跑 `seed.sql`。
+- 新增接口 `GET /api/v1/sal/order-stock/options`（权限 `sal:order:list`）：按仓库+物料汇总分页返回现存/预留/可用/在途（不含成本字段），内部调用 `inv.QueryStockPick` 并遵循 L4 仓库数据权限，销售角色无需 `inv:stock:list` 即可在录单页使用库存选择弹窗批量加入明细。
+- 行可用库存展示口径：`可用 = 正常状态现存 − 预留`；副行仅在存在预留、在途或非正常状态库存（现存 ≠ 可用 + 预留）时显示，避免「可用 0 · 现存 0」重复。
+
+### 销售单据隐藏菜单路由清单（seed.sql 第 6~7 段）
+
+| 单据 | 列表路径 | 新建/编辑/查看路由 | 隐藏菜单 id | 页面权限 |
+|---|---|---|---|---|
+| 销售订单 | `/sal/order` | `/sal/order/edit` | `...0050d0` | `sal:order:add` / `edit` / `list` |
+| 销售价目表 | `/sal/price-list` | `/sal/price-list/edit` | `...0050e1` | `sal:price_list:add` / `edit` / `list` |
+| 销售价目变更 | `/sal/price-change` | `/sal/price-change/edit`（可带 `?priceListId=`） | `...0050e7` | `sal:price_change:add` / `edit` / `list` |
+| 销售报价 | `/sal/quotation` | `/sal/quotation/edit` | `...0050e2` | `sal:quotation:add` / `edit` / `list` |
+| 销售订单变更 | `/sal/order-change` | `/sal/order-change/edit`（可带 `?orderId=`） | `...0050e3` | `sal:order_change:add` / `list` |
+| 销售出库 | `/sal/outbound` | `/sal/outbound/edit` | `...0050e4` | `sal:outbound:add` / `edit` / `list` |
+| 销售发运 | `/logistics/sal-shipment` | `/logistics/sal-shipment/edit` | `...0050e5` | `sal:shipment:add` / `edit` / `list` |
+| 销售退货 | `/sal/return` | `/sal/return/edit` | `...0050e6` | `sal:return:add` / `edit` / `list` |
+
+- 路由 `?id=xxx&mode=view` 为只读查看、`?id=xxx` 为编辑、无 `id` 为新建；权限在页面内校验，无权限提示并返回列表；保存成功后关闭标签回列表并刷新。
+- seed 第 6~7 段会幂等插入 8 条隐藏菜单，并按租户复制授权给已拥有对应列表菜单的角色。
+
 ## 销售分析报表
 
 - `GET /api/v1/sal/analytics/price-trend`：销售价格趋势（按月/周，已关闭订单按已执行量折算）

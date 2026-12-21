@@ -37,3 +37,7 @@ psql -d base_admin -f server/modules/scm/sql/tenant.sql
 - `mfg.reserve.mode`：预扣模式 `partial`（默认，有多少扣多少）/ `strict`（严格预扣：缺料禁止下达）
 - `mfg.shortage.buffer_days`：人工触发缺料补采时，采购申请需求日期提前缓冲天数（默认 `2`）
 - `mfg.pick.allow_over`：是否允许超领（默认 `true`）
+
+## 生产单据隐藏菜单路由（`seed.sql`）
+
+生产订单、生产订单变更、生产领料、生产退料、生产入库 5 类单据的新建、编辑、查看统一改为隐藏菜单专属页（`/mfg/<doc>/edit`，无 `id` 为新建、`?id=xxx` 为编辑、`?id=xxx&mode=view` 为只读查看），隐藏菜单 ID 段 `00000000-0000-7000-8000-0000000070e1` ~ `70e5`。已有库升级请重新执行 `server/modules/scm/mfg/sql/seed.sql`（幂等插入隐藏菜单并自动按租户复制授权给已拥有对应列表菜单的角色）。

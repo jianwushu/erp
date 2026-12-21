@@ -11,6 +11,8 @@ export { default as DocPageLayout } from './DocPageLayout.vue'
 export { default as ListPageLayout } from './ListPageLayout.vue'
 export { default as ListRightToolbar } from './ListRightToolbar.vue'
 export { default as DocFormDrawer } from './DocFormDrawer.vue'
+export { default as DocFormPage } from './DocFormPage.vue'
+export type { DocFormPageStatusType, DocFormPageBadge } from './DocFormPage.vue'
 export type {
   StatusTagType,
   DocBadgeItem,

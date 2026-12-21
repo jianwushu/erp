@@ -106,3 +106,7 @@ ALTER TABLE pur_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL D
 ### 采购发运管理（`pur_shipment`）升级 SQL
 
 已合并至 `server/modules/scm/pur/sql/{schema,seed,tenant}.sql`（可重复执行），已有数据库重新执行三份脚本即可启用 `pur_shipment` 表、菜单权限（`pur:shipment:*`）与租户隔离。
+
+### 采购单据隐藏菜单路由（`seed.sql` 第 5 段）
+
+全部 10 类采购单据（价目表、价目变更、采购申请、采购询价、供应商报价、采购订单、订单变更、采购入库、采购发运、采购退料）的新建、编辑、查看统一改为隐藏菜单专属页（无 `id` 为新建、`?id=xxx` 为编辑、`?id=xxx&mode=view` 为只读查看），隐藏菜单 ID 段 `00000000-0000-7000-8000-000000004201` ~ `420a`。已有库升级请重新执行 `server/modules/scm/pur/sql/seed.sql`（幂等插入隐藏菜单并自动按租户复制授权给已拥有对应列表菜单的角色）。

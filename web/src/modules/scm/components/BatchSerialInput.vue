@@ -35,6 +35,10 @@ const props = withDefaults(
     poolId?: string | null
     serialCount?: number
     serialPreview?: string[]
+    /** 同单其他明细行已占用的序列号池 ID（防止跨行重复录入） */
+    excludePoolIds?: Array<string | null | undefined>
+    /** 同单其他明细行已占用的旧数组序列号（防止跨行重复录入） */
+    excludeSerialNos?: string[]
   }>(),
   {
     field: 'batch',
@@ -48,6 +52,8 @@ const props = withDefaults(
     poolId: null,
     serialCount: 0,
     serialPreview: () => [],
+    excludePoolIds: () => [],
+    excludeSerialNos: () => [],
   },
 )
 
@@ -169,6 +175,12 @@ async function loadOptions(force = false) {
     inflight.delete(key)
   }
 }
+
+const filteredSerialOptions = computed(() => {
+  const excluded = new Set((props.excludeSerialNos || []).map((s) => s.trim()).filter(Boolean))
+  if (!excluded.size) return serialOptions.value
+  return serialOptions.value.filter((sn) => !excluded.has(sn))
+})
 
 const qtyNum = computed(() => Number(props.qty || 0))
 const serialCount = computed(() =>
@@ -297,6 +309,8 @@ const serialPlaceholder = computed(() =>
         :warehouse-id="warehouseId"
         :qty="qty"
         :direction="direction"
+        :exclude-pool-ids="excludePoolIds"
+        :exclude-serial-nos="excludeSerialNos"
         @change="handlePoolDialogChange"
       />
     </template>
@@ -319,7 +333,7 @@ const serialPlaceholder = computed(() =>
       style="width: 100%"
       @focus="loadOptions()"
     >
-      <el-option v-for="sn in serialOptions" :key="sn" :label="sn" :value="sn" />
+      <el-option v-for="sn in filteredSerialOptions" :key="sn" :label="sn" :value="sn" />
     </el-select>
     <span v-else class="text-xs text-gray-400">{{ trackHint }}</span>
     <div v-if="serialEditable && serialMismatch" class="mt-0.5 text-xs text-orange-500">

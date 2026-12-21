@@ -202,6 +202,17 @@ type OrderStockLookupResp struct {
 	InTransitQty decimal.Decimal `json:"inTransitQty"`
 }
 
+// OrderStockQueryItem 批量库存查询入参项。
+type OrderStockQueryItem struct {
+	ItemID      uuid.UUID `json:"itemId"`
+	WarehouseID uuid.UUID `json:"warehouseId"`
+}
+
+// BatchLookupOrderStockReq 销售订单批量可用量查询请求。
+type BatchLookupOrderStockReq struct {
+	Items []OrderStockQueryItem `json:"items"`
+}
+
 // LookupOrderStock 录单辅助：查询指定物料在指定仓库的实时可用量（遵循 L4 仓库权限）。
 func (s *Service) LookupOrderStock(ctx context.Context, itemID, warehouseID uuid.UUID) (*OrderStockLookupResp, error) {
 	if itemID == uuid.Nil {
@@ -210,37 +221,104 @@ func (s *Service) LookupOrderStock(ctx context.Context, itemID, warehouseID uuid
 	if warehouseID == uuid.Nil {
 		return nil, httpx.BadRequest("请先选择发货仓库")
 	}
-	if err := s.assertWarehouseAllowed(ctx, warehouseID); err != nil {
+	list, err := s.LookupOrderStockBatch(ctx, []OrderStockQueryItem{{ItemID: itemID, WarehouseID: warehouseID}})
+	if err != nil {
 		return nil, err
+	}
+	if len(list) == 0 {
+		return &OrderStockLookupResp{
+			ItemID:       itemID,
+			WarehouseID:  warehouseID,
+			OnHandQty:    decimal.Zero,
+			ReservedQty:  decimal.Zero,
+			AvailableQty: decimal.Zero,
+			InTransitQty: decimal.Zero,
+		}, nil
+	}
+	res := list[0]
+	return &res, nil
+}
+
+// LookupOrderStockBatch 录单/详情辅助：按 (warehouseId, itemId) 批量查询实时可用量（遵循 L4 仓库权限）。
+func (s *Service) LookupOrderStockBatch(ctx context.Context, items []OrderStockQueryItem) ([]OrderStockLookupResp, error) {
+	if len(items) == 0 {
+		return []OrderStockLookupResp{}, nil
+	}
+	if len(items) > 200 {
+		return nil, httpx.BadRequest("单次批量查询最多支持 200 条明细")
 	}
 	if s.inv == nil {
 		return nil, httpx.Internal("库存模块未就绪，无法查询库存", nil)
 	}
+	type pairKey struct {
+		whID   uuid.UUID
+		itemID uuid.UUID
+	}
+	seenPair := make(map[pairKey]struct{}, len(items))
+	orderedPairs := make([]pairKey, 0, len(items))
+	seenWh := make(map[uuid.UUID]struct{})
+	seenItem := make(map[uuid.UUID]struct{})
+	whIDs := make([]uuid.UUID, 0)
+	itemIDs := make([]uuid.UUID, 0)
+
+	for _, it := range items {
+		if it.ItemID == uuid.Nil || it.WarehouseID == uuid.Nil {
+			continue
+		}
+		pk := pairKey{whID: it.WarehouseID, itemID: it.ItemID}
+		if _, dup := seenPair[pk]; dup {
+			continue
+		}
+		seenPair[pk] = struct{}{}
+		orderedPairs = append(orderedPairs, pk)
+		if _, ok := seenWh[it.WarehouseID]; !ok {
+			if err := s.assertWarehouseAllowed(ctx, it.WarehouseID); err != nil {
+				return nil, err
+			}
+			seenWh[it.WarehouseID] = struct{}{}
+			whIDs = append(whIDs, it.WarehouseID)
+		}
+		if _, ok := seenItem[it.ItemID]; !ok {
+			seenItem[it.ItemID] = struct{}{}
+			itemIDs = append(itemIDs, it.ItemID)
+		}
+	}
+	if len(orderedPairs) == 0 {
+		return []OrderStockLookupResp{}, nil
+	}
+
 	sums, err := s.inv.QueryAvailable(ctx, invapi.AvailableFilter{
-		WarehouseIDs: []uuid.UUID{warehouseID},
-		ItemIDs:      []uuid.UUID{itemID},
+		WarehouseIDs: whIDs,
+		ItemIDs:      itemIDs,
 	})
 	if err != nil {
 		return nil, err
 	}
-	resp := &OrderStockLookupResp{
-		ItemID:       itemID,
-		WarehouseID:  warehouseID,
-		OnHandQty:    decimal.Zero,
-		ReservedQty:  decimal.Zero,
-		AvailableQty: decimal.Zero,
-		InTransitQty: decimal.Zero,
+	agg := make(map[pairKey]*OrderStockLookupResp, len(orderedPairs))
+	for _, pk := range orderedPairs {
+		agg[pk] = &OrderStockLookupResp{
+			ItemID:       pk.itemID,
+			WarehouseID:  pk.whID,
+			OnHandQty:    decimal.Zero,
+			ReservedQty:  decimal.Zero,
+			AvailableQty: decimal.Zero,
+			InTransitQty: decimal.Zero,
+		}
 	}
 	for _, sm := range sums {
-		if sm.WarehouseID != warehouseID || sm.ItemID != itemID {
-			continue
+		pk := pairKey{whID: sm.WarehouseID, itemID: sm.ItemID}
+		if dst, ok := agg[pk]; ok {
+			dst.OnHandQty = dst.OnHandQty.Add(sm.OnHandQty)
+			dst.ReservedQty = dst.ReservedQty.Add(sm.ReservedQty)
+			dst.AvailableQty = dst.AvailableQty.Add(sm.AvailableQty)
+			dst.InTransitQty = dst.InTransitQty.Add(sm.InTransitQty)
 		}
-		resp.OnHandQty = resp.OnHandQty.Add(sm.OnHandQty)
-		resp.ReservedQty = resp.ReservedQty.Add(sm.ReservedQty)
-		resp.AvailableQty = resp.AvailableQty.Add(sm.AvailableQty)
-		resp.InTransitQty = resp.InTransitQty.Add(sm.InTransitQty)
 	}
-	return resp, nil
+	out := make([]OrderStockLookupResp, 0, len(orderedPairs))
+	for _, pk := range orderedPairs {
+		out = append(out, *agg[pk])
+	}
+	return out, nil
 }
 
 func (s *Service) ListOrders(ctx context.Context, f OrderFilter) ([]OrderDTO, int64, error) {
@@ -417,21 +495,22 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDTO,
 		if err := pgdb.DB(txCtx).Create(&items).Error; err != nil {
 			return err
 		}
+		margin := s.calcOrderEstimateMargin(txCtx, req.WarehouseID, totals.AmountLocal, items)
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
 			"credit_exceeded":       false,
 			"credit_warning":        "",
 			"below_floor_price":     belowFloor,
-			"low_margin":            false,
+			"low_margin":            margin.LowMargin,
 			"total_qty":             totals.TotalQty,
 			"total_amount":          totals.Amount,
 			"total_tax_amount":      totals.TaxAmount,
 			"total_amount_with_tax": totals.AmountWithTax,
 			"base_amount":           totals.AmountLocal,
 			"base_amount_with_tax":  totals.AmountWithTaxLocal,
-			"est_revenue":           totals.AmountLocal,
-			"est_cost":              decimal.Zero,
-			"est_profit":            decimal.Zero,
-			"est_margin_rate":       decimal.Zero,
+			"est_revenue":           margin.EstRevenue,
+			"est_cost":              margin.EstCost,
+			"est_profit":            margin.EstProfit,
+			"est_margin_rate":       margin.EstMarginRate,
 		}).Error; err != nil {
 			return err
 		}
@@ -471,6 +550,7 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 		if err := pgdb.DB(txCtx).Create(&items).Error; err != nil {
 			return err
 		}
+		margin := s.calcOrderEstimateMargin(txCtx, req.WarehouseID, totals.AmountLocal, items)
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
 			"bill_date":             req.BillDate,
 			"customer_id":           req.CustomerID,
@@ -485,17 +565,17 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 			"credit_exceeded":       false,
 			"credit_warning":        "",
 			"below_floor_price":     belowFloor,
-			"low_margin":            false,
+			"low_margin":            margin.LowMargin,
 			"total_qty":             totals.TotalQty,
 			"total_amount":          totals.Amount,
 			"total_tax_amount":      totals.TaxAmount,
 			"total_amount_with_tax": totals.AmountWithTax,
 			"base_amount":           totals.AmountLocal,
 			"base_amount_with_tax":  totals.AmountWithTaxLocal,
-			"est_revenue":           totals.AmountLocal,
-			"est_cost":              decimal.Zero,
-			"est_profit":            decimal.Zero,
-			"est_margin_rate":       decimal.Zero,
+			"est_revenue":           margin.EstRevenue,
+			"est_cost":              margin.EstCost,
+			"est_profit":            margin.EstProfit,
+			"est_margin_rate":       margin.EstMarginRate,
 			"remark":                strings.TrimSpace(req.Remark),
 			"version":               hdr.Version + 1,
 		}).Error; err != nil {
@@ -548,8 +628,71 @@ func (s *Service) UnauditOrder(ctx context.Context, id uuid.UUID) (*OrderDTO, er
 	return s.GetOrder(ctx, id)
 }
 
+type orderMarginSummary struct {
+	EstRevenue    decimal.Decimal
+	EstCost       decimal.Decimal
+	EstProfit     decimal.Decimal
+	EstMarginRate decimal.Decimal
+	LowMargin     bool
+}
+
+// calcOrderEstimateMargin 计算销售订单预估收入/成本/毛利与低毛利标记（成本口径：移动均价 → 最近均价 → 标准成本/参考采购价）。
+func (s *Service) calcOrderEstimateMargin(ctx context.Context, defaultWh *uuid.UUID, baseAmount decimal.Decimal, items []model.SalOrderItem) orderMarginSummary {
+	estCost := decimal.Zero
+	for _, it := range items {
+		unitCost := decimal.Zero
+		whID := uuid.Nil
+		if it.WarehouseID != nil && *it.WarehouseID != uuid.Nil {
+			whID = *it.WarehouseID
+		} else if defaultWh != nil && *defaultWh != uuid.Nil {
+			whID = *defaultWh
+		}
+		if s.inv != nil {
+			if c, err := s.inv.GetAvgCost(ctx, whID, it.ItemID); err == nil && c.IsPositive() {
+				unitCost = c
+			}
+		}
+		estCost = estCost.Add(money.RoundAmount(unitCost.Mul(it.BaseQty)))
+	}
+	estRevenue := money.RoundAmount(baseAmount)
+	estProfit := money.RoundAmount(estRevenue.Sub(estCost))
+	estMargin := decimal.Zero
+	if estRevenue.IsPositive() {
+		estMargin = estProfit.Div(estRevenue).Mul(hundred).Round(2)
+	}
+	lowMargin := estRevenue.IsPositive() && estMargin.LessThan(s.getMinMarginRate(ctx))
+	return orderMarginSummary{
+		EstRevenue:    estRevenue,
+		EstCost:       estCost,
+		EstProfit:     estProfit,
+		EstMarginRate: estMargin,
+		LowMargin:     lowMargin,
+	}
+}
+
+// beforeOrderSubmit 提交审批前按最新成本重算预估毛利与低毛利标记，供审批流路由与审批人查看。
+func (s *Service) beforeOrderSubmit(txCtx context.Context, id uuid.UUID) error {
+	var hdr model.SalOrder
+	if err := pgdb.DB(txCtx).
+		Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("line_no ASC") }).
+		First(&hdr, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return httpx.NotFound("销售订单不存在")
+		}
+		return err
+	}
+	margin := s.calcOrderEstimateMargin(txCtx, hdr.WarehouseID, hdr.BaseAmount, hdr.Items)
+	return pgdb.DB(txCtx).Model(&model.SalOrder{}).Where("id = ?", hdr.ID).Updates(map[string]any{
+		"low_margin":      margin.LowMargin,
+		"est_revenue":     margin.EstRevenue,
+		"est_cost":        margin.EstCost,
+		"est_profit":      margin.EstProfit,
+		"est_margin_rate": margin.EstMarginRate,
+	}).Error
+}
+
 // onOrderApprove 销售订单审核生效的同事务业务效果（由 bill 引擎在状态置 approved 后调用）：
-// 固化预估收入/成本/毛利快照，并按参数执行 inv.Reserve(hard) 锁库。
+// 以审核时点最新成本重新固化预估收入/成本/毛利快照，并按参数执行 inv.Reserve(hard) 锁库。
 func (s *Service) onOrderApprove(txCtx context.Context, id uuid.UUID) error {
 	var hdr model.SalOrder
 	if err := pgdb.DB(txCtx).Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -561,30 +704,8 @@ func (s *Service) onOrderApprove(txCtx context.Context, id uuid.UUID) error {
 		return err
 	}
 
-	// 1. 预估成本与毛利快照（成本口径：库存移动均价 → 物料标准成本/参考采购价回退）
-	estCost := decimal.Zero
-	for _, it := range hdr.Items {
-		unitCost := decimal.Zero
-		whID := uuid.Nil
-		if it.WarehouseID != nil && *it.WarehouseID != uuid.Nil {
-			whID = *it.WarehouseID
-		} else if hdr.WarehouseID != nil && *hdr.WarehouseID != uuid.Nil {
-			whID = *hdr.WarehouseID
-		}
-		if s.inv != nil {
-			if c, err := s.inv.GetAvgCost(txCtx, whID, it.ItemID); err == nil && c.IsPositive() {
-				unitCost = c
-			}
-		}
-		estCost = estCost.Add(money.RoundAmount(unitCost.Mul(it.BaseQty)))
-	}
-	estRevenue := money.RoundAmount(hdr.BaseAmount)
-	estProfit := money.RoundAmount(estRevenue.Sub(estCost))
-	estMargin := decimal.Zero
-	if estRevenue.IsPositive() {
-		estMargin = estProfit.Div(estRevenue).Mul(hundred).Round(2)
-	}
-	lowMargin := estRevenue.IsPositive() && estMargin.LessThan(s.getMinMarginRate(txCtx))
+	// 1. 预估成本与毛利快照（审核瞬间成本固化为后续实际偏差对比基准）
+	margin := s.calcOrderEstimateMargin(txCtx, hdr.WarehouseID, hdr.BaseAmount, hdr.Items)
 
 	// 2. 审核锁库（默认开启，允许部分锁库）
 	reserveOnApprove := true
@@ -655,12 +776,12 @@ func (s *Service) onOrderApprove(txCtx context.Context, id uuid.UUID) error {
 	return pgdb.DB(txCtx).Model(&model.SalOrder{}).Where("id = ?", hdr.ID).Updates(map[string]any{
 		"credit_exceeded": false,
 		"credit_warning":  "",
-		"low_margin":      lowMargin,
+		"low_margin":      margin.LowMargin,
 		"reserved":        reserved,
-		"est_revenue":     estRevenue,
-		"est_cost":        estCost,
-		"est_profit":      estProfit,
-		"est_margin_rate": estMargin,
+		"est_revenue":     margin.EstRevenue,
+		"est_cost":        margin.EstCost,
+		"est_profit":      margin.EstProfit,
+		"est_margin_rate": margin.EstMarginRate,
 	}).Error
 }
 
@@ -1022,23 +1143,6 @@ func (s *Service) buildOrderItems(ctx context.Context, hdrID, customerID uuid.UU
 		})
 	}
 	return items, oppTotals{TotalQty: totalQty, DocResult: sumPricingLines(lineResults)}, anyBelow, nil
-}
-
-func itemsToOrderPreviewLines(items []model.SalOrderItem) []salapi.PreviewLineReq {
-	out := make([]salapi.PreviewLineReq, 0, len(items))
-	for _, it := range items {
-		out = append(out, salapi.PreviewLineReq{
-			ItemID:       it.ItemID,
-			UnitID:       it.UnitID,
-			Qty:          it.Qty,
-			Price:        it.Price,
-			TaxRate:      it.TaxRate,
-			PriceWithTax: it.PriceWithTax,
-			DiscountRate: it.DiscountRate,
-			WarehouseID:  it.WarehouseID,
-		})
-	}
-	return out
 }
 
 func validateOrderReq(req SaveOrderReq) error {

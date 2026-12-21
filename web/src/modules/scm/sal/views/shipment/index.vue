@@ -1,144 +1,53 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
   buildUnifiedStatusOptions,
-  DocFormDrawer,
   DocTraceDrawer,
   ListPageLayout,
   unifiedStatusMeta,
   useColumnConfig,
-  useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
 } from '@/erp-kit'
 import {
-  createShipment,
   deleteShipment,
   deliverShipment,
   dispatchShipment,
   formatDate,
   formatMoney,
-  listOutbounds,
   listSalOrgOptions,
   listShipments,
-  updateShipment,
   type SalCustomerOption,
-  type SalOutbound,
   type SalShipment,
 } from '../../api'
 
+const router = useRouter()
 const STATUS_OPTIONS = buildUnifiedStatusOptions({ approved: '待发运', in_progress: '在途', done: '已签收', voided: '已取消' }, ['approved', 'in_progress', 'done', 'voided'])
-const { canViewPartnerContact } = useFieldPerm()
 const customers = ref<SalCustomerOption[]>([])
-const outbounds = ref<SalOutbound[]>([])
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } =
   useTable<SalShipment>(listShipments, { keyword: '', customerId: '', status: '' })
 
 async function loadRefs() {
-  const [orgRes, obRes] = await Promise.all([
-    listSalOrgOptions().catch(() => ({ users: [], depts: [], customers: [], taxRates: [], currencies: [], paymentTerms: [] })),
-    listOutbounds({ page: 1, pageSize: 200, status: 'done' }),
-  ])
+  const orgRes = await listSalOrgOptions().catch(() => ({ users: [], depts: [], customers: [], taxRates: [], currencies: [], paymentTerms: [] }))
   customers.value = orgRes?.customers || []
-  outbounds.value = obRes.list || []
-}
-
-const drawerVisible = ref(false)
-const drawerMode = ref<'create' | 'edit' | 'view'>('create')
-const saving = ref(false)
-const editingId = ref('')
-const currentDetail = ref<SalShipment | null>(null)
-
-const form = reactive({
-  customerId: '',
-  outboundIds: [] as string[],
-  carrier: '',
-  trackingNo: '',
-  receiverName: '',
-  receiverPhone: '',
-  shippingAddress: '',
-  freightAmount: '0',
-  remark: '',
-})
-
-function openCreate() {
-  drawerMode.value = 'create'
-  editingId.value = ''
-  currentDetail.value = null
-  Object.assign(form, {
-    customerId: '',
-    outboundIds: [],
-    carrier: '',
-    trackingNo: '',
-    receiverName: '',
-    receiverPhone: '',
-    shippingAddress: '',
-    freightAmount: '0',
-    remark: '',
-  })
-  drawerVisible.value = true
-}
-
-function openEdit(row: SalShipment) {
-  drawerMode.value = 'edit'
-  editingId.value = row.id
-  currentDetail.value = row
-  Object.assign(form, {
-    customerId: row.customerId,
-    outboundIds: row.outboundIds || [],
-    carrier: row.carrier || '',
-    trackingNo: row.trackingNo || '',
-    receiverName: row.receiverName || '',
-    receiverPhone: row.receiverPhone || '',
-    shippingAddress: row.shippingAddress || '',
-    freightAmount: String(row.freightAmount || '0'),
-    remark: row.remark || '',
-  })
-  drawerVisible.value = true
 }
 
 function openDetail(row: SalShipment) {
-  drawerMode.value = 'view'
-  editingId.value = row.id
-  currentDetail.value = row
-  Object.assign(form, {
-    customerId: row.customerId,
-    outboundIds: row.outboundIds || [],
-    carrier: row.carrier || '',
-    trackingNo: row.trackingNo || '',
-    receiverName: row.receiverName || '',
-    receiverPhone: row.receiverPhone || '',
-    shippingAddress: row.shippingAddress || '',
-    freightAmount: String(row.freightAmount || '0'),
-    remark: row.remark || '',
-  })
-  drawerVisible.value = true
+  router.push({ path: '/logistics/sal-shipment/edit', query: { id: row.id, mode: 'view' } })
 }
 
-async function handleSave() {
-  if (!form.customerId) {
-    ElMessage.warning('请选择客户')
-    return
-  }
-  saving.value = true
-  try {
-    if (drawerMode.value === 'edit' && editingId.value) {
-      await updateShipment(editingId.value, form)
-      ElMessage.success('发运记录已更新')
-    } else {
-      await createShipment(form)
-      ElMessage.success('发运记录创建成功')
-    }
-    drawerVisible.value = false
-    refresh()
-  } finally {
-    saving.value = false
-  }
+function openCreate() {
+  router.push('/logistics/sal-shipment/edit')
+}
+
+function goEdit(row: SalShipment) {
+  router.push({ path: '/logistics/sal-shipment/edit', query: { id: row.id } })
 }
 
 async function handleDispatch(row: SalShipment) {
@@ -243,7 +152,7 @@ const actionColWidth = useRowActionColWidth(rows, rowActionsOf)
 function triggerRowAction(row: SalShipment, key: RowActionKey) {
   switch (key) {
     case 'edit':
-      openEdit(row)
+      goEdit(row)
       break
     case 'dispatch':
       void handleDispatch(row)
@@ -264,8 +173,18 @@ function handleMoreCommand(row: SalShipment, cmd: string | number | Record<strin
   triggerRowAction(row, cmd as RowActionKey)
 }
 
+let firstActivation = true
 onMounted(() => {
   loadRefs()
+  refresh()
+})
+
+// 从专属编辑页保存返回或切回列表页签时刷新列表（首次激活跳过）
+onActivated(() => {
+  if (firstActivation) {
+    firstActivation = false
+    return
+  }
   refresh()
 })
 </script>
@@ -379,64 +298,7 @@ onMounted(() => {
     </el-table>
 
     <template #extra>
-    <DocFormDrawer
-      v-model="drawerVisible"
-      title="发运记录"
-      :mode="drawerMode"
-      :loading="false"
-      bill-type="sal_shipment"
-      :bill-id="currentDetail?.id || ''"
-      :bill-no="currentDetail?.shipmentNo || ''"
-      size="720px"
-    >
-      <template #toolbar>
-        <template v-if="drawerMode !== 'view'">
-          <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        </template>
-        <template v-else-if="currentDetail">
-          <el-button v-if="currentDetail.shipStatus !== 'delivered'" v-perm="'sal:shipment:edit'" size="small" type="primary" plain @click="drawerMode = 'edit'">编辑</el-button>
-          <el-button v-if="currentDetail.shipStatus === 'pending'" v-perm="'sal:shipment:deliver'" size="small" type="primary" @click="handleDispatch(currentDetail)">标记发货</el-button>
-          <el-button v-if="currentDetail.shipStatus === 'shipped'" v-perm="'sal:shipment:deliver'" size="small" type="success" @click="handleDeliver(currentDetail)">确认签收</el-button>
-        </template>
-      </template>
-
-      <template #header>
-        <el-form :model="form" label-width="84px" size="small" :disabled="drawerMode === 'view'">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-            <el-form-item label="客户" required>
-              <el-select v-model="form.customerId" filterable style="width: 100%">
-                <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="物流状态">
-              <el-tag v-if="currentDetail" :type="unifiedStatusMeta(currentDetail.status, currentDetail.statusLabel, currentDetail.statusTag).tagType" size="small">
-                {{ unifiedStatusMeta(currentDetail.status, currentDetail.statusLabel, currentDetail.statusTag).label }}
-              </el-tag>
-              <span v-else class="text-xs text-gray-400">保存后为待发运</span>
-            </el-form-item>
-            <el-form-item label="关联出库单" class="md:col-span-2">
-              <el-select v-model="form.outboundIds" multiple filterable placeholder="选择已审核销售出库单（支持分批发货）" style="width: 100%">
-                <el-option v-for="ob in outbounds" :key="ob.id" :label="`${ob.billNo} (${ob.customerName || ''})`" :value="ob.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="承运商"><el-input v-model="form.carrier" placeholder="如：顺丰 / 德邦 / 自提" /></el-form-item>
-            <el-form-item label="运单号"><el-input v-model="form.trackingNo" placeholder="物流单号" /></el-form-item>
-            <el-form-item label="收货人"><el-input v-model="form.receiverName" /></el-form-item>
-            <el-form-item v-if="canViewPartnerContact || drawerMode !== 'view'" label="联系电话"><el-input v-model="form.receiverPhone" /></el-form-item>
-            <el-form-item label="运费(含税)"><el-input v-model="form.freightAmount" /></el-form-item>
-            <el-form-item label="收货地址"><el-input v-model="form.shippingAddress" /></el-form-item>
-            <el-form-item label="备注" class="md:col-span-2"><el-input v-model="form.remark" type="textarea" :rows="2" /></el-form-item>
-            <template v-if="drawerMode === 'view' && currentDetail">
-              <el-form-item label="发货时间"><span class="text-xs">{{ formatDate(currentDetail.shippedAt) }}</span></el-form-item>
-              <el-form-item label="签收时间"><span class="text-xs">{{ formatDate(currentDetail.deliveredAt) }}</span></el-form-item>
-              <el-form-item label="签收回执" class="md:col-span-2"><span class="text-xs">{{ currentDetail.receiptNote || '-' }}</span></el-form-item>
-            </template>
-          </div>
-        </el-form>
-      </template>
-    </DocFormDrawer>
-
-    <DocTraceDrawer v-model="traceVisible" bill-type="sal_shipment" :bill-id="traceBillId" />
+      <DocTraceDrawer v-model="traceVisible" bill-type="sal_shipment" :bill-id="traceBillId" />
     </template>
   </ListPageLayout>
 </template>

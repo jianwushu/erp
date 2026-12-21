@@ -140,3 +140,45 @@ SET parent_id = '00000000-0000-7000-8000-000000003900',
     updated_at = NOW()
 WHERE id = '00000000-0000-7000-8000-000000005070'
   AND deleted_at IS NULL;
+
+-- 6. 销售订单专属新建/编辑页（隐藏路由，不出现在侧边栏；perms 留空，权限由页面内 sal:order:add / sal:order:edit 校验）
+--    挂在「销售管理」目录下，路径 order/edit 解析为 /sal/order/edit
+INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
+VALUES
+  ('00000000-0000-7000-8000-0000000050d0', '00000000-0000-7000-8000-000000005000', 'scm', 'M', '销售订单编辑', 'sal.menu.orderEdit', 'order/edit', 'sal/order/edit/index', '', '', 0, false, 1)
+ON CONFLICT (id) DO NOTHING;
+
+-- 已拥有「销售订单」列表菜单的角色自动获得隐藏编辑页路由（幂等；管理员默认拥有全部菜单；按租户复制授权）
+INSERT INTO sys_role_menu (role_id, menu_id, tenant_id)
+SELECT DISTINCT rm.role_id, '00000000-0000-7000-8000-0000000050d0'::uuid, rm.tenant_id
+FROM sys_role_menu rm
+WHERE rm.menu_id = '00000000-0000-7000-8000-000000005050'
+ON CONFLICT (role_id, menu_id) DO NOTHING;
+
+-- 7. 销售单据专属新建/编辑/查看页（隐藏路由，不出现在侧边栏；perms 留空，权限由页面内 add/edit/list 权限码校验）
+--    价目表/价目变更/报价/订单变更/出库/退货挂在「销售管理」(/sal) 下；发运挂在「物流管理」(/logistics) 下
+INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
+VALUES
+  ('00000000-0000-7000-8000-0000000050e1', '00000000-0000-7000-8000-000000005000', 'scm', 'M', '销售价目表编辑', 'sal.menu.priceListEdit', 'price-list/edit', 'sal/price-list/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000050e2', '00000000-0000-7000-8000-000000005000', 'scm', 'M', '销售报价编辑', 'sal.menu.quotationEdit', 'quotation/edit', 'sal/quotation/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000050e3', '00000000-0000-7000-8000-000000005000', 'scm', 'M', '销售订单变更编辑', 'sal.menu.orderChangeEdit', 'order-change/edit', 'sal/order-change/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000050e4', '00000000-0000-7000-8000-000000005000', 'scm', 'M', '销售出库编辑', 'sal.menu.outboundEdit', 'outbound/edit', 'sal/outbound/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000050e5', '00000000-0000-7000-8000-000000003900', 'scm', 'M', '销售发运编辑', 'sal.menu.shipmentEdit', 'sal-shipment/edit', 'sal/shipment/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000050e6', '00000000-0000-7000-8000-000000005000', 'scm', 'M', '销售退货编辑', 'sal.menu.returnEdit', 'return/edit', 'sal/return/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-0000000050e7', '00000000-0000-7000-8000-000000005000', 'scm', 'M', '销售价目变更编辑', 'sal.menu.priceChangeEdit', 'price-change/edit', 'sal/price-change/edit/index', '', '', 0, false, 1)
+ON CONFLICT (id) DO NOTHING;
+
+-- 已拥有对应单据列表菜单的角色自动获得隐藏编辑页路由（幂等；按租户复制授权）
+INSERT INTO sys_role_menu (role_id, menu_id, tenant_id)
+SELECT DISTINCT rm.role_id, v.edit_menu_id::uuid, rm.tenant_id
+FROM (VALUES
+  ('00000000-0000-7000-8000-000000005030'::uuid, '00000000-0000-7000-8000-0000000050e1'),
+  ('00000000-0000-7000-8000-000000005040'::uuid, '00000000-0000-7000-8000-0000000050e2'),
+  ('00000000-0000-7000-8000-000000005090'::uuid, '00000000-0000-7000-8000-0000000050e3'),
+  ('00000000-0000-7000-8000-000000005060'::uuid, '00000000-0000-7000-8000-0000000050e4'),
+  ('00000000-0000-7000-8000-000000005070'::uuid, '00000000-0000-7000-8000-0000000050e5'),
+  ('00000000-0000-7000-8000-000000005080'::uuid, '00000000-0000-7000-8000-0000000050e6'),
+  ('00000000-0000-7000-8000-0000000050b0'::uuid, '00000000-0000-7000-8000-0000000050e7')
+) AS v(list_menu_id, edit_menu_id)
+JOIN sys_role_menu rm ON rm.menu_id = v.list_menu_id
+ON CONFLICT (role_id, menu_id) DO NOTHING;

@@ -1,75 +1,37 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
-  addDaysStr,
   confirmQuote,
-  createQuote,
   deleteQuote,
   formatDate,
-  formatMoney,
   formatPrice,
-  formatQty,
-  getQuote,
-  getRFQ,
   listPurOrgOptions,
   listQuotes,
-  listRFQs,
   pushRFQToOrder,
   rejectQuote,
-  todayStr,
-  updateQuote,
-  type PurCurrencyOption,
   type PurQuote,
-  type PurRFQ,
   type PurSupplierOption,
-  type PurTaxRateOption,
 } from '../../api'
-import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
 import {
-  DocFormDrawer,
   DocTraceDrawer,
-  ERP_FIELD_PERMS,
   ListPageLayout,
-  TaxModeSwitch,
   buildUnifiedStatusOptions,
-  calcDocPricing,
-  roundPrice,
-  syncPricesOnTaxModeChange,
-  toDecimal,
   unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
-  type DocBadgeItem,
-  type DocSourceRef,
-  type DocTotalItem,
 } from '@/erp-kit'
-
-interface EditableQuoteLine {
-  rfqItemId?: string | null
-  itemId: string
-  unitId: string
-  qty: string
-  minQty: string
-  price: string
-  taxRate: string
-  priceWithTax: string
-  leadTimeDays: number
-  isWinner?: boolean
-  remark: string
-}
 
 const route = useRoute()
 const router = useRouter()
 const { canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
-const saving = ref(false)
 const rows = ref<PurQuote[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -91,241 +53,15 @@ const query = reactive({
   status: '',
 })
 
-const items = ref<MdmItem[]>([])
 const suppliers = ref<PurSupplierOption[]>([])
-const currencies = ref<PurCurrencyOption[]>([])
-const taxRates = ref<PurTaxRateOption[]>([])
-const activeRFQs = ref<PurRFQ[]>([])
-
-const itemMap = computed(() => {
-  const m = new Map<string, MdmItem>()
-  for (const it of items.value) m.set(it.id, it)
-  return m
-})
-
-const defaultTaxRate = computed(() => {
-  const d = taxRates.value.find((t) => t.isDefault)
-  return d ? String(d.rate) : '13'
-})
-
-const drawerVisible = ref(false)
-const drawerLoading = ref(false)
-const readonlyMode = ref(false)
-const editingId = ref('')
-const currentDetail = ref<PurQuote | null>(null)
 
 const traceVisible = ref(false)
 const traceBillId = ref('')
 const traceBillNo = ref('')
 
-const drawerMode = computed<'create' | 'edit' | 'view'>(() => {
-  if (readonlyMode.value) return 'view'
-  return editingId.value ? 'edit' : 'create'
-})
-
-const form = reactive({
-  billNo: '',
-  rfqId: '',
-  supplierId: '',
-  quoteDate: todayStr(),
-  validFrom: todayStr(),
-  validTo: addDaysStr(30),
-  currencyCode: 'CNY',
-  exchangeRate: '1',
-  taxIncluded: true,
-  remark: '',
-  items: [] as EditableQuoteLine[],
-})
-
-const headerBadges = computed<DocBadgeItem[]>(() => {
-  const badges: DocBadgeItem[] = []
-  if (currentDetail.value) {
-    const m = unifiedStatusMeta(currentDetail.value.status, currentDetail.value.statusLabel, currentDetail.value.statusTag)
-    badges.push({ label: m.label, type: m.tagType || 'info', effect: 'light' })
-  }
-  return badges
-})
-
-const sourceRef = computed<DocSourceRef | null>(() => {
-  const rfqId = currentDetail.value?.rfqId || form.rfqId
-  const rfqNo = currentDetail.value?.rfqBillNo
-  if (!rfqId || !rfqNo) return null
-  return {
-    label: '源询价单',
-    billNo: rfqNo,
-    onClick: () => router.push({ path: '/pur/rfq', query: { id: rfqId } }),
-  }
-})
-
-function quoteTierKey(li: EditableQuoteLine): string {
-  return li.rfqItemId ? `rfq:${li.rfqItemId}` : `item:${li.itemId}|${li.unitId}`
-}
-
-function addTierLine(index: number) {
-  const cur = form.items[index]
-  if (!cur || !cur.itemId) {
-    ElMessage.warning('请先选择物料再添加阶梯')
-    return
-  }
-  const gk = quoteTierKey(cur)
-  let maxMin = 0
-  let lastIdx = index
-  form.items.forEach((x, idx) => {
-    if (x.itemId && quoteTierKey(x) === gk) {
-      const m = Number(x.minQty || 0)
-      if (m > maxMin) maxMin = m
-      lastIdx = idx
-    }
-  })
-  const nextMin = maxMin <= 1 ? '100' : String(Math.round(maxMin * 2))
-  form.items.splice(lastIdx + 1, 0, {
-    ...cur,
-    minQty: nextMin,
-    isWinner: false,
-  })
-}
-
-const totalBarItems = computed<DocTotalItem[]>(() => {
-  const groups = new Map<string, EditableQuoteLine[]>()
-  for (const li of form.items) {
-    if (!li.itemId) continue
-    const gk = quoteTierKey(li)
-    const arr = groups.get(gk) || []
-    arr.push(li)
-    groups.set(gk, arr)
-  }
-  let sumAmt = toDecimal(0)
-  let sumTaxAmt = toDecimal(0)
-  let sumTax = toDecimal(0)
-  for (const tiers of groups.values()) {
-    let chosen = tiers[0]
-    let hasMatched = false
-    for (const t of tiers) {
-      const mq = Number(t.minQty || 1)
-      const q = Number(t.qty || 1)
-      if (mq <= q) {
-        if (!hasMatched || mq > Number(chosen.minQty || 1)) {
-          chosen = t
-          hasMatched = true
-        }
-      } else if (!hasMatched && mq < Number(chosen.minQty || 1)) {
-        chosen = t
-      }
-    }
-    const lRes = calcDocPricing({
-      taxIncluded: form.taxIncluded,
-      lines: [
-        {
-          qty: chosen.qty || '0',
-          price: chosen.price || '0',
-          priceWithTax: chosen.priceWithTax || '0',
-          taxRate: chosen.taxRate || '0',
-        },
-      ],
-    })
-    sumAmt = sumAmt.add(toDecimal(lRes.amount))
-    sumTaxAmt = sumTaxAmt.add(toDecimal(lRes.taxAmount))
-    sumTax = sumTax.add(toDecimal(lRes.amountWithTax))
-  }
-  const out: DocTotalItem[] = [
-    { label: '物料种类', value: groups.size },
-    { label: '报价阶梯行', value: form.items.filter((l) => l.itemId).length },
-  ]
-  if (canViewPurPrice.value) {
-    out.push(
-      { label: '未税报价总额', value: `${form.currencyCode} ${sumAmt.toFixed(2)}` },
-      { label: '税额合计', value: `${form.currencyCode} ${sumTaxAmt.toFixed(2)}`, muted: true },
-      { label: '含税报价总额', value: `${form.currencyCode} ${sumTax.toFixed(2)}`, highlight: true },
-    )
-  }
-  return out
-})
-
-const linePricing = computed(() =>
-  calcDocPricing({
-    taxIncluded: form.taxIncluded,
-    lines: form.items.map((l) => ({
-      qty: l.qty || '0',
-      price: l.price || '0',
-      priceWithTax: l.priceWithTax || '0',
-      taxRate: l.taxRate || '0',
-    })),
-  }),
-)
-
-function onTaxModeChange(_next: boolean, prev: boolean) {
-  syncPricesOnTaxModeChange(form.items, prev)
-}
-
-function emptyLine(): EditableQuoteLine {
-  return {
-    itemId: '',
-    unitId: '',
-    qty: '1',
-    minQty: '1',
-    price: '0',
-    taxRate: defaultTaxRate.value,
-    priceWithTax: '0',
-    leadTimeDays: 7,
-    remark: '',
-  }
-}
-
-function recalcLine(line: EditableQuoteLine, fromTaxIncluded: boolean) {
-  const tr = toDecimal(line.taxRate || '0')
-  const factor = toDecimal(1).add(tr.div(100))
-  if (fromTaxIncluded) {
-    const pwt = roundPrice(toDecimal(line.priceWithTax || '0'))
-    line.priceWithTax = pwt.toString()
-    line.price = roundPrice(pwt.div(factor)).toString()
-  } else {
-    const p = roundPrice(toDecimal(line.price || '0'))
-    line.price = p.toString()
-    line.priceWithTax = roundPrice(p.mul(factor)).toString()
-  }
-}
-
-function onItemChange(line: EditableQuoteLine) {
-  const it = itemMap.value.get(line.itemId)
-  if (!it) return
-  line.unitId = it.baseUnitId || ''
-  if (!line.leadTimeDays && it.leadTimeDays) line.leadTimeDays = it.leadTimeDays
-}
-
-async function onRFQChange(rfqId: string) {
-  if (!rfqId) return
-  const rfq = await getRFQ(rfqId)
-  form.currencyCode = rfq.currencyCode || 'CNY'
-  form.taxIncluded = Boolean(rfq.taxIncluded)
-  if (rfq.items?.length) {
-    form.items = rfq.items.map((it) => ({
-      rfqItemId: it.id || null,
-      itemId: it.itemId,
-      unitId: it.unitId || itemMap.value.get(it.itemId)?.baseUnitId || '',
-      qty: String(it.qty ?? '1'),
-      minQty: '1',
-      price: '0',
-      taxRate: defaultTaxRate.value,
-      priceWithTax: '0',
-      leadTimeDays: itemMap.value.get(it.itemId)?.leadTimeDays || 7,
-      remark: it.remark || '',
-    }))
-  }
-}
-
 async function loadMaster() {
-  const [itRes, orgRes, rfqRes] = await Promise.all([
-    listItems({ pageSize: 500 }),
-    listPurOrgOptions().catch(() => ({ suppliers: [], currencies: [], taxRates: [] })),
-    listRFQs({ pageSize: 200 }),
-  ])
-  items.value = unwrapList(itRes)
+  const orgRes = await listPurOrgOptions().catch(() => ({ suppliers: [] }))
   suppliers.value = orgRes?.suppliers || []
-  currencies.value = orgRes?.currencies || []
-  taxRates.value = orgRes?.taxRates || []
-  activeRFQs.value = (rfqRes.list || []).filter(
-    (r) => r.docStatus === 'approved' && !r.closed && r.rfqStatus !== 'awarded',
-  )
 }
 
 async function load() {
@@ -353,125 +89,21 @@ function resetQuery() {
   load()
 }
 
-async function openCreate(prefillRfqId?: string, prefillSupplierId?: string) {
-  editingId.value = ''
-  currentDetail.value = null
-  readonlyMode.value = false
-  form.billNo = ''
-  form.rfqId = prefillRfqId || ''
-  form.supplierId = prefillSupplierId || ''
-  form.quoteDate = todayStr()
-  form.validFrom = todayStr()
-  form.validTo = addDaysStr(30)
-  form.currencyCode = 'CNY'
-  form.exchangeRate = '1'
-  form.taxIncluded = true
-  form.remark = ''
-  form.items = [emptyLine()]
-  drawerVisible.value = true
-  if (prefillRfqId) {
-    await onRFQChange(prefillRfqId)
-  }
+function openCreate(prefillRfqId?: string, prefillSupplierId?: string) {
+  const q: Record<string, string> = {}
+  if (prefillRfqId) q.rfqId = prefillRfqId
+  if (prefillSupplierId) q.supplierId = prefillSupplierId
+  void router.push({
+    path: '/pur/quote/edit',
+    query: Object.keys(q).length ? q : undefined,
+  })
 }
 
-function applyDetail(d: PurQuote) {
-  currentDetail.value = d
-  editingId.value = d.id
-  form.billNo = d.billNo
-  form.rfqId = d.rfqId || ''
-  form.supplierId = d.supplierId
-  form.quoteDate = formatDate(d.quoteDate) === '-' ? todayStr() : formatDate(d.quoteDate)
-  form.validFrom = formatDate(d.validFrom) === '-' ? todayStr() : formatDate(d.validFrom)
-  form.validTo = d.validTo ? formatDate(d.validTo) : ''
-  form.currencyCode = d.currencyCode || 'CNY'
-  form.exchangeRate = String(d.exchangeRate ?? '1')
-  form.taxIncluded = Boolean(d.taxIncluded)
-  form.remark = d.remark || ''
-  form.items = (d.items || []).map((it) => ({
-    rfqItemId: it.rfqItemId,
-    itemId: it.itemId,
-    unitId: it.unitId || '',
-    qty: String(it.qty ?? '1'),
-    minQty: String(it.minQty ?? '1'),
-    price: it.price != null ? String(it.price) : '0',
-    taxRate: String(it.taxRate ?? defaultTaxRate.value),
-    priceWithTax: it.priceWithTax != null ? String(it.priceWithTax) : '0',
-    leadTimeDays: it.leadTimeDays ?? 7,
-    isWinner: it.isWinner,
-    remark: it.remark || '',
-  }))
-  if (!form.items.length) form.items = [emptyLine()]
-}
-
-async function openDetailById(id: string, edit = false) {
-  drawerVisible.value = true
-  drawerLoading.value = true
-  readonlyMode.value = !edit
-  try {
-    const d = await getQuote(id)
-    applyDetail(d)
-  } finally {
-    drawerLoading.value = false
-  }
-}
-
-async function handleSave(autoConfirm = false) {
-  if (!form.supplierId) {
-    ElMessage.warning('请选择供应商')
-    return
-  }
-  const validItems = form.items.filter((i) => i.itemId)
-  if (!validItems.length) {
-    ElMessage.warning('请至少填写一条报价明细')
-    return
-  }
-  if (autoConfirm) {
-    const hasZero = validItems.some((i) => Number(i.priceWithTax || 0) <= 0 && Number(i.price || 0) <= 0)
-    if (hasZero) {
-      ElMessage.warning('存在单价为 0 的物料行，请填写有效报价后再确认')
-      return
-    }
-  }
-  saving.value = true
-  try {
-    const payload = {
-      rfqId: form.rfqId || null,
-      supplierId: form.supplierId,
-      quoteDate: form.quoteDate ? `${form.quoteDate}T00:00:00Z` : undefined,
-      validFrom: form.validFrom ? `${form.validFrom}T00:00:00Z` : undefined,
-      validTo: form.validTo ? `${form.validTo}T00:00:00Z` : null,
-      currencyCode: form.currencyCode,
-      exchangeRate: form.exchangeRate || '1',
-      taxIncluded: form.taxIncluded,
-      remark: form.remark.trim(),
-      autoConfirm,
-      items: validItems.map((i) => ({
-        rfqItemId: i.rfqItemId || null,
-        itemId: i.itemId,
-        unitId: i.unitId || itemMap.value.get(i.itemId)?.baseUnitId || '',
-        qty: i.qty || '1',
-        minQty: i.minQty || '1',
-        price: i.price || '0',
-        taxRate: i.taxRate || '13',
-        priceWithTax: i.priceWithTax || '0',
-        leadTimeDays: i.leadTimeDays || 0,
-        remark: i.remark.trim(),
-      })),
-    }
-    const saved = editingId.value ? await updateQuote(editingId.value, payload) : await createQuote(payload)
-    ElMessage.success(
-      autoConfirm
-        ? `报价单 ${saved.billNo} 已保存并确认`
-        : editingId.value
-          ? '报价单已更新'
-          : '报价单已创建',
-    )
-    applyDetail(saved)
-    readonlyMode.value = true
-    await load()
-  } finally {
-    saving.value = false
-  }
+function openDetailById(id: string, edit = false) {
+  void router.push({
+    path: '/pur/quote/edit',
+    query: edit ? { id } : { id, mode: 'view' },
+  })
 }
 
 async function handlePushOrderFromQuote(row: PurQuote) {
@@ -490,7 +122,6 @@ async function handleConfirm(row: PurQuote) {
   await confirmQuote(row.id)
   ElMessage.success('报价单已确认')
   await load()
-  if (drawerVisible.value && currentDetail.value?.id === row.id) await openDetailById(row.id)
 }
 
 async function handleReject(row: PurQuote) {
@@ -498,14 +129,12 @@ async function handleReject(row: PurQuote) {
   await rejectQuote(row.id, value || '')
   ElMessage.success('报价单已退回')
   await load()
-  if (drawerVisible.value && currentDetail.value?.id === row.id) await openDetailById(row.id)
 }
 
 async function handleDelete(row: PurQuote) {
   await ElMessageBox.confirm(`确认删除报价单 ${row.billNo}？`, '删除确认', { type: 'warning' })
   await deleteQuote(row.id)
   ElMessage.success('已删除')
-  if (drawerVisible.value && currentDetail.value?.id === row.id) drawerVisible.value = false
   await load()
 }
 
@@ -576,7 +205,7 @@ const actionColWidth = useRowActionColWidth(rows, rowActionsOf)
 function triggerRowAction(row: PurQuote, key: RowActionKey) {
   switch (key) {
     case 'edit':
-      void openDetailById(row.id, true)
+      openDetailById(row.id, true)
       break
     case 'confirm':
       void handleConfirm(row)
@@ -596,14 +225,26 @@ function triggerRowAction(row: PurQuote, key: RowActionKey) {
   }
 }
 
+let mountedDone = false
 onMounted(async () => {
-  await Promise.all([loadMaster(), load()])
   if (typeof route.query.id === 'string' && route.query.id) {
-    await openDetailById(route.query.id)
-  } else if (typeof route.query.rfqId === 'string' && route.query.rfqId) {
-    const supId = typeof route.query.supplierId === 'string' ? route.query.supplierId : undefined
-    await openCreate(route.query.rfqId, supId)
+    void router.replace({ path: '/pur/quote/edit', query: { id: route.query.id, mode: 'view' } })
+    return
   }
+  if (typeof route.query.rfqId === 'string' && route.query.rfqId) {
+    const q: Record<string, string> = { rfqId: route.query.rfqId }
+    if (typeof route.query.supplierId === 'string' && route.query.supplierId) {
+      q.supplierId = route.query.supplierId
+    }
+    void router.replace({ path: '/pur/quote/edit', query: q })
+    return
+  }
+  await Promise.all([loadMaster(), load()])
+  mountedDone = true
+})
+
+onActivated(() => {
+  if (mountedDone) void load()
 })
 </script>
 
@@ -653,7 +294,7 @@ onMounted(async () => {
       </el-table-column>
       <el-table-column v-if="isListColVisible('rfqBillNo')" label="关联询价单" width="165">
         <template #default="{ row }">
-          <el-link v-if="row.rfqId" type="primary" underline="never" @click="router.push({ path: '/pur/rfq', query: { id: row.rfqId } })">
+          <el-link v-if="row.rfqId" type="primary" underline="never" @click="router.push({ path: '/pur/rfq/edit', query: { id: row.rfqId, mode: 'view' } })">
             {{ row.rfqBillNo || '查看询价单' }}
           </el-link>
           <span v-else class="text-gray-400">主动报价</span>
@@ -723,190 +364,6 @@ onMounted(async () => {
     </el-table>
 
     <template #extra>
-      <DocFormDrawer
-        v-model="drawerVisible"
-        title="供应商报价单"
-        :mode="drawerMode"
-        :loading="drawerLoading"
-        bill-type="pur_quote"
-        :bill-id="currentDetail?.id || ''"
-        :bill-no="form.billNo"
-        :doc-status="currentDetail?.docStatus || ''"
-        :badges="headerBadges"
-        :source-ref="sourceRef"
-        detail-tab-label="报价分录明细"
-        :totals="totalBarItems"
-        :audit-doc="currentDetail"
-        :show-trace-tab="true"
-        size="90%"
-      >
-        <template #toolbar>
-          <template v-if="!readonlyMode">
-            <el-button size="small" :loading="saving" @click="handleSave(false)">暂存草稿</el-button>
-            <el-button
-              v-perm="'pur:quote:confirm'"
-              size="small"
-              type="primary"
-              :loading="saving"
-              @click="handleSave(true)"
-            >
-              保存并确认
-            </el-button>
-          </template>
-          <template v-else-if="currentDetail">
-            <el-button
-              v-if="currentDetail.quoteStatus === 'draft' || currentDetail.quoteStatus === 'rejected'"
-              v-perm="'pur:quote:edit'"
-              size="small"
-              type="primary"
-              plain
-              @click="readonlyMode = false"
-            >
-              编辑
-            </el-button>
-            <el-button
-              v-if="currentDetail.quoteStatus === 'draft' || currentDetail.quoteStatus === 'rejected'"
-              v-perm="'pur:quote:confirm'"
-              size="small"
-              type="success"
-              @click="handleConfirm(currentDetail)"
-            >
-              确认报价
-            </el-button>
-            <el-button
-              v-if="currentDetail.quoteStatus === 'awarded' && currentDetail.rfqId"
-              v-perm="'pur:order:add'"
-              size="small"
-              type="primary"
-              @click="handlePushOrderFromQuote(currentDetail)"
-            >
-              下推采购订单
-            </el-button>
-          </template>
-        </template>
-
-        <template #header>
-          <el-form :model="form" label-width="84px" size="small" :disabled="readonlyMode">
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-              <el-form-item label="关联询价单">
-                <el-select v-model="form.rfqId" filterable clearable placeholder="留空表示供应商主动报价" style="width: 100%" @change="onRFQChange">
-                  <el-option v-for="r in activeRFQs" :key="r.id" :label="`${r.billNo} ${r.title}`" :value="r.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="供应商" required>
-                <el-select v-model="form.supplierId" filterable placeholder="选择供应商" style="width: 100%">
-                  <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="报价日期" required>
-                <el-date-picker v-model="form.quoteDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-              </el-form-item>
-              <el-form-item label="有效开始" required>
-                <el-date-picker v-model="form.validFrom" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-              </el-form-item>
-              <el-form-item label="有效截止">
-                <el-date-picker v-model="form.validTo" type="date" clearable value-format="YYYY-MM-DD" style="width: 100%" />
-              </el-form-item>
-              <el-form-item v-if="canViewPurPrice" label="币别 / 口径">
-                <div class="flex w-full items-center gap-2">
-                  <el-select v-model="form.currencyCode" style="width: 110px">
-                    <el-option v-for="c in currencies" :key="c.currencyCode" :label="c.currencyCode" :value="c.currencyCode" />
-                  </el-select>
-                  <TaxModeSwitch v-model="form.taxIncluded" :perm="ERP_FIELD_PERMS.PUR_PRICE" :disabled="readonlyMode" label="" @change="onTaxModeChange" />
-                </div>
-              </el-form-item>
-              <el-form-item label="备注" class="md:col-span-3">
-                <el-input v-model="form.remark" placeholder="供应商报价条款、运费说明等" />
-              </el-form-item>
-            </div>
-          </el-form>
-        </template>
-
-        <template #detail-toolbar>
-          <el-button v-if="!readonlyMode" type="primary" plain size="small" @click="form.items.push(emptyLine())">
-            + 新增报价物料
-          </el-button>
-        </template>
-
-        <el-table :data="form.items" border stripe size="small">
-          <el-table-column type="index" label="#" width="45" align="center" />
-          <el-table-column label="物料" min-width="220">
-            <template #default="{ row }">
-              <el-select v-if="!readonlyMode" v-model="row.itemId" filterable placeholder="选择物料" style="width: 100%" @change="onItemChange(row)">
-                <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
-              </el-select>
-              <div v-else>
-                {{ itemMap.get(row.itemId)?.itemCode }} {{ itemMap.get(row.itemId)?.itemName }}
-                <el-tag v-if="row.isWinner" type="success" size="small" class="ml-1">中标</el-tag>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="报价数量" width="100" align="right">
-            <template #default="{ row }">
-              <el-input v-if="!readonlyMode" v-model="row.qty" size="small" />
-              <span v-else class="tabular-nums">{{ formatQty(row.qty) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="起订量(≥)" width="90" align="right">
-            <template #default="{ row }">
-              <el-input v-if="!readonlyMode" v-model="row.minQty" size="small" />
-              <span v-else class="tabular-nums">{{ formatQty(row.minQty) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column v-if="canViewPurPrice" label="未税单价" width="110" align="right">
-            <template #default="{ row, $index }">
-              <el-input v-if="!readonlyMode && !form.taxIncluded" v-model="row.price" size="small" @change="recalcLine(row, false)" />
-              <span v-else class="font-mono text-gray-600">{{ formatPrice(linePricing.lines[$index]?.price ?? row.price) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column v-if="canViewPurPrice" label="税率%" width="80" align="right">
-            <template #default="{ row }">
-              <el-input v-if="!readonlyMode" v-model="row.taxRate" size="small" @change="recalcLine(row, form.taxIncluded)" />
-              <span v-else>{{ row.taxRate }}%</span>
-            </template>
-          </el-table-column>
-          <el-table-column v-if="canViewPurPrice" label="含税单价" width="110" align="right">
-            <template #default="{ row, $index }">
-              <el-input v-if="!readonlyMode && form.taxIncluded" v-model="row.priceWithTax" size="small" @change="recalcLine(row, true)" />
-              <span v-else class="font-mono font-medium text-blue-600">{{ formatPrice(linePricing.lines[$index]?.priceWithTax ?? row.priceWithTax) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column v-if="canViewPurPrice" label="未税金额" width="105" align="right">
-            <template #default="{ $index }">
-              <span class="font-mono">{{ formatMoney(linePricing.lines[$index]?.amount) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column v-if="canViewPurPrice" label="税额" width="90" align="right">
-            <template #default="{ $index }">
-              <span class="font-mono text-gray-500">{{ formatMoney(linePricing.lines[$index]?.taxAmount) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column v-if="canViewPurPrice" label="含税金额" width="110" align="right">
-            <template #default="{ $index }">
-              <span class="font-mono font-medium text-blue-600">{{ formatMoney(linePricing.lines[$index]?.amountWithTax) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="交期(天)" width="85" align="center">
-            <template #default="{ row }">
-              <el-input-number v-if="!readonlyMode" v-model="row.leadTimeDays" :min="0" :controls="false" size="small" style="width: 68px" />
-              <span v-else>{{ row.leadTimeDays }} 天</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="备注" min-width="120">
-            <template #default="{ row }">
-              <el-input v-if="!readonlyMode" v-model="row.remark" size="small" />
-              <span v-else>{{ row.remark || '-' }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column v-if="!readonlyMode" label="操作" width="95" align="center" fixed="right">
-            <template #default="{ $index }">
-              <el-button link type="primary" size="small" @click="addTierLine($index)">+阶梯</el-button>
-              <el-button link type="danger" size="small" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)">删</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </DocFormDrawer>
-
       <DocTraceDrawer v-model="traceVisible" bill-type="pur_quote" :bill-id="traceBillId" :bill-no="traceBillNo" />
     </template>
   </ListPageLayout>

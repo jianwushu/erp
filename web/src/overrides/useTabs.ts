@@ -1,6 +1,48 @@
-import { computed, defineComponent, h, markRaw, ref, type Component, type VNode } from 'vue'
-import type { RouteLocationNormalizedLoaded } from 'vue-router'
+import {
+  computed,
+  defineComponent,
+  h,
+  markRaw,
+  provide,
+  ref,
+  shallowReactive,
+  shallowRef,
+  watch,
+  type Component,
+  type VNode,
+} from 'vue'
+import {
+  routeLocationKey,
+  useRoute,
+  type RouteLocationNormalizedLoaded,
+} from 'vue-router'
 import type { MenuNode } from '@/kernel/stores/auth'
+
+const ROUTE_KEYS = [
+  'path',
+  'name',
+  'params',
+  'query',
+  'hash',
+  'fullPath',
+  'matched',
+  'meta',
+  'redirectedFrom',
+] as const
+
+function cloneRouteSnapshot(r: RouteLocationNormalizedLoaded): RouteLocationNormalizedLoaded {
+  return {
+    path: r.path,
+    name: r.name,
+    params: { ...r.params },
+    query: { ...r.query },
+    hash: r.hash,
+    fullPath: r.fullPath,
+    matched: [...r.matched],
+    meta: { ...r.meta },
+    redirectedFrom: r.redirectedFrom,
+  }
+}
 
 export interface TabItem {
   path: string
@@ -305,11 +347,36 @@ export function useTabs(userId?: string) {
     const cacheName = getRouteCacheKey(route)
     const cached = wrapperMap.get(cacheName)
     if (cached) return cached
+    const ownPath = route.path
+    const initialSnapshot = cloneRouteSnapshot(route)
     const wrapped = markRaw(
       defineComponent({
         name: cacheName,
         props: { inner: { type: null, required: false } },
         setup(props: { inner?: VNode }) {
+          const globalRoute = useRoute()
+          // 为每个 KeepAlive 页签隔离一份 scoped route，仅在当前激活路由属于本页签 path 时同步，
+          // 防止非激活页签中的 computed/watch(route.query.id) 响应其他页签的路由参数而误调接口。
+          const current = shallowRef<RouteLocationNormalizedLoaded>(
+            globalRoute.path === ownPath ? cloneRouteSnapshot(globalRoute) : initialSnapshot,
+          )
+          watch(
+            () => globalRoute.fullPath,
+            () => {
+              if (globalRoute.path === ownPath) {
+                current.value = cloneRouteSnapshot(globalRoute)
+              }
+            },
+            { flush: 'sync' },
+          )
+          const scopedRoute = {} as RouteLocationNormalizedLoaded
+          for (const key of ROUTE_KEYS) {
+            Object.defineProperty(scopedRoute, key, {
+              get: () => current.value[key],
+              enumerable: true,
+            })
+          }
+          provide(routeLocationKey, shallowReactive(scopedRoute))
           return () => (props.inner ? h(props.inner) : null)
         },
       }),

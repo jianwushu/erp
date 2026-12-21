@@ -35,14 +35,36 @@ func (h *Handler) ListSerialPool(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
+func parseCSVUUIDs(raw string) ([]uuid.UUID, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]uuid.UUID, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		id, err := uuid.Parse(p)
+		if err != nil || id == uuid.Nil {
+			return nil, httpx.BadRequest("excludePoolIds 参数无效")
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
 func (h *Handler) AppendSerialPool(c *gin.Context) {
 	poolID, ok := parsePoolIDParam(c)
 	if !ok {
 		return
 	}
 	var req struct {
-		SerialNos []string `json:"serialNos"`
-		Text      string   `json:"text"`
+		SerialNos      []string    `json:"serialNos"`
+		Text           string      `json:"text"`
+		ExcludePoolIDs []uuid.UUID `json:"excludePoolIds"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpx.Fail(c, httpx.BadRequest("请求参数无效"))
@@ -52,7 +74,7 @@ func (h *Handler) AppendSerialPool(c *gin.Context) {
 	if strings.TrimSpace(req.Text) != "" {
 		inputs = append(inputs, req.Text)
 	}
-	resp, err := h.svc.AppendSerialPool(c.Request.Context(), poolID, inputs)
+	resp, err := h.svc.AppendSerialPool(c.Request.Context(), poolID, inputs, req.ExcludePoolIDs...)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -63,6 +85,11 @@ func (h *Handler) AppendSerialPool(c *gin.Context) {
 func (h *Handler) ImportSerialPool(c *gin.Context) {
 	poolID, ok := parsePoolIDParam(c)
 	if !ok {
+		return
+	}
+	excludePoolIDs, err := parseCSVUUIDs(c.PostForm("excludePoolIds"))
+	if err != nil {
+		httpx.Fail(c, err)
 		return
 	}
 	fh, err := c.FormFile("file")
@@ -81,7 +108,7 @@ func (h *Handler) ImportSerialPool(c *gin.Context) {
 	}
 	defer f.Close()
 
-	resp, err := h.svc.ImportSerialPool(c.Request.Context(), poolID, fh.Filename, f)
+	resp, err := h.svc.ImportSerialPool(c.Request.Context(), poolID, fh.Filename, f, excludePoolIDs...)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -105,14 +132,20 @@ func (h *Handler) ListInStockSerialOptions(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	excludePoolIDs, err := parseCSVUUIDs(c.Query("excludePoolIds"))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	page, pageSize := parsePageParams(c)
 	list, total, err := h.svc.ListInStockSerialOptions(c.Request.Context(), service.InStockSerialQuery{
-		WarehouseID:   whID,
-		ItemID:        itemID,
-		Keyword:       strings.TrimSpace(c.Query("keyword")),
-		ExcludePoolID: excludePoolID,
-		Page:          page,
-		PageSize:      pageSize,
+		WarehouseID:    whID,
+		ItemID:         itemID,
+		Keyword:        strings.TrimSpace(c.Query("keyword")),
+		ExcludePoolID:  excludePoolID,
+		ExcludePoolIDs: excludePoolIDs,
+		Page:           page,
+		PageSize:       pageSize,
 	})
 	if err != nil {
 		httpx.Fail(c, err)

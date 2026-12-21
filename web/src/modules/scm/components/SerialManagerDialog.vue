@@ -24,6 +24,10 @@ const props = withDefaults(
     qty?: string | number
     direction?: 'in' | 'out'
     readonly?: boolean
+    /** 同单其他明细行已占用的序列号池 ID（防止跨行重复录入） */
+    excludePoolIds?: Array<string | null | undefined>
+    /** 同单其他明细行已占用的旧数组序列号（防止跨行重复录入） */
+    excludeSerialNos?: string[]
   }>(),
   {
     poolId: null,
@@ -33,6 +37,8 @@ const props = withDefaults(
     qty: 0,
     direction: 'in',
     readonly: false,
+    excludePoolIds: () => [],
+    excludeSerialNos: () => [],
   },
 )
 
@@ -106,6 +112,24 @@ const isCountMatched = computed(() => qtyNum.value > 0 && poolTotal.value === qt
 
 const isLegacyOnly = computed(() => !currentPoolId.value && props.legacySerialNos.length > 0)
 
+const otherPoolIds = computed(() =>
+  Array.from(
+    new Set(
+      (props.excludePoolIds || []).filter((id): id is string => Boolean(id) && id !== currentPoolId.value),
+    ),
+  ),
+)
+
+const otherSerialSet = computed(
+  () => new Set((props.excludeSerialNos || []).map((s) => s.trim()).filter(Boolean)),
+)
+
+function formatConflictSuffix(res: { conflicts?: number; conflictPreview?: string[] }): string {
+  if (!res.conflicts) return ''
+  const previewStr = res.conflictPreview?.length ? `（${res.conflictPreview.join(', ')}）` : ''
+  return `，与同单其他行重复跳过 ${res.conflicts} 个${previewStr}`
+}
+
 function notifyParent(migratedLegacy = false) {
   emit('change', {
     poolId: currentPoolId.value,
@@ -178,10 +202,14 @@ async function loadStockOptions() {
       itemId: props.itemId,
       keyword: stockKeyword.value.trim() || undefined,
       excludePoolId: currentPoolId.value || undefined,
+      excludePoolIds: otherPoolIds.value.length ? otherPoolIds.value : undefined,
       page: stockPage.value,
       pageSize: stockPageSize.value,
     })
-    stockRows.value = res.list || []
+    const excluded = otherSerialSet.value
+    stockRows.value = excluded.size
+      ? (res.list || []).filter((r) => !excluded.has(r.serialNo))
+      : res.list || []
     stockTotal.value = res.total || 0
   } finally {
     stockLoading.value = false
@@ -221,15 +249,27 @@ watch(activeTab, (tab) => {
 async function handleScanEnter() {
   const code = scanCode.value.trim()
   if (!code || submitting.value) return
+  if (otherSerialSet.value.has(code)) {
+    ElMessage.warning(`序列号 ${code} 已被本单其他明细行录入，已跳过`)
+    scanCode.value = ''
+    await nextTick()
+    scanInputRef.value?.focus?.()
+    return
+  }
   submitting.value = true
   try {
     const pid = await ensurePoolId()
-    const res = await appendSerialPool(pid, { serialNos: [code] })
+    const res = await appendSerialPool(pid, {
+      serialNos: [code],
+      excludePoolIds: otherPoolIds.value.length ? otherPoolIds.value : undefined,
+    })
     poolTotal.value = res.total
     preview.value = res.preview || []
     notifyParent(false)
     if (res.added > 0) {
       ElMessage.success(`已录入 ${code}（当前共 ${res.total} 个）`)
+    } else if (res.conflicts && res.conflicts > 0) {
+      ElMessage.warning(`序列号 ${code} 已被本单其他明细行录入，已自动跳过`)
     } else if (res.duplicates > 0) {
       ElMessage.warning(`序列号 ${code} 已存在，已自动跳过`)
     } else if (res.invalid > 0) {
@@ -238,6 +278,9 @@ async function handleScanEnter() {
     scanCode.value = ''
     listPage.value = 1
     await loadPoolPage()
+    if (props.direction === 'out') {
+      await loadStockOptions()
+    }
     await nextTick()
     scanInputRef.value?.focus?.()
   } finally {
@@ -251,16 +294,38 @@ async function handlePasteAppend() {
   submitting.value = true
   try {
     const pid = await ensurePoolId()
-    const res = await appendSerialPool(pid, { text })
+    const rawTokens = text
+      .split(/[\r\n,，;；\t ]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const excluded = otherSerialSet.value
+    const allowedTokens = excluded.size ? rawTokens.filter((s) => !excluded.has(s)) : rawTokens
+    const localConflicts = rawTokens.length - allowedTokens.length
+    if (!allowedTokens.length) {
+      ElMessage.warning(`输入的 ${localConflicts} 个序列号均已被本单其他明细行录入`)
+      pasteText.value = ''
+      return
+    }
+    const res = await appendSerialPool(pid, {
+      serialNos: allowedTokens,
+      excludePoolIds: otherPoolIds.value.length ? otherPoolIds.value : undefined,
+    })
     poolTotal.value = res.total
     preview.value = res.preview || []
     notifyParent(false)
+    const totalConflicts = (res.conflicts || 0) + localConflicts
+    const conflictSuffix = totalConflicts
+      ? formatConflictSuffix({ conflicts: totalConflicts, conflictPreview: res.conflictPreview })
+      : ''
     ElMessage.success(
-      `批量追加完成：新增 ${res.added} 个${res.duplicates ? `，重复跳过 ${res.duplicates} 个` : ''}${res.invalid ? `，超长忽略 ${res.invalid} 个` : ''}`,
+      `批量追加完成：新增 ${res.added} 个${res.duplicates ? `，重复跳过 ${res.duplicates} 个` : ''}${conflictSuffix}${res.invalid ? `，超长忽略 ${res.invalid} 个` : ''}`,
     )
     pasteText.value = ''
     listPage.value = 1
     await loadPoolPage()
+    if (props.direction === 'out') {
+      await loadStockOptions()
+    }
   } finally {
     submitting.value = false
   }
@@ -278,12 +343,16 @@ async function handleFileChange(e: Event) {
   importing.value = true
   try {
     const pid = await ensurePoolId()
-    const res = await importSerialPool(pid, file)
+    const res = await importSerialPool(
+      pid,
+      file,
+      otherPoolIds.value.length ? otherPoolIds.value : undefined,
+    )
     poolTotal.value = res.total
     preview.value = res.preview || []
     notifyParent(false)
     ElMessage.success(
-      `文件导入完成：新增 ${res.added} 个${res.duplicates ? `，重复跳过 ${res.duplicates} 个` : ''}${res.invalid ? `，超长忽略 ${res.invalid} 个` : ''}`,
+      `文件导入完成：新增 ${res.added} 个${res.duplicates ? `，重复跳过 ${res.duplicates} 个` : ''}${formatConflictSuffix(res)}${res.invalid ? `，超长忽略 ${res.invalid} 个` : ''}`,
     )
     listPage.value = 1
     await loadPoolPage()
@@ -311,11 +380,14 @@ async function handlePickSelectedStock() {
   submitting.value = true
   try {
     const pid = await ensurePoolId()
-    const res = await pickInStockSerials(pid, { serialNos: stockSelected.value })
+    const res = await pickInStockSerials(pid, {
+      serialNos: stockSelected.value,
+      excludePoolIds: otherPoolIds.value.length ? otherPoolIds.value : undefined,
+    })
     poolTotal.value = res.total
     preview.value = res.preview || []
     notifyParent(false)
-    ElMessage.success(`已选入 ${res.added} 个在库序列号`)
+    ElMessage.success(`已选入 ${res.added} 个在库序列号${formatConflictSuffix(res)}`)
     stockSelected.value = []
     listPage.value = 1
     await Promise.all([loadPoolPage(), loadStockOptions()])
@@ -342,6 +414,7 @@ async function handleAutoPickFifo() {
       itemId: props.itemId,
       keyword: stockKeyword.value.trim() || undefined,
       count: cnt,
+      excludePoolIds: otherPoolIds.value.length ? otherPoolIds.value : undefined,
     })
     poolTotal.value = res.total
     preview.value = res.preview || []
@@ -406,6 +479,7 @@ async function handleValidate() {
       direction: props.direction,
       warehouseId: props.warehouseId || undefined,
       itemId: props.itemId || undefined,
+      excludePoolIds: otherPoolIds.value.length ? otherPoolIds.value : undefined,
     })
     if (validationResult.value.valid) {
       ElMessage.success(`预校验通过：共 ${validationResult.value.total} 个序列号全部合规`)

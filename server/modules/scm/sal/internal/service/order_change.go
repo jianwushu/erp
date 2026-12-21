@@ -748,6 +748,7 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 		execStatus = docstate.ExecPartial
 	}
 
+	margin := s.calcOrderEstimateMargin(txCtx, so.WarehouseID, baseAmt, soItems)
 	now := time.Now()
 	uid := currentUserID(txCtx)
 	if err := db.Model(&model.SalOrder{}).Where("id = ?", so.ID).Updates(map[string]any{
@@ -757,7 +758,11 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 		"total_amount_with_tax": money.RoundAmount(totalAmtTax),
 		"base_amount":           money.RoundAmount(baseAmt),
 		"base_amount_with_tax":  money.RoundAmount(baseAmtTax),
-		"est_revenue":           money.RoundAmount(baseAmt),
+		"est_revenue":           margin.EstRevenue,
+		"est_cost":              margin.EstCost,
+		"est_profit":            margin.EstProfit,
+		"est_margin_rate":       margin.EstMarginRate,
+		"low_margin":            margin.LowMargin,
 		"reserved":              reserved,
 		"exec_status":           execStatus,
 		"updated_by":            uid,

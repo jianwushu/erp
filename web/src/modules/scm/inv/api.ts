@@ -1009,6 +1009,8 @@ export interface SerialPoolMutateResp {
   poolId: string
   added: number
   duplicates: number
+  conflicts?: number
+  conflictPreview?: string[]
   invalid: number
   total: number
   preview: string[]
@@ -1045,7 +1047,7 @@ export const listSerialPool = (
 
 export const appendSerialPool = (
   poolId: string,
-  data: { serialNos?: string[]; text?: string },
+  data: { serialNos?: string[]; text?: string; excludePoolIds?: string[] },
 ) =>
   request<SerialPoolMutateResp>({
     url: `/inv/serial-pools/${poolId}/append`,
@@ -1053,9 +1055,12 @@ export const appendSerialPool = (
     data,
   })
 
-export const importSerialPool = (poolId: string, file: File) => {
+export const importSerialPool = (poolId: string, file: File, excludePoolIds?: string[]) => {
   const form = new FormData()
   form.append('file', file)
+  if (excludePoolIds?.length) {
+    form.append('excludePoolIds', excludePoolIds.join(','))
+  }
   return request<SerialPoolMutateResp>({
     url: `/inv/serial-pools/${poolId}/import`,
     method: 'POST',
@@ -1068,14 +1073,20 @@ export const listInStockSerialOptions = (params: {
   itemId?: string
   keyword?: string
   excludePoolId?: string
+  excludePoolIds?: string[]
   page?: number
   pageSize?: number
-}) =>
-  request<PageResult<InStockSerialOption>>({
+}) => {
+  const { excludePoolIds, ...rest } = params
+  return request<PageResult<InStockSerialOption>>({
     url: '/inv/serial-pools/in-stock',
     method: 'GET',
-    params,
+    params: {
+      ...rest,
+      ...(excludePoolIds?.length ? { excludePoolIds: excludePoolIds.join(',') } : {}),
+    },
   })
+}
 
 export const pickInStockSerials = (
   poolId: string,
@@ -1085,6 +1096,7 @@ export const pickInStockSerials = (
     keyword?: string
     count?: number
     serialNos?: string[]
+    excludePoolIds?: string[]
   },
 ) =>
   request<SerialPoolMutateResp>({
@@ -1095,7 +1107,7 @@ export const pickInStockSerials = (
 
 export const validateSerialPool = (
   poolId: string,
-  data: { direction: 'in' | 'out'; warehouseId?: string; itemId?: string },
+  data: { direction: 'in' | 'out'; warehouseId?: string; itemId?: string; excludePoolIds?: string[] },
 ) =>
   request<ValidateSerialPoolResp>({
     url: `/inv/serial-pools/${poolId}/validate`,

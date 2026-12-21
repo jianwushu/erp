@@ -1,90 +1,43 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
-  QUOTE_STATUS_OPTIONS,
-  RFQ_STATUS_OPTIONS,
-  awardRFQ,
   closeRFQ,
-  createRFQ,
   deleteRFQ,
   formatDate,
-  formatDateTime,
-  formatPrice,
-  formatQty,
   getRFQ,
-  getRFQCompareMatrix,
   listPurOrgOptions,
   listRFQs,
-  metaOf,
   pushRFQToOrder,
   pushRFQToPriceList,
   reopenRFQ,
   submitRFQ,
-  todayStr,
-  updateRFQ,
   type PurCurrencyOption,
   type PurRFQ,
   type PurSupplierOption,
   type PurTaxRateOption,
-  type RFQCompareMatrix,
 } from '../../api'
+import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
 import {
-  listItems,
-  unwrapList,
-  type MdmItem,
-} from '@/modules/mdm/api'
-import {
-  DocFormDrawer,
   DocTraceDrawer,
   ListPageLayout,
   buildUnifiedStatusOptions,
   submitResultMessage,
   unifiedStatusMeta,
   useColumnConfig,
-  useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
-  type DocBadgeItem,
-  type DocSourceRef,
-  type DocTotalItem,
-  type StatusTagType,
 } from '@/erp-kit'
 import QuickQuoteDrawer from '../../components/QuickQuoteDrawer.vue'
-
-interface EditableRFQItem {
-  id?: string
-  itemId: string
-  unitId: string
-  qty: string
-  requiredDate: string
-  targetPrice: string
-  remark: string
-  awardedSupplierName?: string
-  awardedPrice?: string | number | null
-}
-
-interface EditableRFQSupplier {
-  supplierId: string
-  contactName: string
-  contactPhone: string
-  inviteStatus?: string
-  quoteId?: string | null
-  quoteBillNo?: string
-  quoteStatus?: string
-  quoteAmountWithTax?: string | number | null
-  remark: string
-}
+import CompareDrawer from './CompareDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
-const { canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
-const saving = ref(false)
 const rows = ref<PurRFQ[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -107,58 +60,6 @@ const suppliers = ref<PurSupplierOption[]>([])
 const currencies = ref<PurCurrencyOption[]>([])
 const taxRates = ref<PurTaxRateOption[]>([])
 
-const itemMap = computed(() => {
-  const m = new Map<string, MdmItem>()
-  for (const it of items.value) m.set(it.id, it)
-  return m
-})
-
-const supplierMap = computed(() => {
-  const m = new Map<string, PurSupplierOption>()
-  for (const s of suppliers.value) m.set(s.id, s)
-  return m
-})
-
-// ==================== 询价单详情抽屉 ====================
-const drawerVisible = ref(false)
-const drawerLoading = ref(false)
-const readonlyMode = ref(false)
-const editingId = ref('')
-const currentDetail = ref<PurRFQ | null>(null)
-
-const drawerMode = computed<'create' | 'edit' | 'view'>(() => {
-  if (readonlyMode.value) return 'view'
-  return editingId.value ? 'edit' : 'create'
-})
-
-const canQuoteCurrent = computed(() => {
-  const d = currentDetail.value
-  return Boolean(d && d.docStatus === 'approved' && !d.closed && d.rfqStatus !== 'awarded')
-})
-
-const activeStep = computed(() => {
-  const d = currentDetail.value
-  if (!d) return 0
-  if (d.docStatus !== 'approved') return 0
-  if (d.rfqStatus === 'awarded') {
-    return d.pushedOrderNos && d.pushedOrderNos.length > 0 ? 4 : 3
-  }
-  if ((d.quotedCount || 0) > 0 || d.rfqStatus === 'evaluating') return 2
-  return 1
-})
-
-const form = reactive({
-  billNo: '',
-  title: '',
-  billDate: todayStr(),
-  deadlineAt: '',
-  currencyCode: 'CNY',
-  taxIncluded: true,
-  remark: '',
-  items: [] as EditableRFQItem[],
-  suppliers: [] as EditableRFQSupplier[],
-})
-
 // ==================== 页内快速报价抽屉 ====================
 const quickQuoteVisible = ref(false)
 const quickQuoteRFQ = ref<PurRFQ | null>(null)
@@ -167,85 +68,13 @@ const quickQuoteId = ref<string | undefined>(undefined)
 
 // ==================== 比价定标抽屉 ====================
 const compareVisible = ref(false)
-const compareLoading = ref(false)
-const awarding = ref(false)
-const pushing = ref(false)
-const compareMatrix = ref<RFQCompareMatrix | null>(null)
-const selectedWinners = reactive<Record<string, string>>({})
-const selectedWinQtys = reactive<Record<string, string>>({})
-const awardReason = ref('')
-const pushPriceMode = ref<'new' | 'change'>('new')
-
-const isCompareLocked = computed(() => {
-  return Boolean(compareMatrix.value && (compareMatrix.value.rfqStatus === 'awarded' || compareMatrix.value.closed))
-})
+const compareRfqId = ref('')
+const compareRef = ref<InstanceType<typeof CompareDrawer> | null>(null)
 
 // ==================== 追溯 ====================
 const traceVisible = ref(false)
 const traceBillId = ref('')
 const traceBillNo = ref('')
-
-const headerBadges = computed<DocBadgeItem[]>(() => {
-  const badges: DocBadgeItem[] = []
-  if (currentDetail.value) {
-    const m = unifiedStatusMeta(currentDetail.value.status, currentDetail.value.statusLabel, currentDetail.value.statusTag)
-    badges.push({ label: m.label, type: m.tagType || 'info', effect: 'light' })
-  }
-  if (currentDetail.value?.supplierCount !== undefined) {
-    badges.push({
-      label: `已报价 ${currentDetail.value.quotedCount || 0}/${currentDetail.value.supplierCount}`,
-      type: 'primary',
-      effect: 'plain',
-    })
-  }
-  if (currentDetail.value?.pushedOrderNos?.length) {
-    badges.push({
-      label: `已转订单 ${currentDetail.value.pushedOrderNos.length} 笔`,
-      type: 'success',
-      effect: 'plain',
-    })
-  }
-  return badges
-})
-
-const sourceRef = computed<DocSourceRef | null>(() => {
-  if (!currentDetail.value?.sourcePrId || !currentDetail.value?.sourcePrNo) return null
-  const prId = currentDetail.value.sourcePrId
-  return {
-    label: '源采购申请',
-    billNo: currentDetail.value.sourcePrNo,
-    onClick: () => router.push({ path: '/pur/requisition', query: { id: prId } }),
-  }
-})
-
-const totalBarItems = computed<DocTotalItem[]>(() => {
-  const list: DocTotalItem[] = [
-    { label: '询价物料行数', value: form.items.filter((i) => i.itemId).length, highlight: true },
-    { label: '受邀供应商数', value: form.suppliers.filter((s) => s.supplierId).length },
-  ]
-  if (canViewPurPrice.value) {
-    list.push({ label: '计价口径', value: form.taxIncluded ? '含税' : '未税' })
-  }
-  return list
-})
-
-function emptyItem(): EditableRFQItem {
-  return { itemId: '', unitId: '', qty: '1', requiredDate: '', targetPrice: '0', remark: '' }
-}
-
-function emptySupplier(): EditableRFQSupplier {
-  return { supplierId: '', contactName: '', contactPhone: '', remark: '' }
-}
-
-function onItemChange(line: EditableRFQItem) {
-  const it = itemMap.value.get(line.itemId)
-  if (!it) return
-  line.unitId = it.baseUnitId || ''
-}
-
-function onSupplierChange(line: EditableRFQSupplier) {
-  if (!supplierMap.value.has(line.supplierId)) return
-}
 
 async function loadMaster() {
   const [itRes, orgRes] = await Promise.all([
@@ -282,108 +111,14 @@ function resetQuery() {
 }
 
 function openCreate() {
-  editingId.value = ''
-  currentDetail.value = null
-  readonlyMode.value = false
-  form.billNo = ''
-  form.title = ''
-  form.billDate = todayStr()
-  form.deadlineAt = ''
-  form.currencyCode = 'CNY'
-  form.taxIncluded = true
-  form.remark = ''
-  form.items = [emptyItem()]
-  form.suppliers = [emptySupplier()]
-  drawerVisible.value = true
+  void router.push('/pur/rfq/edit')
 }
 
-function applyDetail(d: PurRFQ) {
-  currentDetail.value = d
-  editingId.value = d.id
-  form.billNo = d.billNo
-  form.title = d.title || ''
-  form.billDate = formatDate(d.billDate) === '-' ? todayStr() : formatDate(d.billDate)
-  form.deadlineAt = d.deadlineAt ? d.deadlineAt.slice(0, 16) : ''
-  form.currencyCode = d.currencyCode || 'CNY'
-  form.taxIncluded = Boolean(d.taxIncluded)
-  form.remark = d.remark || ''
-  form.items = (d.items || []).map((it) => ({
-    id: it.id,
-    itemId: it.itemId,
-    unitId: it.unitId || '',
-    qty: String(it.qty ?? '1'),
-    requiredDate: it.requiredDate ? formatDate(it.requiredDate) : '',
-    targetPrice: it.targetPrice != null ? String(it.targetPrice) : '0',
-    remark: it.remark || '',
-    awardedSupplierName: it.awardedSupplierName,
-    awardedPrice: it.awardedPrice,
-  }))
-  if (!form.items.length) form.items = [emptyItem()]
-  form.suppliers = (d.suppliers || []).map((s) => ({
-    supplierId: s.supplierId,
-    contactName: s.contactName || '',
-    contactPhone: s.contactPhone || '',
-    inviteStatus: s.inviteStatus,
-    quoteId: s.quoteId,
-    quoteBillNo: s.quoteBillNo,
-    quoteStatus: s.quoteStatus,
-    quoteAmountWithTax: s.quoteAmountWithTax,
-    remark: s.remark || '',
-  }))
-}
-
-async function openDetailById(id: string, edit = false) {
-  drawerVisible.value = true
-  drawerLoading.value = true
-  readonlyMode.value = !edit
-  try {
-    const d = await getRFQ(id)
-    applyDetail(d)
-  } finally {
-    drawerLoading.value = false
-  }
-}
-
-async function handleSave() {
-  const validItems = form.items.filter((i) => i.itemId)
-  if (!validItems.length) {
-    ElMessage.warning('请至少填写一条询价物料')
-    return
-  }
-  saving.value = true
-  try {
-    const payload = {
-      title: form.title.trim(),
-      billDate: form.billDate ? `${form.billDate}T00:00:00Z` : undefined,
-      deadlineAt: form.deadlineAt ? new Date(form.deadlineAt).toISOString() : null,
-      currencyCode: form.currencyCode,
-      taxIncluded: form.taxIncluded,
-      remark: form.remark.trim(),
-      items: validItems.map((i) => ({
-        itemId: i.itemId,
-        unitId: i.unitId || itemMap.value.get(i.itemId)?.baseUnitId || '',
-        qty: i.qty || '1',
-        requiredDate: i.requiredDate ? `${i.requiredDate}T00:00:00Z` : null,
-        targetPrice: i.targetPrice || '0',
-        remark: i.remark.trim(),
-      })),
-      suppliers: form.suppliers
-        .filter((s) => s.supplierId)
-        .map((s) => ({
-          supplierId: s.supplierId,
-          contactName: s.contactName.trim(),
-          contactPhone: s.contactPhone.trim(),
-          remark: s.remark.trim(),
-        })),
-    }
-    const saved = editingId.value ? await updateRFQ(editingId.value, payload) : await createRFQ(payload)
-    ElMessage.success(editingId.value ? '询价单已更新' : '询价单已创建')
-    applyDetail(saved)
-    readonlyMode.value = true
-    await load()
-  } finally {
-    saving.value = false
-  }
+function openDetailById(id: string, edit = false) {
+  void router.push({
+    path: '/pur/rfq/edit',
+    query: edit ? { id } : { id, mode: 'view' },
+  })
 }
 
 async function handleSubmit(row: PurRFQ) {
@@ -391,7 +126,6 @@ async function handleSubmit(row: PurRFQ) {
   const res = await submitRFQ(row.id)
   ElMessage.success(submitResultMessage(res.docStatus))
   await load()
-  if (drawerVisible.value && currentDetail.value?.id === row.id) await openDetailById(row.id)
 }
 
 async function handleClose(row: PurRFQ) {
@@ -408,7 +142,6 @@ async function handleClose(row: PurRFQ) {
   await closeRFQ(row.id, value || '')
   ElMessage.success(awarded ? '询价单已完结' : '询价单已终止')
   await load()
-  if (drawerVisible.value && currentDetail.value?.id === row.id) await openDetailById(row.id)
 }
 
 async function handleReopen(row: PurRFQ) {
@@ -420,33 +153,17 @@ async function handleReopen(row: PurRFQ) {
   await reopenRFQ(row.id)
   ElMessage.success('询价单已重新打开')
   await load()
-  if (drawerVisible.value && currentDetail.value?.id === row.id) await openDetailById(row.id)
-}
-
-/** 寻源状态展示：关闭时按是否已定标分别显示“已完结/已终止”，定标结果保留在 rfqStatus 中。 */
-function rfqStatusMeta(row: { closed?: boolean; rfqStatus?: string }): { label: string; tagType: StatusTagType } {
-  if (row.closed) {
-    return row.rfqStatus === 'awarded'
-      ? { label: '已完结', tagType: 'success' }
-      : { label: '已终止', tagType: 'danger' }
-  }
-  const m = metaOf(RFQ_STATUS_OPTIONS, row.rfqStatus || '')
-  return { label: m.label, tagType: (m.tagType || 'info') as StatusTagType }
 }
 
 async function handleDelete(row: PurRFQ) {
   await ElMessageBox.confirm(`确认删除草稿询价单 ${row.billNo}？`, '删除确认', { type: 'warning' })
   await deleteRFQ(row.id)
   ElMessage.success('已删除')
-  if (drawerVisible.value && currentDetail.value?.id === row.id) drawerVisible.value = false
   await load()
 }
 
-// 页内打开快速报价抽屉（无需跳转到供应商报价页面）
 async function openQuickQuote(rfqId: string, supplierId?: string, quoteId?: string) {
-  const detail = currentDetail.value?.id === rfqId && currentDetail.value.items?.length
-    ? currentDetail.value
-    : await getRFQ(rfqId)
+  const detail = await getRFQ(rfqId)
   quickQuoteRFQ.value = detail
   quickQuoteSupplierId.value = supplierId
   quickQuoteId.value = quoteId
@@ -457,109 +174,26 @@ async function onQuickQuoteSaved(rfqId: string) {
   await load()
   const refreshed = await getRFQ(rfqId)
   quickQuoteRFQ.value = refreshed
-  if (drawerVisible.value && currentDetail.value?.id === rfqId) {
-    applyDetail(refreshed)
-  }
-  if (compareVisible.value && compareMatrix.value?.rfqId === rfqId) {
-    await refreshCompareMatrix(rfqId)
+  if (compareVisible.value && compareRfqId.value === rfqId) {
+    await compareRef.value?.refresh(rfqId)
   }
 }
 
-async function refreshCompareMatrix(rfqId: string) {
-  const m = await getRFQCompareMatrix(rfqId)
-  compareMatrix.value = m
-  awardReason.value = m.awardReason || ''
-  for (const k of Object.keys(selectedWinners)) delete selectedWinners[k]
-  for (const k of Object.keys(selectedWinQtys)) delete selectedWinQtys[k]
-  for (const r of m.rows) {
-    selectedWinQtys[r.rfqItemId] = String(r.qty ?? '1')
-    if (r.awardedQuoteItemId) {
-      selectedWinners[r.rfqItemId] = r.awardedQuoteItemId
-      const wonCell = r.quotes.find((q) => q.quoteItemId === r.awardedQuoteItemId)
-      if (wonCell && Number(wonCell.winQty || 0) > 0) {
-        selectedWinQtys[r.rfqItemId] = String(wonCell.winQty)
-      }
-    } else if (m.rfqStatus !== 'awarded') {
-      const lowest = r.quotes.find((q) => q.isLowest && q.meetsMoq !== false) || r.quotes.find((q) => q.isLowest)
-      if (lowest) {
-        selectedWinners[r.rfqItemId] = lowest.quoteItemId
-        if (Number(lowest.minQty || 0) > Number(r.qty || 0)) {
-          selectedWinQtys[r.rfqItemId] = String(lowest.minQty)
-        }
-      }
-    }
-  }
-}
-
-function onSelectWinner(rfqItemId: string, cell: { quoteItemId: string; minQty: string | number }) {
-  selectedWinners[rfqItemId] = cell.quoteItemId
-  const minQ = Number(cell.minQty || 0)
-  const curQ = Number(selectedWinQtys[rfqItemId] || 0)
-  if (minQ > curQ) {
-    selectedWinQtys[rfqItemId] = String(cell.minQty)
-    ElMessage.info(`该报价阶梯起订量为 ${formatQty(cell.minQty)}，已自动将本行中标数量调整至起订量`)
-  }
-}
-
-async function openCompareById(rfqId: string) {
+function openCompareById(rfqId: string) {
+  compareRfqId.value = rfqId
   compareVisible.value = true
-  compareLoading.value = true
-  compareMatrix.value = null
-  try {
-    await refreshCompareMatrix(rfqId)
-  } finally {
-    compareLoading.value = false
-  }
 }
 
-async function openCompare(row: PurRFQ) {
-  await openCompareById(row.id)
+function openCompare(row: PurRFQ) {
+  openCompareById(row.id)
 }
 
-async function confirmAward() {
-  if (!compareMatrix.value || isCompareLocked.value) return
-  const lines = compareMatrix.value.rows
-    .filter((r) => selectedWinners[r.rfqItemId])
-    .map((r) => ({
-      rfqItemId: r.rfqItemId,
-      quoteItemId: selectedWinners[r.rfqItemId],
-      winQty: selectedWinQtys[r.rfqItemId] || r.qty,
-    }))
-  if (!lines.length) {
-    ElMessage.warning('请至少为一条询价物料选择中标报价')
-    return
-  }
-  await ElMessageBox.confirm(
-    '确认按当前选择定标？定标后将锁定中标结果，不可再次更改，随后可直接下推采购订单或沉淀价目表。',
-    '确认定标',
-    { type: 'warning', confirmButtonText: '确认定标', cancelButtonText: '再核对一下' },
-  )
-  awarding.value = true
-  try {
-    await awardRFQ(compareMatrix.value.rfqId, { awardReason: awardReason.value.trim(), lines })
-    ElMessage.success('比价定标已完成，结果已锁定')
-    await refreshCompareMatrix(compareMatrix.value.rfqId)
-    await load()
-    if (drawerVisible.value && currentDetail.value?.id === compareMatrix.value.rfqId) {
-      await openDetailById(compareMatrix.value.rfqId)
-    }
-  } finally {
-    awarding.value = false
-  }
-}
-
-async function handlePushPriceListById(rfqId: string, mode: 'new' | 'change' = pushPriceMode.value) {
+async function handlePushPriceListById(rfqId: string, mode: 'new' | 'change' = 'new') {
   const modeLabel = mode === 'change' ? '生成价目变更单（已有生效价目表时）' : '沉淀为新采购价目表'
   await ElMessageBox.confirm(`确认将中标结果${modeLabel}？`, '沉淀价目')
-  pushing.value = true
-  try {
-    const res = await pushRFQToPriceList(rfqId, { mode })
-    ElMessage.success(`已生成：${res.createdBillNos.join('、')}`)
-    await load()
-    if (drawerVisible.value && currentDetail.value?.id === rfqId) await openDetailById(rfqId)
-  } finally {
-    pushing.value = false
-  }
+  const res = await pushRFQToPriceList(rfqId, { mode })
+  ElMessage.success(`已生成：${res.createdBillNos.join('、')}`)
+  await load()
 }
 
 async function handlePushOrderById(rfqId: string, billNo?: string) {
@@ -568,20 +202,9 @@ async function handlePushOrderById(rfqId: string, billNo?: string) {
     '下推采购订单',
     { confirmButtonText: '确认下推', cancelButtonText: '取消' },
   )
-  pushing.value = true
-  try {
-    const res = await pushRFQToOrder(rfqId)
-    ElMessage.success(`已拆单生成采购订单：${res.createdBillNos.join('、')}`)
-    await load()
-    if (drawerVisible.value && currentDetail.value?.id === rfqId) {
-      await openDetailById(rfqId)
-    }
-    if (compareVisible.value && compareMatrix.value?.rfqId === rfqId) {
-      await refreshCompareMatrix(rfqId)
-    }
-  } finally {
-    pushing.value = false
-  }
+  const res = await pushRFQToOrder(rfqId)
+  ElMessage.success(`已拆单生成采购订单：${res.createdBillNos.join('、')}`)
+  await load()
 }
 
 function goOrderList(billNo?: string) {
@@ -592,16 +215,6 @@ function openTrace(row: PurRFQ) {
   traceBillId.value = row.id
   traceBillNo.value = row.billNo
   traceVisible.value = true
-}
-
-function supplierQuoteStatusMeta(row: EditableRFQSupplier) {
-  if (row.quoteStatus) {
-    return metaOf(QUOTE_STATUS_OPTIONS, row.quoteStatus)
-  }
-  if (row.inviteStatus === 'quoted') {
-    return { value: 'confirmed', label: '已报价', tagType: 'success' as const }
-  }
-  return { value: 'pending', label: '待报价', tagType: 'info' as const }
 }
 
 const listColumnDefs: ColumnDef[] = [
@@ -668,7 +281,6 @@ function getRowActionLayout(row: PurRFQ) {
   }
   if (editable && hasPerm('pur:rfq:remove')) candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
 
-  // 根据当前阶段动态突出最核心的下一步操作
   let primaryOrder: RowActionKey[] = ['edit', 'submit']
   if (row.closed) {
     primaryOrder = ['reopen', 'compare', 'pushPriceList']
@@ -698,7 +310,7 @@ const actionColWidth = useRowActionColWidth(rows, rowActionsOf)
 function triggerRowAction(row: PurRFQ, key: RowActionKey) {
   switch (key) {
     case 'edit':
-      void openDetailById(row.id, true)
+      openDetailById(row.id, true)
       break
     case 'submit':
       void handleSubmit(row)
@@ -707,7 +319,7 @@ function triggerRowAction(row: PurRFQ, key: RowActionKey) {
       void openQuickQuote(row.id)
       break
     case 'compare':
-      void openCompare(row)
+      openCompare(row)
       break
     case 'pushOrder':
       void handlePushOrderById(row.id, row.billNo)
@@ -730,11 +342,18 @@ function triggerRowAction(row: PurRFQ, key: RowActionKey) {
   }
 }
 
+let mountedDone = false
 onMounted(async () => {
-  await Promise.all([loadMaster(), load()])
   if (typeof route.query.id === 'string' && route.query.id) {
-    await openDetailById(route.query.id)
+    void router.replace({ path: '/pur/rfq/edit', query: { id: route.query.id, mode: 'view' } })
+    return
   }
+  await Promise.all([loadMaster(), load()])
+  mountedDone = true
+})
+
+onActivated(() => {
+  if (mountedDone) void load()
 })
 </script>
 
@@ -863,317 +482,6 @@ onMounted(async () => {
     </el-table>
 
     <template #extra>
-      <DocFormDrawer
-        v-model="drawerVisible"
-        title="采购询价单"
-        :mode="drawerMode"
-        :loading="drawerLoading"
-        bill-type="pur_rfq"
-        :bill-id="currentDetail?.id || ''"
-        :bill-no="form.billNo"
-        :doc-status="currentDetail?.docStatus || ''"
-        :closed="Boolean(currentDetail?.closed)"
-        :badges="headerBadges"
-        :source-ref="sourceRef"
-        detail-tab-label="询价物料明细"
-        :totals="totalBarItems"
-        :audit-doc="currentDetail"
-        :show-trace-tab="true"
-        size="90%"
-      >
-        <template #toolbar>
-          <template v-if="!readonlyMode">
-            <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-          </template>
-          <template v-else-if="currentDetail">
-            <el-button
-              v-if="(currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected') && !currentDetail.closed"
-              v-perm="'pur:rfq:edit'"
-              size="small"
-              type="primary"
-              plain
-              @click="readonlyMode = false"
-            >
-              编辑
-            </el-button>
-            <el-button
-              v-if="(currentDetail.docStatus === 'draft' || currentDetail.docStatus === 'rejected') && !currentDetail.closed"
-              v-perm="'pur:rfq:submit'"
-              size="small"
-              type="primary"
-              plain
-              @click="handleSubmit(currentDetail)"
-            >
-              提交审批
-            </el-button>
-            <el-button
-              v-if="canQuoteCurrent"
-              v-perm="'pur:quote:add'"
-              size="small"
-              type="primary"
-              @click="openQuickQuote(currentDetail.id)"
-            >
-              录入报价
-            </el-button>
-            <el-button
-              v-if="currentDetail.docStatus === 'approved'"
-              v-perm="'pur:rfq:award'"
-              size="small"
-              :type="currentDetail.rfqStatus === 'awarded' ? 'info' : 'warning'"
-              :plain="currentDetail.rfqStatus === 'awarded'"
-              @click="openCompare(currentDetail)"
-            >
-              {{ currentDetail.rfqStatus === 'awarded' ? '查看比价结果' : '比价定标' }}
-            </el-button>
-            <template v-if="currentDetail.rfqStatus === 'awarded'">
-              <el-dropdown
-                v-if="hasPerm('pur:price_list:add')"
-                trigger="click"
-                @command="(mode: 'new' | 'change') => handlePushPriceListById(currentDetail!.id, mode)"
-              >
-                <el-button size="small" type="success" plain :loading="pushing">
-                  沉淀价目<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-                </el-button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item command="new">沉淀为新价目表</el-dropdown-item>
-                    <el-dropdown-item command="change">生成价目变更单（已有生效价目表）</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
-              <el-button
-                v-if="!currentDetail.closed && !currentDetail.pushedOrderNos?.length"
-                v-perm="'pur:order:add'"
-                size="small"
-                type="primary"
-                :loading="pushing"
-                @click="handlePushOrderById(currentDetail.id, currentDetail.billNo)"
-              >
-                下推采购订单
-              </el-button>
-            </template>
-            <el-button
-              v-if="currentDetail.docStatus === 'approved' && !currentDetail.closed"
-              v-perm="'pur:rfq:close'"
-              size="small"
-              :type="currentDetail.rfqStatus === 'awarded' ? 'success' : 'danger'"
-              plain
-              @click="handleClose(currentDetail)"
-            >
-              {{ currentDetail.rfqStatus === 'awarded' ? '完结' : '终止询价' }}
-            </el-button>
-            <el-button
-              v-if="currentDetail.closed && !currentDetail.pushedOrderNos?.length"
-              v-perm="'pur:rfq:reopen'"
-              size="small"
-              type="primary"
-              plain
-              @click="handleReopen(currentDetail)"
-            >
-              重新打开
-            </el-button>
-          </template>
-        </template>
-
-        <template #header>
-          <!-- 寻源流程进度引导（查看态展示） -->
-          <div v-if="readonlyMode && currentDetail" class="mb-3 rounded bg-gray-50 px-4 py-2.5">
-            <el-steps :active="activeStep" finish-status="success" simple>
-              <el-step title="发布询价" />
-              <el-step title="收集报价" />
-              <el-step title="比价定标" />
-              <el-step title="下推订单" />
-            </el-steps>
-            <div v-if="currentDetail.pushedOrderNos?.length" class="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-600">
-              <span>已生成采购订单：</span>
-              <el-link
-                v-for="no in currentDetail.pushedOrderNos"
-                :key="no"
-                type="success"
-                underline="never"
-                @click="goOrderList(no)"
-              >
-                {{ no }}
-              </el-link>
-            </div>
-          </div>
-
-          <el-form :model="form" label-width="84px" size="small" :disabled="readonlyMode">
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-              <el-form-item label="询价主题" required>
-                <el-input v-model="form.title" placeholder="如：2026Q2 不锈钢板集中询价" />
-              </el-form-item>
-              <el-form-item label="询价日期" required>
-                <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-              </el-form-item>
-              <el-form-item label="报价截止">
-                <el-date-picker v-model="form.deadlineAt" type="datetime" value-format="YYYY-MM-DD HH:mm" style="width: 100%" />
-              </el-form-item>
-              <el-form-item v-if="canViewPurPrice" label="币别">
-                <el-select v-model="form.currencyCode" style="width: 100%">
-                  <el-option v-for="c in currencies" :key="c.currencyCode" :label="`${c.currencyCode} ${c.currencyName}`" :value="c.currencyCode" />
-                </el-select>
-              </el-form-item>
-              <el-form-item v-if="canViewPurPrice" label="含税口径">
-                <el-switch v-model="form.taxIncluded" active-text="含税" inactive-text="未税" />
-              </el-form-item>
-              <el-form-item label="备注">
-                <el-input v-model="form.remark" placeholder="交货要求、质保要求等" />
-              </el-form-item>
-            </div>
-          </el-form>
-
-          <!-- 受邀供应商与页内报价操作区 -->
-          <div class="mt-3 rounded border border-gray-200 p-3">
-            <div class="mb-2 flex items-center justify-between">
-              <span class="text-sm font-medium text-gray-700">受邀供应商与报价进度</span>
-              <el-button v-if="!readonlyMode" type="primary" plain size="small" @click="form.suppliers.push(emptySupplier())">
-                + 添加受邀供应商
-              </el-button>
-            </div>
-            <el-table :data="form.suppliers" border size="small" empty-text="暂未指定受邀供应商">
-              <el-table-column label="供应商" min-width="210">
-                <template #default="{ row }">
-                  <el-select v-if="!readonlyMode" v-model="row.supplierId" filterable placeholder="选择供应商" style="width: 100%" @change="onSupplierChange(row)">
-                    <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
-                  </el-select>
-                  <span v-else>{{ supplierMap.get(row.supplierId)?.supplierCode }} {{ supplierMap.get(row.supplierId)?.supplierName }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="联系人" width="110">
-                <template #default="{ row }">
-                  <el-input v-if="!readonlyMode" v-model="row.contactName" size="small" />
-                  <span v-else>{{ row.contactName || '-' }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="联系电话" width="130">
-                <template #default="{ row }">
-                  <el-input v-if="!readonlyMode" v-model="row.contactPhone" size="small" />
-                  <span v-else>{{ row.contactPhone || '-' }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="readonlyMode" label="报价状态" width="95" align="center">
-                <template #default="{ row }">
-                  <el-tag :type="supplierQuoteStatusMeta(row).tagType" size="small">
-                    {{ supplierQuoteStatusMeta(row).label }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="readonlyMode && canViewPurPrice" label="含税报价总额" width="125" align="right">
-                <template #default="{ row }">
-                  <span v-if="row.quoteAmountWithTax != null" class="font-mono font-medium">
-                    {{ form.currencyCode }} {{ formatPrice(row.quoteAmountWithTax) }}
-                  </span>
-                  <span v-else class="text-gray-400">-</span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="readonlyMode" label="报价单 / 操作" width="175" align="center">
-                <template #default="{ row }">
-                  <template v-if="row.quoteId">
-                    <el-link
-                      type="primary"
-                      underline="never"
-                      @click="openQuickQuote(currentDetail!.id, row.supplierId, row.quoteId)"
-                    >
-                      {{ row.quoteBillNo || '查看报价' }}
-                    </el-link>
-                    <el-button
-                      v-if="(row.quoteStatus === 'draft' || row.quoteStatus === 'rejected') && canQuoteCurrent"
-                      link
-                      type="success"
-                      size="small"
-                      class="ml-2"
-                      @click="openQuickQuote(currentDetail!.id, row.supplierId, row.quoteId)"
-                    >
-                      去确认
-                    </el-button>
-                  </template>
-                  <el-button
-                    v-else-if="canQuoteCurrent"
-                    v-perm="'pur:quote:add'"
-                    link
-                    type="primary"
-                    size="small"
-                    @click="openQuickQuote(currentDetail!.id, row.supplierId)"
-                  >
-                    录入报价
-                  </el-button>
-                  <span v-else class="text-xs text-gray-400">
-                    {{ currentDetail?.docStatus !== 'approved' ? '发布后可录' : '-' }}
-                  </span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="!readonlyMode" label="操作" width="60" align="center">
-                <template #default="{ $index }">
-                  <el-button link type="danger" size="small" @click="form.suppliers.splice($index, 1)">删</el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-        </template>
-
-        <template #detail-toolbar>
-          <el-button v-if="!readonlyMode" type="primary" plain size="small" @click="form.items.push(emptyItem())">
-            + 新增询价物料
-          </el-button>
-        </template>
-
-        <el-table :data="form.items" border stripe size="small">
-          <el-table-column type="index" label="#" width="45" align="center" />
-          <el-table-column label="物料" min-width="220">
-            <template #default="{ row }">
-              <el-select v-if="!readonlyMode" v-model="row.itemId" filterable placeholder="选择物料" style="width: 100%" @change="onItemChange(row)">
-                <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}${it.spec ? ' (' + it.spec + ')' : ''}`" :value="it.id" />
-              </el-select>
-              <span v-else>{{ itemMap.get(row.itemId)?.itemCode }} {{ itemMap.get(row.itemId)?.itemName }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="单位" width="75" align="center">
-            <template #default="{ row }">{{ itemMap.get(row.itemId)?.baseUnitName || '-' }}</template>
-          </el-table-column>
-          <el-table-column label="询价数量" width="110" align="right">
-            <template #default="{ row }">
-              <el-input v-if="!readonlyMode" v-model="row.qty" size="small" />
-              <span v-else class="tabular-nums">{{ formatQty(row.qty) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="需求日期" width="135" align="center">
-            <template #default="{ row }">
-              <el-date-picker v-if="!readonlyMode" v-model="row.requiredDate" type="date" value-format="YYYY-MM-DD" size="small" style="width: 120px" />
-              <span v-else>{{ formatDate(row.requiredDate) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column v-if="canViewPurPrice" label="目标价(含税)" width="115" align="right">
-            <template #default="{ row }">
-              <el-input v-if="!readonlyMode" v-model="row.targetPrice" size="small" />
-              <span v-else class="font-mono">{{ formatPrice(row.targetPrice) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column v-if="readonlyMode" label="中标供应商 / 中标价(含税)" min-width="180">
-            <template #default="{ row }">
-              <template v-if="row.awardedSupplierName">
-                <el-tag type="success" size="small">{{ row.awardedSupplierName }}</el-tag>
-                <span v-if="canViewPurPrice && row.awardedPrice != null" class="ml-2 font-mono text-emerald-700">
-                  {{ formatPrice(row.awardedPrice) }}
-                </span>
-              </template>
-              <span v-else class="text-gray-400">待定标</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="备注" min-width="130">
-            <template #default="{ row }">
-              <el-input v-if="!readonlyMode" v-model="row.remark" size="small" />
-              <span v-else>{{ row.remark || '-' }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column v-if="!readonlyMode" label="操作" width="55" align="center">
-            <template #default="{ $index }">
-              <el-button link type="danger" size="small" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)">删</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </DocFormDrawer>
-
       <!-- 页内快速报价抽屉（零跳转） -->
       <QuickQuoteDrawer
         v-model="quickQuoteVisible"
@@ -1189,200 +497,13 @@ onMounted(async () => {
       />
 
       <!-- 比价定标抽屉 -->
-      <el-drawer
+      <CompareDrawer
+        ref="compareRef"
         v-model="compareVisible"
-        :title="`${isCompareLocked ? '比价定标结果' : '比价定标'} · ${compareMatrix?.billNo || ''}`"
-        size="88%"
-        destroy-on-close
-      >
-        <div v-loading="compareLoading" class="space-y-4">
-          <div v-if="compareMatrix" class="flex flex-wrap items-center justify-between gap-2 rounded bg-gray-50 px-3 py-2 text-sm">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="font-medium">{{ compareMatrix.title || compareMatrix.billNo }}</span>
-              <el-tag size="small" :type="rfqStatusMeta(compareMatrix).tagType">
-                {{ rfqStatusMeta(compareMatrix).label }}
-              </el-tag>
-              <span v-if="compareMatrix.awardedAt" class="text-xs text-gray-500">
-                定标时间：{{ formatDateTime(compareMatrix.awardedAt) }}
-              </span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <template v-if="!isCompareLocked && hasPerm('pur:quote:add')">
-                <el-button size="small" type="primary" plain @click="openQuickQuote(compareMatrix.rfqId)">
-                  + 补录报价
-                </el-button>
-              </template>
-              <template v-if="compareMatrix.rfqStatus === 'awarded'">
-                <el-radio-group v-model="pushPriceMode" size="small">
-                  <el-radio-button value="new">沉淀新价目表</el-radio-button>
-                  <el-radio-button value="change">生成价目变更单</el-radio-button>
-                </el-radio-group>
-                <el-button
-                  v-perm="'pur:price_list:add'"
-                  type="success"
-                  size="small"
-                  :loading="pushing"
-                  @click="handlePushPriceListById(compareMatrix.rfqId, pushPriceMode)"
-                >
-                  沉淀价目
-                </el-button>
-                <el-button
-                  v-if="!compareMatrix.closed && !compareMatrix.pushedOrderNos?.length"
-                  v-perm="'pur:order:add'"
-                  type="primary"
-                  size="small"
-                  :loading="pushing"
-                  @click="handlePushOrderById(compareMatrix.rfqId, compareMatrix.billNo)"
-                >
-                  下推采购订单
-                </el-button>
-                <el-tag v-else type="success" size="small">
-                  已下推订单：{{ compareMatrix.pushedOrderNos?.join('、') || '' }}
-                </el-tag>
-              </template>
-            </div>
-          </div>
-
-          <el-alert
-            v-if="compareMatrix && isCompareLocked"
-            type="success"
-            :closable="false"
-            show-icon
-            :title="
-              compareMatrix.closed
-                ? compareMatrix.rfqStatus === 'awarded'
-                  ? '该询价单已完结，定标结果已锁定，仅供查看比价记录。'
-                  : '该询价单已终止，仅供查看比价记录。'
-                : compareMatrix.rfqStatus === 'awarded'
-                  ? '该询价单已完成定标，中标结果已锁定，不可再次更改。'
-                  : '该询价单尚未定标，请选择中标报价。'
-            "
-          />
-          <el-alert
-            v-else-if="compareMatrix && (compareMatrix.supplierCount || 0) > (compareMatrix.quotedCount || 0)"
-            type="info"
-            :closable="false"
-            show-icon
-            :title="`受邀 ${compareMatrix.supplierCount} 家供应商中已有 ${compareMatrix.quotedCount || 0} 家确认报价，尚有 ${(compareMatrix.supplierCount || 0) - (compareMatrix.quotedCount || 0)} 家未报价。`"
-          />
-
-          <div v-for="row in compareMatrix?.rows || []" :key="row.rfqItemId" class="rounded border border-gray-200 p-3">
-            <div class="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-              <div class="flex flex-wrap items-center gap-3">
-                <div>
-                  <span class="font-semibold">{{ row.lineNo }}. {{ row.itemCode }} {{ row.itemName }}</span>
-                  <span v-if="row.spec" class="ml-1 text-xs text-gray-400">({{ row.spec }})</span>
-                </div>
-                <span class="text-gray-600">询价数量：{{ formatQty(row.qty) }} {{ row.unitName }}</span>
-                <div class="flex items-center gap-1 text-xs text-gray-600">
-                  <span>中标数量：</span>
-                  <el-input
-                    v-if="!isCompareLocked"
-                    v-model="selectedWinQtys[row.rfqItemId]"
-                    size="small"
-                    style="width: 82px"
-                  />
-                  <b v-else class="text-gray-800">{{ formatQty(selectedWinQtys[row.rfqItemId] || row.qty) }}</b>
-                  <span>{{ row.unitName }}</span>
-                </div>
-              </div>
-              <div v-if="canViewPurPrice" class="flex gap-4 text-xs text-gray-500">
-                <span>现行价目价(含税)：<b class="text-gray-700">{{ row.currentListPrice ? formatPrice(row.currentListPrice) : '-' }}</b></span>
-                <span>目标价(含税)：<b class="text-gray-700">{{ row.targetPrice ? formatPrice(row.targetPrice) : '-' }}</b></span>
-                <span>最低报价(含税)：<b class="text-emerald-600">{{ row.lowestPriceWithTax ? formatPrice(row.lowestPriceWithTax) : '-' }}</b></span>
-              </div>
-            </div>
-
-            <el-table :data="row.quotes" border size="small" empty-text="暂无已确认的供应商报价">
-              <el-table-column label="中标" width="65" align="center">
-                <template #default="{ row: cell }">
-                  <el-radio
-                    :model-value="selectedWinners[row.rfqItemId]"
-                    :value="cell.quoteItemId"
-                    :disabled="isCompareLocked"
-                    @change="onSelectWinner(row.rfqItemId, cell)"
-                  >
-                    {{ '' }}
-                  </el-radio>
-                </template>
-              </el-table-column>
-              <el-table-column label="供应商" min-width="200">
-                <template #default="{ row: cell }">
-                  <span class="font-medium">{{ cell.supplierCode }} {{ cell.supplierName }}</span>
-                  <el-tag v-if="cell.isLowest" type="success" size="small" class="ml-1">最低价</el-tag>
-                  <el-tag v-if="cell.isMatchedTier" type="primary" effect="plain" size="small" class="ml-1">命中阶梯</el-tag>
-                  <el-tag v-if="cell.meetsMoq === false" type="warning" effect="plain" size="small" class="ml-1">高于需求量</el-tag>
-                  <el-tag v-if="cell.isWinner" type="warning" size="small" class="ml-1">已中标</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="quoteBillNo" label="报价单号" width="150" />
-              <el-table-column label="起订量(≥)" width="95" align="right">
-                <template #default="{ row: cell }">
-                  <span :class="cell.meetsMoq === false ? 'font-medium text-orange-600' : ''">{{ formatQty(cell.minQty) }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice" label="未税单价" width="105" align="right">
-                <template #default="{ row: cell }"><span class="font-mono">{{ formatPrice(cell.price) }}</span></template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice" label="税率%" width="70" align="right">
-                <template #default="{ row: cell }">{{ cell.taxRate }}%</template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice" label="含税单价" width="110" align="right">
-                <template #default="{ row: cell }">
-                  <span class="font-mono font-semibold" :class="cell.isLowest ? 'text-emerald-600' : 'text-blue-600'">
-                    {{ formatPrice(cell.priceWithTax) }}
-                  </span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice" label="距最低价" width="105" align="right">
-                <template #default="{ row: cell }">
-                  <span v-if="cell.isLowest" class="text-emerald-600">基准</span>
-                  <span v-else class="text-orange-600">+{{ cell.diffFromLowestPct || '0' }}%</span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice" label="较现行价目" width="105" align="right">
-                <template #default="{ row: cell }">
-                  <span v-if="cell.diffFromRefPct" :class="Number(cell.diffFromRefPct) > 0 ? 'text-red-500' : 'text-emerald-600'">
-                    {{ Number(cell.diffFromRefPct) > 0 ? '+' : '' }}{{ cell.diffFromRefPct }}%
-                  </span>
-                  <span v-else class="text-gray-400">-</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="交期(天)" width="85" align="center">
-                <template #default="{ row: cell }">{{ cell.leadTimeDays }} 天</template>
-              </el-table-column>
-            </el-table>
-          </div>
-
-          <div class="rounded border border-gray-200 p-3">
-            <div class="mb-1 text-xs font-medium text-gray-600">
-              {{ isCompareLocked ? '定标说明' : '定标说明（存在非最低价中标时必填）' }}
-            </div>
-            <el-input
-              v-if="!isCompareLocked"
-              v-model="awardReason"
-              type="textarea"
-              :rows="2"
-              placeholder="如：交期更短、质量历史评分更优、含运费包送到厂等"
-            />
-            <div v-else class="rounded bg-gray-50 px-3 py-2 text-sm text-gray-700">
-              {{ awardReason || '无定标说明（最低价中标）' }}
-            </div>
-            <div class="mt-3 flex justify-end gap-2">
-              <el-button @click="compareVisible = false">关闭</el-button>
-              <el-button
-                v-if="!isCompareLocked"
-                v-perm="'pur:rfq:award'"
-                type="primary"
-                :loading="awarding"
-                @click="confirmAward"
-              >
-                确认定标
-              </el-button>
-            </div>
-          </div>
-        </div>
-      </el-drawer>
+        :rfq-id="compareRfqId"
+        @open-quote="(id) => openQuickQuote(id)"
+        @changed="load"
+      />
 
       <DocTraceDrawer v-model="traceVisible" bill-type="pur_rfq" :bill-id="traceBillId" :bill-no="traceBillNo" />
     </template>

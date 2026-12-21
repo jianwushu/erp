@@ -256,6 +256,32 @@ type AvailableSummary struct {
 	ProjectedAvailableQty decimal.Decimal `json:"projectedAvailableQty"`
 }
 
+// StockPickFilter 库存选择器查询条件（仓库+物料汇总粒度，供上游单据录单快速选库存）。
+type StockPickFilter struct {
+	Keyword     string
+	WarehouseID *uuid.UUID
+	ItemID      *uuid.UUID
+	OnlyNonZero bool
+	Page        int
+	PageSize    int
+}
+
+// StockPickRow 库存选择器行：仓库+物料维度汇总的现存/预留/可用/在途（不含成本字段）。
+type StockPickRow struct {
+	WarehouseID  uuid.UUID       `json:"warehouseId"`
+	WhCode       string          `json:"whCode"`
+	WhName       string          `json:"whName"`
+	ItemID       uuid.UUID       `json:"itemId"`
+	ItemCode     string          `json:"itemCode"`
+	ItemName     string          `json:"itemName"`
+	Spec         string          `json:"spec"`
+	UnitName     string          `json:"unitName"`
+	OnHandQty    decimal.Decimal `json:"onHandQty"`
+	ReservedQty  decimal.Decimal `json:"reservedQty"`
+	AvailableQty decimal.Decimal `json:"availableQty"`
+	InTransitQty decimal.Decimal `json:"inTransitQty"`
+}
+
 // FreezeTarget 盘点冻结维度目标（ItemID/LocationID 为 ZeroUUID 表示整仓/全库位通配）。
 type FreezeTarget struct {
 	WarehouseID uuid.UUID `json:"warehouseId"`
@@ -270,6 +296,14 @@ type SerialPoolSummary struct {
 	Preview []string  `json:"preview,omitempty"`
 }
 
+// SerialLineRef 单据明细行序列号引用（用于跨行重复序列号校验）。
+type SerialLineRef struct {
+	LineNo       int        `json:"lineNo"`
+	ItemID       uuid.UUID  `json:"itemId"`
+	SerialPoolID *uuid.UUID `json:"serialPoolId,omitempty"`
+	SerialNos    []string   `json:"serialNos,omitempty"`
+}
+
 // Service inv 库存核心对外服务接口（全系统唯一写库存入口）。
 type Service interface {
 	Post(txCtx context.Context, cmd PostCmd) ([]LedgerResult, error)
@@ -277,10 +311,12 @@ type Service interface {
 	Reserve(txCtx context.Context, cmd ReserveCmd) (*ReserveResult, error)
 	ReleaseReserve(txCtx context.Context, billType string, billID uuid.UUID, lineIDs []uuid.UUID) error
 	QueryAvailable(ctx context.Context, filter AvailableFilter) ([]AvailableSummary, error)
+	QueryStockPick(ctx context.Context, filter StockPickFilter) ([]StockPickRow, int64, error)
 	CheckFrozen(txCtx context.Context, whID, itemID, locID uuid.UUID) error
 	Freeze(txCtx context.Context, planID uuid.UUID, items []FreezeTarget) error
 	Unfreeze(txCtx context.Context, planID uuid.UUID) error
 	GetAvgCost(ctx context.Context, whID, itemID uuid.UUID) (decimal.Decimal, error)
 	ActiveLedgerBillIDs(ctx context.Context, billType string) (map[uuid.UUID]bool, error)
 	GetSerialPoolSummaries(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.UUID]SerialPoolSummary, error)
+	CheckDuplicateSerialsAcrossLines(ctx context.Context, lines []SerialLineRef) error
 }

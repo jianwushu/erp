@@ -154,3 +154,37 @@ FROM (VALUES
 ) AS v(id, sort)
 WHERE m.id = v.id
   AND m.deleted_at IS NULL;
+
+-- 5. 采购单据专属新建/编辑/查看页（隐藏路由，不出现在侧边栏；perms 留空，权限由页面内 add/edit/list 权限码校验）
+--    采购发运挂在「物流管理」(/logistics) 下，其余挂在「采购管理」(/pur) 下
+INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
+VALUES
+  ('00000000-0000-7000-8000-000000004201', '00000000-0000-7000-8000-000000004000', 'scm', 'M', '采购价目表编辑', 'pur.menu.priceListEdit', 'price-list/edit', 'pur/price-list/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-000000004202', '00000000-0000-7000-8000-000000004000', 'scm', 'M', '采购价目变更编辑', 'pur.menu.priceChangeEdit', 'price-change/edit', 'pur/price-change/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-000000004203', '00000000-0000-7000-8000-000000004000', 'scm', 'M', '采购申请编辑', 'pur.menu.requisitionEdit', 'requisition/edit', 'pur/requisition/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-000000004204', '00000000-0000-7000-8000-000000004000', 'scm', 'M', '采购询价编辑', 'pur.menu.rfqEdit', 'rfq/edit', 'pur/rfq/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-000000004205', '00000000-0000-7000-8000-000000004000', 'scm', 'M', '供应商报价编辑', 'pur.menu.quoteEdit', 'quote/edit', 'pur/quote/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-000000004206', '00000000-0000-7000-8000-000000004000', 'scm', 'M', '采购订单编辑', 'pur.menu.orderEdit', 'order/edit', 'pur/order/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-000000004207', '00000000-0000-7000-8000-000000004000', 'scm', 'M', '采购订单变更编辑', 'pur.menu.orderChangeEdit', 'order-change/edit', 'pur/order-change/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-000000004208', '00000000-0000-7000-8000-000000004000', 'scm', 'M', '采购入库编辑', 'pur.menu.receiptEdit', 'receipt/edit', 'pur/receipt/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-000000004209', '00000000-0000-7000-8000-000000003900', 'scm', 'M', '采购发运编辑', 'pur.menu.shipmentEdit', 'pur-shipment/edit', 'pur/shipment/edit/index', '', '', 0, false, 1),
+  ('00000000-0000-7000-8000-00000000420a', '00000000-0000-7000-8000-000000004000', 'scm', 'M', '采购退料编辑', 'pur.menu.returnEdit', 'return/edit', 'pur/return/edit/index', '', '', 0, false, 1)
+ON CONFLICT (id) DO NOTHING;
+
+-- 已拥有对应单据列表菜单的角色自动获得隐藏编辑页路由（幂等；按租户复制授权）
+INSERT INTO sys_role_menu (role_id, menu_id, tenant_id)
+SELECT DISTINCT rm.role_id, v.edit_menu_id::uuid, rm.tenant_id
+FROM (VALUES
+  ('00000000-0000-7000-8000-000000004010'::uuid, '00000000-0000-7000-8000-000000004201'),
+  ('00000000-0000-7000-8000-0000000040b0'::uuid, '00000000-0000-7000-8000-000000004202'),
+  ('00000000-0000-7000-8000-000000004020'::uuid, '00000000-0000-7000-8000-000000004203'),
+  ('00000000-0000-7000-8000-0000000040c0'::uuid, '00000000-0000-7000-8000-000000004204'),
+  ('00000000-0000-7000-8000-0000000040d0'::uuid, '00000000-0000-7000-8000-000000004205'),
+  ('00000000-0000-7000-8000-000000004060'::uuid, '00000000-0000-7000-8000-000000004206'),
+  ('00000000-0000-7000-8000-000000004090'::uuid, '00000000-0000-7000-8000-000000004207'),
+  ('00000000-0000-7000-8000-000000004070'::uuid, '00000000-0000-7000-8000-000000004208'),
+  ('00000000-0000-7000-8000-0000000040f0'::uuid, '00000000-0000-7000-8000-000000004209'),
+  ('00000000-0000-7000-8000-000000004080'::uuid, '00000000-0000-7000-8000-00000000420a')
+) AS v(list_menu_id, edit_menu_id)
+JOIN sys_role_menu rm ON rm.menu_id = v.list_menu_id
+ON CONFLICT (role_id, menu_id) DO NOTHING;
