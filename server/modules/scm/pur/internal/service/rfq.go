@@ -867,6 +867,31 @@ func (s *Service) UpdateRFQ(ctx context.Context, id uuid.UUID, req SaveRFQReq) (
 				return err
 			}
 		}
+		// 明细重建后同步重建源自采购申请的 TraceOnly 追溯链接，避免旧行 ID 断链
+		if s.bill != nil {
+			if err := s.bill.UnlinkTarget(txCtx, billtype.PurRFQ, head.ID); err != nil {
+				return err
+			}
+			prLinks := make([]billapi.LinkInput, 0)
+			for _, it := range items {
+				if it.SrcType == billtype.PurRequisition && it.SrcID != nil && it.SrcLineID != nil {
+					prLinks = append(prLinks, billapi.LinkInput{
+						SrcType:   billtype.PurRequisition,
+						SrcID:     *it.SrcID,
+						SrcLineID: *it.SrcLineID,
+						TgtLineID: it.ID,
+						Qty:       it.Qty,
+						RuleCode:  "pur_pr_to_rfq",
+						TraceOnly: true,
+					})
+				}
+			}
+			if len(prLinks) > 0 {
+				if err := s.bill.Link(txCtx, billtype.PurRFQ, head.ID, head.DocStatus, prLinks); err != nil {
+					return err
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil {

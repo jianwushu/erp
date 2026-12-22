@@ -93,13 +93,13 @@ export function formatDate(v?: string | null): string {
 }
 
 export function formatMoney(v?: string | number | null): string {
-  if (v === undefined || v === null || v === '') return '***'
+  if (v === undefined || v === null || v === '') return '-'
   const n = Number(v)
   return Number.isFinite(n) ? n.toFixed(2) : String(v)
 }
 
 export function formatPrice(v?: string | number | null): string {
-  if (v === undefined || v === null || v === '') return '***'
+  if (v === undefined || v === null || v === '') return '-'
   const n = Number(v)
   return Number.isFinite(n) ? n.toFixed(4) : String(v)
 }
@@ -1165,7 +1165,6 @@ export interface SalWarehouseOption {
   managerId?: string | null
   allowNegative: boolean
   enableLocation: boolean
-  isMrpIncluded: boolean
   status: string
 }
 

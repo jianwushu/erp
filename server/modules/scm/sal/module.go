@@ -16,7 +16,7 @@ import (
 	"base-admin/pkg/appkit/schema"
 )
 
-// Module ERP 销售管理模块（商机、销售计划、价目表、报价、订单/信用/锁库、出库、发运、退货、任务动态预览）。
+// Module ERP 销售管理模块（商机、价目表、报价、订单/信用/锁库、出库、发运、退货、任务动态预览）。
 type Module struct {
 	svc       *service.Service
 	h         *handler.Handler
@@ -90,9 +90,9 @@ func (m *Module) Schema() schema.Requirement {
 func (m *Module) Routes(r *boot.Router) {
 	g := r.Authed.Group("/sal")
 
-	// 销售公用组织人员下拉与取价/历史售价
+	// 销售公用组织人员下拉与取价/历史售价（price-lookup 对齐采购 best-price，登录态可用且自动走 L5 脱敏）
 	g.GET("/org-options", m.h.ListOrgOptions)
-	g.POST("/price-lookup", r.Perm(PermPriceListList), m.h.LookupPrice)
+	g.POST("/price-lookup", m.h.LookupPrice)
 	g.GET("/history-prices", r.Perm(PermOrderList), m.h.HistoryPrices)
 
 	// 销售价目表（统一走审批流，审核后不支持反审核）

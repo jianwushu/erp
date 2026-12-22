@@ -60,14 +60,9 @@ type ItemResp struct {
 	EnableExpiry      bool             `json:"enableExpiry"`
 	ShelfLifeDays     int              `json:"shelfLifeDays"`
 	SafetyStock       decimal.Decimal  `json:"safetyStock"`
-	ReorderPoint      decimal.Decimal  `json:"reorderPoint"`
 	MinStock          decimal.Decimal  `json:"minStock"`
 	MaxStock          decimal.Decimal  `json:"maxStock"`
 	LeadTimeDays      int              `json:"leadTimeDays"`
-	PlanStrategy      string           `json:"planStrategy"`
-	LotRule           string           `json:"lotRule"`
-	MinOrderQty       decimal.Decimal  `json:"minOrderQty"`
-	LotMultiple       decimal.Decimal  `json:"lotMultiple"`
 	RefPurPrice       *decimal.Decimal `json:"refPurPrice,omitempty" mask:"erp:field:pur_price" sens:"S2"`
 	RefSalPrice       *decimal.Decimal `json:"refSalPrice,omitempty" mask:"erp:field:sal_price" sens:"S2"`
 	StdCost           *decimal.Decimal `json:"stdCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
@@ -117,14 +112,9 @@ type SaveItemReq struct {
 	EnableExpiry     bool               `json:"enableExpiry"`
 	ShelfLifeDays    int                `json:"shelfLifeDays"`
 	SafetyStock      decimal.Decimal    `json:"safetyStock"`
-	ReorderPoint     decimal.Decimal    `json:"reorderPoint"`
 	MinStock         decimal.Decimal    `json:"minStock"`
 	MaxStock         decimal.Decimal    `json:"maxStock"`
 	LeadTimeDays     int                `json:"leadTimeDays"`
-	PlanStrategy     string             `json:"planStrategy"`
-	LotRule          string             `json:"lotRule"`
-	MinOrderQty      decimal.Decimal    `json:"minOrderQty"`
-	LotMultiple      decimal.Decimal    `json:"lotMultiple"`
 	RefPurPrice      decimal.Decimal    `json:"refPurPrice"`
 	RefSalPrice      decimal.Decimal    `json:"refSalPrice"`
 	StdCost          decimal.Decimal    `json:"stdCost"`
@@ -165,14 +155,9 @@ func buildItemResp(it model.Item, catNames map[uuid.UUID]string, units map[uuid.
 		EnableExpiry:     it.EnableExpiry,
 		ShelfLifeDays:    it.ShelfLifeDays,
 		SafetyStock:      it.SafetyStock,
-		ReorderPoint:     it.ReorderPoint,
 		MinStock:         it.MinStock,
 		MaxStock:         it.MaxStock,
 		LeadTimeDays:     it.LeadTimeDays,
-		PlanStrategy:     it.PlanStrategy,
-		LotRule:          it.LotRule,
-		MinOrderQty:      it.MinOrderQty,
-		LotMultiple:      it.LotMultiple,
 		RefPurPrice:      decPtr(it.RefPurPrice),
 		RefSalPrice:      decPtr(it.RefSalPrice),
 		StdCost:          decPtr(it.StdCost),
@@ -349,12 +334,6 @@ func validateItemReq(req *SaveItemReq) error {
 	if req.TrackMode == "" {
 		req.TrackMode = mdmapi.TrackModeNone
 	}
-	if req.PlanStrategy == "" {
-		req.PlanStrategy = "mts"
-	}
-	if req.LotRule == "" {
-		req.LotRule = "lfl"
-	}
 	seenUom := make(map[uuid.UUID]struct{}, len(req.Uoms))
 	for _, u := range req.Uoms {
 		if u.UnitID == uuid.Nil {
@@ -423,14 +402,9 @@ func (s *Service) CreateItem(ctx context.Context, req SaveItemReq) (*ItemResp, e
 			EnableExpiry:     req.EnableExpiry,
 			ShelfLifeDays:    req.ShelfLifeDays,
 			SafetyStock:      req.SafetyStock,
-			ReorderPoint:     req.ReorderPoint,
 			MinStock:         req.MinStock,
 			MaxStock:         req.MaxStock,
 			LeadTimeDays:     req.LeadTimeDays,
-			PlanStrategy:     req.PlanStrategy,
-			LotRule:          req.LotRule,
-			MinOrderQty:      req.MinOrderQty,
-			LotMultiple:      req.LotMultiple,
 			RefPurPrice:      req.RefPurPrice,
 			RefSalPrice:      req.RefSalPrice,
 			StdCost:          req.StdCost,
@@ -488,25 +462,32 @@ func (s *Service) UpdateItem(ctx context.Context, id uuid.UUID, req SaveItemReq)
 			"enable_expiry":       req.EnableExpiry,
 			"shelf_life_days":     req.ShelfLifeDays,
 			"safety_stock":        req.SafetyStock,
-			"reorder_point":       req.ReorderPoint,
 			"min_stock":           req.MinStock,
 			"max_stock":           req.MaxStock,
 			"lead_time_days":      req.LeadTimeDays,
-			"plan_strategy":       req.PlanStrategy,
-			"lot_rule":            req.LotRule,
-			"min_order_qty":       req.MinOrderQty,
-			"lot_multiple":        req.LotMultiple,
-			"ref_pur_price":       req.RefPurPrice,
-			"ref_sal_price":       req.RefSalPrice,
-			"std_cost":            req.StdCost,
-			"std_labor_cost":      req.StdLaborCost,
-			"std_overhead_cost":   req.StdOverheadCost,
+			"ref_pur_price":       old.RefPurPrice,
+			"ref_sal_price":       old.RefSalPrice,
+			"std_cost":            old.StdCost,
+			"std_labor_cost":      old.StdLaborCost,
+			"std_overhead_cost":   old.StdOverheadCost,
 			"default_tax_rate_id": req.DefaultTaxRateID,
 			"default_wh_id":       req.DefaultWhID,
 			"cover_file_id":       resolveCoverFileID(req.CoverFileID, req.Images),
 			"ext_attrs":           extAttrs,
 			"status":              NormalizeStatus(req.Status),
 			"remark":              strings.TrimSpace(req.Remark),
+		}
+		// 无对应 L5 字段权限时保留数据库原值，防止低权限编辑清空敏感价格与成本
+		if mask.HasFieldPerm(txCtx, mask.PermPurPrice, "S2") {
+			updates["ref_pur_price"] = req.RefPurPrice
+		}
+		if mask.HasFieldPerm(txCtx, mask.PermSalPrice, "S2") {
+			updates["ref_sal_price"] = req.RefSalPrice
+		}
+		if mask.HasFieldPerm(txCtx, mask.PermInvCost, "S2") {
+			updates["std_cost"] = req.StdCost
+			updates["std_labor_cost"] = req.StdLaborCost
+			updates["std_overhead_cost"] = req.StdOverheadCost
 		}
 		if err := pgdb.DB(txCtx).Model(&model.Item{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 			return err
@@ -644,14 +625,9 @@ func toItemInfo(it model.Item, baseUnit model.Unit) mdmapi.ItemInfo {
 		EnableExpiry:      it.EnableExpiry,
 		ShelfLifeDays:     it.ShelfLifeDays,
 		SafetyStock:       it.SafetyStock,
-		ReorderPoint:      it.ReorderPoint,
 		MinStock:          it.MinStock,
 		MaxStock:          it.MaxStock,
 		LeadTimeDays:      it.LeadTimeDays,
-		PlanStrategy:      it.PlanStrategy,
-		LotRule:           it.LotRule,
-		MinOrderQty:       it.MinOrderQty,
-		LotMultiple:       it.LotMultiple,
 		RefPurPrice:       it.RefPurPrice,
 		RefSalPrice:       it.RefSalPrice,
 		StdCost:           it.StdCost,

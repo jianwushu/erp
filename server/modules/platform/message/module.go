@@ -67,8 +67,8 @@ func (m *Module) Schema() schema.Requirement {
 func (m *Module) Routes(r *boot.Router) {
 	g := r.Authed.Group("/message")
 
-	// 站内消息
-	g.GET("/inbox", r.Perm(PermInboxList), m.h.listInbox)
+	// 站内消息（个人收件箱严格按当前登录人隔离，登录态可用，避免顶栏消息铃铛报 403）
+	g.GET("/inbox", m.h.listInbox)
 	g.GET("/inbox/unread-count", m.h.unreadCount)
 	g.POST("/inbox/:id/read", m.h.markRead)
 	g.POST("/inbox/read-all", m.h.markAllRead)

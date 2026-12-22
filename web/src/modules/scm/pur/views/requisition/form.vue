@@ -275,11 +275,8 @@ function resetForm() {
 }
 
 async function loadOptions() {
-  const [itemRes, orgRes] = await Promise.all([
-    listItems({ page: 1, pageSize: 200 }).catch(() => []),
-    listPurOrgOptions().catch(() => ({ users: [], depts: [], suppliers: [], taxRates: [], currencies: [] })),
-  ])
-  items.value = unwrapList(itemRes)
+  const orgRes = await listPurOrgOptions().catch(() => ({ users: [], depts: [], suppliers: [], taxRates: [], currencies: [], items: [] }))
+  items.value = (orgRes?.items || []) as unknown as MdmItem[]
   suppliers.value = orgRes?.suppliers || []
   taxRates.value = orgRes?.taxRates || []
   orgUsers.value = orgRes?.users || []

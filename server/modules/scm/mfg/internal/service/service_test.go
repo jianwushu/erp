@@ -23,7 +23,7 @@ type stubMfgMDM struct {
 	items    map[uuid.UUID]mdmapi.ItemInfo
 	bomSum   *mdmapi.BomSummary
 	exploded []mdmapi.BomExplodeLine
-	mrpWhs   []mdmapi.WarehouseInfo
+	activeWhs []mdmapi.WarehouseInfo
 }
 
 func (m *stubMfgMDM) GetItems(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]mdmapi.ItemInfo, error) {
@@ -45,7 +45,7 @@ func (m *stubMfgMDM) ExplodeBom(_ context.Context, _ uuid.UUID, _ decimal.Decima
 	return m.exploded, nil
 }
 func (m *stubMfgMDM) ListActiveWarehouses(_ context.Context) ([]mdmapi.WarehouseInfo, error) {
-	return m.mrpWhs, nil
+	return m.activeWhs, nil
 }
 
 type stubMfgInv struct {

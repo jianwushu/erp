@@ -4,7 +4,7 @@
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
 VALUES
   -- 一级目录：定时任务
-  ('00000000-0000-7000-8000-000000000600', NULL, 'scheduler', 'D', '定时任务', 'scheduler.menu.root', '/scheduler', '', '', 'Timer', 90, true, 1),
+  ('00000000-0000-7000-8000-000000000600', NULL, 'scheduler', 'D', '定时任务', 'scheduler.menu.root', '/scheduler', '', '', 'Timer', 110, true, 1),
 
   -- 任务管理
   ('00000000-0000-7000-8000-000000000601', '00000000-0000-7000-8000-000000000600', 'scheduler', 'M', '任务管理', 'scheduler.menu.jobs', 'jobs', 'scheduler/jobs', 'scheduler:job:list', 'Clock', 1, true, 1),
@@ -14,6 +14,8 @@ VALUES
   -- 执行日志
   ('00000000-0000-7000-8000-000000000604', '00000000-0000-7000-8000-000000000600', 'scheduler', 'M', '执行日志', 'scheduler.menu.logs', 'logs', 'scheduler/logs', 'scheduler:log:list', 'Document', 2, true, 1)
 ON CONFLICT (id) DO NOTHING;
+
+UPDATE sys_menu SET sort = 110, updated_at = NOW() WHERE id = '00000000-0000-7000-8000-000000000600' AND deleted_at IS NULL;
 
 INSERT INTO sys_dict_type (id, name, code, status, remark)
 VALUES

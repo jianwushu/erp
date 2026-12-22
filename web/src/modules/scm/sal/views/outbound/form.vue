@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasPerm } from '@/kernel/directives/perm'
 /**
  * 销售出库表单主体（新建 / 编辑共用，专属页面 edit/index.vue 使用）。
  */
@@ -248,7 +249,9 @@ async function loadOutbound(id: string) {
   try {
     const [detail, shipRes] = await Promise.all([
       getOutbound(id),
-      listShipments({ outboundId: id, page: 1, pageSize: 50 }).catch(() => ({ list: [] as SalShipment[] })),
+      hasPerm('sal:shipment:list')
+        ? listShipments({ outboundId: id, page: 1, pageSize: 50 }).catch(() => ({ list: [] as SalShipment[] }))
+        : Promise.resolve({ list: [] as SalShipment[] }),
     ])
     currentDetail.value = detail
     linkedShipments.value = shipRes.list || []
@@ -289,24 +292,21 @@ async function loadOutbound(id: string) {
 }
 
 async function loadRefs() {
-  const [iRes, orgRes] = await Promise.all([
-    listItems({ page: 1, pageSize: 500 }),
-    listSalOrgOptions().catch(() => ({
-      users: [],
-      depts: [],
-      customers: [],
-      taxRates: [],
-      currencies: [],
-      paymentTerms: [],
-      items: [],
-      warehouses: [],
-      locations: [],
-    })),
-  ])
+  const orgRes = await listSalOrgOptions().catch(() => ({
+    users: [],
+    depts: [],
+    customers: [],
+    taxRates: [],
+    currencies: [],
+    paymentTerms: [],
+    items: [],
+    warehouses: [],
+    locations: [],
+  }))
   customers.value = orgRes?.customers || []
   warehouses.value = orgRes?.warehouses || []
   locations.value = orgRes?.locations || []
-  items.value = unwrapList<MdmItem>(iRes)
+  items.value = (orgRes?.items || []) as unknown as MdmItem[]
 }
 
 function onItemChange(line: FormLine) {

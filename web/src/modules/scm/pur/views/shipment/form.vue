@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasPerm } from '@/kernel/directives/perm'
 /**
  * 采购发运表单主体（新建 / 编辑 / 查看共用，供 edit/index.vue 挂载）。
  * 通过 defineExpose 暴露 handleSave / isDirty / saving。
@@ -139,8 +140,12 @@ async function loadDoc(id: string) {
 async function loadRefs() {
   const [orgRes, orderRes, receiptRes] = await Promise.all([
     listPurOrgOptions().catch(() => ({ users: [], depts: [], suppliers: [], taxRates: [], currencies: [] })),
-    listOrders({ page: 1, pageSize: 200, docStatus: 'approved' }).catch(() => ({ list: [], total: 0 })),
-    listReceipts({ page: 1, pageSize: 200 }).catch(() => ({ list: [], total: 0 })),
+    hasPerm('pur:order:list')
+      ? listOrders({ page: 1, pageSize: 200, docStatus: 'approved' }).catch(() => ({ list: [], total: 0 }))
+      : Promise.resolve({ list: [], total: 0 }),
+    hasPerm('pur:receipt:list')
+      ? listReceipts({ page: 1, pageSize: 200 }).catch(() => ({ list: [], total: 0 }))
+      : Promise.resolve({ list: [], total: 0 }),
   ])
   suppliers.value = orgRes?.suppliers || []
   orders.value = orderRes.list || []

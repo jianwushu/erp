@@ -8,9 +8,11 @@ import { useTable } from '@/kernel/composables/useTable'
 import {
   buildUnifiedStatusOptions,
   DocTraceDrawer,
+  ERP_FIELD_PERMS,
   ListPageLayout,
   unifiedStatusMeta,
   useColumnConfig,
+  useFieldPerm,
   useRowActionColWidth,
   type ColumnDef,
 } from '@/erp-kit'
@@ -78,13 +80,15 @@ function openTrace(row: SalShipment) {
   traceVisible.value = true
 }
 
+const { canViewSalPrice } = useFieldPerm()
+
 const listColumnDefs: ColumnDef[] = [
   { key: 'shipmentNo', label: '发运单号', locked: true },
   { key: 'customerName', label: '客户' },
   { key: 'outboundNos', label: '关联出库单' },
   { key: 'carrier', label: '承运商' },
   { key: 'trackingNo', label: '运单号' },
-  { key: 'freightAmount', label: '运费(含税)' },
+  { key: 'freightAmount', label: '运费(含税)', perm: ERP_FIELD_PERMS.SAL_PRICE },
   { key: 'shipStatus', label: '物流状态' },
   { key: 'shipDate', label: '发运/签收日' },
 ]
@@ -237,7 +241,7 @@ onActivated(() => {
       <el-table-column v-if="isListColVisible('outboundNos')" prop="outboundNos" label="关联出库单" min-width="180" show-overflow-tooltip />
       <el-table-column v-if="isListColVisible('carrier')" prop="carrier" label="承运商" min-width="110" show-overflow-tooltip />
       <el-table-column v-if="isListColVisible('trackingNo')" prop="trackingNo" label="运单号" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('freightAmount')" label="运费(含税)" width="100" align="right">
+      <el-table-column v-if="canViewSalPrice && isListColVisible('freightAmount')" label="运费(含税)" width="100" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.freightAmount) }}</template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('shipStatus')" label="状态" width="95" align="center">

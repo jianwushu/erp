@@ -81,5 +81,7 @@ export const updatePackage = (id: string, data: SavePackagePayload) =>
 export const deletePackage = (id: string) =>
   request<void>({ url: `/tenant/packages/${id}`, method: 'DELETE' })
 
-export const listSystemMenus = () =>
-  request<MenuNode[]>({ url: '/system/menus', method: 'GET' })
+export const listSystemMenus = async () => {
+  const res = await request<{ menus?: MenuNode[] }>({ url: '/system/options', method: 'GET' })
+  return res?.menus || []
+}

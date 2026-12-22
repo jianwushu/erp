@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasPerm } from '@/kernel/directives/perm'
 /**
  * 销售订单变更表单主体（新建 / 查看共用；专属页面 edit/index.vue 使用）。
  * 后端无更新接口，新建保存成功即创建变更草稿并返回列表；传入 changeId 时按只读详情展示。
@@ -30,6 +31,7 @@ import {
   todayStr,
   type SalOrder,
   type SalOrderChange,
+  listSalOrgOptions,
 } from '../../api'
 
 const props = withDefaults(
@@ -163,12 +165,14 @@ const createTotals = computed<DocTotalItem[]>(() => {
 })
 
 async function loadRefs() {
-  const [ordRes, itemRes] = await Promise.all([
-    listOrders({ docStatus: 'approved', page: 1, pageSize: 200 }),
-    listItems({ page: 1, pageSize: 500 }),
+  const [ordRes, orgRes] = await Promise.all([
+    hasPerm('sal:order:list')
+      ? listOrders({ docStatus: 'approved', page: 1, pageSize: 200 }).catch(() => ({ list: [] as SalOrder[] }))
+      : Promise.resolve({ list: [] as SalOrder[] }),
+    listSalOrgOptions().catch(() => ({ items: [] })),
   ])
-  approvedOrders.value = (ordRes.list || []).filter((o) => !o.closed)
-  mdmItems.value = unwrapList<MdmItem>(itemRes)
+  approvedOrders.value = (ordRes.list || []).filter((o: SalOrder) => !o.closed)
+  mdmItems.value = (orgRes?.items || []) as unknown as MdmItem[]
 }
 
 async function onSelectOrder(orderId: string) {

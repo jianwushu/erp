@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasPerm } from '@/kernel/directives/perm'
 /**
  * 采购价目表表单主体（新建 / 编辑 / 查看共用，专属页面 edit/index.vue 使用）。
  */
@@ -392,7 +393,7 @@ function applyDetailToForm(d: PurPriceList) {
 }
 
 async function loadRelatedChanges(priceListId: string) {
-  if (!priceListId) {
+  if (!priceListId || !hasPerm('pur:price_change:list')) {
     relatedChanges.value = []
     return
   }
@@ -408,12 +409,9 @@ async function loadRelatedChanges(priceListId: string) {
 }
 
 async function loadMaster() {
-  const [orgRes, itemRes] = await Promise.all([
-    listPurOrgOptions().catch(() => ({ suppliers: [], currencies: [], taxRates: [] })),
-    listItems({ pageSize: 500 }),
-  ])
+  const orgRes = await listPurOrgOptions().catch(() => ({ suppliers: [], currencies: [], taxRates: [], items: [] }))
   suppliers.value = orgRes?.suppliers || []
-  items.value = unwrapList(itemRes)
+  items.value = (orgRes?.items || []) as unknown as MdmItem[]
   currencies.value = orgRes?.currencies || []
   taxRates.value = orgRes?.taxRates || []
 }

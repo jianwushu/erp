@@ -13,7 +13,7 @@ const (
 	TopicOrderShortage = "mfg.order.shortage"
 )
 
-// CreateOrderDraftReq 跨模块生成生产订单草稿入参（供 plan 计划投放 / 销售一键下达生产调用）。
+// CreateOrderDraftReq 跨模块生成生产订单草稿入参（供销售一键下达生产 / 子件补产 / MCP 调用）。
 type CreateOrderDraftReq struct {
 	BillDate      time.Time       `json:"billDate"`
 	ItemID        uuid.UUID       `json:"itemId"`

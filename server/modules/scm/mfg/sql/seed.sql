@@ -9,7 +9,7 @@ DELETE FROM sys_dict_type WHERE id = '00000000-0000-7000-8000-000000007102';
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
 VALUES
   -- 一级目录：生产管理
-  ('00000000-0000-7000-8000-000000007000', NULL, 'scm', 'D', '生产管理', 'mfg.menu.root', '/mfg', '', '', 'Cpu', 45, true, 1),
+  ('00000000-0000-7000-8000-000000007000', NULL, 'scm', 'D', '生产管理', 'mfg.menu.root', '/mfg', '', '', 'Cpu', 80, true, 1),
 
   -- 生产订单
   ('00000000-0000-7000-8000-000000007010', '00000000-0000-7000-8000-000000007000', 'scm', 'M', '生产订单', 'mfg.menu.order', 'order', 'mfg/order/index', 'mfg:order:list', 'Document', 1, true, 1),
@@ -63,6 +63,8 @@ ON CONFLICT (id) DO NOTHING;
 UPDATE sys_menu
    SET parent_id = '00000000-0000-7000-8000-000000007010', name = '缺料触发采购申请', sort = 12
  WHERE id = '00000000-0000-7000-8000-000000007021';
+
+UPDATE sys_menu SET sort = 80, updated_at = NOW() WHERE id = '00000000-0000-7000-8000-000000007000' AND deleted_at IS NULL;
 
 -- 字典：生产订单执行状态 mfg_status、领料类型、退料类型
 INSERT INTO sys_dict_type (id, code, name, status, remark)

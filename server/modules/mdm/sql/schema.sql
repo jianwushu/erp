@@ -117,14 +117,9 @@ CREATE TABLE IF NOT EXISTS mdm_item (
     enable_expiry       boolean        NOT NULL DEFAULT false,
     shelf_life_days     int            NOT NULL DEFAULT 0,
     safety_stock        numeric(20,6)  NOT NULL DEFAULT 0,
-    reorder_point       numeric(20,6)  NOT NULL DEFAULT 0,
     min_stock           numeric(20,6)  NOT NULL DEFAULT 0,
     max_stock           numeric(20,6)  NOT NULL DEFAULT 0,
     lead_time_days      int            NOT NULL DEFAULT 0,
-    plan_strategy       varchar(16)    NOT NULL DEFAULT 'mts',   -- mto | mts
-    lot_rule            varchar(16)    NOT NULL DEFAULT 'lfl',   -- lfl | fixed | min_mult
-    min_order_qty       numeric(20,6)  NOT NULL DEFAULT 0,
-    lot_multiple        numeric(20,6)  NOT NULL DEFAULT 0,
     ref_pur_price       numeric(20,6)  NOT NULL DEFAULT 0,
     ref_sal_price       numeric(20,6)  NOT NULL DEFAULT 0,
     std_cost            numeric(20,6)  NOT NULL DEFAULT 0,
@@ -285,7 +280,6 @@ CREATE TABLE IF NOT EXISTS mdm_warehouse (
     address         varchar(255) NOT NULL DEFAULT '',
     allow_negative  boolean      NOT NULL DEFAULT false,
     enable_location boolean      NOT NULL DEFAULT false,
-    is_mrp_included boolean      NOT NULL DEFAULT true,
     status          varchar(16)  NOT NULL DEFAULT 'active',
     remark          varchar(255) NOT NULL DEFAULT '',
     created_by      uuid,

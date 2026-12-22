@@ -18,5 +18,5 @@ export const overrides: AppOverrides = {
   title: 'ERP 供应链系统',
   subtitle: '前后端一体化智能供应链管理平台',
   layout: () => import('./ErpLayout.vue'),
-  dashboardView: () => import('@/modules/bill/views/DashboardView.vue'),
+  // 首页使用底座默认公共门户（欢迎/公告/待办），业务驾驶舱挂在工作台菜单下
 }

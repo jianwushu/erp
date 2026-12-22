@@ -44,6 +44,7 @@ import {
   type MdmBomSubstitute,
   type MdmItem,
   type MdmUnit,
+  getMdmOptions,
 } from '../../api'
 
 const props = withDefaults(
@@ -172,22 +173,14 @@ let panStartY = 0
 // ==================== 基础数据与脑图加载 ====================
 
 async function ensureDictsLoaded() {
-  const tasks: Promise<void>[] = []
-  if (!props.items?.length && localItems.value.length === 0) {
-    tasks.push(
-      listItems({ page: 1, pageSize: 500 }).then((res) => {
-        localItems.value = unwrapList(res)
-      }),
-    )
+  if (
+    (!props.items?.length && localItems.value.length === 0) ||
+    (!props.units?.length && localUnits.value.length === 0)
+  ) {
+    const opts = await getMdmOptions()
+    if (!props.items?.length && localItems.value.length === 0) localItems.value = opts.items || []
+    if (!props.units?.length && localUnits.value.length === 0) localUnits.value = opts.units || []
   }
-  if (!props.units?.length && localUnits.value.length === 0) {
-    tasks.push(
-      listUnits().then((res) => {
-        localUnits.value = unwrapList(res)
-      }),
-    )
-  }
-  if (tasks.length) await Promise.all(tasks)
 }
 
 async function ensureChildBomOptions(childItemId: string) {

@@ -15,7 +15,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// CreateRequisitionDraft 跨模块生成采购申请单草稿（供 plan 计划投放 / mfg 缺料补采调用）。
+// CreateRequisitionDraft 跨模块生成采购申请单草稿（供 mfg 缺料补采 / MCP 调用）。
 func (s *Service) CreateRequisitionDraft(ctx context.Context, req purapi.CreateRequisitionDraftReq) (*purapi.DraftBillResult, error) {
 	if len(req.Lines) == 0 {
 		return nil, httpx.BadRequest("采购申请明细不能为空")
@@ -78,7 +78,7 @@ func (s *Service) CreateRequisitionDraft(ctx context.Context, req purapi.CreateR
 				}
 				ruleCode := ln.RuleCode
 				if ruleCode == "" {
-					ruleCode = "plan_order_to_pr"
+					ruleCode = ln.SrcType + "_to_pr"
 				}
 				links = append(links, billapi.LinkInput{
 					SrcType:   ln.SrcType,

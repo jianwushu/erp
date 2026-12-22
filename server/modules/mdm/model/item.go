@@ -25,14 +25,9 @@ type Item struct {
 	EnableExpiry     bool            `gorm:"not null;default:false" json:"enableExpiry"`
 	ShelfLifeDays    int             `gorm:"not null;default:0" json:"shelfLifeDays"`
 	SafetyStock      decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"safetyStock"`
-	ReorderPoint     decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"reorderPoint"`
 	MinStock         decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"minStock"`
 	MaxStock         decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"maxStock"`
 	LeadTimeDays     int             `gorm:"not null;default:0" json:"leadTimeDays"`
-	PlanStrategy     string          `gorm:"size:16;not null;default:'mts'" json:"planStrategy"`
-	LotRule          string          `gorm:"size:16;not null;default:'lfl'" json:"lotRule"`
-	MinOrderQty      decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"minOrderQty"`
-	LotMultiple      decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"lotMultiple"`
 	RefPurPrice      decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"refPurPrice"`
 	RefSalPrice      decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"refSalPrice"`
 	StdCost          decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"stdCost"`

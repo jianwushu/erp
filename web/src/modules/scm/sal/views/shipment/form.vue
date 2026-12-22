@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasPerm } from '@/kernel/directives/perm'
 /**
  * 销售发运表单主体（新建 / 编辑共用，专属页面 edit/index.vue 使用）。
  * 通过 defineExpose 暴露 handleSave/isDirty/saving；保存成功后 emit('saved', shipment) 由页面返回列表。
@@ -126,7 +127,9 @@ async function loadShipment(id: string) {
 async function loadRefs() {
   const [orgRes, obRes] = await Promise.all([
     listSalOrgOptions().catch(() => ({ users: [], depts: [], customers: [], taxRates: [], currencies: [], paymentTerms: [] })),
-    listOutbounds({ page: 1, pageSize: 200, status: 'done' }),
+    hasPerm('sal:outbound:list')
+      ? listOutbounds({ page: 1, pageSize: 200, status: 'done' }).catch(() => ({ list: [] }))
+      : Promise.resolve({ list: [] }),
   ])
   customers.value = orgRes?.customers || []
   outbounds.value = obRes.list || []

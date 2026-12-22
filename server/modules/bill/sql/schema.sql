@@ -225,3 +225,102 @@ CREATE INDEX IF NOT EXISTS idx_bill_attachment_file
 
 CREATE INDEX IF NOT EXISTS idx_bill_attachment_doc_no
     ON bill_attachment (doc_no) WHERE deleted_at IS NULL AND doc_no <> '';
+
+-- 14. 票据与合同台账主表（支持先生成/登记合同编号、后补传扫描件，一证多单）
+CREATE TABLE IF NOT EXISTS bill_voucher (
+    id               uuid PRIMARY KEY,
+    category         varchar(32)   NOT NULL DEFAULT 'other',       -- contract | invoice | delivery_note | payment_voucher | quality_cert | other
+    doc_no           varchar(80)   NOT NULL DEFAULT '',
+    code_mode        varchar(16)   NOT NULL DEFAULT 'manual',      -- auto | manual | none
+    status           varchar(16)   NOT NULL DEFAULT 'pending_file', -- pending_file | archived | voided
+    doc_date         date,
+    amount           numeric(20,2),
+    file_id          uuid,
+    file_name        varchar(255)  NOT NULL DEFAULT '',
+    mime_type        varchar(128)  NOT NULL DEFAULT '',
+    size_bytes       bigint        NOT NULL DEFAULT 0,
+    has_thumb        boolean       NOT NULL DEFAULT false,
+    remark           varchar(500)  NOT NULL DEFAULT '',
+    dept_id          uuid,
+    uploaded_by      uuid,
+    uploaded_by_name varchar(64)   NOT NULL DEFAULT '',
+    created_by       uuid,
+    created_at       timestamptz   NOT NULL DEFAULT now(),
+    updated_by       uuid,
+    updated_at       timestamptz   NOT NULL DEFAULT now(),
+    deleted_at       timestamptz
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_voucher_contract_no
+    ON bill_voucher (doc_no)
+    WHERE category = 'contract' AND status <> 'voided' AND doc_no <> '' AND deleted_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_bill_voucher_list
+    ON bill_voucher (category, status, created_at DESC) WHERE deleted_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_bill_voucher_doc_no
+    ON bill_voucher (doc_no) WHERE deleted_at IS NULL AND doc_no <> '';
+
+CREATE INDEX IF NOT EXISTS idx_bill_voucher_file
+    ON bill_voucher (file_id) WHERE deleted_at IS NULL AND file_id IS NOT NULL;
+
+ALTER TABLE bill_voucher ADD COLUMN IF NOT EXISTS dept_id uuid;
+CREATE INDEX IF NOT EXISTS idx_bill_voucher_dept
+    ON bill_voucher (dept_id, uploaded_by) WHERE deleted_at IS NULL;
+
+-- 15. 票据与单据多对多关联表（冗余 bill_no 供台账检索与穿透）
+CREATE TABLE IF NOT EXISTS bill_voucher_ref (
+    id         uuid PRIMARY KEY,
+    voucher_id uuid        NOT NULL,
+    bill_type  varchar(40) NOT NULL,
+    bill_id    uuid        NOT NULL,
+    bill_no    varchar(40) NOT NULL DEFAULT '',
+    created_by uuid,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_voucher_ref
+    ON bill_voucher_ref (voucher_id, bill_type, bill_id);
+
+CREATE INDEX IF NOT EXISTS idx_bill_voucher_ref_doc
+    ON bill_voucher_ref (bill_type, bill_id);
+
+CREATE INDEX IF NOT EXISTS idx_bill_voucher_ref_bill_no
+    ON bill_voucher_ref (bill_no) WHERE bill_no <> '';
+
+-- 存量 bill_attachment 幂等迁入 bill_voucher / bill_voucher_ref（单库非多租户模式；多租户模式由 tenant.sql 带 tenant_id 迁入）
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'bill_attachment' AND column_name = 'tenant_id'
+    ) THEN
+        INSERT INTO bill_voucher (
+            id, category, doc_no, code_mode, status, doc_date, amount,
+            file_id, file_name, mime_type, size_bytes, has_thumb, remark,
+            uploaded_by, uploaded_by_name, created_by, created_at, updated_by, updated_at, deleted_at
+        )
+        SELECT
+            a.id, a.category, a.doc_no,
+            CASE WHEN a.doc_no <> '' THEN 'manual' ELSE 'none' END,
+            'archived', a.doc_date, a.amount,
+            a.file_id, a.file_name, a.mime_type, a.size_bytes, a.has_thumb, a.remark,
+            a.uploaded_by, a.uploaded_by_name, a.created_by, a.created_at, a.updated_by, a.updated_at, a.deleted_at
+        FROM bill_attachment a
+        WHERE a.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM bill_voucher v WHERE v.id = a.id)
+        ON CONFLICT DO NOTHING;
+
+        INSERT INTO bill_voucher_ref (id, voucher_id, bill_type, bill_id, bill_no, created_by, created_at)
+        SELECT
+            a.id, a.id, a.bill_type, a.bill_id, '', a.created_by, a.created_at
+        FROM bill_attachment a
+        WHERE a.deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM bill_voucher v WHERE v.id = a.id)
+          AND NOT EXISTS (
+              SELECT 1 FROM bill_voucher_ref r
+              WHERE r.voucher_id = a.id AND r.bill_type = a.bill_type AND r.bill_id = a.bill_id
+          )
+        ON CONFLICT DO NOTHING;
+    END IF;
+END $$;

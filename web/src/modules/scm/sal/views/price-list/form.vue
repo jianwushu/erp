@@ -214,20 +214,18 @@ async function loadDetail(id: string) {
 }
 
 async function loadRefs() {
-  const [iRes, orgRes] = await Promise.all([
-    listItems({ page: 1, pageSize: 500 }),
-    listSalOrgOptions().catch(() => ({
-      users: [],
-      depts: [],
-      customers: [],
-      taxRates: [],
-      currencies: [],
-      paymentTerms: [],
-      items: [],
-      warehouses: [],
-      locations: [],
-    })),
-  ])
+  const orgRes = await listSalOrgOptions().catch(() => ({
+    users: [],
+    depts: [],
+    customers: [],
+    taxRates: [],
+    currencies: [],
+    paymentTerms: [],
+    items: [],
+    warehouses: [],
+    locations: [],
+  }))
+  const iRes = (orgRes?.items || []) as unknown as MdmItem[]
   customers.value = orgRes?.customers || []
   items.value = unwrapList<MdmItem>(iRes)
 }

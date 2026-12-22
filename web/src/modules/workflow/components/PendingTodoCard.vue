@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { hasPerm } from '@/kernel/directives/perm'
 import { formatDate } from '@/utils/time'
 import { listTodoTasks, type TaskItem } from '../api'
 import InstanceDetailDrawer from './InstanceDetailDrawer.vue'
@@ -12,6 +13,7 @@ defineProps<{
 
 const { t } = useI18n()
 const router = useRouter()
+const canViewTodo = computed(() => hasPerm('workflow:todo:list'))
 const items = ref<TaskItem[]>([])
 const total = ref(0)
 const drawerVisible = ref(false)
@@ -19,6 +21,7 @@ const activeInstanceId = ref('')
 const activeTaskId = ref('')
 
 async function load() {
+  if (!canViewTodo.value) return
   const res = await listTodoTasks({ page: 1, pageSize: 5 }).catch(() => null)
   items.value = res?.list || []
   total.value = res?.total || 0
@@ -38,7 +41,7 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card shadow="never">
+  <el-card v-if="canViewTodo" shadow="never">
     <template #header>
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2">

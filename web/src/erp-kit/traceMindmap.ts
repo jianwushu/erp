@@ -95,8 +95,6 @@ export const CANVAS_PAD_Y = 36
 
 // 业务单据天然阶段权重（用于同层级节点排序）
 export const STAGE_WEIGHT: Record<string, number> = {
-  plan_demand: 5,
-  plan_order: 10,
   sal_opportunity: 12,
   sal_quotation: 15,
   sal_order: 20,

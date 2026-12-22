@@ -45,9 +45,7 @@ const actionColWidth = useActionColWidth(rows, (row) => {
 const billTypeLabels: Record<string, string> = {
   pur_requisition: '采购申请单',
   pur_order: '采购订单',
-  sal_forecast: '销售计划',
   sal_order: '销售订单',
-  plan_demand: '手工需求单',
   mfg_order: '生产订单',
 }
 

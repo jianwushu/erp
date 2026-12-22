@@ -10,7 +10,7 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO sys_role (id, name, code, sort, data_scope, status, is_builtin, remark)
 VALUES
   ('01900000-0000-7000-8000-000000000010', '超级管理员', 'admin', 1, 1, 1, true,  '系统内置超级管理员角色'),
-  ('01900000-0000-7000-8000-000000000011', '普通用户',   'user',  2, 5, 1, false, '默认普通用户角色')
+  ('01900000-0000-7000-8000-000000000011', '基础用户',   'user',  2, 5, 1, false, '默认基础用户角色（含工作流个人审批与站内消息，支持多角色叠加）')
 ON CONFLICT (id) DO NOTHING;
 
 -- 3. 默认超级管理员账号（密码：Admin@123，bcrypt cost=10）
@@ -35,7 +35,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
 VALUES
   -- 一级目录：系统管理
-  ('01900000-0000-7000-8000-000000000100', NULL, 'core', 'D', '系统管理', 'system.menu.root', '/system', '', '', 'Setting', 100, true, 1),
+  ('01900000-0000-7000-8000-000000000100', NULL, 'core', 'D', '系统管理', 'system.menu.root', '/system', '', '', 'Setting', 140, true, 1),
 
   -- 用户管理
   ('01900000-0000-7000-8000-000000000110', '01900000-0000-7000-8000-000000000100', 'core', 'M', '用户管理', 'system.menu.user', 'user', 'system/user', 'system:user:list', 'User', 1, true, 1),
@@ -81,6 +81,8 @@ VALUES
   -- 日志管理（含登录日志 + 操作日志 Tab）
   ('01900000-0000-7000-8000-000000000180', '01900000-0000-7000-8000-000000000100', 'core', 'M', '日志管理', 'system.menu.log', 'log', 'system/log', 'system:log:list', 'Document', 8, true, 1)
 ON CONFLICT (id) DO NOTHING;
+
+UPDATE sys_menu SET sort = 140, updated_at = NOW() WHERE id = '01900000-0000-7000-8000-000000000100' AND deleted_at IS NULL;
 
 -- 5. 默认字典
 INSERT INTO sys_dict_type (id, name, code, status, remark)

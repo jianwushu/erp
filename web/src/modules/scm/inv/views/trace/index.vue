@@ -103,6 +103,8 @@ async function openTrace(sn: string) {
   }
 }
 
+import { hasPerm } from '@/kernel/directives/perm'
+
 async function loadOptions() {
   const opt = await getInvOptions()
   warehouses.value = opt.warehouses || []
@@ -111,7 +113,10 @@ async function loadOptions() {
 
 onMounted(async () => {
   await loadOptions()
-  await Promise.all([batchTable.load(), serialTable.load()])
+  const tasks: Promise<unknown>[] = []
+  if (hasPerm('inv:batch:list')) tasks.push(batchTable.load())
+  if (hasPerm('inv:serial:list')) tasks.push(serialTable.load())
+  await Promise.all(tasks)
 })
 
 // ==================== 列显隐配置（按 Tab 分离） ====================

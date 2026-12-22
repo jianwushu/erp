@@ -24,7 +24,6 @@ export interface InvWarehouseOption {
   whType: string
   allowNegative: boolean
   enableLocation: boolean
-  isMrpIncluded: boolean
   status: string
 }
 
@@ -1131,3 +1130,27 @@ export const fetchSerialPoolCsvBlob = (poolId: string) =>
     method: 'GET',
     responseType: 'blob',
   })
+
+export interface BatchStockOption {
+  batchNo: string
+  availableQty: string | number
+  qty: string | number
+  mfgDate?: string
+  expDate?: string
+}
+
+export interface SerialOption {
+  serialNo: string
+  batchNo?: string
+  status: string
+}
+
+export const getInvBatchOptions = (params: { itemId: string; warehouseId?: string; keyword?: string }) =>
+  request<BatchStockOption[]>({ url: '/inv/options/batches', method: 'GET', params })
+
+export const getInvSerialOptions = (params: {
+  itemId: string
+  warehouseId?: string
+  status?: string
+  keyword?: string
+}) => request<SerialOption[]>({ url: '/inv/options/serials', method: 'GET', params })

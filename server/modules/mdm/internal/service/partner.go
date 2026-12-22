@@ -304,48 +304,53 @@ func toCustomerResp(c model.Customer, contacts []model.PartnerContact, addresses
 }
 
 func (s *Service) replacePartnerChildren(txCtx context.Context, partnerType string, partnerID uuid.UUID, contacts []SavePartnerContactReq, addresses []SavePartnerAddressReq) error {
-	if err := pgdb.DB(txCtx).Where("partner_type = ? AND partner_id = ?", partnerType, partnerID).Delete(&model.PartnerContact{}).Error; err != nil {
-		return err
-	}
-	if len(contacts) > 0 {
-		rows := make([]model.PartnerContact, len(contacts))
-		for i, c := range contacts {
-			rows[i] = model.PartnerContact{
-				ID:          pgdb.NewID(),
-				PartnerType: partnerType,
-				PartnerID:   partnerID,
-				Name:        strings.TrimSpace(c.Name),
-				Title:       strings.TrimSpace(c.Title),
-				Phone:       strings.TrimSpace(c.Phone),
-				Email:       strings.TrimSpace(c.Email),
-				IsDefault:   c.IsDefault,
-				Remark:      strings.TrimSpace(c.Remark),
-			}
-		}
-		if err := pgdb.DB(txCtx).Create(&rows).Error; err != nil {
+	// nil 表示调用方未携带子表（如无联系权限或局部更新），跳过替换以防止误清空
+	if contacts != nil {
+		if err := pgdb.DB(txCtx).Where("partner_type = ? AND partner_id = ?", partnerType, partnerID).Delete(&model.PartnerContact{}).Error; err != nil {
 			return err
+		}
+		if len(contacts) > 0 {
+			rows := make([]model.PartnerContact, len(contacts))
+			for i, c := range contacts {
+				rows[i] = model.PartnerContact{
+					ID:          pgdb.NewID(),
+					PartnerType: partnerType,
+					PartnerID:   partnerID,
+					Name:        strings.TrimSpace(c.Name),
+					Title:       strings.TrimSpace(c.Title),
+					Phone:       strings.TrimSpace(c.Phone),
+					Email:       strings.TrimSpace(c.Email),
+					IsDefault:   c.IsDefault,
+					Remark:      strings.TrimSpace(c.Remark),
+				}
+			}
+			if err := pgdb.DB(txCtx).Create(&rows).Error; err != nil {
+				return err
+			}
 		}
 	}
 
-	if err := pgdb.DB(txCtx).Where("partner_type = ? AND partner_id = ?", partnerType, partnerID).Delete(&model.PartnerAddress{}).Error; err != nil {
-		return err
-	}
-	if len(addresses) > 0 {
-		rows := make([]model.PartnerAddress, len(addresses))
-		for i, a := range addresses {
-			rows[i] = model.PartnerAddress{
-				ID:          pgdb.NewID(),
-				PartnerType: partnerType,
-				PartnerID:   partnerID,
-				Label:       strings.TrimSpace(a.Label),
-				Address:     strings.TrimSpace(a.Address),
-				Receiver:    strings.TrimSpace(a.Receiver),
-				Phone:       strings.TrimSpace(a.Phone),
-				IsDefault:   a.IsDefault,
-			}
-		}
-		if err := pgdb.DB(txCtx).Create(&rows).Error; err != nil {
+	if addresses != nil {
+		if err := pgdb.DB(txCtx).Where("partner_type = ? AND partner_id = ?", partnerType, partnerID).Delete(&model.PartnerAddress{}).Error; err != nil {
 			return err
+		}
+		if len(addresses) > 0 {
+			rows := make([]model.PartnerAddress, len(addresses))
+			for i, a := range addresses {
+				rows[i] = model.PartnerAddress{
+					ID:          pgdb.NewID(),
+					PartnerType: partnerType,
+					PartnerID:   partnerID,
+					Label:       strings.TrimSpace(a.Label),
+					Address:     strings.TrimSpace(a.Address),
+					Receiver:    strings.TrimSpace(a.Receiver),
+					Phone:       strings.TrimSpace(a.Phone),
+					IsDefault:   a.IsDefault,
+				}
+			}
+			if err := pgdb.DB(txCtx).Create(&rows).Error; err != nil {
+				return err
+			}
 		}
 	}
 	return nil

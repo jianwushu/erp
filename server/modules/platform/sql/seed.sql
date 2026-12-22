@@ -13,10 +13,10 @@ UPDATE sys_menu
 SET module = 'platform'
 WHERE module IN ('file', 'message');
 
--- 2. 菜单（file）
+-- 2. 菜单（file，仅管理员可见，挂在「系统管理」下）
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
 VALUES
-  ('00000000-0000-7000-8000-000000000800', '01900000-0000-7000-8000-000000000100', 'platform', 'M', '附件管理', 'platform.file.menu', '/file/objects', 'file/objects', 'file:list', 'Folder', 12, true, 1),
+  ('00000000-0000-7000-8000-000000000800', '01900000-0000-7000-8000-000000000100', 'platform', 'M', '附件管理', 'platform.file.menu', 'file/objects', 'file/objects', 'file:list', 'Folder', 10, true, 1),
   ('00000000-0000-7000-8000-000000000801', '00000000-0000-7000-8000-000000000800', 'platform', 'B', '上传附件', '', '', '', 'file:upload', '', 1, true, 1),
   ('00000000-0000-7000-8000-000000000802', '00000000-0000-7000-8000-000000000800', 'platform', 'B', '删除附件', '', '', '', 'file:remove', '', 2, true, 1)
 ON CONFLICT (id) DO NOTHING;
@@ -24,11 +24,23 @@ ON CONFLICT (id) DO NOTHING;
 -- 3. 菜单（message）
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
 VALUES
-  ('00000000-0000-7000-8000-000000000700', NULL,                                   'platform', 'D', '消息中心', 'platform.message.menu.root',     '/message', '',                 '',                      'Message',   90, true, 1),
+  ('00000000-0000-7000-8000-000000000700', NULL,                                   'platform', 'D', '消息中心', 'platform.message.menu.root',     '/message', '',                 '',                      'Message',  100, true, 1),
   ('00000000-0000-7000-8000-000000000701', '00000000-0000-7000-8000-000000000700', 'platform', 'M', '站内消息', 'platform.message.menu.inbox',    'inbox',    'message/inbox',    'message:inbox:list',    'Bell',       1, true, 1),
   ('00000000-0000-7000-8000-000000000702', '00000000-0000-7000-8000-000000000700', 'platform', 'M', '推送渠道', 'platform.message.menu.channels', 'channels', 'message/channels', 'message:channel:list',  'Promotion',  2, true, 1),
   ('00000000-0000-7000-8000-000000000703', '00000000-0000-7000-8000-000000000702', 'platform', 'B', '推送渠道管理', '',                   '',         '',                 'message:channel:manage', '',         1, true, 1)
 ON CONFLICT (id) DO NOTHING;
+
+-- 存量库幂等修正
+UPDATE sys_menu SET path = 'file/objects', sort = 10, updated_at = NOW() WHERE id = '00000000-0000-7000-8000-000000000800' AND deleted_at IS NULL;
+UPDATE sys_menu SET sort = 100, updated_at = NOW() WHERE id = '00000000-0000-7000-8000-000000000700' AND deleted_at IS NULL;
+
+-- 为平台内置「基础用户 (user)」默认授予站内消息收件箱（不包含附件管理与推送渠道）
+INSERT INTO sys_role_menu (role_id, menu_id)
+SELECT '01900000-0000-7000-8000-000000000011'::uuid, m.id
+FROM sys_menu m
+WHERE m.id IN ('00000000-0000-7000-8000-000000000700', '00000000-0000-7000-8000-000000000701')
+  AND EXISTS (SELECT 1 FROM sys_role WHERE id = '01900000-0000-7000-8000-000000000011')
+ON CONFLICT (role_id, menu_id) DO NOTHING;
 
 -- 4. impexp：已下线独立「导入导出」页面，清理旧菜单与角色授权
 DELETE FROM sys_role_menu WHERE menu_id = '00000000-0000-7000-8000-000000000900';

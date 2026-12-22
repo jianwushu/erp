@@ -39,7 +39,7 @@ export function useFieldPerm() {
   const canViewMargin = computed(() => hasFieldPerm(ERP_FIELD_PERMS.MARGIN))
   const canViewPartnerContact = computed(() => hasFieldPerm(ERP_FIELD_PERMS.PARTNER_CONTACT))
 
-  const maskValue = (val: string | number | null | undefined, perm?: ErpFieldPermRequirement, fallback = '***'): string => {
+  const maskValue = (val: string | number | null | undefined, perm?: ErpFieldPermRequirement, fallback = ''): string => {
     if (!hasFieldPerm(perm)) return fallback
     if (val === null || val === undefined || val === '') return '-'
     return String(val)

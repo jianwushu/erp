@@ -3,12 +3,11 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Check, Refresh, Search } from '@element-plus/icons-vue'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { listRoles, type SysRole } from '@/modules/system/api/role'
+import { getSystemOptions, type RoleOption } from '@/modules/system/api/options'
 import {
+  getMdmOptions,
   getRoleWarehouse,
-  listWarehouses,
   saveRoleWarehouse,
-  unwrapList,
   WH_TYPE_OPTIONS,
   type MdmWarehouse,
 } from '../../api'
@@ -17,9 +16,9 @@ const loadingRoles = ref(false)
 const loadingConfig = ref(false)
 const saving = ref(false)
 
-const roles = ref<SysRole[]>([])
+const roles = ref<RoleOption[]>([])
 const warehouses = ref<MdmWarehouse[]>([])
-const selectedRole = ref<SysRole | null>(null)
+const selectedRole = ref<RoleOption | null>(null)
 
 const allWarehouse = ref(false)
 const checkedWarehouseIds = ref<string[]>([])
@@ -31,9 +30,9 @@ function whTypeLabel(type: string) {
 async function init() {
   loadingRoles.value = true
   try {
-    const [roleRes, whRes] = await Promise.all([listRoles(), listWarehouses()])
-    roles.value = Array.isArray(roleRes) ? roleRes : []
-    warehouses.value = unwrapList(whRes)
+    const [sysOpts, mdmOpts] = await Promise.all([getSystemOptions(), getMdmOptions()])
+    roles.value = sysOpts?.roles || []
+    warehouses.value = mdmOpts?.warehouses || []
     if (roles.value.length > 0) {
       await selectRole(roles.value[0])
     }
@@ -42,7 +41,7 @@ async function init() {
   }
 }
 
-async function selectRole(role: SysRole) {
+async function selectRole(role: RoleOption) {
   selectedRole.value = role
   loadingConfig.value = true
   try {
@@ -157,7 +156,7 @@ onMounted(init)
           highlight-current-row
           border
           stripe
-          @current-change="(row: SysRole | null) => row && selectRole(row)"
+          @current-change="(row: RoleOption | null) => row && selectRole(row)"
         >
           <el-table-column
             v-if="isListColVisible('name')"

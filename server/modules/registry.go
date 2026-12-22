@@ -20,7 +20,7 @@ import (
 func All() []boot.Module {
 	platformMod := platform.New()
 	billMod := bill.New(platformMod.Sender()).WithFileService(platformMod.FileAPI())
-	mdmMod := mdm.New(platformMod.Registry())
+	mdmMod := mdm.New(platformMod.Registry()).WithFileService(platformMod.FileAPI())
 	scmMod := scm.New(mdmMod.API(), billMod.API(), platformMod.Sender(), platformMod.Registry())
 
 	return []boot.Module{

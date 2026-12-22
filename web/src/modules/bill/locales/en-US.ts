@@ -12,6 +12,7 @@ export default {
       workspace: 'Workspace',
       dashboard: 'Supply Chain Cockpit',
       aiDrafts: 'AI Draft Inbox',
+      voucher: 'Vouchers & Contracts',
     },
   },
 }

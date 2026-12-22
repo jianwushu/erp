@@ -7,6 +7,7 @@ import (
 	mdmimpexp "base-admin/modules/mdm/internal/impexp"
 	"base-admin/modules/mdm/internal/service"
 	"base-admin/modules/mdm/locales"
+	fileapi "base-admin/modules/platform/api"
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/schema"
@@ -33,11 +34,17 @@ func New(impexpReg ...erpimpexp.Registry) *Module {
 	}
 }
 
+// WithFileService 注入平台文件服务（用于物料图纸/主图及 BOM 工程图纸专属上传与删除）。
+func (m *Module) WithFileService(svc fileapi.Service) *Module {
+	m.svc.SetFileService(svc)
+	return m
+}
+
 func (m *Module) Name() string { return "mdm" }
 
 func (m *Module) DependsOn() []string { return []string{"core"} }
 
-// API 返回供业务模块（inv/pur/sal/plan/mfg/fin/mcp）依赖的 mdm/api.Service。
+// API 返回供业务模块（inv/pur/sal/mfg/mcp）依赖的 mdm/api.Service。
 func (m *Module) API() mdmapi.Service { return m.svc }
 
 func (m *Module) Setup(k *boot.Kernel) error {
@@ -102,8 +109,7 @@ func (m *Module) Schema() schema.Requirement {
 				Columns: []string{
 					"id", "item_code", "item_name", "spec", "model", "barcode", "category_id",
 					"item_type", "supply_type", "base_unit_id", "track_mode", "enable_expiry", "shelf_life_days",
-					"safety_stock", "reorder_point", "min_stock", "max_stock", "lead_time_days",
-					"plan_strategy", "lot_rule", "min_order_qty", "lot_multiple",
+					"safety_stock", "min_stock", "max_stock", "lead_time_days",
 					"ref_pur_price", "ref_sal_price", "std_cost", "std_labor_cost", "std_overhead_cost",
 					"default_tax_rate_id", "default_wh_id", "cover_file_id", "ext_attrs", "status",
 				},
@@ -149,7 +155,7 @@ func (m *Module) Schema() schema.Requirement {
 			},
 			{
 				Name:    "mdm_warehouse",
-				Columns: []string{"id", "wh_code", "wh_name", "wh_type", "manager_id", "allow_negative", "enable_location", "is_mrp_included", "status"},
+				Columns: []string{"id", "wh_code", "wh_name", "wh_type", "manager_id", "allow_negative", "enable_location", "status"},
 				Tenant:  true,
 			},
 			{
@@ -205,6 +211,9 @@ func (m *Module) Schema() schema.Requirement {
 func (m *Module) Routes(r *boot.Router) {
 	g := r.Authed.Group("/mdm")
 
+	// 精简只读下拉聚合（登录态可用，价格脱敏 + L4 仓权过滤）
+	g.GET("/options", m.h.GetMdmOptions)
+
 	// 物料分类
 	g.GET("/categories", r.Perm(PermCategoryList), m.h.ListCategories)
 	g.POST("/categories", r.Perm(PermCategoryAdd), r.OperLog("物料分类", httpx.OpCreate), m.h.CreateCategory)
@@ -238,6 +247,8 @@ func (m *Module) Routes(r *boot.Router) {
 	// 物料档案
 	g.GET("/items", r.Perm(PermItemList), m.h.ListItems)
 	g.POST("/items", r.Perm(PermItemAdd), r.OperLog("物料档案", httpx.OpCreate), m.h.CreateItem)
+	g.POST("/items/media", r.Perm(PermItemMediaUpload), r.OperLog("物料图纸上传", httpx.OpCreate), m.h.UploadItemMedia)
+	g.DELETE("/items/media/:fileId", r.Perm(PermItemMediaDelete), r.OperLog("物料图纸删除", httpx.OpDelete), m.h.DeleteItemMedia)
 	g.GET("/items/:id", r.Perm(PermItemList), m.h.GetItem)
 	g.PUT("/items/:id", r.Perm(PermItemEdit), r.OperLog("物料档案", httpx.OpUpdate), m.h.UpdateItem)
 	g.PUT("/items/:id/status", r.Perm(PermItemEdit), r.OperLog("物料状态", httpx.OpUpdate), m.h.UpdateItemStatus)
@@ -277,6 +288,8 @@ func (m *Module) Routes(r *boot.Router) {
 	// BOM 物料清单（静态路由优先于 :id）
 	g.GET("/boms", r.Perm(PermBomList), m.h.ListBoms)
 	g.POST("/boms", r.Perm(PermBomAdd), r.OperLog("BOM 物料清单", httpx.OpCreate), m.h.CreateBom)
+	g.POST("/boms/media", r.Perm(PermBomMediaUpload), r.OperLog("BOM图纸上传", httpx.OpCreate), m.h.UploadBomMedia)
+	g.DELETE("/boms/media/:fileId", r.Perm(PermBomMediaDelete), r.OperLog("BOM图纸删除", httpx.OpDelete), m.h.DeleteBomMedia)
 	g.GET("/boms/by-parent/:itemId", r.Perm(PermBomList), m.h.ListBomsByParent)
 	g.GET("/boms/mindmap/by-item/:itemId", r.Perm(PermBomList), m.h.GetItemBomMindMap)
 	g.GET("/boms/compare", r.Perm(PermBomList), m.h.CompareBoms)

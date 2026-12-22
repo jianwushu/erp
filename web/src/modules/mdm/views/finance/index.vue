@@ -243,9 +243,11 @@ function handleResetColumns() {
   else resetCurColumns()
 }
 
+import { hasPerm } from '@/kernel/directives/perm'
+
 onMounted(() => {
-  loadTaxRates()
-  loadCurrencies()
+  if (hasPerm('mdm:tax_rate:list')) loadTaxRates()
+  if (hasPerm('mdm:currency:list')) loadCurrencies()
 })
 </script>
 

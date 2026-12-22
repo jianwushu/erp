@@ -12,6 +12,7 @@ export default {
       workspace: '工作台',
       dashboard: '供应链驾驶舱',
       aiDrafts: 'AI 草稿箱',
+      voucher: '票据与合同',
     },
   },
 }

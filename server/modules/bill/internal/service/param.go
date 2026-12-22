@@ -33,6 +33,7 @@ type ParamDef struct {
 var builtinParams = []ParamDef{
 	{Key: "bill.price.tax_included", Module: "bill", Name: "默认按含税单价录入", ValueType: "bool", DefaultVal: "true", Remark: "单据行默认以含税单价录入并反推未税单价"},
 	{Key: "bill.push.over_tolerance", Module: "bill", Name: "下推超额容差(%)", ValueType: "decimal", DefaultVal: "0", Remark: "全局默认下推超额容差百分比，转换规则或物料可覆盖"},
+	{Key: "bill.voucher.post_done_grace_days", Module: "bill", Name: "完结单据补传凭证宽限天数", ValueType: "int", DefaultVal: "0", Remark: "单据完结后允许普通用户一次性补传待归档文件的天数，0 表示完结即锁定"},
 	{Key: "inv.cost.scope", Module: "inv", Name: "库存成本核算范围", ValueType: "enum", DefaultVal: "tenant", Options: []string{"tenant", "warehouse"}, Remark: "tenant 全局移动加权 / warehouse 按仓库移动加权"},
 	{Key: "inv.allow_negative", Module: "inv", Name: "允许负库存出库", ValueType: "bool", DefaultVal: "false", Remark: "全局负库存开关（仓库级可覆盖为更严格）"},
 	{Key: "pur.tax.deductible", Module: "pur", Name: "采购进项税可抵扣", ValueType: "bool", DefaultVal: "true", Remark: "true 时入库成本取未税金额，false 时取价税合计"},

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	mdmapi "base-admin/modules/mdm/api"
+	fileapi "base-admin/modules/platform/api"
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/cache"
 	"base-admin/pkg/appkit/pgdb"
@@ -15,15 +16,20 @@ import (
 
 // Service mdm 基础资料核心服务，实现 mdm/api.Service。
 type Service struct {
-	tx     *pgdb.TxManager
-	cache  *cache.Client
-	logger *zap.Logger
+	tx      *pgdb.TxManager
+	cache   *cache.Client
+	logger  *zap.Logger
+	fileSvc fileapi.Service
 }
 
 var _ mdmapi.Service = (*Service)(nil)
 
 func New() *Service {
 	return &Service{}
+}
+
+func (s *Service) SetFileService(svc fileapi.Service) {
+	s.fileSvc = svc
 }
 
 func (s *Service) BindKernel(k *boot.Kernel) {

@@ -35,7 +35,7 @@ type PriceCandidateLineReq struct {
 	BillDate *time.Time      `json:"billDate,omitempty"`
 }
 
-// PriceCandidatesReq 批量查询物料候选供应商价格（供 PR / 计划 / MRP 成本视图调用）。
+// PriceCandidatesReq 批量查询物料候选供应商价格（供 PR 询比价与成本视图调用）。
 type PriceCandidatesReq struct {
 	Lines []PriceCandidateLineReq `json:"lines"`
 }
@@ -129,7 +129,7 @@ type DraftRequisitionLineReq struct {
 	Remark              string          `json:"remark,omitempty"`
 }
 
-// CreateRequisitionDraftReq 跨模块创建采购申请草稿（供 plan 投放 / mfg 缺料补采调用）。
+// CreateRequisitionDraftReq 跨模块创建采购申请草稿（供 mfg 缺料补采 / MCP 调用）。
 type CreateRequisitionDraftReq struct {
 	BillDate      time.Time                 `json:"billDate"`
 	DeptID        *uuid.UUID                `json:"deptId,omitempty"`

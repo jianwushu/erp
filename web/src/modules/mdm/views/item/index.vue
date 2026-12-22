@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -14,27 +15,20 @@ import {
 } from '@/erp-kit'
 import type { GalleryItem } from '@/erp-kit/ImageGallery.vue'
 import { exportProvider } from '@/modules/platform/api'
-import BomCompareDrawer from '../bom/BomCompareDrawer.vue'
-import BomEditorDrawer from '../bom/BomEditorDrawer.vue'
-import BomMindMap from '../bom/BomMindMap.vue'
 import {
   createItem,
   deleteItem,
+  deleteItemMedia,
   getItem,
+  getMdmOptions,
   ITEM_TYPE_OPTIONS,
   labelOf,
-  listCategories,
   listItems,
-  listTaxRates,
-  listUnits,
-  listWarehouses,
-  LOT_RULE_OPTIONS,
-  PLAN_STRATEGY_OPTIONS,
   SUPPLY_TYPE_OPTIONS,
   TRACK_MODE_OPTIONS,
-  unwrapList,
   updateItem,
   updateItemStatus,
+  uploadItemMedia,
   type MdmCategory,
   type MdmItem,
   type MdmItemImage,
@@ -68,19 +62,9 @@ const units = ref<MdmUnit[]>([])
 const taxRates = ref<MdmTaxRate[]>([])
 const warehouses = ref<MdmWarehouse[]>([])
 
+const router = useRouter()
 const importVisible = ref(false)
 const exporting = ref(false)
-
-// 基于物料档案自定义配置 BOM 工作台状态
-const bomWorkbenchVisible = ref(false)
-const bomWorkbenchItem = ref<MdmItem | null>(null)
-const bomWorkbenchMindMapRef = ref<InstanceType<typeof BomMindMap> | null>(null)
-const drawerMindMapRef = ref<InstanceType<typeof BomMindMap> | null>(null)
-const bomEditorVisible = ref(false)
-const editingBomId = ref<string | null>(null)
-const presetBomParentId = ref<string | null>(null)
-const bomCompareVisible = ref(false)
-const bomCompareIds = ref<string[]>([])
 
 function canHaveBom(item: { itemType?: string; supplyType?: string; bomCount?: number }): boolean {
   if ((item.bomCount || 0) > 0) return true
@@ -93,49 +77,8 @@ function canHaveBom(item: { itemType?: string; supplyType?: string; bomCount?: n
   )
 }
 
-function openBomWorkbench(row: MdmItem) {
-  bomWorkbenchItem.value = row
-  bomWorkbenchVisible.value = true
-}
-
-function handleWorkbenchNavigateItem(payload: { itemId: string; itemLabel?: string }) {
-  if (!payload.itemId) return
-  const found = list.value.find((it) => it.id === payload.itemId)
-  if (found) {
-    bomWorkbenchItem.value = found
-  } else {
-    const [code = '', name = ''] = (payload.itemLabel || '').split(' - ')
-    bomWorkbenchItem.value = {
-      ...(bomWorkbenchItem.value || ({} as MdmItem)),
-      id: payload.itemId,
-      itemCode: code || payload.itemId,
-      itemName: name || payload.itemLabel || '',
-    }
-  }
-  bomWorkbenchVisible.value = true
-}
-
-function openCreateBomForItem(parentItemId: string) {
-  editingBomId.value = null
-  presetBomParentId.value = parentItemId
-  bomEditorVisible.value = true
-}
-
-function openEditBomForItem(bomId: string) {
-  editingBomId.value = bomId
-  presetBomParentId.value = null
-  bomEditorVisible.value = true
-}
-
-function openCompareBomsForItem(ids: string[]) {
-  bomCompareIds.value = ids
-  bomCompareVisible.value = true
-}
-
-async function handleItemBomChanged() {
-  await load()
-  bomWorkbenchMindMapRef.value?.reload()
-  drawerMindMapRef.value?.reload()
+function goBomMenu(row: MdmItem) {
+  router.push({ path: '/mdm/bom', query: { parentItemId: row.id } })
 }
 
 const drawerVisible = ref(false)
@@ -158,14 +101,9 @@ const form = reactive({
   enableExpiry: false,
   shelfLifeDays: 0,
   safetyStock: '0',
-  reorderPoint: '0',
   minStock: '0',
   maxStock: '0',
   leadTimeDays: 0,
-  planStrategy: 'mts',
-  lotRule: 'lfl',
-  minOrderQty: '0',
-  lotMultiple: '1',
   refPurPrice: '0',
   refSalPrice: '0',
   stdCost: '0',
@@ -216,16 +154,11 @@ const categoryNameMap = computed(() => {
 })
 
 async function loadOptions() {
-  const [catRes, unitRes, taxRes, whRes] = await Promise.all([
-    listCategories(),
-    listUnits(),
-    listTaxRates(),
-    listWarehouses(),
-  ])
-  categories.value = unwrapList(catRes)
-  units.value = unwrapList(unitRes)
-  taxRates.value = unwrapList(taxRes)
-  warehouses.value = unwrapList(whRes)
+  const opts = await getMdmOptions()
+  categories.value = opts.categories || []
+  units.value = opts.units || []
+  taxRates.value = opts.taxRates || []
+  warehouses.value = opts.warehouses || []
 }
 
 function resetForm() {
@@ -244,14 +177,9 @@ function resetForm() {
     enableExpiry: false,
     shelfLifeDays: 0,
     safetyStock: '0',
-    reorderPoint: '0',
     minStock: '0',
     maxStock: '0',
     leadTimeDays: 0,
-    planStrategy: 'mts',
-    lotRule: 'lfl',
-    minOrderQty: '0',
-    lotMultiple: '1',
     refPurPrice: '0',
     refSalPrice: '0',
     stdCost: '0',
@@ -292,14 +220,9 @@ async function openEdit(row: MdmItem) {
     enableExpiry: !!detail.enableExpiry,
     shelfLifeDays: detail.shelfLifeDays ?? 0,
     safetyStock: String(detail.safetyStock ?? '0'),
-    reorderPoint: String(detail.reorderPoint ?? '0'),
     minStock: String(detail.minStock ?? '0'),
     maxStock: String(detail.maxStock ?? '0'),
     leadTimeDays: detail.leadTimeDays ?? 0,
-    planStrategy: detail.planStrategy || 'mts',
-    lotRule: detail.lotRule || 'lfl',
-    minOrderQty: String(detail.minOrderQty ?? '0'),
-    lotMultiple: String(detail.lotMultiple ?? '1'),
     refPurPrice: detail.refPurPrice != null ? String(detail.refPurPrice) : '0',
     refSalPrice: detail.refSalPrice != null ? String(detail.refSalPrice) : '0',
     stdCost: detail.stdCost != null ? String(detail.stdCost) : '0',
@@ -370,14 +293,9 @@ async function save() {
     enableExpiry: form.enableExpiry,
     shelfLifeDays: Number(form.shelfLifeDays) || 0,
     safetyStock: form.safetyStock || '0',
-    reorderPoint: form.reorderPoint || '0',
     minStock: form.minStock || '0',
     maxStock: form.maxStock || '0',
     leadTimeDays: Number(form.leadTimeDays) || 0,
-    planStrategy: form.planStrategy,
-    lotRule: form.lotRule,
-    minOrderQty: form.minOrderQty || '0',
-    lotMultiple: form.lotMultiple || '1',
     defaultTaxRateId: form.defaultTaxRateId || null,
     defaultWhId: form.defaultWhId || null,
     coverFileId: cover ? cover.fileId : null,
@@ -629,12 +547,12 @@ onMounted(() => {
               link
               :type="(row.bomCount || 0) > 0 ? 'primary' : 'info'"
               size="small"
-              @click="openBomWorkbench(row)"
+              @click="goBomMenu(row)"
             >
               <template v-if="(row.bomCount || 0) > 0">
                 {{ row.bomCount }} 个{{ row.defaultBomVersion ? ` · ${row.defaultBomVersion}` : '' }}
               </template>
-              <template v-else>配置 BOM</template>
+              <template v-else>前往 BOM</template>
             </el-button>
             <span v-else class="text-xs text-gray-400">{{ row.bomCount || 0 }} 个</span>
           </template>
@@ -833,15 +751,12 @@ onMounted(() => {
           </el-form>
         </el-tab-pane>
 
-        <el-tab-pane label="计划 / 库存 / 价税成本" name="plan">
+        <el-tab-pane label="库存 / 价税成本" name="inventory">
           <el-form label-width="105px" size="small">
-            <el-divider content-position="left">库存与计划参数</el-divider>
+            <el-divider content-position="left">库存阈值</el-divider>
             <div class="grid grid-cols-2 gap-x-4">
               <el-form-item label="安全库存">
                 <el-input v-model="form.safetyStock" />
-              </el-form-item>
-              <el-form-item label="再订货点">
-                <el-input v-model="form.reorderPoint" />
               </el-form-item>
               <el-form-item label="最小库存">
                 <el-input v-model="form.minStock" />
@@ -849,34 +764,8 @@ onMounted(() => {
               <el-form-item label="最大库存">
                 <el-input v-model="form.maxStock" />
               </el-form-item>
-              <el-form-item label="提前期 (天)">
+              <el-form-item label="默认交期 (天)">
                 <el-input-number v-model="form.leadTimeDays" :min="0" :max="3650" style="width: 100%" />
-              </el-form-item>
-              <el-form-item label="计划策略">
-                <el-select v-model="form.planStrategy" style="width: 100%">
-                  <el-option
-                    v-for="opt in PLAN_STRATEGY_OPTIONS"
-                    :key="opt.value"
-                    :label="opt.label"
-                    :value="opt.value"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="批量规则">
-                <el-select v-model="form.lotRule" style="width: 100%">
-                  <el-option
-                    v-for="opt in LOT_RULE_OPTIONS"
-                    :key="opt.value"
-                    :label="opt.label"
-                    :value="opt.value"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="最小订购量">
-                <el-input v-model="form.minOrderQty" />
-              </el-form-item>
-              <el-form-item label="批量倍数">
-                <el-input v-model="form.lotMultiple" />
               </el-form-item>
             </div>
 
@@ -966,26 +855,12 @@ onMounted(() => {
             v-model="galleryItems"
             biz-type="mdm_item"
             :biz-id="form.id || undefined"
+            :can-upload="hasPerm('mdm:item:media_upload')"
+            :can-delete="hasPerm('mdm:item:media_delete')"
+            :upload-fn="(file, opts) => uploadItemMedia(file, { bizId: opts.bizId, tag: opts.tag })"
+            :delete-fn="deleteItemMedia"
             :tags="['appearance', 'drawing', 'spec', 'attachment']"
             allow-cover
-          />
-        </el-tab-pane>
-
-        <el-tab-pane
-          v-if="isEdit && hasPerm('mdm:bom:list') && canHaveBom(form)"
-          label="BOM 结构配置"
-          name="bom"
-        >
-          <BomMindMap
-            v-if="drawerTab === 'bom' && form.id"
-            ref="drawerMindMapRef"
-            :item-id="form.id"
-            height="540px"
-            @create-bom="openCreateBomForItem"
-            @edit-bom="openEditBomForItem"
-            @compare-boms="openCompareBomsForItem"
-            @navigate-item="handleWorkbenchNavigateItem"
-            @changed="handleItemBomChanged"
           />
         </el-tab-pane>
       </el-tabs>
@@ -995,40 +870,6 @@ onMounted(() => {
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-drawer>
-
-      <!-- 基于物料档案的 BOM 脑图与自定义配置工作台 -->
-      <el-drawer
-        v-model="bomWorkbenchVisible"
-        :title="bomWorkbenchItem ? `BOM 配置工作台 — ${bomWorkbenchItem.itemCode} · ${bomWorkbenchItem.itemName}` : 'BOM 配置工作台'"
-        size="86%"
-        destroy-on-close
-      >
-        <BomMindMap
-          v-if="bomWorkbenchItem"
-          ref="bomWorkbenchMindMapRef"
-          :item-id="bomWorkbenchItem.id"
-          height="calc(100vh - 110px)"
-          @create-bom="openCreateBomForItem"
-          @edit-bom="openEditBomForItem"
-          @compare-boms="openCompareBomsForItem"
-          @navigate-item="handleWorkbenchNavigateItem"
-          @changed="handleItemBomChanged"
-        />
-      </el-drawer>
-
-      <!-- 复用 BOM 新建 / 编辑抽屉（自动锁定所属物料） -->
-      <BomEditorDrawer
-        v-model="bomEditorVisible"
-        :bom-id="editingBomId"
-        :preset-parent-item-id="presetBomParentId"
-        :lock-parent="!editingBomId && !!presetBomParentId"
-        :units="units"
-        :warehouses="warehouses"
-        @saved="handleItemBomChanged"
-      />
-
-      <!-- 多 BOM 并排差异矩阵抽屉 -->
-      <BomCompareDrawer v-model="bomCompareVisible" :bom-ids="bomCompareIds" />
 
       <ImpExpDialog
         v-model="importVisible"

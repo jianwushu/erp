@@ -18,6 +18,8 @@ var (
 	PermAIDraftConfirm   = authz.Perm{Code: "bill:ai_draft:confirm", Name: "确认或作废AI草稿"}
 	PermAttachmentUpload = authz.Perm{Code: "bill:attachment:upload", Name: "单据凭证附件上传与编辑"}
 	PermAttachmentDelete = authz.Perm{Code: "bill:attachment:delete", Name: "单据凭证附件删除"}
+	PermVoucherList      = authz.Perm{Code: "bill:voucher:list", Name: "票据与合同台账查询"}
+	PermVoucherOverride  = authz.Perm{Code: "bill:voucher:override", Name: "已完结单据凭证特权维护"}
 
 	// L5 字段级敏感权限（对齐 docs/43 §3）。
 	PermFieldPurPrice       = authz.Perm{Code: "erp:field:pur_price", Name: "查看采购价"}
@@ -45,6 +47,8 @@ func (m *Module) Perms() []authz.Perm {
 		PermAIDraftConfirm,
 		PermAttachmentUpload,
 		PermAttachmentDelete,
+		PermVoucherList,
+		PermVoucherOverride,
 		PermFieldPurPrice,
 		PermFieldPurEstPrice,
 		PermFieldSalPrice,

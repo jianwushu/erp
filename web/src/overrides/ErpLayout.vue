@@ -39,7 +39,7 @@ const visibleMenus = computed(() => filterVisible(auth.menus))
 
 function filterVisible(nodes: MenuNode[]): MenuNode[] {
   return nodes
-    .filter((n) => n.visible && n.status === 1 && n.component !== 'bill/dashboard/index')
+    .filter((n) => n.visible && n.status === 1)
     .map((n) => ({
       ...n,
       children: n.children ? filterVisible(n.children) : undefined,
@@ -117,10 +117,6 @@ const breadcrumbs = computed<BreadcrumbEntry[]>(() => {
 watch(
   [() => route.fullPath, () => auth.menus],
   () => {
-    if (route.path === '/workspace/dashboard' || route.meta?.componentKey === 'bill/dashboard/index') {
-      router.replace('/dashboard')
-      return
-    }
     syncRoute(route, auth.menus)
   },
   { immediate: true },

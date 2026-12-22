@@ -26,7 +26,6 @@ type SaveWarehouseReq struct {
 	Address        string     `json:"address"`
 	AllowNegative  bool       `json:"allowNegative"`
 	EnableLocation bool       `json:"enableLocation"`
-	IsMrpIncluded  *bool      `json:"isMrpIncluded"`
 	Status         string     `json:"status"`
 	Remark         string     `json:"remark"`
 }
@@ -73,10 +72,6 @@ func (s *Service) CreateWarehouse(ctx context.Context, req SaveWarehouseReq) (*m
 	if whType == "" {
 		whType = mdmapi.WhTypeNormal
 	}
-	mrpIncluded := whType != mdmapi.WhTypeDefect
-	if req.IsMrpIncluded != nil {
-		mrpIncluded = *req.IsMrpIncluded
-	}
 	wh := &model.Warehouse{
 		WhCode:         strings.TrimSpace(req.WhCode),
 		WhName:         strings.TrimSpace(req.WhName),
@@ -85,7 +80,6 @@ func (s *Service) CreateWarehouse(ctx context.Context, req SaveWarehouseReq) (*m
 		Address:        strings.TrimSpace(req.Address),
 		AllowNegative:  req.AllowNegative,
 		EnableLocation: req.EnableLocation,
-		IsMrpIncluded:  mrpIncluded,
 		Status:         NormalizeStatus(req.Status),
 		Remark:         strings.TrimSpace(req.Remark),
 	}
@@ -107,10 +101,6 @@ func (s *Service) UpdateWarehouse(ctx context.Context, id uuid.UUID, req SaveWar
 	if whType == "" {
 		whType = wh.WhType
 	}
-	mrpIncluded := wh.IsMrpIncluded
-	if req.IsMrpIncluded != nil {
-		mrpIncluded = *req.IsMrpIncluded
-	}
 	if err := pgdb.DB(ctx).Model(&model.Warehouse{}).Where("id = ?", id).Updates(map[string]any{
 		"wh_code":         strings.TrimSpace(req.WhCode),
 		"wh_name":         strings.TrimSpace(req.WhName),
@@ -119,7 +109,6 @@ func (s *Service) UpdateWarehouse(ctx context.Context, id uuid.UUID, req SaveWar
 		"address":         strings.TrimSpace(req.Address),
 		"allow_negative":  req.AllowNegative,
 		"enable_location": req.EnableLocation,
-		"is_mrp_included": mrpIncluded,
 		"status":          NormalizeStatus(req.Status),
 		"remark":          strings.TrimSpace(req.Remark),
 	}).Error; err != nil {
@@ -268,7 +257,6 @@ func toWarehouseInfo(wh model.Warehouse) mdmapi.WarehouseInfo {
 		ManagerID:      wh.ManagerID,
 		AllowNegative:  wh.AllowNegative,
 		EnableLocation: wh.EnableLocation,
-		IsMrpIncluded:  wh.IsMrpIncluded,
 		Status:         wh.Status,
 	}
 }

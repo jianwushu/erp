@@ -130,6 +130,9 @@ func (m *stubMDM) GetBomSummary(_ context.Context, _ uuid.UUID) (*mdmapi.BomSumm
 func (m *stubMDM) GetDefaultBom(_ context.Context, _ uuid.UUID) (*mdmapi.BomSummary, error) {
 	return nil, nil
 }
+func (m *stubMDM) ListActiveBomsByParent(_ context.Context, _ uuid.UUID) ([]mdmapi.BomSummary, error) {
+	return nil, nil
+}
 func (m *stubMDM) ListBomSubstitutes(_ context.Context, _ []uuid.UUID) (map[uuid.UUID][]mdmapi.BomSubstituteInfo, error) {
 	return nil, nil
 }

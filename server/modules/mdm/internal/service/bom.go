@@ -564,8 +564,8 @@ func explodeBomCore(
 				BaseQty:      baseQty,
 				ScrapRate:    bi.ScrapRate,
 				NetQty:       netQty,
-				RefCost:      refCost,
-				RefAmount:    refAmt,
+				RefCost:      decPtr(refCost),
+				RefAmount:    decPtr(refAmt),
 				PositionNo:   bi.PositionNo,
 				IsKey:        bi.IsKey,
 				IssueWhID:    bi.IssueWhID,
@@ -592,7 +592,9 @@ func explodeBomCore(
 			m.Qty = money.RoundQty(m.Qty.Add(ln.BaseQty), 6)
 			m.BaseQty = money.RoundQty(m.BaseQty.Add(ln.BaseQty), 6)
 			m.NetQty = money.RoundQty(m.NetQty.Add(ln.NetQty), 6)
-			m.RefAmount = money.RoundAmount(m.NetQty.Mul(m.RefCost))
+			if m.RefCost != nil {
+				m.RefAmount = decPtr(money.RoundAmount(m.NetQty.Mul(*m.RefCost)))
+			}
 			if ln.IsKey {
 				m.IsKey = true
 			}
@@ -1692,7 +1694,12 @@ func (s *Service) ExplodeBom(ctx context.Context, bomID uuid.UUID, planQty decim
 	unitMap := s.LoadUnitMap(ctx, UniqueUUIDs(unitIDs))
 	uomRates := s.loadItemUomRates(ctx, itemIDs)
 
-	return explodeBomCore(bomID, planQty, opts, bomMap, defaultByParent, linesByBom, itemMap, unitMap, uomRates)
+	lines, err := explodeBomCore(bomID, planQty, opts, bomMap, defaultByParent, linesByBom, itemMap, unitMap, uomRates)
+	if err != nil {
+		return nil, err
+	}
+	mask.Apply(ctx, &lines)
+	return lines, nil
 }
 
 func (s *Service) CompareBoms(ctx context.Context, bomIDs []uuid.UUID) (*mdmapi.BomCompareResult, error) {

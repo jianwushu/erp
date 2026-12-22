@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
-import { listLocations, unwrapList, type MdmLocation, type MdmWarehouse } from '@/modules/mdm/api'
+import { getMdmOptions, type MdmLocation, type MdmWarehouse } from '@/modules/mdm/api'
 
 export const ZERO_UUID = '00000000-0000-0000-0000-000000000000'
 
@@ -50,8 +50,9 @@ export function useWarehouseLocations(warehousesRef?: Ref<MdmWarehouse[]>) {
   async function loadLocations(warehouseId?: string) {
     loadingLocations.value = true
     try {
-      const res = await listLocations(warehouseId ? { warehouseId } : undefined)
-      const list = unwrapList<MdmLocation>(res)
+      const opts = await getMdmOptions()
+      const all = opts?.locations || []
+      const list = warehouseId ? all.filter((l) => l.warehouseId === warehouseId) : all
       if (warehouseId) {
         const others = locations.value.filter((l) => l.warehouseId !== warehouseId)
         locations.value = [...others, ...list]
@@ -59,7 +60,7 @@ export function useWarehouseLocations(warehousesRef?: Ref<MdmWarehouse[]>) {
         locations.value = list
       }
     } catch {
-      // 无 mdm:location:list 权限或网络异常时静默降级，不阻塞主表单
+      // 网络异常时静默降级，不阻塞主表单
     } finally {
       loadingLocations.value = false
     }

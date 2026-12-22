@@ -28,7 +28,7 @@ import {
   formatPrice,
   formatQty,
   getMfgPick,
-  listMfgOrders,
+  listMfgOrderOptions,
   listMfgOrgOptions,
   suggestKitPick,
   toSerialList,
@@ -90,7 +90,7 @@ function warehouseNameOf(id?: string): string {
 async function ensureRefs() {
   if (refsLoaded) return
   const [oRes, orgRes] = await Promise.all([
-    listMfgOrders({ page: 1, pageSize: 200 }).catch(() => ({ list: [] as MfgOrderView[] })),
+    listMfgOrderOptions().then((list) => ({ list: list as unknown as MfgOrderView[] })).catch(() => ({ list: [] as MfgOrderView[] })),
     listMfgOrgOptions().catch(() => ({ users: [], depts: [], items: [], warehouses: [], locations: [] })),
   ])
   orders.value = oRes.list || []

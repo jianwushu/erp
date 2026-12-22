@@ -10,7 +10,7 @@
  * 3. 序列号录入实时校验「数量 N / 已录 M」，过账前即可发现不匹配。
  */
 import { computed, ref } from 'vue'
-import { listBatches, listSerials, listStocks } from '../inv/api'
+import { getInvBatchOptions, getInvSerialOptions } from '../inv/api'
 import SerialManagerDialog from './SerialManagerDialog.vue'
 
 interface BatchOption {
@@ -119,53 +119,37 @@ async function loadOptions(force = false) {
   inflight.add(key)
   try {
     const needSerial = props.trackMode !== 'batch' && props.trackMode !== 'none'
-    const [stockRes, batchRes, serialRes] = await Promise.all([
-      listStocks({
-        warehouseId: props.warehouseId || undefined,
+    const [batchOpts, serialOpts] = await Promise.all([
+      getInvBatchOptions({
         itemId: props.itemId,
-        stockStatus: 'normal',
-        onlyNonZero: true,
-        pageSize: 100,
-      }).catch(() => ({ list: [] as Array<Record<string, unknown>> })),
-      listBatches({ itemId: props.itemId, pageSize: 100 }).catch(
-        () => ({ list: [] as Array<Record<string, unknown>> }),
-      ),
+        warehouseId: props.warehouseId || undefined,
+      }).catch(() => []),
       needSerial
-        ? listSerials({
-            warehouseId: props.warehouseId || undefined,
+        ? getInvSerialOptions({
             itemId: props.itemId,
+            warehouseId: props.warehouseId || undefined,
             status: props.direction === 'out' ? 'in_stock' : undefined,
-            pageSize: 200,
-          }).catch(() => ({ list: [] as Array<Record<string, unknown>> }))
-        : Promise.resolve({ list: [] as Array<Record<string, unknown>> }),
+          }).catch(() => [])
+        : Promise.resolve([]),
     ])
 
-    const byBatch = new Map<string, { onHand: number; avail: number; exp?: string }>()
-    for (const s of (stockRes as { list?: Array<Record<string, unknown>> }).list || []) {
-      const bno = String(s.batchNo || '').trim()
-      const onHand = Number(s.onHandQty || 0)
-      if (!bno || onHand <= 0) continue
-      const prev = byBatch.get(bno) || { onHand: 0, avail: 0, exp: undefined as string | undefined }
-      prev.onHand += onHand
-      prev.avail += Math.max(0, Number(s.availableQty || 0))
-      if (!prev.exp && s.expiryDate) prev.exp = String(s.expiryDate)
-      byBatch.set(bno, prev)
-    }
     const opts: BatchOption[] = []
-    for (const [bno, info] of byBatch.entries()) {
-      const expTxt = info.exp ? ` · 效期${info.exp.slice(0, 10)}` : ''
-      opts.push({
-        batchNo: bno,
-        label: `${bno}（现存 ${info.onHand} / 可用 ${info.avail}${expTxt}）`,
-      })
-    }
-    for (const b of (batchRes as { list?: Array<Record<string, unknown>> }).list || []) {
+    for (const b of batchOpts || []) {
       const bno = String(b.batchNo || '').trim()
-      if (!bno || byBatch.has(bno)) continue
-      const expTxt = b.expiryDate ? ` · 效期${String(b.expiryDate).slice(0, 10)}` : ''
-      opts.push({ batchNo: bno, label: `${bno}（批次档案${expTxt}）` })
+      if (!bno) continue
+      const onHand = Number(b.qty || 0)
+      const avail = Math.max(0, Number(b.availableQty || 0))
+      const expTxt = b.expDate ? ` · 效期${String(b.expDate).slice(0, 10)}` : ''
+      if (onHand > 0) {
+        opts.push({
+          batchNo: bno,
+          label: `${bno}（现存 ${onHand} / 可用 ${avail}${expTxt}）`,
+        })
+      } else {
+        opts.push({ batchNo: bno, label: `${bno}（批次档案${expTxt}）` })
+      }
     }
-    const sns = ((serialRes as { list?: Array<Record<string, unknown>> }).list || [])
+    const sns = (serialOpts || [])
       .map((s) => String(s.serialNo || '').trim())
       .filter(Boolean)
     const entry = { batch: opts, serial: sns }

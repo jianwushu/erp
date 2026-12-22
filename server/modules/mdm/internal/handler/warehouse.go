@@ -14,7 +14,8 @@ import (
 // ============================================================================
 
 func (h *Handler) ListWarehouses(c *gin.Context) {
-	scoped := strings.EqualFold(c.Query("scoped"), "true") || c.Query("scoped") == "1"
+	// L4 仓库权限默认生效；仅显式传 scoped=false/0 时豁免（用于全仓基础管理，仍受权限码保护）
+	scoped := !(strings.EqualFold(c.Query("scoped"), "false") || c.Query("scoped") == "0")
 	res, err := h.svc.ListWarehouses(c.Request.Context(), c.Query("keyword"), c.Query("whType"), c.Query("status"), scoped)
 	if err != nil {
 		httpx.Fail(c, err)

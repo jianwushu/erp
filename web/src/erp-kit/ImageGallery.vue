@@ -26,12 +26,20 @@ const props = withDefaults(
     bizType: string
     bizId?: string
     readonly?: boolean
+    canUpload?: boolean
+    canDelete?: boolean
+    uploadFn?: (file: File, opts: { bizType: string; bizId?: string; tag: string }) => Promise<FileMeta>
+    deleteFn?: (fileId: string) => Promise<void>
     tags?: string[]
     allowCover?: boolean
   }>(),
   {
     bizId: '',
     readonly: false,
+    canUpload: true,
+    canDelete: true,
+    uploadFn: undefined,
+    deleteFn: undefined,
     tags: () => ['appearance', 'drawing', 'spec', 'attachment'],
     allowCover: true,
   },
@@ -98,11 +106,14 @@ onUnmounted(() => {
 async function handleCustomUpload(opts: UploadRequestOptions) {
   uploading.value = true
   try {
-    const meta = await uploadFile(opts.file as File, {
+    const uploadOpts = {
       bizType: props.bizType,
       bizId: props.bizId || undefined,
       tag: uploadTag.value,
-    })
+    }
+    const meta = props.uploadFn
+      ? await props.uploadFn(opts.file as File, uploadOpts)
+      : await uploadFile(opts.file as File, uploadOpts)
     const next: GalleryItem[] = [
       ...props.modelValue,
       {
@@ -142,10 +153,14 @@ function setCover(fileId: string) {
 }
 
 async function handleRemove(item: GalleryItem) {
-  try {
-    await deleteFile(item.fileId)
-  } catch {
-    // 若仅从业务引用解除或后端已清理则继续移除列表项
+  if (props.deleteFn) {
+    await props.deleteFn(item.fileId)
+  } else {
+    try {
+      await deleteFile(item.fileId)
+    } catch {
+      // 若仅从业务引用解除或后端已清理则继续移除列表项
+    }
   }
   const next = props.modelValue.filter((i) => i.fileId !== item.fileId)
   emit('update:modelValue', next)
@@ -162,7 +177,7 @@ async function handleRemove(item: GalleryItem) {
         </el-radio-button>
       </el-radio-group>
 
-      <div v-if="!readonly" class="flex items-center gap-2">
+      <div v-if="!readonly && canUpload" class="flex items-center gap-2">
         <el-select v-model="uploadTag" size="small" style="width: 110px">
           <el-option v-for="t in tags" :key="t" :label="tagLabelMap[t] || t" :value="t" />
         </el-select>
@@ -234,7 +249,7 @@ async function handleRemove(item: GalleryItem) {
                 下载
               </el-button>
               <el-button
-                v-if="!readonly"
+                v-if="!readonly && canDelete"
                 link
                 type="danger"
                 size="small"

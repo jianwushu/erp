@@ -72,14 +72,9 @@ type ItemInfo struct {
 	EnableExpiry      bool            `json:"enableExpiry"`
 	ShelfLifeDays     int             `json:"shelfLifeDays"`
 	SafetyStock       decimal.Decimal `json:"safetyStock"`
-	ReorderPoint      decimal.Decimal `json:"reorderPoint"`
 	MinStock          decimal.Decimal `json:"minStock"`
 	MaxStock          decimal.Decimal `json:"maxStock"`
 	LeadTimeDays      int             `json:"leadTimeDays"`
-	PlanStrategy      string          `json:"planStrategy"`
-	LotRule           string          `json:"lotRule"`
-	MinOrderQty       decimal.Decimal `json:"minOrderQty"`
-	LotMultiple       decimal.Decimal `json:"lotMultiple"`
 	RefPurPrice       decimal.Decimal `json:"refPurPrice"`
 	RefSalPrice       decimal.Decimal `json:"refSalPrice"`
 	StdCost           decimal.Decimal `json:"stdCost"`
@@ -139,19 +134,24 @@ type PaymentTermOption struct {
 	CreditDays int       `json:"creditDays"`
 }
 
-// ItemOption 物料下拉精简只读选项（不含价格/成本等敏感字段）。
+// ItemOption 物料下拉精简只读选项（参考价字段按 L5 字段权限自动脱敏）。
 type ItemOption struct {
-	ID          uuid.UUID  `json:"id"`
-	ItemCode    string     `json:"itemCode"`
-	ItemName    string     `json:"itemName"`
-	Spec        string     `json:"spec,omitempty"`
-	Model       string     `json:"model,omitempty"`
-	ItemType    string     `json:"itemType"`
-	SupplyType  string     `json:"supplyType"`
-	CategoryID  *uuid.UUID `json:"categoryId,omitempty"`
-	BaseUnitID  uuid.UUID  `json:"baseUnitId"`
-	TrackMode   string     `json:"trackMode"`
-	DefaultWhID *uuid.UUID `json:"defaultWhId,omitempty"`
+	ID               uuid.UUID        `json:"id"`
+	ItemCode         string           `json:"itemCode"`
+	ItemName         string           `json:"itemName"`
+	Spec             string           `json:"spec,omitempty"`
+	Model            string           `json:"model,omitempty"`
+	ItemType         string           `json:"itemType"`
+	SupplyType       string           `json:"supplyType"`
+	CategoryID       *uuid.UUID       `json:"categoryId,omitempty"`
+	BaseUnitID       uuid.UUID        `json:"baseUnitId"`
+	BaseUnitName     string           `json:"baseUnitName,omitempty"`
+	TrackMode        string           `json:"trackMode"`
+	LeadTimeDays     int              `json:"leadTimeDays"`
+	DefaultTaxRateID *uuid.UUID       `json:"defaultTaxRateId,omitempty"`
+	DefaultWhID      *uuid.UUID       `json:"defaultWhId,omitempty"`
+	RefPurPrice      *decimal.Decimal `json:"refPurPrice" mask:"erp:field:pur_price"`
+	RefSalPrice      *decimal.Decimal `json:"refSalPrice" mask:"erp:field:sal_price"`
 }
 
 // CategoryOption 物料分类下拉精简只读选项。
@@ -179,7 +179,6 @@ type WarehouseInfo struct {
 	ManagerID      *uuid.UUID `json:"managerId,omitempty"`
 	AllowNegative  bool       `json:"allowNegative"`
 	EnableLocation bool       `json:"enableLocation"`
-	IsMrpIncluded  bool       `json:"isMrpIncluded"`
 	Status         string     `json:"status"`
 }
 
@@ -243,9 +242,9 @@ type BomExplodeLine struct {
 	Qty           decimal.Decimal `json:"qty"`
 	BaseQty       decimal.Decimal `json:"baseQty"`
 	ScrapRate     decimal.Decimal `json:"scrapRate"`
-	NetQty        decimal.Decimal `json:"netQty"`
-	RefCost       decimal.Decimal `json:"refCost"`
-	RefAmount     decimal.Decimal `json:"refAmount"`
+	NetQty        decimal.Decimal  `json:"netQty"`
+	RefCost       *decimal.Decimal `json:"refCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
+	RefAmount     *decimal.Decimal `json:"refAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	PositionNo    string          `json:"positionNo"`
 	IsKey         bool            `json:"isKey"`
 	IssueWhID     *uuid.UUID      `json:"issueWhId,omitempty"`
@@ -298,7 +297,7 @@ type BomCompareResult struct {
 	Rows         []BomCompareRow    `json:"rows"`
 }
 
-// BomSummary BOM 头部只读摘要（供 plan/mfg 跨模块调用）。
+// BomSummary BOM 头部只读摘要（供 mfg 跨模块调用）。
 type BomSummary struct {
 	ID           uuid.UUID       `json:"id"`
 	BomCode      string          `json:"bomCode"`
@@ -364,6 +363,7 @@ type Service interface {
 	// BOM 能力（WP-08 实现 + WP-16 扩展只读查询）
 	GetBomSummary(ctx context.Context, bomID uuid.UUID) (*BomSummary, error)
 	GetDefaultBom(ctx context.Context, parentItemID uuid.UUID) (*BomSummary, error)
+	ListActiveBomsByParent(ctx context.Context, parentItemID uuid.UUID) ([]BomSummary, error)
 	ListBomSubstitutes(ctx context.Context, bomItemIDs []uuid.UUID) (map[uuid.UUID][]BomSubstituteInfo, error)
 	ExplodeBom(ctx context.Context, bomID uuid.UUID, planQty decimal.Decimal, opts BomExplodeOpts) ([]BomExplodeLine, error)
 	CompareBoms(ctx context.Context, bomIDs []uuid.UUID) (*BomCompareResult, error)

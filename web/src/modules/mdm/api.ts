@@ -23,17 +23,6 @@ export const TRACK_MODE_OPTIONS = [
   { value: 'serial', label: '序列号管理' },
 ] as const
 
-export const PLAN_STRATEGY_OPTIONS = [
-  { value: 'mts', label: 'MTS 按库存生产' },
-  { value: 'mto', label: 'MTO 按单生产' },
-] as const
-
-export const LOT_RULE_OPTIONS = [
-  { value: 'lfl', label: 'LFL 按需批量' },
-  { value: 'fixed', label: '固定批量' },
-  { value: 'min_mult', label: '最小批量+倍数' },
-] as const
-
 export const PARTNER_STATUS_OPTIONS = [
   { value: 'potential', label: '潜在', tagType: 'info' },
   { value: 'active', label: '合作中', tagType: 'success' },
@@ -219,14 +208,9 @@ export interface MdmItem {
   enableExpiry: boolean
   shelfLifeDays: number
   safetyStock: string | number
-  reorderPoint: string | number
   minStock: string | number
   maxStock: string | number
   leadTimeDays: number
-  planStrategy: string
-  lotRule: string
-  minOrderQty: string | number
-  lotMultiple: string | number
   refPurPrice?: string | number | null
   refSalPrice?: string | number | null
   stdCost?: string | number | null
@@ -331,7 +315,6 @@ export interface MdmWarehouse {
   managerId?: string | null
   allowNegative: boolean
   enableLocation: boolean
-  isMrpIncluded: boolean
   status: string
   address?: string
   remark?: string
@@ -911,3 +894,49 @@ export const getItemBomMindMap = (
 
 export const cloneBom = (id: string, data?: CloneBomPayload) =>
   request<MdmBom>({ url: `/mdm/boms/${id}/clone`, method: 'POST', data: data || {} })
+
+// ==================== 物料与 BOM 专属图纸/图片上传删除（不依赖管理员 file:* 权限） ====================
+
+function buildMediaForm(file: File, opts?: { bizId?: string; tag?: string }) {
+  const fd = new FormData()
+  fd.append('file', file)
+  if (opts?.bizId) fd.append('bizId', opts.bizId)
+  if (opts?.tag) fd.append('tag', opts.tag)
+  return fd
+}
+
+export const uploadItemMedia = (file: File, opts?: { bizId?: string; tag?: string }) =>
+  request<import('@/modules/platform/api').FileMeta>({
+    url: '/mdm/items/media',
+    method: 'POST',
+    data: buildMediaForm(file, opts),
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+
+export const deleteItemMedia = (fileId: string) =>
+  request<void>({ url: `/mdm/items/media/${fileId}`, method: 'DELETE' })
+
+export const uploadBomMedia = (file: File, opts?: { bizId?: string; tag?: string }) =>
+  request<import('@/modules/platform/api').FileMeta>({
+    url: '/mdm/boms/media',
+    method: 'POST',
+    data: buildMediaForm(file, opts),
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+
+export interface MdmOptionsResp {
+  categories: MdmCategory[]
+  units: MdmUnit[]
+  taxRates: MdmTaxRate[]
+  currencies: MdmCurrency[]
+  paymentTerms: MdmPaymentTerm[]
+  warehouses: MdmWarehouse[]
+  locations: MdmLocation[]
+  items: MdmItem[]
+}
+
+export const getMdmOptions = () =>
+  request<MdmOptionsResp>({ url: '/mdm/options', method: 'GET' })
+
+export const deleteBomMedia = (fileId: string) =>
+  request<void>({ url: `/mdm/boms/media/${fileId}`, method: 'DELETE' })

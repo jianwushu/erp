@@ -37,7 +37,7 @@ func (m *Module) Name() string { return "bill" }
 
 func (m *Module) DependsOn() []string { return []string{"core"} }
 
-// API 返回供业务模块（mdm/inv/pur/sal/plan/mfg/fin）依赖的 api.Service。
+// API 返回供业务模块（mdm/inv/pur/sal/mfg）依赖的 api.Service。
 func (m *Module) API() api.Service { return m.svc }
 
 // WithFileService 注入 platform/file 对外服务契约，启用单据凭证附件能力。
@@ -145,6 +145,16 @@ func (m *Module) Schema() schema.Requirement {
 				Columns: []string{"id", "bill_type", "bill_id", "file_id", "category", "doc_no", "doc_date", "amount", "file_name", "mime_type", "size_bytes", "has_thumb", "remark", "uploaded_by", "uploaded_by_name"},
 				Tenant:  true,
 			},
+			{
+				Name:    "bill_voucher",
+				Columns: []string{"id", "category", "doc_no", "code_mode", "status", "doc_date", "amount", "file_id", "file_name", "mime_type", "size_bytes", "has_thumb", "remark", "dept_id", "uploaded_by", "uploaded_by_name"},
+				Tenant:  true,
+			},
+			{
+				Name:    "bill_voucher_ref",
+				Columns: []string{"id", "voucher_id", "bill_type", "bill_id", "bill_no", "created_by", "created_at"},
+				Tenant:  true,
+			},
 		},
 	}
 }
@@ -165,7 +175,7 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/params", r.Perm(PermParamList), m.h.ListParams)
 	g.PUT("/params/:key", r.Perm(PermParamEdit), r.OperLog("业务参数", httpx.OpUpdate), m.h.UpsertParam)
 
-	g.GET("/doc-logs", r.Perm(PermDocLogList), m.h.ListDocLogs)
+	g.GET("/doc-logs", m.h.ListDocLogs)
 
 	// WP-21 供应链驾驶舱与每日对账
 	g.GET("/dashboard", r.Perm(PermDashboardView), m.h.GetDashboard)
@@ -178,11 +188,24 @@ func (m *Module) Routes(r *boot.Router) {
 	g.POST("/ai-drafts/:id/confirm", r.Perm(PermAIDraftConfirm), r.OperLog("确认AI草稿", httpx.OpUpdate), m.h.ConfirmAIDraft)
 	g.POST("/ai-drafts/:id/void", r.Perm(PermAIDraftConfirm), r.OperLog("作废AI草稿", httpx.OpUpdate), m.h.VoidAIDraft)
 
-	// 单据凭证附件（合同、发票、物流回单、收付款凭证等）
+	// 单据凭证附件（保留兼容）
 	g.GET("/attachments", m.h.ListAttachments)
 	g.GET("/attachments/counts", m.h.CountAttachments)
 	g.POST("/attachments", r.Perm(PermAttachmentUpload), r.OperLog("上传单据凭证附件", httpx.OpCreate), m.h.UploadAttachment)
 	g.POST("/attachments/link-file", r.Perm(PermAttachmentUpload), r.OperLog("关联单据凭证附件", httpx.OpCreate), m.h.LinkAttachmentFile)
 	g.PUT("/attachments/:id", r.Perm(PermAttachmentUpload), r.OperLog("编辑单据凭证附件", httpx.OpUpdate), m.h.UpdateAttachment)
-	g.DELETE("/attachments/:id", r.Perm(PermAttachmentDelete), r.OperLog("删除单据凭证附件", httpx.OpDelete), m.h.DeleteAttachment)
+	g.DELETE("/attachments/:id", r.OperLog("删除单据凭证附件", httpx.OpDelete), m.h.DeleteAttachment)
+
+	// 票据与合同台账（支持先生成合同编号、后补传扫描件、一证多单与完结态锁定）
+	g.GET("/vouchers", r.Perm(PermVoucherList), m.h.ListVouchers)
+	g.GET("/vouchers/by-bill", m.h.ListVouchersByBill)
+	g.GET("/vouchers/counts", m.h.CountVouchers)
+	g.POST("/vouchers/quick-contract", r.Perm(PermAttachmentUpload), r.OperLog("生成合同编号", httpx.OpCreate), m.h.QuickGenerateContract)
+	g.POST("/vouchers", r.Perm(PermAttachmentUpload), r.OperLog("登记或上传票据/合同", httpx.OpCreate), m.h.CreateVoucher)
+	g.POST("/vouchers/:id/file", r.Perm(PermAttachmentUpload), r.OperLog("补传或替换票据文件", httpx.OpUpdate), m.h.UploadVoucherFile)
+	g.PUT("/vouchers/:id", r.Perm(PermAttachmentUpload), r.OperLog("编辑票据/合同信息", httpx.OpUpdate), m.h.UpdateVoucher)
+	g.POST("/vouchers/:id/refs", r.Perm(PermAttachmentUpload), r.OperLog("关联业务单据", httpx.OpUpdate), m.h.AddVoucherRef)
+	g.DELETE("/vouchers/:id/refs/:refId", r.Perm(PermAttachmentUpload), r.OperLog("解绑业务单据", httpx.OpDelete), m.h.RemoveVoucherRef)
+	g.POST("/vouchers/:id/void", r.Perm(PermAttachmentUpload), r.OperLog("作废票据/合同", httpx.OpUpdate), m.h.VoidVoucher)
+	g.DELETE("/vouchers/:id", r.OperLog("删除票据/合同", httpx.OpDelete), m.h.DeleteVoucher)
 }

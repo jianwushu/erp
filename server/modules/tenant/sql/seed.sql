@@ -18,7 +18,7 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
 VALUES
   -- 一级目录：租户管理
-  ('00000000-0000-7000-8000-000000000400', NULL, 'tenant', 'D', '租户管理', 'tenant.menu.root', '/tenant', '', '', 'OfficeBuilding', 90, true, 1),
+  ('00000000-0000-7000-8000-000000000400', NULL, 'tenant', 'D', '租户管理', 'tenant.menu.root', '/tenant', '', '', 'OfficeBuilding', 130, true, 1),
 
   -- 租户列表
   ('00000000-0000-7000-8000-000000000410', '00000000-0000-7000-8000-000000000400', 'tenant', 'M', '租户列表', 'tenant.menu.list', 'list', 'tenant/list', 'tenant:list', 'Suitcase', 1, true, 1),
@@ -32,3 +32,5 @@ VALUES
   ('00000000-0000-7000-8000-000000000422', '00000000-0000-7000-8000-000000000420', 'tenant', 'B', '套餐修改', '', '', '', 'tenant:package:edit', '', 2, true, 1),
   ('00000000-0000-7000-8000-000000000423', '00000000-0000-7000-8000-000000000420', 'tenant', 'B', '套餐删除', '', '', '', 'tenant:package:remove', '', 3, true, 1)
 ON CONFLICT (id) DO NOTHING;
+
+UPDATE sys_menu SET sort = 130, updated_at = NOW() WHERE id = '00000000-0000-7000-8000-000000000400' AND deleted_at IS NULL;

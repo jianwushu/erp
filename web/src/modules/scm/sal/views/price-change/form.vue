@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasPerm } from '@/kernel/directives/perm'
 /**
  * 销售价目变更单表单主体（新建 / 编辑 / 查看共用，专属页面 edit/index.vue 使用）。
  * 支持通过 priceListId 预填目标销售价目表；通过 defineExpose 暴露 handleSave/handleSubmit/isDirty。
@@ -27,6 +28,7 @@ import {
   updatePriceChange,
   type SalPriceChange,
   type SalPriceList,
+  listSalOrgOptions,
 } from '../../api'
 
 const props = withDefaults(
@@ -98,12 +100,14 @@ function snapshot(): string {
 }
 
 async function loadRefs() {
-  const [plRes, itemRes] = await Promise.all([
-    listPriceLists({ status: 'approved', page: 1, pageSize: 200 }),
-    listItems({ page: 1, pageSize: 500 }),
+  const [plRes, orgRes] = await Promise.all([
+    hasPerm('sal:price_list:list')
+      ? listPriceLists({ status: 'approved', page: 1, pageSize: 200 }).catch(() => ({ list: [] as SalPriceList[] }))
+      : Promise.resolve({ list: [] as SalPriceList[] }),
+    listSalOrgOptions().catch(() => ({ items: [] })),
   ])
-  activePriceLists.value = (plRes.list || []).filter((p) => !p.closed)
-  mdmItems.value = unwrapList<MdmItem>(itemRes)
+  activePriceLists.value = (plRes.list || []).filter((p: SalPriceList) => !p.closed)
+  mdmItems.value = (orgRes?.items || []) as unknown as MdmItem[]
 }
 
 async function handleSelectPriceList(plId: string) {

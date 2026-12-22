@@ -21,7 +21,7 @@ import {
   formatQty,
   getMfgOrder,
   getMfgOrderChange,
-  listMfgOrders,
+  listMfgOrderOptions,
   listMfgOrgOptions,
   todayStr,
   type MfgItemOption,
@@ -67,7 +67,7 @@ const itemMap = computed(() => {
 async function ensureRefs() {
   if (refsLoaded) return
   const [ordRes, orgRes] = await Promise.all([
-    listMfgOrders({ docStatus: 'approved', page: 1, pageSize: 200 }).catch(() => ({ list: [] as MfgOrderView[] })),
+    listMfgOrderOptions().then((list) => ({ list: list as unknown as MfgOrderView[] })).catch(() => ({ list: [] as MfgOrderView[] })),
     listMfgOrgOptions().catch(() => ({ users: [], depts: [], items: [], warehouses: [], locations: [] })),
   ])
   approvedOrders.value = (ordRes.list || []).filter(

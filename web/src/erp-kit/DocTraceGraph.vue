@@ -100,7 +100,6 @@ const BILL_ROUTE_MAP: Record<string, string> = {
   mfg_pick: '/mfg/pick',
   mfg_return: '/mfg/return',
   mfg_receipt: '/mfg/receipt',
-  plan_order: '/plan/order',
   fin_ap: '/fin/ap',
   fin_ar: '/fin/ar',
 }

@@ -516,8 +516,8 @@ func (s *Service) AuditOrderChange(ctx context.Context, id uuid.UUID) (*OrderCha
 					reserveMode = v
 				}
 			}
-			mrpWhIDs := s.resolveMrpWhIDs(txCtx, mo.TargetWhID)
-			resLines, _, err := s.reserveBomLines(txCtx, mo, boms, mrpWhIDs, reserveMode != "strict")
+			activeWhIDs := s.resolveActiveWhIDs(txCtx, mo.TargetWhID)
+			resLines, _, err := s.reserveBomLines(txCtx, mo, boms, activeWhIDs, reserveMode != "strict")
 			if err != nil {
 				return err
 			}

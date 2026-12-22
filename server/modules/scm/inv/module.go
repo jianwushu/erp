@@ -43,7 +43,7 @@ func (m *Module) Name() string { return "inv" }
 
 func (m *Module) DependsOn() []string { return []string{"core", "bill", "mdm"} }
 
-// API 返回供业务模块（pur/sal/mfg/plan/fin）调用的库存核心服务。
+// API 返回供业务模块（pur/sal/mfg）调用的库存核心服务。
 func (m *Module) API() invapi.Service { return m.svc }
 
 func (m *Module) Setup(k *boot.Kernel) error {
@@ -203,6 +203,8 @@ func (m *Module) Routes(r *boot.Router) {
 
 	// 业务下拉精简聚合选项（经 mdm/api.Service 只读获取，受 L4 仓库数据权限过滤）
 	g.GET("/options", m.h.GetInvOptions)
+	g.GET("/options/batches", m.h.GetBatchOptions)
+	g.GET("/options/serials", m.h.GetSerialOptions)
 
 	// 实时库存、流水、预留、批次与序列号
 	g.GET("/stocks", r.Perm(PermStockList), m.h.ListStocks)

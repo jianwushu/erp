@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowLeft, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -37,6 +38,7 @@ import {
   type MdmItem,
   type MdmUnit,
   type MdmWarehouse,
+  getMdmOptions,
 } from '../../api'
 import BomCompareDrawer from './BomCompareDrawer.vue'
 import BomEditorDrawer from './BomEditorDrawer.vue'
@@ -154,14 +156,10 @@ onUnmounted(() => {
 })
 
 async function loadOptions() {
-  const [itemRes, unitRes, whRes] = await Promise.all([
-    listItems({ page: 1, pageSize: 500 }),
-    listUnits(),
-    listWarehouses(),
-  ])
-  items.value = unwrapList(itemRes)
-  units.value = unwrapList(unitRes)
-  warehouses.value = unwrapList(whRes)
+  const opts = await getMdmOptions()
+  items.value = opts.items || []
+  units.value = opts.units || []
+  warehouses.value = opts.warehouses || []
 }
 
 function handleTableSelectionChange(rows: MdmBom[]) {
@@ -439,7 +437,13 @@ const actionColWidth = useActionColWidth(list, (row) => {
   return labels
 })
 
+const route = useRoute()
+
 onMounted(async () => {
+  const qParent = typeof route.query.parentItemId === 'string' ? route.query.parentItemId.trim() : ''
+  if (qParent) {
+    query.parentItemId = qParent
+  }
   await Promise.all([loadOptions(), load()])
 })
 </script>

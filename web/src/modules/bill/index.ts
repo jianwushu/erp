@@ -10,5 +10,6 @@ export default defineModule({
     'bill/dashboard/index': () => import('./views/DashboardView.vue'),
     'bill/reconcile/index': () => import('./views/ReconcileView.vue'),
     'bill/ai-drafts/index': () => import('./views/AiDraftsView.vue'),
+    'bill/voucher/index': () => import('./views/VoucherView.vue'),
   },
 })

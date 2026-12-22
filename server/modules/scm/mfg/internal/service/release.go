@@ -120,9 +120,9 @@ func (s *Service) ReleaseOrder(ctx context.Context, id uuid.UUID) (*ReleaseResul
 			return err
 		}
 
-		// 确定可预扣仓库集合（默认全部 MRP 仓库）
-		mrpWhIDs := s.resolveMrpWhIDs(txCtx, head.TargetWhID)
-		resLines, calcShortages, err := s.reserveBomLines(txCtx, head, boms, mrpWhIDs, partialAllowed)
+		// 确定可预扣仓库集合（默认全部启用仓库）
+		activeWhIDs := s.resolveActiveWhIDs(txCtx, head.TargetWhID)
+		resLines, calcShortages, err := s.reserveBomLines(txCtx, head, boms, activeWhIDs, partialAllowed)
 		if err != nil {
 			return err
 		}
@@ -378,8 +378,8 @@ func (s *Service) ReReserveOrder(ctx context.Context, id uuid.UUID) (*ReleaseRes
 		if err := db.Where("order_id = ?", head.ID).Order("line_no ASC").Find(&boms).Error; err != nil {
 			return err
 		}
-		mrpWhIDs := s.resolveMrpWhIDs(txCtx, head.TargetWhID)
-		resLines, _, err := s.reserveBomLines(txCtx, head, boms, mrpWhIDs, true)
+		activeWhIDs := s.resolveActiveWhIDs(txCtx, head.TargetWhID)
+		resLines, _, err := s.reserveBomLines(txCtx, head, boms, activeWhIDs, true)
 		if err != nil {
 			return err
 		}
@@ -776,7 +776,7 @@ func BuildMergedShortageLog(
 	return merged
 }
 
-func (s *Service) resolveMrpWhIDs(ctx context.Context, fallbackWh *uuid.UUID) []uuid.UUID {
+func (s *Service) resolveActiveWhIDs(ctx context.Context, fallbackWh *uuid.UUID) []uuid.UUID {
 	if s.mdm != nil {
 		if whs, err := s.mdm.ListActiveWarehouses(ctx); err == nil && len(whs) > 0 {
 			ids := make([]uuid.UUID, 0, len(whs))
@@ -796,7 +796,7 @@ func (s *Service) reserveBomLines(
 	txCtx context.Context,
 	head model.MfgOrder,
 	boms []model.MfgOrderBom,
-	mrpWhIDs []uuid.UUID,
+	activeWhIDs []uuid.UUID,
 	partialAllowed bool,
 ) (map[uuid.UUID]decimal.Decimal, []shortageCalcItem, error) {
 	reservedByBom := make(map[uuid.UUID]decimal.Decimal, len(boms))
@@ -814,7 +814,7 @@ func (s *Service) reserveBomLines(
 	whListByItem := make(map[uuid.UUID][]invapi.AvailableSummary)
 	if s.inv != nil {
 		sums, err := s.inv.QueryAvailable(txCtx, invapi.AvailableFilter{
-			WarehouseIDs:        mrpWhIDs,
+			WarehouseIDs:        activeWhIDs,
 			ItemIDs:             itemIDs,
 			IncludeSupplyDemand: true,
 		})
@@ -837,7 +837,7 @@ func (s *Service) reserveBomLines(
 			continue
 		}
 
-		// 选择扣减仓库：优先行指定发料仓，否则遍历 MRP 仓库中可用量最大的仓
+		// 选择扣减仓库：优先行指定发料仓，否则遍历启用仓库中可用量最大的仓
 		var avail decimal.Decimal
 		var inTransit decimal.Decimal
 		var targetWh uuid.UUID

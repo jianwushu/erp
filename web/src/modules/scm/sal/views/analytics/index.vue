@@ -164,22 +164,22 @@ onMounted(async () => {
           </el-form-item>
         </el-form>
 
-        <div v-if="marginResp" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
-          <el-card shadow="never">
+        <div v-if="marginResp && (canViewSalPrice || canViewInvCost || canViewMargin)" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
+          <el-card v-if="canViewSalPrice" shadow="never">
             <div class="text-xs text-gray-500">总销售额</div>
-            <div class="text-lg font-semibold tabular-nums mt-1">{{ canViewSalPrice ? `¥${formatMoney(marginResp.totalRevenue)}` : '***' }}</div>
+            <div class="text-lg font-semibold tabular-nums mt-1">¥{{ formatMoney(marginResp.totalRevenue) }}</div>
           </el-card>
-          <el-card shadow="never">
+          <el-card v-if="canViewInvCost" shadow="never">
             <div class="text-xs text-gray-500">总结转成本</div>
-            <div class="text-lg font-semibold tabular-nums mt-1">{{ canViewInvCost ? `¥${formatMoney(marginResp.totalCost)}` : '***' }}</div>
+            <div class="text-lg font-semibold tabular-nums mt-1">¥{{ formatMoney(marginResp.totalCost) }}</div>
           </el-card>
-          <el-card shadow="never">
+          <el-card v-if="canViewMargin" shadow="never">
             <div class="text-xs text-gray-500">总毛利</div>
-            <div class="text-lg font-semibold tabular-nums text-emerald-600 mt-1">{{ canViewMargin ? `¥${formatMoney(marginResp.totalProfit)}` : '***' }}</div>
+            <div class="text-lg font-semibold tabular-nums text-emerald-600 mt-1">¥{{ formatMoney(marginResp.totalProfit) }}</div>
           </el-card>
-          <el-card shadow="never">
+          <el-card v-if="canViewMargin" shadow="never">
             <div class="text-xs text-gray-500">综合毛利率</div>
-            <div class="text-lg font-semibold tabular-nums mt-1">{{ canViewMargin ? `${Number(marginResp.marginRate || 0).toFixed(2)}%` : '***' }}</div>
+            <div class="text-lg font-semibold tabular-nums mt-1">{{ Number(marginResp.marginRate || 0).toFixed(2) }}%</div>
           </el-card>
         </div>
 

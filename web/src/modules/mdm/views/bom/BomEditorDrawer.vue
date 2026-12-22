@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
+import { hasPerm } from '@/kernel/directives/perm'
 import { ImageGallery, toRfc3339Date } from '@/erp-kit'
 import type { GalleryItem } from '@/erp-kit/ImageGallery.vue'
 import {
@@ -10,13 +11,16 @@ import {
   BOM_SUB_TYPE_OPTIONS,
   BOM_TYPE_OPTIONS,
   createBom,
+  deleteBomMedia,
   getBom,
+  getMdmOptions,
   listBomsByParent,
   listItems,
   listUnits,
   listWarehouses,
   unwrapList,
   updateBom,
+  uploadBomMedia,
   type MdmBom,
   type MdmBomItem,
   type MdmBomSubstitute,
@@ -108,29 +112,16 @@ const subEditingRowIdx = ref(-1)
 const subDraft = ref<MdmBomSubstitute[]>([])
 
 async function ensureOptionsLoaded() {
-  const tasks: Promise<void>[] = []
-  if (!props.items?.length && localItems.value.length === 0) {
-    tasks.push(
-      listItems({ page: 1, pageSize: 500 }).then((res) => {
-        localItems.value = unwrapList(res)
-      }),
-    )
+  if (
+    (!props.items?.length && localItems.value.length === 0) ||
+    (!props.units?.length && localUnits.value.length === 0) ||
+    (!props.warehouses?.length && localWarehouses.value.length === 0)
+  ) {
+    const opts = await getMdmOptions()
+    if (!props.items?.length && localItems.value.length === 0) localItems.value = opts.items || []
+    if (!props.units?.length && localUnits.value.length === 0) localUnits.value = opts.units || []
+    if (!props.warehouses?.length && localWarehouses.value.length === 0) localWarehouses.value = opts.warehouses || []
   }
-  if (!props.units?.length && localUnits.value.length === 0) {
-    tasks.push(
-      listUnits().then((res) => {
-        localUnits.value = unwrapList(res)
-      }),
-    )
-  }
-  if (!props.warehouses?.length && localWarehouses.value.length === 0) {
-    tasks.push(
-      listWarehouses().then((res) => {
-        localWarehouses.value = unwrapList(res)
-      }),
-    )
-  }
-  if (tasks.length) await Promise.all(tasks)
 }
 
 async function ensureChildBomOptions(childItemId: string) {
@@ -599,6 +590,10 @@ async function handleSave() {
             v-model="galleryItems"
             biz-type="mdm_bom"
             :biz-id="form.id"
+            :can-upload="hasPerm('mdm:bom:media_upload')"
+            :can-delete="hasPerm('mdm:bom:media_delete')"
+            :upload-fn="(file, opts) => uploadBomMedia(file, { bizId: opts.bizId, tag: opts.tag })"
+            :delete-fn="deleteBomMedia"
             :tags="['assembly', 'exploded', 'blueprint', 'label']"
             :allow-cover="true"
           />

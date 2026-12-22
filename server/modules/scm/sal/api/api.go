@@ -195,32 +195,6 @@ type PreviewResp struct {
 	Alerts          []PreviewAlert    `json:"alerts"`
 }
 
-// DemandSourceLine 销售侧供计划模块拉取的单条需求行（SO / 销售计划 / 高概率商机）。
-type DemandSourceLine struct {
-	LineID       uuid.UUID       `json:"lineId"`
-	LineNo       int             `json:"lineNo"`
-	ItemID       uuid.UUID       `json:"itemId"`
-	UnitID       uuid.UUID       `json:"unitId"`
-	Qty          decimal.Decimal `json:"qty"`
-	BaseQty      decimal.Decimal `json:"baseQty"`
-	DeliveredQty decimal.Decimal `json:"deliveredQty"`
-	ExpectedDate *time.Time      `json:"expectedDate,omitempty"`
-	WarehouseID  *uuid.UUID      `json:"warehouseId,omitempty"`
-	Remark       string          `json:"remark,omitempty"`
-}
-
-// DemandSourceDoc 销售侧单据需求摘要（供 plan 需求池同步与销售一键下达生产）。
-type DemandSourceDoc struct {
-	SourceType  string             `json:"sourceType"` // sal_order | sal_forecast | sal_opportunity
-	SourceID    uuid.UUID          `json:"sourceId"`
-	BillNo      string             `json:"billNo"`
-	BillDate    time.Time          `json:"billDate"`
-	CustomerID  *uuid.UUID         `json:"customerId,omitempty"`
-	PlanTrackNo string             `json:"planTrackNo,omitempty"`
-	WinProb     decimal.Decimal    `json:"winProb"`
-	Lines       []DemandSourceLine `json:"lines"`
-}
-
 // Service sal 销售管理对外契约（供 mfg/mcp 等跨模块调用）。
 type Service interface {
 	LookupPrice(ctx context.Context, req PriceLookupReq) (*PriceLookupResp, error)

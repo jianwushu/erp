@@ -65,10 +65,10 @@ type ShipmentDTO struct {
 	ShippedAt       *time.Time      `json:"shippedAt,omitempty"`
 	DeliveredAt     *time.Time      `json:"deliveredAt,omitempty"`
 	ReceiverName    string          `json:"receiverName"`
-	ReceiverPhone   *string         `json:"receiverPhone,omitempty" mask:"erp:field:partner_contact" sens:"S3"`
-	ShippingAddress string          `json:"shippingAddress" sens:"S3"`
-	FreightAmount   decimal.Decimal `json:"freightAmount"`
-	ReceiptNote     string          `json:"receiptNote"`
+	ReceiverPhone   *string          `json:"receiverPhone,omitempty" mask:"erp:field:partner_contact" sens:"S3"`
+	ShippingAddress string           `json:"shippingAddress" sens:"S3"`
+	FreightAmount   *decimal.Decimal `json:"freightAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	ReceiptNote     string           `json:"receiptNote"`
 	Remark          string          `json:"remark"`
 	CreatedAt       time.Time       `json:"createdAt"`
 }
@@ -365,6 +365,7 @@ func (s *Service) toShipmentDTO(ctx context.Context, hdr *model.SalShipment) Shi
 		phone = &p
 	}
 	proj := docstate.Project(billtype.SalShipment, docstate.Facts{ShipStatus: hdr.ShipStatus})
+	freight := hdr.FreightAmount
 	dto := ShipmentDTO{
 		ID:              hdr.ID,
 		ShipmentNo:      hdr.ShipmentNo,
@@ -382,7 +383,7 @@ func (s *Service) toShipmentDTO(ctx context.Context, hdr *model.SalShipment) Shi
 		ReceiverName:    hdr.ReceiverName,
 		ReceiverPhone:   phone,
 		ShippingAddress: hdr.ShippingAddress,
-		FreightAmount:   hdr.FreightAmount,
+		FreightAmount:   &freight,
 		ReceiptNote:     hdr.ReceiptNote,
 		Remark:          hdr.Remark,
 		CreatedAt:       hdr.CreatedAt,
@@ -392,5 +393,6 @@ func (s *Service) toShipmentDTO(ctx context.Context, hdr *model.SalShipment) Shi
 			dto.CustomerName = c.Name
 		}
 	}
+	mask.Apply(ctx, &dto)
 	return dto
 }

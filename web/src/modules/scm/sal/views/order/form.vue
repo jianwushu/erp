@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasPerm } from '@/kernel/directives/perm'
 /**
  * 销售订单表单主体（新建 / 编辑共用，专属页面 edit/index.vue 使用）。
  * 通过 defineExpose 暴露 save/submit/isDirty；保存成功后 emit('saved', order) 由页面跳转回列表。
@@ -270,17 +271,21 @@ async function loadOrder(id: string) {
     const detail = await getOrder(id)
     currentOrder.value = detail
     emit('loaded', detail)
-    listOrderChanges({ orderBillNo: detail.billNo, page: 1, pageSize: 50 })
-      .then((chgRes) => {
-        if (currentOrder.value?.id === detail.id) {
-          orderChanges.value = (chgRes.list || []).filter((c) => c.orderId === detail.id)
-        }
-      })
-      .catch(() => {
-        orderChanges.value = []
-      })
+    if (hasPerm('sal:order_change:list')) {
+      listOrderChanges({ orderBillNo: detail.billNo, page: 1, pageSize: 50 })
+        .then((chgRes) => {
+          if (currentOrder.value?.id === detail.id) {
+            orderChanges.value = (chgRes.list || []).filter((c) => c.orderId === detail.id)
+          }
+        })
+        .catch(() => {
+          orderChanges.value = []
+        })
+    } else {
+      orderChanges.value = []
+    }
     sourceQuoteNo.value = ''
-    if (detail.sourceQuoteId) {
+    if (detail.sourceQuoteId && hasPerm('sal:quotation:list')) {
       getQuotation(detail.sourceQuoteId)
         .then((q) => { if (currentOrder.value?.id === detail.id) sourceQuoteNo.value = q?.billNo || '' })
         .catch(() => {})
@@ -333,20 +338,18 @@ async function loadOrder(id: string) {
 }
 
 async function loadRefs() {
-  const [itemRes, orgRes] = await Promise.all([
-    listItems({ page: 1, pageSize: 500 }),
-    listSalOrgOptions().catch(() => ({
-      users: [],
-      depts: [],
-      customers: [],
-      taxRates: [],
-      currencies: [],
-      paymentTerms: [],
-      items: [],
-      warehouses: [],
-      locations: [],
-    })),
-  ])
+  const orgRes = await listSalOrgOptions().catch(() => ({
+    users: [],
+    depts: [],
+    customers: [],
+    taxRates: [],
+    currencies: [],
+    paymentTerms: [],
+    items: [],
+    warehouses: [],
+    locations: [],
+  }))
+  const itemRes = (orgRes?.items || []) as unknown as MdmItem[]
   warehouses.value = orgRes?.warehouses || []
   items.value = unwrapList<MdmItem>(itemRes)
   customers.value = orgRes?.customers || []

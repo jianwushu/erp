@@ -21,7 +21,32 @@ const (
 	ResetMonth = "month"
 	ResetYear  = "year"
 	ResetNever = "never"
+
+	// RuleCodeContract 合同编号独立编码规则键（不侵入 billtype.go）。
+	RuleCodeContract = "bill_voucher_contract"
 )
+
+// extraCodeRules 非业务单据类型的扩展编码规则默认配置。
+var extraCodeRules = map[string]model.BillCodeRule{
+	RuleCodeContract: {
+		BillType:    RuleCodeContract,
+		Name:        "合同编号",
+		Prefix:      "ZCW",
+		DateFmt:     "yyyyMMdd",
+		SeqLen:      3,
+		ResetPolicy: ResetDay,
+		AllowGap:    true,
+		Remark:      "合同编号默认规则：ZCW + 年月日 + 3位按日重置流水号",
+	},
+}
+
+func isValidCodeRuleType(bt string) bool {
+	if billtype.IsValid(bt) {
+		return true
+	}
+	_, ok := extraCodeRules[bt]
+	return ok
+}
 
 // UpdateCodeRuleReq 更新编码规则入参。
 type UpdateCodeRuleReq struct {
@@ -90,6 +115,9 @@ func FormatBillCode(prefix, dateFmt string, seqLen int16, seq int64, now time.Ti
 }
 
 func defaultRuleForBillType(bt string) model.BillCodeRule {
+	if extRule, ok := extraCodeRules[bt]; ok {
+		return extRule
+	}
 	prefix := strings.ToUpper(bt)
 	name := bt
 	if m, ok := billtype.Lookup(bt); ok {
@@ -191,7 +219,27 @@ func (s *Service) ListCodeRules(ctx context.Context, keyword string) ([]model.Bi
 	sort.Slice(allMeta, func(i, j int) bool { return allMeta[i].Code < allMeta[j].Code })
 
 	kw := strings.ToLower(strings.TrimSpace(keyword))
-	out := make([]model.BillCodeRule, 0, len(allMeta))
+	out := make([]model.BillCodeRule, 0, len(allMeta)+len(extraCodeRules))
+
+	extraKeys := make([]string, 0, len(extraCodeRules))
+	for k := range extraCodeRules {
+		extraKeys = append(extraKeys, k)
+	}
+	sort.Strings(extraKeys)
+	for _, k := range extraKeys {
+		r, ok := byType[k]
+		if !ok {
+			r = defaultRuleForBillType(k)
+		}
+		if kw != "" &&
+			!strings.Contains(strings.ToLower(r.BillType), kw) &&
+			!strings.Contains(strings.ToLower(r.Name), kw) &&
+			!strings.Contains(strings.ToLower(r.Prefix), kw) {
+			continue
+		}
+		out = append(out, r)
+	}
+
 	for _, m := range allMeta {
 		r, ok := byType[m.Code]
 		if !ok {
@@ -212,7 +260,7 @@ func (s *Service) ListCodeRules(ctx context.Context, keyword string) ([]model.Bi
 // UpsertCodeRule 创建或更新指定单据类型的编码规则。
 func (s *Service) UpsertCodeRule(ctx context.Context, bt string, req UpdateCodeRuleReq) (*model.BillCodeRule, error) {
 	bt = strings.TrimSpace(bt)
-	if !billtype.IsValid(bt) {
+	if !isValidCodeRuleType(bt) {
 		return nil, httpx.BadRequest("未知单据类型: " + bt)
 	}
 	prefix := strings.TrimSpace(req.Prefix)

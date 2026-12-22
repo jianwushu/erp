@@ -291,7 +291,6 @@ export interface MfgWarehouseOption {
   managerId?: string | null
   allowNegative: boolean
   enableLocation: boolean
-  isMrpIncluded: boolean
   status: string
 }
 
@@ -310,8 +309,29 @@ export interface MfgOrgOptions {
   locations: MfgLocationOption[]
 }
 
+export interface MfgOrderOption {
+  id: string
+  billNo: string
+  itemId: string
+  itemCode: string
+  itemName: string
+  unitId: string
+  planQty: string | number
+  completedQty: string | number
+  docStatus: string
+  mfgStatus: string
+  targetWhId?: string
+  planTrackNo?: string
+}
+
 export const listMfgOrgOptions = () =>
   request<MfgOrgOptions>({ url: '/mfg/org-options', method: 'GET' })
+
+export const listMfgBomOptions = (itemId: string) =>
+  request<import('@/modules/mdm/api').MdmBom[]>({ url: `/mfg/bom-options/${itemId}`, method: 'GET' })
+
+export const listMfgOrderOptions = (params?: { keyword?: string; mfgStatus?: string }) =>
+  request<MfgOrderOption[]>({ url: '/mfg/order-options', method: 'GET', params })
 
 export const listMfgOrders = (params: Record<string, any>) =>
   request<PageResult<MfgOrderView>>({ url: '/mfg/orders', method: 'GET', params })

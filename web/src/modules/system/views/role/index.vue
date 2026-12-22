@@ -9,8 +9,8 @@ import { resolveDictLabel } from '@/kernel/i18n'
 import type { MenuNode } from '@/kernel/stores/auth'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { createRole, deleteRole, listRoles, updateRole, type SysRole } from '../../api/role'
-import { listMenus } from '../../api/menu'
-import { listDepts, type SysDept } from '../../api/dept'
+import type { SysDept } from '../../api/dept'
+import { getSystemOptions } from '../../api/options'
 
 const { t } = useI18n()
 const dataScopeDict = useDict('sys_data_scope')
@@ -64,7 +64,32 @@ function reset() {
   load()
 }
 
-function collectLeafIds(nodes: MenuNode[], out: Set<string>) {
+const VIRTUAL_VIEW_SUFFIX = '::view'
+
+interface PermTreeNode extends MenuNode {
+  isVirtualView?: boolean
+  children?: PermTreeNode[]
+}
+
+function buildPermTree(nodes: MenuNode[]): PermTreeNode[] {
+  return nodes.map((n) => {
+    const children = n.children && n.children.length > 0 ? buildPermTree(n.children) : []
+    // 页面(M)若带有子按钮且自身有查询权限，自动在子节点首位合成「查看页面（仅只读）」叶子，
+    // 解决 el-tree 级联模式下只给页面查询权无法勾选及回显丢失的问题。
+    if (n.menuType === 'M' && children.length > 0 && n.perms) {
+      children.unshift({
+        id: `${n.id}${VIRTUAL_VIEW_SUFFIX}`,
+        name: '查看页面（仅只读）',
+        menuType: 'B',
+        perms: n.perms,
+        isVirtualView: true,
+      } as PermTreeNode)
+    }
+    return { ...n, children }
+  })
+}
+
+function collectLeafIds(nodes: PermTreeNode[], out: Set<string>) {
   for (const n of nodes) {
     if (n.children && n.children.length > 0) {
       collectLeafIds(n.children, out)
@@ -87,19 +112,37 @@ async function openDialog(row?: SysRole) {
   dialogVisible.value = true
   await nextTick()
   const leafSet = new Set<string>()
-  collectLeafIds(menus.value, leafSet)
-  const leafMenuIds = (row?.menuIds || []).filter((id) => leafSet.has(id))
-  menuTreeRef.value?.setCheckedKeys(leafMenuIds)
+  collectLeafIds(menus.value as PermTreeNode[], leafSet)
+  const rawSet = new Set(row?.menuIds || [])
+  const checkedKeys: string[] = []
+  for (const leafId of leafSet) {
+    if (leafId.endsWith(VIRTUAL_VIEW_SUFFIX)) {
+      const parentId = leafId.slice(0, -VIRTUAL_VIEW_SUFFIX.length)
+      if (rawSet.has(parentId)) checkedKeys.push(leafId)
+    } else if (rawSet.has(leafId)) {
+      checkedKeys.push(leafId)
+    }
+  }
+  menuTreeRef.value?.setCheckedKeys(checkedKeys)
   deptTreeRef.value?.setCheckedKeys(row?.deptIds || [])
 }
 
 async function submit() {
   saving.value = true
   try {
-    const menuIds = [
+    const rawKeys = [
       ...((menuTreeRef.value?.getCheckedKeys(false) as string[]) || []),
       ...((menuTreeRef.value?.getHalfCheckedKeys() as string[]) || []),
     ]
+    const menuIdSet = new Set<string>()
+    for (const k of rawKeys) {
+      if (k.endsWith(VIRTUAL_VIEW_SUFFIX)) {
+        menuIdSet.add(k.slice(0, -VIRTUAL_VIEW_SUFFIX.length))
+      } else {
+        menuIdSet.add(k)
+      }
+    }
+    const menuIds = Array.from(menuIdSet)
     const deptIds = form.dataScope === 2 ? ((deptTreeRef.value?.getCheckedKeys(false) as string[]) || []) : []
     const payload = { ...form, menuIds, deptIds }
     if (editingId.value) {
@@ -128,9 +171,9 @@ async function onDelete(row: SysRole) {
 }
 
 onMounted(async () => {
-  const [m, d] = await Promise.all([listMenus().catch(() => []), listDepts().catch(() => [])])
-  menus.value = m || []
-  depts.value = d || []
+  const opts = await getSystemOptions().catch(() => ({ depts: [], roles: [], menus: [] }))
+  menus.value = buildPermTree(opts.menus || [])
+  depts.value = opts.depts || []
   await load()
 })
 </script>
@@ -197,8 +240,18 @@ onMounted(async () => {
             </div>
           </el-form-item>
           <el-form-item :label="t('system.role.menuPerms')">
-            <div class="w-full max-h-56 overflow-auto border rounded p-2">
-              <el-tree ref="menuTreeRef" :data="menus" node-key="id" show-checkbox :props="{ label: 'name', children: 'children' }" />
+            <div class="w-full max-h-72 overflow-auto border rounded p-2">
+              <el-tree ref="menuTreeRef" :data="menus" node-key="id" show-checkbox :props="{ label: 'name', children: 'children' }">
+                <template #default="{ data }">
+                  <span class="inline-flex items-center gap-1.5 text-xs">
+                    <el-tag v-if="data.menuType === 'D'" size="small" type="info" effect="plain">目录</el-tag>
+                    <el-tag v-else-if="data.menuType === 'M'" size="small" type="primary" effect="plain">页面</el-tag>
+                    <el-tag v-else-if="data.isVirtualView" size="small" type="success" effect="plain">查询</el-tag>
+                    <el-tag v-else size="small" type="warning" effect="plain">按钮</el-tag>
+                    <span>{{ data.name }}</span>
+                  </span>
+                </template>
+              </el-tree>
             </div>
           </el-form-item>
           <el-form-item :label="t('common.remark')"><el-input v-model="form.remark" type="textarea" /></el-form-item>

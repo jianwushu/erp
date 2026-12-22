@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { hasPerm } from '@/kernel/directives/perm'
 import { ImpExpDialog, ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { exportProvider } from '@/modules/platform/api'
 import {
@@ -41,7 +42,6 @@ const whForm = reactive({
   whType: 'normal',
   allowNegative: false,
   enableLocation: false,
-  isMrpIncluded: true,
   status: 'active',
   address: '',
   remark: '',
@@ -106,6 +106,10 @@ async function loadWarehouses() {
 }
 
 async function loadLocations(warehouseId: string) {
+  if (!hasPerm('mdm:location:list')) {
+    locations.value = []
+    return
+  }
   locLoading.value = true
   try {
     locations.value = unwrapList(await listLocations({ warehouseId }))
@@ -132,7 +136,6 @@ function openCreateWh() {
     whType: 'normal',
     allowNegative: false,
     enableLocation: false,
-    isMrpIncluded: true,
     status: 'active',
     address: '',
     remark: '',
@@ -149,18 +152,11 @@ function openEditWh(row: MdmWarehouse) {
     whType: row.whType || 'normal',
     allowNegative: !!row.allowNegative,
     enableLocation: !!row.enableLocation,
-    isMrpIncluded: row.isMrpIncluded ?? true,
     status: row.status || 'active',
     address: row.address || '',
     remark: row.remark || '',
   })
   whDialogVisible.value = true
-}
-
-function onWhTypeChange(val: string) {
-  if (val === 'defect') {
-    whForm.isMrpIncluded = false
-  }
 }
 
 async function saveWh() {
@@ -176,7 +172,6 @@ async function saveWh() {
       whType: whForm.whType,
       allowNegative: whForm.allowNegative,
       enableLocation: whForm.enableLocation,
-      isMrpIncluded: whForm.isMrpIncluded,
       status: whForm.status,
       address: whForm.address.trim(),
       remark: whForm.remark.trim(),
@@ -290,7 +285,6 @@ const listColumnDefs: ColumnDef[] = [
   { key: 'whType', label: '类型' },
   { key: 'allowNegative', label: '负库存' },
   { key: 'enableLocation', label: '库位' },
-  { key: 'isMrpIncluded', label: 'MRP' },
   { key: 'status', label: '状态' },
 ]
 
@@ -410,18 +404,6 @@ onMounted(loadWarehouses)
             <template #default="{ row }">
               <el-tag :type="row.enableLocation ? 'success' : 'info'" size="small">
                 {{ row.enableLocation ? '启用' : '关闭' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column
-            v-if="isListColVisible('isMrpIncluded')"
-            label="MRP"
-            width="75"
-            align="center"
-          >
-            <template #default="{ row }">
-              <el-tag :type="row.isMrpIncluded ? 'success' : 'info'" size="small">
-                {{ row.isMrpIncluded ? '参与' : '不参与' }}
               </el-tag>
             </template>
           </el-table-column>
@@ -552,7 +534,7 @@ onMounted(loadWarehouses)
           <el-input v-model="whForm.whName" placeholder="如 原材料主仓" />
         </el-form-item>
         <el-form-item label="仓库类型">
-          <el-select v-model="whForm.whType" style="width: 100%" @change="onWhTypeChange">
+          <el-select v-model="whForm.whType" style="width: 100%">
             <el-option
               v-for="opt in WH_TYPE_OPTIONS"
               :key="opt.value"
@@ -561,15 +543,12 @@ onMounted(loadWarehouses)
             />
           </el-select>
         </el-form-item>
-        <div class="grid grid-cols-3 gap-2">
+        <div class="grid grid-cols-2 gap-2">
           <el-form-item label="允许负库存">
             <el-switch v-model="whForm.allowNegative" />
           </el-form-item>
           <el-form-item label="启用库位">
             <el-switch v-model="whForm.enableLocation" />
-          </el-form-item>
-          <el-form-item label="参与 MRP">
-            <el-switch v-model="whForm.isMrpIncluded" />
           </el-form-item>
         </div>
         <el-form-item label="状态">

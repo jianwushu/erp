@@ -295,24 +295,21 @@ async function loadReturn(id: string) {
 }
 
 async function loadRefs() {
-  const [iRes, orgRes] = await Promise.all([
-    listItems({ page: 1, pageSize: 500 }),
-    listSalOrgOptions().catch(() => ({
-      users: [],
-      depts: [],
-      customers: [],
-      taxRates: [],
-      currencies: [],
-      paymentTerms: [],
-      items: [],
-      warehouses: [],
-      locations: [],
-    })),
-  ])
+  const orgRes = await listSalOrgOptions().catch(() => ({
+    users: [],
+    depts: [],
+    customers: [],
+    taxRates: [],
+    currencies: [],
+    paymentTerms: [],
+    items: [],
+    warehouses: [],
+    locations: [],
+  }))
   customers.value = orgRes?.customers || []
   warehouses.value = orgRes?.warehouses || []
   locations.value = orgRes?.locations || []
-  items.value = unwrapList<MdmItem>(iRes)
+  items.value = (orgRes?.items || []) as unknown as MdmItem[]
 }
 
 let refsLoaded = false

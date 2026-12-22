@@ -42,7 +42,7 @@ func (m *Module) Name() string { return "pur" }
 
 func (m *Module) DependsOn() []string { return []string{"core", "bill", "mdm", "inv"} }
 
-// API 返回供业务模块（plan/mfg/sal/mcp 等）依赖的 pur/api.Service。
+// API 返回供业务模块（mfg/sal/mcp 等）依赖的 pur/api.Service。
 func (m *Module) API() purapi.Service { return m.svc }
 
 func (m *Module) Setup(k *boot.Kernel) error {

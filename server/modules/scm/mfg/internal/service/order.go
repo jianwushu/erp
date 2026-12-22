@@ -244,7 +244,7 @@ func BuildOrderDraftSourceLink(req mfgapi.CreateOrderDraftReq, orderID uuid.UUID
 	}
 	ruleCode := req.RuleCode
 	if ruleCode == "" {
-		ruleCode = "plan_order_to_mfg"
+		ruleCode = req.SrcType + "_to_mfg"
 	}
 	return billapi.LinkInput{
 		SrcType:   req.SrcType,
@@ -257,7 +257,7 @@ func BuildOrderDraftSourceLink(req mfgapi.CreateOrderDraftReq, orderID uuid.UUID
 	}, true
 }
 
-// CreateOrderDraft 实现 mfgapi.Service，供 plan 计划投放和销售一键下达生产调用。
+// CreateOrderDraft 实现 mfgapi.Service，供销售一键下达生产、缺料补产和 MCP 调用。
 func (s *Service) CreateOrderDraft(ctx context.Context, req mfgapi.CreateOrderDraftReq) (*mfgapi.CreateOrderDraftResp, error) {
 	srcChan := strings.TrimSpace(req.SourceChannel)
 	if srcChan == "" {
@@ -284,7 +284,7 @@ func (s *Service) CreateOrderDraft(ctx context.Context, req mfgapi.CreateOrderDr
 		return nil, err
 	}
 
-	// 建立上游 bill_link（如 plan_order -> mfg_order；mfg_order -> mfg_order 仅追溯 TraceOnly）
+	// 建立上游 bill_link（如 sal_order -> mfg_order；mfg_order -> mfg_order 仅追溯 TraceOnly）
 	if s.bill != nil {
 		if linkIn, ok := BuildOrderDraftSourceLink(req, detail.ID); ok {
 			_ = s.inTx(ctx, func(txCtx context.Context) error {
@@ -1005,7 +1005,7 @@ func (s *Service) calcOrderStockLines(ctx context.Context, rows []model.MfgOrder
 			whIDs = append(whIDs, id)
 		}
 	}
-	for _, w := range s.resolveMrpWhIDs(ctx, nil) {
+	for _, w := range s.resolveActiveWhIDs(ctx, nil) {
 		appendWh(w)
 	}
 	for _, r := range rows {
@@ -1126,7 +1126,7 @@ func (s *Service) fillBomInventoryInfo(ctx context.Context, head model.MfgOrder,
 	}
 	itemIDs := make([]uuid.UUID, 0, len(views))
 	itemSeen := make(map[uuid.UUID]struct{}, len(views))
-	whIDs := s.resolveMrpWhIDs(ctx, head.TargetWhID)
+	whIDs := s.resolveActiveWhIDs(ctx, head.TargetWhID)
 	whSeen := make(map[uuid.UUID]struct{}, len(whIDs))
 	for _, w := range whIDs {
 		whSeen[w] = struct{}{}

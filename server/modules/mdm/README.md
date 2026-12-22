@@ -22,7 +22,7 @@ psql "$DB_DSN" -f server/modules/mdm/sql/tenant.sql
 mdmMod := mdm.New(impexpMod.Registry())
 ```
 
-可通过 `mdmMod.API()` 获取 `mdm/api.Service` 供 `inv` / `pur` / `sal` / `plan` / `mfg` / `fin` / `mcp` 等业务模块依赖。
+可通过 `mdmMod.API()` 获取 `mdm/api.Service` 供 `inv` / `pur` / `sal` / `mfg` / `mcp` 等业务模块依赖。
 
 ## 已注册的导入导出 Provider
 

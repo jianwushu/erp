@@ -18,7 +18,6 @@ type Warehouse struct {
 	Address        string     `gorm:"size:255;not null;default:''" json:"address"`
 	AllowNegative  bool       `gorm:"not null;default:false" json:"allowNegative"`
 	EnableLocation bool       `gorm:"not null;default:false" json:"enableLocation"`
-	IsMrpIncluded  bool       `gorm:"not null;default:true" json:"isMrpIncluded"`
 	Status         string     `gorm:"size:16;not null;default:'active'" json:"status"`
 	Remark         string     `gorm:"size:255;not null;default:''" json:"remark"`
 }

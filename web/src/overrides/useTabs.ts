@@ -167,9 +167,6 @@ export function useTabs(userId?: string) {
     if (route.meta?.public) return false
     if (route.name === 'NotFound') return false
     if (!route.path || route.path === '/' || route.path === '/login') return false
-    if (route.path === '/workspace/dashboard' || route.meta?.componentKey === 'bill/dashboard/index') {
-      return false
-    }
     return true
   }
 
@@ -184,12 +181,7 @@ export function useTabs(userId?: string) {
       const trail = findMenuTrail(menus, t.path)
       const parentTrail = trail.length === 0 && t.parentPath ? findMenuTrail(menus, t.parentPath) : []
       const effectiveTrail = trail.length > 0 ? trail : parentTrail
-      const leaf = effectiveTrail[effectiveTrail.length - 1]
-      if (
-        effectiveTrail.length > 0 &&
-        t.path !== '/workspace/dashboard' &&
-        leaf?.component !== 'bill/dashboard/index'
-      ) {
+      if (effectiveTrail.length > 0) {
         nextTabs.push(t)
       }
     }

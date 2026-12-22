@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasPerm } from '@/kernel/directives/perm'
 /**
  * 供应商报价单表单主体（新建 / 编辑 / 查看共用，专属页面 edit/index.vue 使用）。
  */
@@ -327,12 +328,13 @@ function applyDetail(d: PurQuote) {
 }
 
 async function loadMaster() {
-  const [itRes, orgRes, rfqRes] = await Promise.all([
-    listItems({ pageSize: 500 }),
-    listPurOrgOptions().catch(() => ({ suppliers: [], currencies: [], taxRates: [] })),
-    listRFQs({ pageSize: 200 }),
+  const [orgRes, rfqRes] = await Promise.all([
+    listPurOrgOptions().catch(() => ({ suppliers: [], currencies: [], taxRates: [], items: [] })),
+    hasPerm('pur:rfq:list')
+      ? listRFQs({ pageSize: 200 }).catch(() => ({ list: [] }))
+      : Promise.resolve({ list: [] }),
   ])
-  items.value = unwrapList(itRes)
+  items.value = (orgRes?.items || []) as unknown as MdmItem[]
   suppliers.value = orgRes?.suppliers || []
   currencies.value = orgRes?.currencies || []
   taxRates.value = orgRes?.taxRates || []

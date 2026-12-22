@@ -11,8 +11,8 @@ import { resolveDictLabel } from '@/kernel/i18n'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
 import { createUser, deleteUser, listUsers, resetUserPwd, updateUser, type SysUser } from '../../api/user'
-import { listDepts, type SysDept } from '../../api/dept'
-import { listRoles, type SysRole } from '../../api/role'
+import type { SysDept } from '../../api/dept'
+import { getSystemOptions, type RoleOption } from '../../api/options'
 
 const { t } = useI18n()
 const statusDict = useDict('sys_common_status')
@@ -40,7 +40,7 @@ const {
 } = useColumnConfig('system.user.list', listColumnDefs)
 
 const depts = ref<SysDept[]>([])
-const roles = ref<SysRole[]>([])
+const roles = ref<RoleOption[]>([])
 
 const dialogVisible = ref(false)
 const editingId = ref('')
@@ -59,16 +59,17 @@ const form = reactive({
 })
 
 async function loadMeta() {
-  const [d, r] = await Promise.all([listDepts().catch(() => []), listRoles().catch(() => [])])
-  depts.value = d || []
-  roles.value = r || []
+  const opts = await getSystemOptions().catch(() => ({ depts: [], roles: [], menus: [] }))
+  depts.value = opts.depts || []
+  roles.value = opts.roles || []
 }
 
 function openCreate() {
   editingId.value = ''
+  const defaultRole = roles.value.find((r) => r.code === 'user')
   Object.assign(form, {
     deptId: null, username: '', password: '', nickname: '', phone: '', email: '',
-    gender: 'unknown', status: 1, roleIds: [], remark: '',
+    gender: 'unknown', status: 1, roleIds: defaultRole ? [defaultRole.id] : [], remark: '',
   })
   dialogVisible.value = true
 }

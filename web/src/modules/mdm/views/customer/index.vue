@@ -29,6 +29,7 @@ import {
   type MdmPartnerContact,
   type MdmPaymentTerm,
   type MdmTaxRate,
+  getMdmOptions,
 } from '../../api'
 
 const { canViewPartnerContact } = useFieldPerm()
@@ -83,14 +84,10 @@ function statusMeta(status: string) {
 }
 
 async function loadOptions() {
-  const [tr, cur, pt] = await Promise.all([
-    listTaxRates(),
-    listCurrencies(),
-    listPaymentTerms(),
-  ])
-  taxRates.value = unwrapList(tr)
-  currencies.value = unwrapList(cur)
-  paymentTerms.value = unwrapList(pt)
+  const opts = await getMdmOptions()
+  taxRates.value = opts.taxRates || []
+  currencies.value = opts.currencies || []
+  paymentTerms.value = opts.paymentTerms || []
 }
 
 function resetForm() {

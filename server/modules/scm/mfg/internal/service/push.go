@@ -53,10 +53,10 @@ func (s *Service) PushPickFromOrder(ctx context.Context, orderID uuid.UUID) (*Pi
 				}
 			}
 		}
-		mrpWhIDs := s.resolveMrpWhIDs(txCtx, head.TargetWhID)
+		activeWhIDs := s.resolveActiveWhIDs(txCtx, head.TargetWhID)
 		var defaultWh uuid.UUID
-		if len(mrpWhIDs) > 0 {
-			defaultWh = mrpWhIDs[0]
+		if len(activeWhIDs) > 0 {
+			defaultWh = activeWhIDs[0]
 		}
 		items := make([]PickItemReq, 0, len(boms))
 		bomIDs := make([]uuid.UUID, 0, len(boms))

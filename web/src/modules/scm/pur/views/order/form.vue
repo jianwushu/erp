@@ -229,9 +229,11 @@ async function loadDoc(id: string) {
   emit('loading', true)
   try {
     const detail = await getOrder(id)
-    const chgRes = await listOrderChanges({ orderBillNo: detail.billNo, page: 1, pageSize: 50 }).catch(() => ({
-      list: [] as PurOrderChange[],
-    }))
+    const chgRes = hasPerm('pur:order_change:list')
+      ? await listOrderChanges({ orderBillNo: detail.billNo, page: 1, pageSize: 50 }).catch(() => ({
+          list: [] as PurOrderChange[],
+        }))
+      : { list: [] as PurOrderChange[] }
     currentOrder.value = detail
     orderChanges.value = (chgRes.list || []).filter((c) => c.orderId === detail.id)
     emit('loaded', detail)
@@ -278,19 +280,17 @@ async function loadDoc(id: string) {
 }
 
 async function loadRefs() {
-  const [itemRes, orgRes] = await Promise.all([
-    listItems({ page: 1, pageSize: 500 }),
-    listPurOrgOptions().catch(() => ({
-      users: [],
-      depts: [],
-      suppliers: [],
-      taxRates: [],
-      currencies: [],
-      items: [],
-      warehouses: [],
-      locations: [],
-    })),
-  ])
+  const orgRes = await listPurOrgOptions().catch(() => ({
+    users: [],
+    depts: [],
+    suppliers: [],
+    taxRates: [],
+    currencies: [],
+    items: [],
+    warehouses: [],
+    locations: [],
+  }))
+  const itemRes = (orgRes?.items || []) as unknown as MdmItem[]
   suppliers.value = orgRes?.suppliers || []
   warehouses.value = orgRes?.warehouses || []
   items.value = unwrapList<MdmItem>(itemRes)

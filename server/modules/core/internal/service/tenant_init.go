@@ -46,19 +46,48 @@ func (s *Service) InitTenant(ctx context.Context, _ uuid.UUID, adminPassword str
 		Remark:    "租户内置管理员角色",
 	}
 	userRole := &model.SysRole{
-		Name:      "普通用户",
+		Name:      "基础用户",
 		Code:      "user",
 		Sort:      2,
 		DataScope: authz.ScopeSelfOnly,
 		Status:    1,
 		IsBuiltin: false,
-		Remark:    "默认普通用户角色",
+		Remark:    "默认基础用户角色（含工作流个人审批与站内消息，支持多角色叠加）",
 	}
 	if err := db.Create(adminRole).Error; err != nil {
 		return err
 	}
 	if err := db.Create(userRole).Error; err != nil {
 		return err
+	}
+
+	// 为新租户的基础用户角色默认授予工作流个人审批、站内消息与工作台基础查看权限（若对应模块菜单存在）
+	var baseMenuIDs []uuid.UUID
+	baseMenuUUIDs := []string{
+		"00000000-0000-7000-8000-000000000500", // 审批中心目录
+		"00000000-0000-7000-8000-000000000510", // 我的待办
+		"00000000-0000-7000-8000-000000000511", // 审批处理
+		"00000000-0000-7000-8000-000000000520", // 我的已办
+		"00000000-0000-7000-8000-000000000525", // 抄送我的
+		"00000000-0000-7000-8000-000000000530", // 我发起的
+		"00000000-0000-7000-8000-000000000531", // 发起审批
+		"00000000-0000-7000-8000-000000000532", // 撤回审批
+		"00000000-0000-7000-8000-000000000535", // 审批代理
+		"00000000-0000-7000-8000-000000000700", // 消息中心目录
+		"00000000-0000-7000-8000-000000000701", // 站内消息
+		"00000000-0000-7000-8000-000000001080", // 工作台目录
+		"00000000-0000-7000-8000-000000001081", // 供应链驾驶舱
+		"00000000-0000-7000-8000-000000001088", // 单据通用能力分组
+		"00000000-0000-7000-8000-000000001084", // 单据全链路追溯
+		"00000000-0000-7000-8000-000000001062", // 单据动作日志查询
+	}
+	if err := db.Model(&model.SysMenu{}).Where("id IN ?", baseMenuUUIDs).Pluck("id", &baseMenuIDs).Error; err != nil {
+		return err
+	}
+	for _, mid := range baseMenuIDs {
+		if err := db.Create(&model.SysRoleMenu{RoleID: userRole.ID, MenuID: mid}).Error; err != nil {
+			return err
+		}
 	}
 
 	// 3. 租户管理员账号

@@ -2,7 +2,6 @@ sal:
   menu:
     root: Sales
     opportunity: Opportunities
-    forecast: Sales Forecasts
     priceList: Sales Price Lists
     priceChange: Price Changes
     quotation: Quotations

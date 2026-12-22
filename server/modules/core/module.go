@@ -137,6 +137,7 @@ func (m *Module) Routes(r *boot.Router) {
 	sys.PUT("/profile", r.OperLog("个人资料", httpx.OpUpdate), m.h.UpdateProfile)
 	sys.PUT("/profile/password", r.OperLog("修改密码", httpx.OpUpdate), m.h.ChangePassword)
 	sys.GET("/dict/data/by-code/:code", m.h.DictDataByCode)
+	sys.GET("/options", m.h.GetOptions)
 
 	users := sys.Group("/users")
 	users.GET("", r.Perm(PermUserList), m.h.ListUsers)

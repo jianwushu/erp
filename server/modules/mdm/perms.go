@@ -38,12 +38,14 @@ var (
 	PermPaymentTermRemove = authz.Perm{Code: "mdm:payment_term:remove", Name: "结算条件删除"}
 
 	// 物料档案
-	PermItemList   = authz.Perm{Code: "mdm:item:list", Name: "物料查询"}
-	PermItemAdd    = authz.Perm{Code: "mdm:item:add", Name: "物料新增"}
-	PermItemEdit   = authz.Perm{Code: "mdm:item:edit", Name: "物料编辑"}
-	PermItemRemove = authz.Perm{Code: "mdm:item:remove", Name: "物料删除"}
-	PermItemImport = authz.Perm{Code: "mdm:item:import", Name: "物料导入"}
-	PermItemExport = authz.Perm{Code: "mdm:item:export", Name: "物料导出"}
+	PermItemList        = authz.Perm{Code: "mdm:item:list", Name: "物料查询"}
+	PermItemAdd         = authz.Perm{Code: "mdm:item:add", Name: "物料新增"}
+	PermItemEdit        = authz.Perm{Code: "mdm:item:edit", Name: "物料编辑"}
+	PermItemRemove      = authz.Perm{Code: "mdm:item:remove", Name: "物料删除"}
+	PermItemImport      = authz.Perm{Code: "mdm:item:import", Name: "物料导入"}
+	PermItemExport      = authz.Perm{Code: "mdm:item:export", Name: "物料导出"}
+	PermItemMediaUpload = authz.Perm{Code: "mdm:item:media_upload", Name: "物料图纸/图片上传"}
+	PermItemMediaDelete = authz.Perm{Code: "mdm:item:media_delete", Name: "物料图纸/图片删除"}
 
 	// 供应商
 	PermSupplierList   = authz.Perm{Code: "mdm:supplier:list", Name: "供应商查询"}
@@ -80,14 +82,16 @@ var (
 	PermWhPermEdit = authz.Perm{Code: "mdm:wh_perm:edit", Name: "仓库权限编辑"}
 
 	// BOM 物料清单
-	PermBomList    = authz.Perm{Code: "mdm:bom:list", Name: "BOM 查询"}
-	PermBomAdd     = authz.Perm{Code: "mdm:bom:add", Name: "BOM 新增"}
-	PermBomEdit    = authz.Perm{Code: "mdm:bom:edit", Name: "BOM 编辑"}
-	PermBomRemove  = authz.Perm{Code: "mdm:bom:remove", Name: "BOM 删除"}
-	PermBomAudit   = authz.Perm{Code: "mdm:bom:audit", Name: "BOM 审核"}
-	PermBomUnaudit = authz.Perm{Code: "mdm:bom:unaudit", Name: "BOM 反审核"}
-	PermBomImport  = authz.Perm{Code: "mdm:bom:import", Name: "BOM 导入"}
-	PermBomExport  = authz.Perm{Code: "mdm:bom:export", Name: "BOM 导出"}
+	PermBomList        = authz.Perm{Code: "mdm:bom:list", Name: "BOM 查询"}
+	PermBomAdd         = authz.Perm{Code: "mdm:bom:add", Name: "BOM 新增"}
+	PermBomEdit        = authz.Perm{Code: "mdm:bom:edit", Name: "BOM 编辑"}
+	PermBomRemove      = authz.Perm{Code: "mdm:bom:remove", Name: "BOM 删除"}
+	PermBomAudit       = authz.Perm{Code: "mdm:bom:audit", Name: "BOM 审核"}
+	PermBomUnaudit     = authz.Perm{Code: "mdm:bom:unaudit", Name: "BOM 反审核"}
+	PermBomImport      = authz.Perm{Code: "mdm:bom:import", Name: "BOM 导入"}
+	PermBomExport      = authz.Perm{Code: "mdm:bom:export", Name: "BOM 导出"}
+	PermBomMediaUpload = authz.Perm{Code: "mdm:bom:media_upload", Name: "BOM 图纸上传"}
+	PermBomMediaDelete = authz.Perm{Code: "mdm:bom:media_delete", Name: "BOM 图纸删除"}
 )
 
 func (m *Module) Perms() []authz.Perm {
@@ -97,12 +101,12 @@ func (m *Module) Perms() []authz.Perm {
 		PermTaxRateList, PermTaxRateAdd, PermTaxRateEdit, PermTaxRateRemove,
 		PermCurrencyList, PermCurrencyAdd, PermCurrencyEdit, PermCurrencyRemove,
 		PermPaymentTermList, PermPaymentTermAdd, PermPaymentTermEdit, PermPaymentTermRemove,
-		PermItemList, PermItemAdd, PermItemEdit, PermItemRemove, PermItemImport, PermItemExport,
+		PermItemList, PermItemAdd, PermItemEdit, PermItemRemove, PermItemImport, PermItemExport, PermItemMediaUpload, PermItemMediaDelete,
 		PermSupplierList, PermSupplierAdd, PermSupplierEdit, PermSupplierRemove, PermSupplierImport, PermSupplierExport,
 		PermCustomerList, PermCustomerAdd, PermCustomerEdit, PermCustomerRemove, PermCustomerImport, PermCustomerExport,
 		PermWarehouseList, PermWarehouseAdd, PermWarehouseEdit, PermWarehouseRemove, PermWarehouseImport, PermWarehouseExport,
 		PermLocationList, PermLocationAdd, PermLocationEdit, PermLocationRemove,
 		PermWhPermList, PermWhPermEdit,
-		PermBomList, PermBomAdd, PermBomEdit, PermBomRemove, PermBomAudit, PermBomUnaudit, PermBomImport, PermBomExport,
+		PermBomList, PermBomAdd, PermBomEdit, PermBomRemove, PermBomAudit, PermBomUnaudit, PermBomImport, PermBomExport, PermBomMediaUpload, PermBomMediaDelete,
 	}
 }

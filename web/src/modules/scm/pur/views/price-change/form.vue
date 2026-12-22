@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasPerm } from '@/kernel/directives/perm'
 /**
  * 采购价目变更单表单主体（新建 / 编辑 / 查看共用，专属页面 edit/index.vue 使用）。
  */
@@ -22,6 +23,7 @@ import {
   type PurPriceChange,
   type PurPriceChangeItem,
   type PurPriceList,
+  listPurOrgOptions,
 } from '../../api'
 import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
 import {
@@ -370,12 +372,14 @@ function applyDetailView(d: PurPriceChange) {
 }
 
 async function loadMaster() {
-  const [itemRes, plRes] = await Promise.all([
-    listItems({ pageSize: 500 }),
-    listPriceLists({ docStatus: 'approved', pageSize: 200 }),
+  const [orgRes, plRes] = await Promise.all([
+    listPurOrgOptions().catch(() => ({ items: [] })),
+    hasPerm('pur:price_list:list')
+      ? listPriceLists({ docStatus: 'approved', pageSize: 200 }).catch(() => ({ list: [] as PurPriceList[] }))
+      : Promise.resolve({ list: [] as PurPriceList[] }),
   ])
-  items.value = unwrapList(itemRes)
-  approvedPriceLists.value = (plRes.list || []).filter((p) => !p.closed)
+  items.value = (orgRes?.items || []) as unknown as MdmItem[]
+  approvedPriceLists.value = (plRes.list || []).filter((p: PurPriceList) => !p.closed)
 }
 
 async function loadDoc() {

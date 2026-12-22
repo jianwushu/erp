@@ -61,6 +61,10 @@ function openTrace(row: PurPriceChange) {
 const approvedPriceLists = ref<PurPriceList[]>([])
 
 async function loadMaster() {
+  if (!hasPerm('pur:price_list:list')) {
+    approvedPriceLists.value = []
+    return
+  }
   const plRes = await listPriceLists({ docStatus: 'approved', pageSize: 200 }).catch(() => ({ list: [] }))
   approvedPriceLists.value = (plRes.list || []).filter((p) => !p.closed)
 }

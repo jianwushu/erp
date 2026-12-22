@@ -146,12 +146,12 @@ func TestExplodeBomSingleAndMultiLevelWithMerge(t *testing.T) {
 		byCode[ln.ItemCode] = ln
 	}
 	steel := byCode["RAW-STEEL"]
-	if !steel.NetQty.Equal(decimal.NewFromInt(21)) || !steel.RefAmount.Equal(decimal.NewFromInt(2100)) {
-		t.Fatalf("unexpected steel line: netQty=%s refAmount=%s", steel.NetQty, steel.RefAmount)
+	if !steel.NetQty.Equal(decimal.NewFromInt(21)) || steel.RefAmount == nil || !steel.RefAmount.Equal(decimal.NewFromInt(2100)) {
+		t.Fatalf("unexpected steel line: netQty=%s refAmount=%v", steel.NetQty, steel.RefAmount)
 	}
 	screw := byCode["RAW-SCREW"]
-	if !screw.NetQty.Equal(decimal.NewFromInt(164)) || !screw.RefAmount.Equal(decimal.NewFromInt(82)) {
-		t.Fatalf("unexpected merged screw line: netQty=%s refAmount=%s", screw.NetQty, screw.RefAmount)
+	if !screw.NetQty.Equal(decimal.NewFromInt(164)) || screw.RefAmount == nil || !screw.RefAmount.Equal(decimal.NewFromInt(82)) {
+		t.Fatalf("unexpected merged screw line: netQty=%s refAmount=%v", screw.NetQty, screw.RefAmount)
 	}
 	if !screw.IsKey {
 		t.Fatalf("expected merged screw to preserve IsKey=true")

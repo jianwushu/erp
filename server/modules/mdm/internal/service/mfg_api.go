@@ -31,7 +31,6 @@ func (s *Service) ListActiveWarehouses(ctx context.Context) ([]mdmapi.WarehouseI
 			ManagerID:      w.ManagerID,
 			AllowNegative:  w.AllowNegative,
 			EnableLocation: w.EnableLocation,
-			IsMrpIncluded:  w.IsMrpIncluded,
 			Status:         w.Status,
 		})
 	}

@@ -3,7 +3,7 @@
 -- 1. 一级目录「采购管理」、5 个核心二级业务菜单及全部按钮权限（与 pur/perms.go 100% 一致）
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
 VALUES
-  ('00000000-0000-7000-8000-000000004000', NULL, 'scm', 'D', '采购管理', 'pur.menu.root', '/pur', '', '', 'ShoppingCart', 30, true, 1),
+  ('00000000-0000-7000-8000-000000004000', NULL, 'scm', 'D', '采购管理', 'pur.menu.root', '/pur', '', '', 'ShoppingCart', 40, true, 1),
 
   -- 采购价目表
   ('00000000-0000-7000-8000-000000004010', '00000000-0000-7000-8000-000000004000', 'scm', 'M', '采购价目表', 'pur.menu.priceList', 'price-list', 'pur/price-list/index', 'pur:price_list:list', 'PriceTag', 1, true, 1),
@@ -87,7 +87,7 @@ VALUES
   ('00000000-0000-7000-8000-0000000040d4', '00000000-0000-7000-8000-0000000040d0', 'scm', 'B', '确认报价单', '', '', '', 'pur:quote:confirm', '', 4, true, 1),
 
   -- 一级目录：物流管理（统一收口采购发运与销售发运）
-  ('00000000-0000-7000-8000-000000003900', NULL, 'scm', 'D', '物流管理', 'pur.menu.logistics', '/logistics', '', '', 'Van', 38, true, 1),
+  ('00000000-0000-7000-8000-000000003900', NULL, 'scm', 'D', '物流管理', 'pur.menu.logistics', '/logistics', '', '', 'Van', 60, true, 1),
 
   -- 采购发运管理（归属「物流管理」一级目录）
   ('00000000-0000-7000-8000-0000000040f0', '00000000-0000-7000-8000-000000003900', 'scm', 'M', '采购发运', 'pur.menu.shipment', 'pur-shipment', 'pur/shipment/index', 'pur:shipment:list', 'Van', 1, true, 1),
@@ -141,6 +141,8 @@ UPDATE sys_menu m
 SET sort = v.sort,
     updated_at = NOW()
 FROM (VALUES
+  ('00000000-0000-7000-8000-000000004000'::uuid, 40),  -- 采购管理根目录
+  ('00000000-0000-7000-8000-000000003900'::uuid, 60),  -- 物流管理根目录
   ('00000000-0000-7000-8000-000000004010'::uuid, 1),   -- 采购价目表
   ('00000000-0000-7000-8000-0000000040b0'::uuid, 2),   -- 价目变更表
   ('00000000-0000-7000-8000-000000004020'::uuid, 3),   -- 采购申请

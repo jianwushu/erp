@@ -53,7 +53,7 @@ func (m *Module) DependsOn() []string {
 	return []string{"core", "bill", "mdm", "inv", "pur", "platform"}
 }
 
-// API 返回供 plan/fin/mcp 等跨模块调用的 mfg/api.Service。
+// API 返回供 sal/mcp 等跨模块调用的 mfg/api.Service。
 func (m *Module) API() mfgapi.Service { return m.svc }
 
 func (m *Module) Setup(k *boot.Kernel) error {
@@ -94,8 +94,10 @@ func (m *Module) Schema() schema.Requirement {
 func (m *Module) Routes(r *boot.Router) {
 	g := r.Authed.Group("/mfg")
 
-	// 生产单据公用组织人员下拉（生产负责人 / 归属部门）
+	// 生产单据公用组织人员、BOM 与源工单精简下拉
 	g.GET("/org-options", m.h.ListOrgOptions)
+	g.GET("/bom-options/:itemId", m.h.ListBomOptionsByParent)
+	g.GET("/order-options", m.h.ListOrderOptions)
 
 	// 生产订单（MO）
 	g.GET("/orders", r.Perm(PermOrderList), m.h.ListOrders)

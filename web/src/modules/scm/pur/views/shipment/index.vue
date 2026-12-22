@@ -105,7 +105,7 @@ const listColumnDefs: ColumnDef[] = [
   { key: 'carrier', label: '承运商' },
   { key: 'trackingNo', label: '运单号' },
   { key: 'expectedArrivalAt', label: '预计到货日' },
-  { key: 'freightAmount', label: '运费' },
+  { key: 'freightAmount', label: '运费', perm: 'erp:field:pur_price' },
   { key: 'shipStatus', label: '物流状态' },
   { key: 'shipDate', label: '发运/签收日' },
 ]
@@ -271,9 +271,9 @@ onActivated(() => {
       <el-table-column v-if="isListColVisible('expectedArrivalAt')" label="预计到货日" width="110">
         <template #default="{ row }">{{ row.expectedArrivalAt ? formatDate(row.expectedArrivalAt) : '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('freightAmount')" label="运费" width="135" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('freightAmount')" label="运费" width="135" align="right">
         <template #default="{ row }">
-          <span v-if="canViewPurPrice && row.freightAmount !== null && row.freightAmount !== undefined">
+          <span v-if="row.freightAmount !== null && row.freightAmount !== undefined">
             ¥{{ formatMoney(row.freightAmount) }}
             <span class="ml-1 text-[11px] text-gray-400">({{ FREIGHT_PAYER_MAP[row.freightPayer] || '供方' }})</span>
           </span>

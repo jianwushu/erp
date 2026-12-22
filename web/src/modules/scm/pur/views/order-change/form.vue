@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasPerm } from '@/kernel/directives/perm'
 /**
  * 采购订单变更单表单主体（新建 / 查看共用，供 edit/index.vue 挂载）。
  * 变更单仅支持新建与查看（无编辑接口）；有 docId 时一律以只读详情态展示。
@@ -32,6 +33,7 @@ import {
   todayStr,
   type PurOrder,
   type PurOrderChange,
+  listPurOrgOptions,
 } from '../../api'
 
 const props = withDefaults(
@@ -275,12 +277,14 @@ async function loadDoc(id: string) {
 }
 
 async function loadRefs() {
-  const [ordRes, itemRes] = await Promise.all([
-    listOrders({ docStatus: 'approved', page: 1, pageSize: 200 }).catch(() => ({ list: [] as PurOrder[], total: 0 })),
-    listItems({ page: 1, pageSize: 500 }).catch(() => null),
+  const [ordRes, orgRes] = await Promise.all([
+    hasPerm('pur:order:list')
+      ? listOrders({ docStatus: 'approved', page: 1, pageSize: 200 }).catch(() => ({ list: [] as PurOrder[], total: 0 }))
+      : Promise.resolve({ list: [] as PurOrder[], total: 0 }),
+    listPurOrgOptions().catch(() => ({ items: [] })),
   ])
-  approvedOrders.value = (ordRes.list || []).filter((o) => !o.closed)
-  mdmItems.value = unwrapList<MdmItem>(itemRes)
+  approvedOrders.value = (ordRes.list || []).filter((o: PurOrder) => !o.closed)
+  mdmItems.value = (orgRes?.items || []) as unknown as MdmItem[]
   refsLoaded.value = true
 }
 

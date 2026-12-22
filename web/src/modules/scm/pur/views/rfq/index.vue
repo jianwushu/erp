@@ -77,11 +77,8 @@ const traceBillId = ref('')
 const traceBillNo = ref('')
 
 async function loadMaster() {
-  const [itRes, orgRes] = await Promise.all([
-    listItems({ pageSize: 500 }),
-    listPurOrgOptions(),
-  ])
-  items.value = unwrapList(itRes)
+  const orgRes = await listPurOrgOptions()
+  items.value = (orgRes.items || []) as unknown as MdmItem[]
   suppliers.value = orgRes.suppliers || []
   currencies.value = orgRes.currencies || []
   taxRates.value = orgRes.taxRates || []

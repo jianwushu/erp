@@ -12,6 +12,7 @@ import (
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -44,6 +45,7 @@ func (s *Service) registerBillTypes() {
 		UpdateState:  s.updateSalState(billtype.SalPriceList),
 		BuildWfVars:  s.buildPriceListWfVars,
 		BeforeSubmit: s.beforePriceListSubmit,
+		OnApprove:    s.onPriceListApprove,
 	})
 
 	// 销售价目变更单审核后即生效，不支持反审核（与采购价目变更单一致）。
@@ -446,4 +448,29 @@ func (s *Service) SubmitOrderChange(ctx context.Context, id uuid.UUID, comment s
 		return nil, err
 	}
 	return s.GetOrderChange(ctx, id)
+}
+
+// onPriceListApprove 销售价目表审批通过后，若存在 replaced_from_id，写一条 TraceOnly 替换追溯链接。
+func (s *Service) onPriceListApprove(ctx context.Context, billID uuid.UUID) error {
+	if s.bill == nil {
+		return nil
+	}
+	var hdr model.SalPriceList
+	if err := pgdb.DB(ctx).Where("id = ?", billID).First(&hdr).Error; err != nil {
+		return err
+	}
+	if hdr.ReplacedFromID == nil || *hdr.ReplacedFromID == uuid.Nil {
+		return nil
+	}
+	return s.bill.Link(ctx, billtype.SalPriceList, hdr.ID, docstate.Approved, []billapi.LinkInput{
+		{
+			SrcType:   billtype.SalPriceList,
+			SrcID:     *hdr.ReplacedFromID,
+			SrcLineID: *hdr.ReplacedFromID,
+			TgtLineID: hdr.ID,
+			Qty:       decimal.NewFromInt(1),
+			RuleCode:  "sal_price_list_replace",
+			TraceOnly: true,
+		},
+	})
 }

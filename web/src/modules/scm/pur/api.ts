@@ -64,7 +64,6 @@ export interface PurWarehouseOption {
   managerId?: string | null
   allowNegative: boolean
   enableLocation: boolean
-  isMrpIncluded: boolean
   status: string
 }
 

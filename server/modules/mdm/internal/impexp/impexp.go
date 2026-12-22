@@ -914,7 +914,6 @@ func (p *warehouseProvider) TemplateColumns() []erpimpexp.ColumnDef {
 		{Key: "address", Title: "地址", Width: 26},
 		{Key: "allowNegative", Title: "允许负库存", Options: []string{"true", "false"}, Example: "false", Width: 14},
 		{Key: "enableLocation", Title: "启用库位", Options: []string{"true", "false"}, Example: "false", Width: 14},
-		{Key: "isMrpIncluded", Title: "参与MRP", Options: []string{"true", "false"}, Example: "true", Width: 14},
 		{Key: "status", Title: "状态", Options: []string{"active", "inactive"}, Example: "active", Width: 12},
 		{Key: "remark", Title: "备注", Width: 24},
 	}
@@ -945,7 +944,6 @@ func (p *warehouseProvider) ValidateAndImport(ctx context.Context, rows []erpimp
 		if whType == "" {
 			whType = mdmapi.WhTypeNormal
 		}
-		mrp := parseBoolCell(r.Values["isMrpIncluded"], whType != mdmapi.WhTypeDefect)
 		valid = append(valid, parsedRow{
 			rowNum: r.RowNum,
 			req: service.SaveWarehouseReq{
@@ -955,7 +953,6 @@ func (p *warehouseProvider) ValidateAndImport(ctx context.Context, rows []erpimp
 				Address:        strings.TrimSpace(r.Values["address"]),
 				AllowNegative:  parseBoolCell(r.Values["allowNegative"], false),
 				EnableLocation: parseBoolCell(r.Values["enableLocation"], false),
-				IsMrpIncluded:  &mrp,
 				Status:         service.NormalizeStatus(r.Values["status"]),
 				Remark:         strings.TrimSpace(r.Values["remark"]),
 			},
@@ -1020,7 +1017,7 @@ func (p *warehouseProvider) Export(ctx context.Context, query map[string]any, w 
 	for _, wh := range list {
 		if err := w.WriteRow([]any{
 			wh.WhCode, wh.WhName, wh.WhType, wh.Address,
-			wh.AllowNegative, wh.EnableLocation, wh.IsMrpIncluded,
+			wh.AllowNegative, wh.EnableLocation,
 			wh.Status, wh.Remark,
 		}); err != nil {
 			return err

@@ -474,16 +474,18 @@ func (s *Service) isBillDraft(ctx context.Context, bt string, billID uuid.UUID) 
 }
 
 func canDeleteAttachment(ctx context.Context, rec *model.BillAttachment, isDraft bool) bool {
-	if isDraft {
-		return true
-	}
-	if sc, ok := authz.FromCtx(ctx); ok && sc != nil {
+	sc, ok := authz.FromCtx(ctx)
+	if ok && sc != nil {
 		if sc.IsAdmin || sc.HasPerm("bill:attachment:delete") {
 			return true
 		}
-	}
-	if me, ok := auth.FromCtx(ctx); ok && rec.UploadedBy != nil && *rec.UploadedBy == me.UserID {
-		return true
+		// 非强制删除权：仅允许草稿/驳回态且为上传人本人，并具备凭证上传权限时删除
+		if isDraft && sc.HasPerm("bill:attachment:upload") {
+			if me, okMe := auth.FromCtx(ctx); okMe && rec.UploadedBy != nil && *rec.UploadedBy == me.UserID {
+				return true
+			}
+		}
+		return false
 	}
 	return false
 }

@@ -2,7 +2,6 @@ sal:
   menu:
     root: 销售管理
     opportunity: 商机管理
-    forecast: 销售计划
     priceList: 销售价目表
     priceChange: 销售价目变更
     quotation: 销售报价

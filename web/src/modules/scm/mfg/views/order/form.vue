@@ -18,9 +18,11 @@ import {
   useFieldPerm,
   type DocTotalItem,
 } from '@/erp-kit'
-import { listBomsByParent, pickDefaultWarehouse, type MdmBom } from '@/modules/mdm/api'
+import { hasPerm } from '@/kernel/directives/perm'
+import { pickDefaultWarehouse, type MdmBom } from '@/modules/mdm/api'
 import {
   applyMfgSubstitute,
+  listMfgBomOptions,
   createMfgOrder,
   createSubOrderFromShortage,
   getMfgOrder,
@@ -385,17 +387,19 @@ async function loadOrder(id: string) {
     await ensureRefs()
     const [detail, chgRes] = await Promise.all([
       getMfgOrder(id),
-      listMfgOrderChanges({ orderId: id, page: 1, pageSize: 50 }).catch(() => ({
-        list: [] as MfgOrderChange[],
-        total: 0,
-        page: 1,
-        pageSize: 50,
-      })),
+      hasPerm('mfg:order_change:list')
+        ? listMfgOrderChanges({ orderId: id, page: 1, pageSize: 50 }).catch(() => ({
+            list: [] as MfgOrderChange[],
+            total: 0,
+            page: 1,
+            pageSize: 50,
+          }))
+        : Promise.resolve({ list: [] as MfgOrderChange[], total: 0, page: 1, pageSize: 50 }),
     ])
     currentOrder.value = detail
     orderChanges.value = (chgRes.list || []).filter((c) => c.orderId === detail.id)
     try {
-      itemBoms.value = await listBomsByParent(detail.itemId)
+      itemBoms.value = await listMfgBomOptions(detail.itemId)
     } catch {
       itemBoms.value = []
     }
@@ -487,7 +491,7 @@ async function onOrderItemChange() {
   if (!form.itemId) return
   bomOptionsLoading.value = true
   try {
-    const list = await listBomsByParent(form.itemId)
+    const list = await listMfgBomOptions(form.itemId)
     itemBoms.value = list
     const preferred =
       list.find((b) => b.isDefault && b.docStatus === 'approved') ||
@@ -971,7 +975,7 @@ defineExpose({
                   v-model="row.issueWhId"
                   filterable
                   clearable
-                  placeholder="默认 MRP 仓"
+                  placeholder="自动选仓"
                   size="small"
                   style="width: 100%"
                 >
@@ -1255,7 +1259,7 @@ defineExpose({
         <el-table-column prop="subAvailable" label="替代料可用" width="95" align="right" />
         <el-table-column label="操作" width="100" align="center">
           <template #default="{ row }">
-            <el-button type="primary" size="small" @click="handleApplySub(row)">一键替换</el-button>
+            <el-button v-perm="'mfg:order:substitute'" type="primary" size="small" @click="handleApplySub(row)">一键替换</el-button>
           </template>
         </el-table-column>
       </el-table>

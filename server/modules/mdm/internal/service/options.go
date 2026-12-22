@@ -7,6 +7,7 @@ import (
 	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/modules/mdm/model"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/mask"
 	"github.com/google/uuid"
 )
 
@@ -15,7 +16,7 @@ const (
 	maxItemOptionLimit     = 500
 )
 
-// ListActiveItems 返回启用中的物料精简只读选项（不含价格/成本等敏感列）。
+// ListActiveItems 返回启用中的物料精简只读选项（参考价按 L5 权限自动脱敏）。
 func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int) ([]mdmapi.ItemOption, error) {
 	if limit <= 0 {
 		limit = defaultItemOptionLimit
@@ -28,28 +29,47 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 		db = db.Where("item_code ILIKE ? OR item_name ILIKE ? OR spec ILIKE ?", like, like, like)
 	}
 	var rows []model.Item
-	if err := db.Select("id", "item_code", "item_name", "spec", "model", "item_type", "supply_type", "category_id", "base_unit_id", "track_mode", "default_wh_id").
+	if err := db.Select(
+		"id", "item_code", "item_name", "spec", "model", "item_type", "supply_type",
+		"category_id", "base_unit_id", "track_mode", "lead_time_days",
+		"default_tax_rate_id", "default_wh_id", "ref_pur_price", "ref_sal_price",
+	).
 		Order("item_code ASC").
 		Limit(limit).
 		Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	unitMap := make(map[uuid.UUID]string)
+	var units []model.Unit
+	if err := pgdb.DB(ctx).Model(&model.Unit{}).Select("id", "unit_name").Find(&units).Error; err == nil {
+		for _, u := range units {
+			unitMap[u.ID] = u.UnitName
+		}
+	}
 	out := make([]mdmapi.ItemOption, 0, len(rows))
 	for _, r := range rows {
+		purP := r.RefPurPrice
+		salP := r.RefSalPrice
 		out = append(out, mdmapi.ItemOption{
-			ID:          r.ID,
-			ItemCode:    r.ItemCode,
-			ItemName:    r.ItemName,
-			Spec:        r.Spec,
-			Model:       r.Model,
-			ItemType:    r.ItemType,
-			SupplyType:  r.SupplyType,
-			CategoryID:  r.CategoryID,
-			BaseUnitID:  r.BaseUnitID,
-			TrackMode:   r.TrackMode,
-			DefaultWhID: r.DefaultWhID,
+			ID:               r.ID,
+			ItemCode:         r.ItemCode,
+			ItemName:         r.ItemName,
+			Spec:             r.Spec,
+			Model:            r.Model,
+			ItemType:         r.ItemType,
+			SupplyType:       r.SupplyType,
+			CategoryID:       r.CategoryID,
+			BaseUnitID:       r.BaseUnitID,
+			BaseUnitName:     unitMap[r.BaseUnitID],
+			TrackMode:        r.TrackMode,
+			LeadTimeDays:     r.LeadTimeDays,
+			DefaultTaxRateID: r.DefaultTaxRateID,
+			DefaultWhID:      r.DefaultWhID,
+			RefPurPrice:      &purP,
+			RefSalPrice:      &salP,
 		})
 	}
+	mask.Apply(ctx, &out)
 	return out, nil
 }
 
@@ -110,4 +130,112 @@ func (s *Service) ListActiveLocations(ctx context.Context, warehouseID *uuid.UUI
 		})
 	}
 	return out, nil
+}
+
+// ListActiveBomsByParent 返回指定产成品已审核生效的 BOM 精简只读选项（供生产订单选 BOM，无需 mdm:bom:list 权限）。
+func (s *Service) ListActiveBomsByParent(ctx context.Context, parentItemID uuid.UUID) ([]mdmapi.BomSummary, error) {
+	var rows []model.Bom
+	if err := pgdb.DB(ctx).Model(&model.Bom{}).
+		Where("parent_item_id = ? AND doc_status = ?", parentItemID, "approved").
+		Order("is_default DESC, version DESC, created_at DESC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]mdmapi.BomSummary, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mdmapi.BomSummary{
+			ID:           r.ID,
+			BomCode:      r.BomCode,
+			ParentItemID: r.ParentItemID,
+			BomName:      r.BomName,
+			BomType:      r.BomType,
+			Version:      r.Version,
+			IsDefault:    r.IsDefault,
+			BaseQty:      r.BaseQty,
+			DocStatus:    r.DocStatus,
+			CoverFileID:  r.CoverFileID,
+		})
+	}
+	return out, nil
+}
+
+// UnitOption 计量单位精简选项。
+type UnitOption struct {
+	ID        uuid.UUID `json:"id"`
+	UnitCode  string    `json:"unitCode"`
+	UnitName  string    `json:"unitName"`
+	Precision int16     `json:"precision"`
+	Status    string    `json:"status"`
+}
+
+// MdmOptionsResp MDM 内部页面公共精简只读下拉聚合。
+type MdmOptionsResp struct {
+	Categories   []mdmapi.CategoryOption    `json:"categories"`
+	Units        []UnitOption               `json:"units"`
+	TaxRates     []mdmapi.TaxRateInfo       `json:"taxRates"`
+	Currencies   []mdmapi.CurrencyInfo      `json:"currencies"`
+	PaymentTerms []mdmapi.PaymentTermOption `json:"paymentTerms"`
+	Warehouses   []mdmapi.WarehouseInfo     `json:"warehouses"`
+	Locations    []mdmapi.LocationOption    `json:"locations"`
+	Items        []mdmapi.ItemOption        `json:"items"`
+}
+
+// GetMdmOptions 返回 MDM 基础资料各子页面所需的精简只读下拉（不含敏感联系人/银行列，参考价自动脱敏，仓库库位遵循 L4 权限）。
+func (s *Service) GetMdmOptions(ctx context.Context) (*MdmOptionsResp, error) {
+	cats, err := s.ListActiveCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var unitRows []model.Unit
+	if err := pgdb.DB(ctx).Model(&model.Unit{}).
+		Select("id", "unit_code", "unit_name", "precision", "status").
+		Where("status = ?", "active").
+		Order("unit_code ASC").
+		Find(&unitRows).Error; err != nil {
+		return nil, err
+	}
+	units := make([]UnitOption, 0, len(unitRows))
+	for _, u := range unitRows {
+		units = append(units, UnitOption{
+			ID:        u.ID,
+			UnitCode:  u.UnitCode,
+			UnitName:  u.UnitName,
+			Precision: u.Precision,
+			Status:    u.Status,
+		})
+	}
+	taxRates, err := s.ListActiveTaxRates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	currencies, err := s.ListActiveCurrencies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	payTerms, err := s.ListActivePaymentTerms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	whs, err := s.ListActiveWarehouses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	locs, err := s.ListActiveLocations(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.ListActiveItems(ctx, "", maxItemOptionLimit)
+	if err != nil {
+		return nil, err
+	}
+	return &MdmOptionsResp{
+		Categories:   cats,
+		Units:        units,
+		TaxRates:     taxRates,
+		Currencies:   currencies,
+		PaymentTerms: payTerms,
+		Warehouses:   whs,
+		Locations:    locs,
+		Items:        items,
+	}, nil
 }
