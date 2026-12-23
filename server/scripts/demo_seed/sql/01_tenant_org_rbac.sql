@@ -162,6 +162,7 @@ WHERE m.deleted_at IS NULL
     OR m.id IN (
       '00000000-0000-7000-8000-000000002000',
       '00000000-0000-7000-8000-000000003000',
+      '00000000-0000-7000-8000-000000008000',
       '00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302',
       '00000000-0000-7000-8000-000000001070'
     )
@@ -169,6 +170,7 @@ WHERE m.deleted_at IS NULL
       'mdm:item:list', 'mdm:category:list', 'mdm:unit:list', 'mdm:warehouse:list', 'mdm:tax_rate:list', 'mdm:currency:list', 'mdm:payment_term:list',
       'mdm:supplier:list', 'mdm:supplier:add', 'mdm:supplier:edit', 'mdm:supplier:remove', 'mdm:supplier:import', 'mdm:supplier:export',
       'inv:stock:list', 'inv:ledger:list', 'inv:summary:list',
+      'qms:iqc:list', 'qms:iqc_rule:list', 'qms:iqc_template:list',
       'bill:ai_draft:list', 'bill:ai_draft:confirm', 'bill:voucher:list', 'bill:attachment:upload', 'bill:attachment:delete',
       'erp:field:pur_price', 'erp:field:pur_est_price', 'erp:field:inv_cost', 'erp:field:partner_contact'
     )
@@ -266,6 +268,7 @@ WHERE m.deleted_at IS NULL
       '00000000-0000-7000-8000-000000002000',
       '00000000-0000-7000-8000-000000003000',
       '00000000-0000-7000-8000-000000004000',
+      '00000000-0000-7000-8000-000000008000',
       '00000000-0000-7000-8000-000000000300', '00000000-0000-7000-8000-000000000301', '00000000-0000-7000-8000-000000000302',
       '00000000-0000-7000-8000-000000001070'
     )
@@ -273,6 +276,7 @@ WHERE m.deleted_at IS NULL
       'mdm:item:list', 'mdm:category:list', 'mdm:unit:list', 'mdm:warehouse:list',
       'mdm:bom:list', 'mdm:bom:add', 'mdm:bom:edit', 'mdm:bom:remove', 'mdm:bom:audit', 'mdm:bom:unaudit', 'mdm:bom:import', 'mdm:bom:export', 'mdm:bom:media_upload',
       'inv:stock:list', 'inv:ledger:list', 'inv:batch:list', 'inv:serial:list', 'inv:summary:list',
+      'qms:iqc:list', 'qms:iqc_template:list',
       'pur:requisition:list', 'pur:requisition:add', 'pur:requisition:edit', 'pur:requisition:remove', 'pur:requisition:submit',
       'bill:attachment:upload',
       'erp:field:inv_cost', 'erp:field:pur_est_price'
@@ -287,6 +291,7 @@ FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
     (m.module = 'scm' AND (m.perms LIKE 'inv:%' OR m.id IN ('00000000-0000-7000-8000-000000003000', '00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900')))
+    OR m.module = 'qms'
     OR m.id IN ('00000000-0000-7000-8000-000000002000')
     OR m.perms IN (
       'pur:requisition:list', 'pur:order:list', 'pur:order:push',

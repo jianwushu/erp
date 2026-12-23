@@ -1,0 +1,10 @@
+iqc:
+  itemRequired: "Item is required"
+  itemNotFound: "Item not found"
+  itemCodeRequired: "Item code (IPN) is required and must not exceed 128 characters"
+  itemCodeNotFound: "Item code not found; please create the item in Master Data first"
+  lotQtyPositive: "Lot quantity must be greater than 0"
+  ruleNotFound: "Switching rule not found"
+  orderNotFound: "IQC order not found"
+  qtyNonNegative: "Inspected and defect quantities must not be negative"
+  templateItemsRequired: "At least one inspection item is required"

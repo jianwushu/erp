@@ -11,6 +11,8 @@ DECLARE
     v_tbl text;
     v_cnt bigint;
     v_tables text[] := ARRAY[
+        -- 0. qms
+        'qms_iqc_order', 'qms_iqc_rule', 'qms_iqc_inspection_template',
         -- 1. mfg（变更单与执行单据先于 mfg_order 删除）
         'mfg_order_change_item', 'mfg_order_change',
         'mfg_receipt_item', 'mfg_receipt',

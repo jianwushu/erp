@@ -36,6 +36,7 @@ var moduleOrder = []string{
 	"scm/pur",
 	"scm/sal",
 	"scm/mfg",
+	"qms",
 }
 
 var demoSQLFiles = []string{

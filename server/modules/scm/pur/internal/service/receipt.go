@@ -10,6 +10,7 @@ import (
 	billapi "base-admin/modules/bill/api"
 	mdmapi "base-admin/modules/mdm/api"
 	invapi "base-admin/modules/scm/inv/api"
+	purapi "base-admin/modules/scm/pur/api"
 	"base-admin/modules/scm/pur/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
@@ -1397,4 +1398,97 @@ func uuidPtrValue(p *uuid.UUID) uuid.UUID {
 		return uuid.Nil
 	}
 	return *p
+}
+
+// ListReceiptOptions 返回精简只读采购入库单列表（供 QMS IQC 等业务模块下拉选择，不含价格等敏感列）。
+func (s *Service) ListReceiptOptions(ctx context.Context, keyword string, limit int) ([]purapi.ReceiptOption, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	q := pgdb.DB(ctx).Model(&model.PurReceipt{}).
+		Where("doc_status <> ?", docstate.Voided)
+	if kw := strings.TrimSpace(keyword); kw != "" {
+		q = q.Where("bill_no ILIKE ?", "%"+kw+"%")
+	}
+	var heads []model.PurReceipt
+	if err := q.Order("created_at DESC").Limit(limit).Find(&heads).Error; err != nil {
+		return nil, err
+	}
+	if len(heads) == 0 {
+		return []purapi.ReceiptOption{}, nil
+	}
+	supIDs := make([]uuid.UUID, 0, len(heads))
+	seen := make(map[uuid.UUID]struct{}, len(heads))
+	for _, h := range heads {
+		if _, ok := seen[h.SupplierID]; !ok {
+			seen[h.SupplierID] = struct{}{}
+			supIDs = append(supIDs, h.SupplierID)
+		}
+	}
+	partners, _ := s.mdm.GetPartners(ctx, mdmapi.PartnerTypeSupplier, supIDs)
+	out := make([]purapi.ReceiptOption, 0, len(heads))
+	for _, h := range heads {
+		opt := purapi.ReceiptOption{
+			ID:         h.ID,
+			BillNo:     h.BillNo,
+			SupplierID: h.SupplierID,
+			DocStatus:  h.DocStatus,
+		}
+		if p, ok := partners[h.SupplierID]; ok {
+			opt.SupplierCode = p.Code
+			opt.SupplierName = p.Name
+		}
+		out = append(out, opt)
+	}
+	return out, nil
+}
+
+// GetReceiptOption 查询单张采购入库单及其明细的精简只读选项（供 QMS IQC 选单带出物料/批次/数量）。
+func (s *Service) GetReceiptOption(ctx context.Context, id uuid.UUID) (*purapi.ReceiptOption, error) {
+	var head model.PurReceipt
+	err := pgdb.DB(ctx).Where("id = ?", id).First(&head).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var items []model.PurReceiptItem
+	if err := pgdb.DB(ctx).Where("receipt_id = ?", id).Order("line_no ASC").Find(&items).Error; err != nil {
+		return nil, err
+	}
+	itemIDs := make([]uuid.UUID, 0, len(items))
+	for _, it := range items {
+		itemIDs = append(itemIDs, it.ItemID)
+	}
+	itemMap, _ := s.mdm.GetItems(ctx, itemIDs)
+	partner, _ := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeSupplier, head.SupplierID)
+
+	opt := &purapi.ReceiptOption{
+		ID:         head.ID,
+		BillNo:     head.BillNo,
+		SupplierID: head.SupplierID,
+		DocStatus:  head.DocStatus,
+		Lines:      make([]purapi.ReceiptLineOption, 0, len(items)),
+	}
+	if partner != nil {
+		opt.SupplierCode = partner.Code
+		opt.SupplierName = partner.Name
+	}
+	for _, it := range items {
+		line := purapi.ReceiptLineOption{
+			ID:      it.ID,
+			LineNo:  it.LineNo,
+			ItemID:  it.ItemID,
+			BatchNo: it.BatchNo,
+			Qty:     it.Qty,
+		}
+		if info, ok := itemMap[it.ItemID]; ok {
+			line.ItemCode = info.ItemCode
+			line.ItemName = info.ItemName
+			line.UnitName = info.BaseUnitName
+		}
+		opt.Lines = append(opt.Lines, line)
+	}
+	return opt, nil
 }

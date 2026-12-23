@@ -158,7 +158,30 @@ type RequisitionBrief struct {
 	Closed    bool      `json:"closed"`
 }
 
-// Service pur 对外服务接口（取价与候选聚合 + 跨模块草稿生成）。
+// ReceiptLineOption 采购入库单明细精简只读选项（供 QMS IQC 关联来料明细，不含价格等敏感列）。
+type ReceiptLineOption struct {
+	ID       uuid.UUID       `json:"id"`
+	LineNo   int             `json:"lineNo"`
+	ItemID   uuid.UUID       `json:"itemId"`
+	ItemCode string          `json:"itemCode"`
+	ItemName string          `json:"itemName"`
+	UnitName string          `json:"unitName,omitempty"`
+	BatchNo  string          `json:"batchNo,omitempty"`
+	Qty      decimal.Decimal `json:"qty"`
+}
+
+// ReceiptOption 采购入库单精简只读选项（供 QMS IQC 关联来料单，不含价格等敏感列）。
+type ReceiptOption struct {
+	ID           uuid.UUID           `json:"id"`
+	BillNo       string              `json:"billNo"`
+	SupplierID   uuid.UUID           `json:"supplierId"`
+	SupplierCode string              `json:"supplierCode,omitempty"`
+	SupplierName string              `json:"supplierName,omitempty"`
+	DocStatus    string              `json:"docStatus"`
+	Lines        []ReceiptLineOption `json:"lines,omitempty"`
+}
+
+// Service pur 对外服务接口（取价与候选聚合 + 跨模块草稿生成 + 精简只读选项）。
 type Service interface {
 	// PriceCandidates 批量查询一批 (item_id, qty) 的全部有效候选供应商价格及未税/含税汇总方案。
 	PriceCandidates(ctx context.Context, req PriceCandidatesReq) (*PriceCandidatesResp, error)
@@ -168,4 +191,8 @@ type Service interface {
 	CreateRequisitionDraft(ctx context.Context, req CreateRequisitionDraftReq) (*DraftBillResult, error)
 	// RequisitionBriefs 批量查询仍存在的采购申请单（软删除的不返回），供上游判断关联单据是否失效。
 	RequisitionBriefs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]RequisitionBrief, error)
+	// ListReceiptOptions 精简只读采购入库单列表（供 QMS IQC 等业务模块下拉选择，不含价格等敏感字段）。
+	ListReceiptOptions(ctx context.Context, keyword string, limit int) ([]ReceiptOption, error)
+	// GetReceiptOption 查询单张采购入库单及其明细的精简只读选项（供 QMS IQC 选单带出物料/批次/数量）。
+	GetReceiptOption(ctx context.Context, id uuid.UUID) (*ReceiptOption, error)
 }

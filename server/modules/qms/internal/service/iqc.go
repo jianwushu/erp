@@ -1,0 +1,769 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	mdmapi "base-admin/modules/mdm/api"
+	"base-admin/modules/qms/model"
+	purapi "base-admin/modules/scm/pur/api"
+	"base-admin/pkg/appkit/auth"
+	"base-admin/pkg/appkit/boot"
+	"base-admin/pkg/appkit/httpx"
+	"base-admin/pkg/appkit/pgdb"
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+)
+
+// Service QMS IQC 质量管理核心服务。
+type Service struct {
+	mdm mdmapi.Service
+	pur purapi.Service
+	tx  *pgdb.TxManager
+}
+
+func New(mdmSvc mdmapi.Service, purSvc purapi.Service) *Service {
+	return &Service{
+		mdm: mdmSvc,
+		pur: purSvc,
+	}
+}
+
+func (s *Service) BindKernel(k *boot.Kernel) {
+	s.tx = k.Tx
+}
+
+func currentOper(ctx context.Context) string {
+	if id, ok := auth.FromCtx(ctx); ok {
+		if strings.TrimSpace(id.Nickname) != "" {
+			return id.Nickname
+		}
+		return id.Username
+	}
+	return ""
+}
+
+// IQCOptionsResp QMS IQC 页面聚合精简只读下拉选项（避免前端直接调用受权限码保护的 mdm/pur 列表接口）。
+type IQCOptionsResp struct {
+	Suppliers []mdmapi.SupplierOption `json:"suppliers"`
+	Items     []mdmapi.ItemOption     `json:"items"`
+	Receipts  []purapi.ReceiptOption  `json:"receipts"`
+}
+
+func (s *Service) GetOptions(ctx context.Context) (*IQCOptionsResp, error) {
+	suppliers, err := s.mdm.ListActiveSuppliers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.mdm.ListActiveItems(ctx, "", 500)
+	if err != nil {
+		return nil, err
+	}
+	receipts, err := s.pur.ListReceiptOptions(ctx, "", 100)
+	if err != nil {
+		return nil, err
+	}
+	return &IQCOptionsResp{
+		Suppliers: suppliers,
+		Items:     items,
+		Receipts:  receipts,
+	}, nil
+}
+
+func (s *Service) GetReceiptOption(ctx context.Context, id uuid.UUID) (*purapi.ReceiptOption, error) {
+	return s.pur.GetReceiptOption(ctx, id)
+}
+
+func (s *Service) CalculatePlan(req model.AQLCalcReq) (*model.AQLPlanResult, error) {
+	res, err := CalculateAQLPlan(req)
+	if err != nil {
+		return nil, httpx.BadRequest(err.Error())
+	}
+	return res, nil
+}
+
+func (s *Service) GetReferenceTables() map[string]any {
+	return GetAQLReferenceTables()
+}
+
+// ==================== IQC Switching Rules ====================
+
+type RuleQuery struct {
+	SupplierID   *uuid.UUID
+	ItemID       *uuid.UUID
+	CurrentStage string
+	Keyword      string
+	Page         int
+	PageSize     int
+}
+
+type SaveRuleReq struct {
+	ID                   *uuid.UUID `json:"id"`
+	SupplierID           *uuid.UUID `json:"supplierId"`
+	ItemID               uuid.UUID  `json:"itemId"`
+	InspectionLevel      string     `json:"inspectionLevel"`
+	AqlValue             string     `json:"aqlValue"`
+	CurrentStage         string     `json:"currentStage"`
+	ExemptEnabled        string     `json:"exemptEnabled"`
+	ExemptThreshold      int        `json:"exemptThreshold"`
+	TightenedRejectLimit int        `json:"tightenedRejectLimit"`
+	Remark               string     `json:"remark"`
+}
+
+func (s *Service) ListRules(ctx context.Context, q RuleQuery) ([]model.IQCRuleView, int64, error) {
+	if q.Page <= 0 {
+		q.Page = 1
+	}
+	if q.PageSize <= 0 || q.PageSize > 200 {
+		q.PageSize = 50
+	}
+	db := pgdb.DB(ctx).Model(&model.QmsIqcRule{})
+	if q.SupplierID != nil {
+		db = db.Where("supplier_id = ?", *q.SupplierID)
+	}
+	if q.ItemID != nil {
+		db = db.Where("item_id = ?", *q.ItemID)
+	}
+	if stage := strings.TrimSpace(q.CurrentStage); stage != "" {
+		db = db.Where("current_stage = ?", strings.ToUpper(stage))
+	}
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []model.QmsIqcRule
+	if err := db.Order("updated_at DESC").Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	views, err := s.enrichRules(ctx, rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	return views, total, nil
+}
+
+func (s *Service) SaveRule(ctx context.Context, req SaveRuleReq) (*model.IQCRuleView, error) {
+	if req.ItemID == uuid.Nil {
+		return nil, httpx.BadRequestKey("qms.iqc.itemRequired")
+	}
+	itemMap, err := s.mdm.GetItems(ctx, []uuid.UUID{req.ItemID})
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := itemMap[req.ItemID]; !ok {
+		return nil, httpx.BadRequestKey("qms.iqc.itemNotFound")
+	}
+
+	level := strings.ToUpper(strings.TrimSpace(req.InspectionLevel))
+	if level == "" {
+		level = "GII"
+	}
+	aql := normalizeAQL(req.AqlValue)
+	if aql == "" {
+		aql = "1.0"
+	}
+	stage := strings.ToUpper(strings.TrimSpace(req.CurrentStage))
+	if stage == "" {
+		stage = "NORMAL"
+	}
+	exemptEnabled := "N"
+	if strings.EqualFold(strings.TrimSpace(req.ExemptEnabled), "Y") {
+		exemptEnabled = "Y"
+	}
+	exemptThreshold := req.ExemptThreshold
+	if exemptThreshold <= 0 {
+		exemptThreshold = 10
+	}
+	rejectLimit := req.TightenedRejectLimit
+	if rejectLimit <= 0 {
+		rejectLimit = 5
+	}
+	oper := currentOper(ctx)
+	db := pgdb.DB(ctx)
+
+	var entity model.QmsIqcRule
+	if req.ID != nil && *req.ID != uuid.Nil {
+		if err := db.Where("id = ?", *req.ID).First(&entity).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, httpx.NotFoundKey("qms.iqc.ruleNotFound")
+			}
+			return nil, err
+		}
+		entity.InspectionLevel = level
+		entity.AqlValue = aql
+		entity.CurrentStage = stage
+		entity.ExemptEnabled = exemptEnabled
+		entity.ExemptThreshold = exemptThreshold
+		entity.TightenedRejectLimit = rejectLimit
+		entity.Remark = req.Remark
+		entity.UpdateEmp = oper
+		if err := db.Save(&entity).Error; err != nil {
+			return nil, err
+		}
+	} else {
+		existing, err := s.findRuleBySupplierItem(ctx, db, req.SupplierID, req.ItemID)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			existing.InspectionLevel = level
+			existing.AqlValue = aql
+			existing.CurrentStage = stage
+			existing.ExemptEnabled = exemptEnabled
+			existing.ExemptThreshold = exemptThreshold
+			existing.TightenedRejectLimit = rejectLimit
+			existing.Remark = req.Remark
+			existing.UpdateEmp = oper
+			if err := db.Save(existing).Error; err != nil {
+				return nil, err
+			}
+			entity = *existing
+		} else {
+			entity = model.QmsIqcRule{
+				SupplierID:           req.SupplierID,
+				ItemID:               req.ItemID,
+				InspectionLevel:      level,
+				AqlValue:             aql,
+				CurrentStage:         stage,
+				RecentResults:        []string{},
+				ExemptEnabled:        exemptEnabled,
+				ExemptThreshold:      exemptThreshold,
+				TightenedRejectLimit: rejectLimit,
+				Remark:               req.Remark,
+				CreateEmp:            oper,
+				UpdateEmp:            oper,
+			}
+			if err := db.Create(&entity).Error; err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	views, err := s.enrichRules(ctx, []model.QmsIqcRule{entity})
+	if err != nil {
+		return nil, err
+	}
+	return &views[0], nil
+}
+
+func (s *Service) DeleteRule(ctx context.Context, id uuid.UUID) error {
+	return pgdb.DB(ctx).Where("id = ?", id).Delete(&model.QmsIqcRule{}).Error
+}
+
+func (s *Service) findRuleBySupplierItem(ctx context.Context, db *gorm.DB, supplierID *uuid.UUID, itemID uuid.UUID) (*model.QmsIqcRule, error) {
+	var entity model.QmsIqcRule
+	q := db.Where("item_id = ?", itemID)
+	if supplierID == nil || *supplierID == uuid.Nil {
+		q = q.Where("supplier_id IS NULL")
+	} else {
+		q = q.Where("supplier_id = ?", *supplierID)
+	}
+	err := q.First(&entity).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &entity, nil
+}
+
+func (s *Service) enrichRules(ctx context.Context, rows []model.QmsIqcRule) ([]model.IQCRuleView, error) {
+	if len(rows) == 0 {
+		return []model.IQCRuleView{}, nil
+	}
+	itemIDs := make([]uuid.UUID, 0, len(rows))
+	supIDs := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		itemIDs = append(itemIDs, r.ItemID)
+		if r.SupplierID != nil && *r.SupplierID != uuid.Nil {
+			supIDs = append(supIDs, *r.SupplierID)
+		}
+	}
+	items, _ := s.mdm.GetItems(ctx, itemIDs)
+	sups, _ := s.mdm.GetPartners(ctx, mdmapi.PartnerTypeSupplier, supIDs)
+
+	out := make([]model.IQCRuleView, 0, len(rows))
+	for _, r := range rows {
+		recent := r.RecentResults
+		if recent == nil {
+			recent = []string{}
+		}
+		v := model.IQCRuleView{
+			ID:                   r.ID,
+			SupplierID:           r.SupplierID,
+			ItemID:               r.ItemID,
+			InspectionLevel:      r.InspectionLevel,
+			AqlValue:             r.AqlValue,
+			CurrentStage:         r.CurrentStage,
+			ConsecutivePass:      r.ConsecutivePass,
+			ConsecutiveFail:      r.ConsecutiveFail,
+			RecentResults:        recent,
+			ExemptEnabled:        r.ExemptEnabled,
+			ExemptThreshold:      r.ExemptThreshold,
+			TightenedRejectLimit: r.TightenedRejectLimit,
+			StopReceivingAlert:   r.CurrentStage == "TIGHTENED" && r.TightenedRejectLimit > 0 && r.ConsecutiveFail >= r.TightenedRejectLimit,
+			Remark:               r.Remark,
+			CreateEmp:            r.CreateEmp,
+			UpdateEmp:            r.UpdateEmp,
+			CreatedAt:            r.CreatedAt,
+			UpdatedAt:            r.UpdatedAt,
+		}
+		if info, ok := items[r.ItemID]; ok {
+			v.ItemCode = info.ItemCode
+			v.ItemName = info.ItemName
+		}
+		if r.SupplierID != nil {
+			if p, ok := sups[*r.SupplierID]; ok {
+				v.SupplierCode = p.Code
+				v.SupplierName = p.Name
+			}
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// ==================== IQC Orders ====================
+
+type OrderQuery struct {
+	OrderNo    string
+	ReceiptNo  string
+	SupplierID *uuid.UUID
+	ItemID     *uuid.UUID
+	LotNo      string
+	Strictness string
+	Status     string
+	Result     string
+	Page       int
+	PageSize   int
+	NoLimit    bool
+}
+
+type CreateOrderReq struct {
+	OrderNo         string          `json:"orderNo"`
+	ReceiptID       *uuid.UUID      `json:"receiptId"`
+	ReceiptNo       string          `json:"receiptNo"`
+	SupplierID      *uuid.UUID      `json:"supplierId"`
+	ItemID          uuid.UUID       `json:"itemId"`
+	LotNo           string          `json:"lotNo"`
+	LotQty          decimal.Decimal `json:"lotQty"`
+	InspectionLevel string          `json:"inspectionLevel"`
+	AqlValue        string          `json:"aqlValue"`
+	Strictness      string          `json:"strictness"`
+	Remark          string          `json:"remark"`
+}
+
+type InspectSubmitReq struct {
+	ID            uuid.UUID             `json:"id"`
+	InspectedQty  int                   `json:"inspectedQty"`
+	DefectQty     int                   `json:"defectQty"`
+	Result        string                `json:"result"`
+	DefectDetails []model.IQCDefectItem `json:"defectDetails"`
+	Inspector     string                `json:"inspector"`
+	Remark        string                `json:"remark"`
+}
+
+func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]model.IQCOrderView, int64, error) {
+	if !q.NoLimit {
+		if q.Page <= 0 {
+			q.Page = 1
+		}
+		if q.PageSize <= 0 || q.PageSize > 200 {
+			q.PageSize = 20
+		}
+	}
+	db := pgdb.DB(ctx).Model(&model.QmsIqcOrder{})
+	if s := strings.TrimSpace(q.OrderNo); s != "" {
+		db = db.Where("order_no ILIKE ?", "%"+s+"%")
+	}
+	if s := strings.TrimSpace(q.ReceiptNo); s != "" {
+		db = db.Where("receipt_no ILIKE ?", "%"+s+"%")
+	}
+	if q.SupplierID != nil {
+		db = db.Where("supplier_id = ?", *q.SupplierID)
+	}
+	if q.ItemID != nil {
+		db = db.Where("item_id = ?", *q.ItemID)
+	}
+	if s := strings.TrimSpace(q.LotNo); s != "" {
+		db = db.Where("lot_no ILIKE ?", "%"+s+"%")
+	}
+	if s := strings.TrimSpace(q.Strictness); s != "" {
+		db = db.Where("strictness = ?", strings.ToUpper(s))
+	}
+	if s := strings.TrimSpace(q.Status); s != "" {
+		db = db.Where("status = ?", strings.ToUpper(s))
+	}
+	if s := strings.TrimSpace(q.Result); s != "" {
+		db = db.Where("result = ?", strings.ToUpper(s))
+	}
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	query := db.Order("created_at DESC")
+	if !q.NoLimit {
+		query = query.Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize)
+	}
+	var rows []model.QmsIqcOrder
+	if err := query.Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	views, err := s.enrichOrders(ctx, rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	return views, total, nil
+}
+
+func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*model.IQCOrderView, error) {
+	var entity model.QmsIqcOrder
+	if err := pgdb.DB(ctx).Where("id = ?", id).First(&entity).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, httpx.NotFoundKey("qms.iqc.orderNotFound")
+		}
+		return nil, err
+	}
+	views, err := s.enrichOrders(ctx, []model.QmsIqcOrder{entity})
+	if err != nil {
+		return nil, err
+	}
+	return &views[0], nil
+}
+
+func (s *Service) CreateOrder(ctx context.Context, req CreateOrderReq) (*model.IQCOrderView, error) {
+	if req.ItemID == uuid.Nil {
+		return nil, httpx.BadRequestKey("qms.iqc.itemRequired")
+	}
+	if req.LotQty.LessThanOrEqual(decimal.Zero) {
+		return nil, httpx.BadRequestKey("qms.iqc.lotQtyPositive")
+	}
+
+	itemMap, err := s.mdm.GetItems(ctx, []uuid.UUID{req.ItemID})
+	if err != nil {
+		return nil, err
+	}
+	itemInfo, ok := itemMap[req.ItemID]
+	if !ok {
+		return nil, httpx.BadRequestKey("qms.iqc.itemNotFound")
+	}
+
+	lotNo := strings.TrimSpace(req.LotNo)
+	if lotNo == "" {
+		lotNo = "LOT-" + time.Now().Format("20060102150405")
+	}
+
+	db := pgdb.DB(ctx)
+	rule, err := s.findRuleBySupplierItem(ctx, db, req.SupplierID, req.ItemID)
+	if err != nil {
+		return nil, err
+	}
+	if rule == nil && req.SupplierID != nil {
+		rule, _ = s.findRuleBySupplierItem(ctx, db, nil, req.ItemID)
+	}
+
+	level := strings.TrimSpace(req.InspectionLevel)
+	if level == "" {
+		if rule != nil {
+			level = rule.InspectionLevel
+		} else {
+			level = "GII"
+		}
+	}
+	aql := strings.TrimSpace(req.AqlValue)
+	if aql == "" {
+		if rule != nil {
+			aql = rule.AqlValue
+		} else {
+			aql = "1.0"
+		}
+	}
+	strictness := strings.TrimSpace(req.Strictness)
+	if strictness == "" {
+		if rule != nil {
+			strictness = rule.CurrentStage
+		} else {
+			strictness = "NORMAL"
+		}
+	}
+
+	lotInt := int(math.Ceil(req.LotQty.InexactFloat64()))
+	plan, err := CalculateAQLPlan(model.AQLCalcReq{
+		LotQty:          lotInt,
+		InspectionLevel: level,
+		AqlValue:        aql,
+		Strictness:      strictness,
+	})
+	if err != nil {
+		return nil, httpx.BadRequest(err.Error())
+	}
+
+	// 自动带入该物料的 IQC 检验项模板
+	defectDetails := []model.IQCDefectItem{}
+	tpl, err := s.GetTemplateByItemCode(ctx, itemInfo.ItemCode)
+	if err != nil {
+		return nil, err
+	}
+	if tpl != nil {
+		for _, it := range tpl.Items {
+			defectDetails = append(defectDetails, model.IQCDefectItem{
+				Category:            it.Category,
+				Method:              it.Method,
+				Tool:                it.Tool,
+				SuggestedSampleSize: it.SuggestedSampleSize,
+				ItemName:            it.ItemName,
+				Standard:            it.Standard,
+				LowerLimit:          it.LowerLimit,
+				UpperLimit:          it.UpperLimit,
+				FixedValue:          it.FixedValue,
+				Severity:            it.Severity,
+			})
+		}
+	}
+
+	oper := currentOper(ctx)
+	orderNo := strings.TrimSpace(req.OrderNo)
+	if orderNo == "" {
+		uid := uuid.Must(uuid.NewV7())
+		orderNo = fmt.Sprintf("IQC%s%s", time.Now().Format("20060102150405"), strings.ToUpper(uid.String()[:4]))
+	}
+
+	entity := model.QmsIqcOrder{
+		OrderNo:          orderNo,
+		ReceiptID:        req.ReceiptID,
+		ReceiptNo:        strings.TrimSpace(req.ReceiptNo),
+		SupplierID:       req.SupplierID,
+		ItemID:           req.ItemID,
+		LotNo:            lotNo,
+		LotQty:           req.LotQty,
+		InspectionLevel:  plan.InspectionLevel,
+		AqlValue:         plan.AqlValue,
+		Strictness:       plan.Strictness,
+		SampleCodeLetter: plan.EffectiveLetter,
+		SampleSize:       plan.SampleSize,
+		AcQty:            plan.AcQty,
+		ReQty:            plan.ReQty,
+		DefectDetails:    defectDetails,
+		Remark:           req.Remark,
+		CreateEmp:        oper,
+		UpdateEmp:        oper,
+	}
+
+	if err := s.tx.InTx(ctx, func(txCtx context.Context) error {
+		txDB := pgdb.DB(txCtx)
+		if plan.Strictness == "EXEMPT" {
+			now := time.Now()
+			entity.Status = "COMPLETED"
+			entity.Result = "EXEMPT_PASS"
+			entity.InspectedQty = 0
+			entity.DefectQty = 0
+			entity.Inspector = oper
+			entity.InspectTime = &now
+			entity.SwitchingLog = "依据当前免检策略自动免检放行。"
+			if rule != nil {
+				entity.SwitchingLog = EvaluateSwitchingTransition(rule, "EXEMPT_PASS")
+				rule.UpdateEmp = oper
+				if err := txDB.Save(rule).Error; err != nil {
+					return err
+				}
+			}
+		} else {
+			entity.Status = "PENDING"
+			entity.Result = "PENDING"
+			entity.SwitchingLog = plan.Explanation
+		}
+		return txDB.Create(&entity).Error
+	}); err != nil {
+		return nil, err
+	}
+
+	return s.GetOrder(ctx, entity.ID)
+}
+
+func (s *Service) SubmitInspection(ctx context.Context, req InspectSubmitReq) (*model.IQCOrderView, error) {
+	if req.ID == uuid.Nil {
+		return nil, httpx.BadRequestKey("qms.iqc.orderNotFound")
+	}
+	if req.InspectedQty < 0 || req.DefectQty < 0 {
+		return nil, httpx.BadRequestKey("qms.iqc.qtyNonNegative")
+	}
+
+	oper := currentOper(ctx)
+	if err := s.tx.InTx(ctx, func(txCtx context.Context) error {
+		txDB := pgdb.DB(txCtx)
+		var order model.QmsIqcOrder
+		if err := txDB.Where("id = ?", req.ID).First(&order).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFoundKey("qms.iqc.orderNotFound")
+			}
+			return err
+		}
+
+		inspectedQty := req.InspectedQty
+		if inspectedQty == 0 && order.Strictness != "EXEMPT" {
+			inspectedQty = order.SampleSize
+		}
+
+		defectQty := req.DefectQty
+		detailDefectSum := 0
+		for _, d := range req.DefectDetails {
+			if d.DefectCount > 0 {
+				detailDefectSum += d.DefectCount
+			}
+		}
+		if defectQty == 0 && detailDefectSum > 0 {
+			defectQty = detailDefectSum
+		}
+
+		outcome := strings.ToUpper(strings.TrimSpace(req.Result))
+		if outcome == "" || outcome == "AUTO" {
+			if order.Strictness == "EXEMPT" {
+				if defectQty == 0 {
+					outcome = "EXEMPT_PASS"
+				} else {
+					outcome = "FAIL"
+				}
+			} else if defectQty <= order.AcQty {
+				outcome = "PASS"
+			} else {
+				outcome = "FAIL"
+			}
+		}
+
+		rule, err := s.findRuleBySupplierItem(txCtx, txDB, order.SupplierID, order.ItemID)
+		if err != nil {
+			return err
+		}
+		if rule == nil {
+			rule = &model.QmsIqcRule{
+				SupplierID:           order.SupplierID,
+				ItemID:               order.ItemID,
+				InspectionLevel:      order.InspectionLevel,
+				AqlValue:             order.AqlValue,
+				CurrentStage:         order.Strictness,
+				RecentResults:        []string{},
+				ExemptEnabled:        "N",
+				ExemptThreshold:      10,
+				TightenedRejectLimit: 5,
+				CreateEmp:            oper,
+				UpdateEmp:            oper,
+			}
+			if err := txDB.Create(rule).Error; err != nil {
+				return err
+			}
+		}
+
+		switchingLog := EvaluateSwitchingTransition(rule, outcome)
+		rule.UpdateEmp = oper
+		if err := txDB.Save(rule).Error; err != nil {
+			return err
+		}
+
+		now := time.Now()
+		order.InspectedQty = inspectedQty
+		order.DefectQty = defectQty
+		order.Status = "COMPLETED"
+		order.Result = outcome
+		if req.DefectDetails != nil {
+			order.DefectDetails = req.DefectDetails
+		} else {
+			order.DefectDetails = []model.IQCDefectItem{}
+		}
+		order.SwitchingLog = switchingLog
+		if insp := strings.TrimSpace(req.Inspector); insp != "" {
+			order.Inspector = insp
+		} else {
+			order.Inspector = oper
+		}
+		order.InspectTime = &now
+		if strings.TrimSpace(req.Remark) != "" {
+			order.Remark = req.Remark
+		}
+		order.UpdateEmp = oper
+
+		return txDB.Save(&order).Error
+	}); err != nil {
+		return nil, err
+	}
+
+	return s.GetOrder(ctx, req.ID)
+}
+
+func (s *Service) DeleteOrder(ctx context.Context, id uuid.UUID) error {
+	return pgdb.DB(ctx).Where("id = ?", id).Delete(&model.QmsIqcOrder{}).Error
+}
+
+func (s *Service) enrichOrders(ctx context.Context, rows []model.QmsIqcOrder) ([]model.IQCOrderView, error) {
+	if len(rows) == 0 {
+		return []model.IQCOrderView{}, nil
+	}
+	itemIDs := make([]uuid.UUID, 0, len(rows))
+	supIDs := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		itemIDs = append(itemIDs, r.ItemID)
+		if r.SupplierID != nil && *r.SupplierID != uuid.Nil {
+			supIDs = append(supIDs, *r.SupplierID)
+		}
+	}
+	items, _ := s.mdm.GetItems(ctx, itemIDs)
+	sups, _ := s.mdm.GetPartners(ctx, mdmapi.PartnerTypeSupplier, supIDs)
+
+	out := make([]model.IQCOrderView, 0, len(rows))
+	for _, r := range rows {
+		details := r.DefectDetails
+		if details == nil {
+			details = []model.IQCDefectItem{}
+		}
+		v := model.IQCOrderView{
+			ID:               r.ID,
+			OrderNo:          r.OrderNo,
+			ReceiptID:        r.ReceiptID,
+			ReceiptNo:        r.ReceiptNo,
+			SupplierID:       r.SupplierID,
+			ItemID:           r.ItemID,
+			LotNo:            r.LotNo,
+			LotQty:           r.LotQty,
+			InspectionLevel:  r.InspectionLevel,
+			AqlValue:         r.AqlValue,
+			Strictness:       r.Strictness,
+			SampleCodeLetter: r.SampleCodeLetter,
+			SampleSize:       r.SampleSize,
+			AcQty:            r.AcQty,
+			ReQty:            r.ReQty,
+			InspectedQty:     r.InspectedQty,
+			DefectQty:        r.DefectQty,
+			Status:           r.Status,
+			Result:           r.Result,
+			DefectDetails:    details,
+			SwitchingLog:     r.SwitchingLog,
+			Inspector:        r.Inspector,
+			InspectTime:      r.InspectTime,
+			Remark:           r.Remark,
+			CreateEmp:        r.CreateEmp,
+			UpdateEmp:        r.UpdateEmp,
+			CreatedAt:        r.CreatedAt,
+			UpdatedAt:        r.UpdatedAt,
+		}
+		if info, ok := items[r.ItemID]; ok {
+			v.ItemCode = info.ItemCode
+			v.ItemName = info.ItemName
+			v.UnitName = info.BaseUnitName
+		}
+		if r.SupplierID != nil {
+			if p, ok := sups[*r.SupplierID]; ok {
+				v.SupplierCode = p.Code
+				v.SupplierName = p.Name
+			}
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}

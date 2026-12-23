@@ -15,6 +15,8 @@ DECLARE
     v_tbl text;
     v_cnt bigint;
     v_biz_tables text[] := ARRAY[
+        -- 0. qms 来料检验单（保留检验项模板与转移策略配置）
+        'qms_iqc_order',
         -- 1. mfg 生产单据（注意变更单与子表先于 mfg_order 删除）
         'mfg_order_change_item', 'mfg_order_change',
         'mfg_receipt_item', 'mfg_receipt',

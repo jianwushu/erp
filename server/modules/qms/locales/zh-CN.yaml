@@ -1,0 +1,10 @@
+iqc:
+  itemRequired: "物料不能为空"
+  itemNotFound: "物料不存在"
+  itemCodeRequired: "物料编码（IPN）必填且不能超过 128 个字符"
+  itemCodeNotFound: "物料编码不存在，请先在基础资料维护物料"
+  lotQtyPositive: "来料批量必须大于 0"
+  ruleNotFound: "抽样转移策略不存在"
+  orderNotFound: "IQC 检验单不存在"
+  qtyNonNegative: "实抽数与不良数不能小于 0"
+  templateItemsRequired: "请至少维护一个检验项"

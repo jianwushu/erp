@@ -6,6 +6,7 @@ import (
 	"base-admin/modules/mcp"
 	"base-admin/modules/mdm"
 	"base-admin/modules/platform"
+	"base-admin/modules/qms"
 	"base-admin/modules/scheduler"
 	"base-admin/modules/scm"
 	"base-admin/modules/tenant"
@@ -22,6 +23,7 @@ func All() []boot.Module {
 	billMod := bill.New(platformMod.Sender()).WithFileService(platformMod.FileAPI())
 	mdmMod := mdm.New(platformMod.Registry()).WithFileService(platformMod.FileAPI())
 	scmMod := scm.New(mdmMod.API(), billMod.API(), platformMod.Sender(), platformMod.Registry())
+	qmsMod := qms.New(mdmMod.API(), scmMod.PurAPI())
 
 	return []boot.Module{
 		core.New(),
@@ -33,6 +35,7 @@ func All() []boot.Module {
 		billMod,
 		mdmMod,
 		scmMod,
+		qmsMod,
 		// 后续可选模块：
 		// monitor.New(),
 	}

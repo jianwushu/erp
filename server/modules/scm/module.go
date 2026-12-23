@@ -7,6 +7,7 @@ import (
 	"base-admin/modules/scm/inv"
 	"base-admin/modules/scm/mfg"
 	"base-admin/modules/scm/pur"
+	purapi "base-admin/modules/scm/pur/api"
 	"base-admin/modules/scm/sal"
 	"base-admin/pkg/appkit/authz"
 	"base-admin/pkg/appkit/boot"
@@ -47,6 +48,9 @@ func (m *Module) DependsOn() []string {
 func (m *Module) SubModules() []boot.Module {
 	return []boot.Module{m.inv, m.pur, m.sal, m.mfg}
 }
+
+// PurAPI 返回采购子域对外服务接口（供 qms 等外部模块跨模块调用）。
+func (m *Module) PurAPI() purapi.Service { return m.pur.API() }
 
 // Perms 聚合四个业务域的全部权限码（唯一来源仍在各子域 perms.go）。
 func (m *Module) Perms() []authz.Perm {
