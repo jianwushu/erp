@@ -91,3 +91,56 @@ func TestPurReceiveDocStateProjection(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateReceiveSourceConsistency_NoDB(t *testing.T) {
+	s := &Service{}
+	ctx := context.Background()
+	poID := uuid.New()
+	supID := uuid.New()
+	itemID := uuid.New()
+	unitID := uuid.New()
+
+	t.Run("standalone receive passes without source", func(t *testing.T) {
+		err := s.validateReceiveSourceConsistency(ctx, nil, &supID, []model.PurReceiveItem{
+			{LineNo: 1, ItemID: itemID, UnitID: unitID},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("linked order rejects unlinked line", func(t *testing.T) {
+		err := s.validateReceiveSourceConsistency(ctx, &poID, &supID, []model.PurReceiveItem{
+			{LineNo: 1, PoID: &poID, ItemID: itemID, UnitID: unitID},
+		})
+		if err == nil {
+			t.Fatalf("expected error when linked receive contains unlinked line")
+		}
+	})
+}
+
+func TestValidateReceiptSourceConsistency_ReceiveSourceNoDB(t *testing.T) {
+	s := &Service{}
+	ctx := context.Background()
+	recID := uuid.New()
+	itemID := uuid.New()
+	unitID := uuid.New()
+
+	t.Run("standalone receipt passes without source", func(t *testing.T) {
+		err := s.validateReceiptSourceConsistency(ctx, nil, nil, nil, []model.PurReceiptItem{
+			{LineNo: 1, ItemID: itemID, UnitID: unitID},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("sporadic receive linked receipt rejects unlinked line", func(t *testing.T) {
+		err := s.validateReceiptSourceConsistency(ctx, nil, &recID, nil, []model.PurReceiptItem{
+			{LineNo: 1, ReceiveID: &recID, ItemID: itemID, UnitID: unitID},
+		})
+		if err == nil {
+			t.Fatalf("expected error when receive-linked receipt contains unlinked line")
+		}
+	})
+}

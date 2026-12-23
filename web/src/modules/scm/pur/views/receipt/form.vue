@@ -443,16 +443,37 @@ const localPricing = computed(() => {
 
 const totalQty = computed(() => form.items.reduce((acc, l) => acc + (Number(l.qty) || 0), 0))
 
-const sourceRef = computed<DocSourceRef | null>(() => {
-  const poNo = currentDoc.value?.orderBillNo
-  if (!poNo) return null
-  return {
-    label: '采购订单',
-    billNo: poNo,
-    onClick: () => {
-      router.push({ path: '/pur/order', query: { billNo: poNo } })
-    },
+const sourceRefs = computed<DocSourceRef[]>(() => {
+  const list: DocSourceRef[] = []
+  const rcvNo = currentDoc.value?.receiveBillNo
+  if (rcvNo) {
+    list.push({
+      label: '采购收料单',
+      billNo: rcvNo,
+      onClick: () => {
+        router.push({ path: '/pur/receive', query: { billNo: rcvNo } })
+      },
+    })
   }
+  const poNo = currentDoc.value?.orderBillNo
+  if (poNo) {
+    list.push({
+      label: '采购订单',
+      billNo: poNo,
+      onClick: () => {
+        router.push({ path: '/pur/order', query: { billNo: poNo } })
+      },
+    })
+  }
+  return list
+})
+
+const linkedSourceLabel = computed(() => {
+  const hasReceive = Boolean(form.receiveId || form.items.some((l) => Boolean(l.receiveId || l.receiveItemId)))
+  const hasOrder = Boolean(form.orderId || form.items.some((l) => Boolean(l.poId || l.poItemId)))
+  if (hasReceive && !hasOrder) return '关联采购收料单'
+  if (hasReceive && hasOrder) return '关联采购收料单/订单'
+  return '关联采购订单'
 })
 
 const totalBarItems = computed<DocTotalItem[]>(() => {
@@ -697,10 +718,16 @@ defineExpose({ handleSave, isDirty, saving })
           </div>
         </div>
       </el-form>
-      <div v-if="sourceRef" class="mt-1.5 border-t border-gray-100 pt-2.5 text-xs text-gray-500">
-        源单：
-        <el-link type="primary" class="!text-xs font-mono" @click="sourceRef.onClick?.()">
-          {{ sourceRef.label }} {{ sourceRef.billNo }}
+      <div v-if="sourceRefs.length" class="mt-1.5 flex flex-wrap items-center gap-3 border-t border-gray-100 pt-2.5 text-xs text-gray-500">
+        <span>源单：</span>
+        <el-link
+          v-for="refItem in sourceRefs"
+          :key="`${refItem.label}-${refItem.billNo}`"
+          type="primary"
+          class="!text-xs font-mono"
+          @click="refItem.onClick?.()"
+        >
+          {{ refItem.label }} {{ refItem.billNo }}
         </el-link>
       </div>
     </div>
@@ -714,7 +741,7 @@ defineExpose({ handleSave, isDirty, saving })
               <el-button v-if="!readonly && !hasLinkedOrder" size="small" type="primary" plain @click="form.items.push(emptyLine())">
                 + 添加明细行
               </el-button>
-              <span v-if="!readonly && hasLinkedOrder" class="text-xs text-amber-600">关联采购订单：已锁定供应商与明细物料，仅可调整数量或删行</span>
+              <span v-if="!readonly && hasLinkedOrder" class="text-xs text-amber-600">{{ linkedSourceLabel }}：已锁定供应商与明细物料，仅可调整数量或删行</span>
               <span v-else class="text-xs text-gray-500">支持批次 / 效期 / 序列号管理</span>
             </div>
             <div class="flex flex-wrap items-center gap-2">
