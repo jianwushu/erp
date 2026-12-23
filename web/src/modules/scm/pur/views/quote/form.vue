@@ -503,16 +503,32 @@ defineExpose({ handleSave, isDirty, reload: loadDoc })
       <el-tabs v-model="activeTab" class="erp-doc-body-tabs">
         <el-tab-pane label="报价分录明细" name="items">
           <div v-if="!readonly" class="mb-2.5 flex items-center gap-2">
-            <el-button type="primary" plain size="small" @click="form.items.push(emptyLine())">
+            <el-button
+              v-if="!sourceRef && !form.items.some((l) => Boolean(l.rfqItemId))"
+              type="primary"
+              plain
+              size="small"
+              @click="form.items.push(emptyLine())"
+            >
               + 新增报价物料
             </el-button>
+            <span v-else class="text-xs text-amber-600">关联询价单：已锁定明细物料（可针对现有物料添加阶梯报价）</span>
           </div>
 
           <el-table :data="form.items" border stripe size="small">
             <el-table-column type="index" label="#" width="45" align="center" />
             <el-table-column label="物料" min-width="220">
               <template #default="{ row }">
-                <el-select v-if="!readonly" v-model="row.itemId" filterable placeholder="选择物料" style="width: 100%" @change="onItemChange(row)">
+                <el-select
+                  v-if="!readonly"
+                  v-model="row.itemId"
+                  filterable
+                  :disabled="Boolean(row.rfqItemId)"
+                  :title="row.rfqItemId ? '关联询价明细行，禁止更换物料' : undefined"
+                  placeholder="选择物料"
+                  style="width: 100%"
+                  @change="onItemChange(row)"
+                >
                   <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
                 </el-select>
                 <div v-else>

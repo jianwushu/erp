@@ -401,6 +401,7 @@ async function save(): Promise<SalOutbound | null> {
       billDate: `${form.billDate}T00:00:00Z`,
       customerId: form.customerId,
       warehouseId: form.warehouseId,
+      orderId: currentDetail.value?.orderId || null,
       currencyCode: form.currencyCode,
       exchangeRate: form.exchangeRate || '1',
       taxIncluded: form.taxIncluded,
@@ -506,7 +507,13 @@ defineExpose({ handleSave, isDirty, saving })
       <el-form :model="form" label-width="84px" size="small" :disabled="readonly">
         <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
           <el-form-item label="客户" required>
-            <el-select v-model="form.customerId" filterable placeholder="选择客户" style="width: 100%">
+            <el-select
+              v-model="form.customerId"
+              filterable
+              :disabled="readonly || Boolean(currentDetail?.orderId) || form.items.some((l) => Boolean(l.soId || l.soItemId))"
+              placeholder="选择客户"
+              style="width: 100%"
+            >
               <el-option v-for="c in customers" :key="c.id" :label="`${c.customerCode} ${c.customerName}`" :value="c.id" />
             </el-select>
           </el-form-item>
@@ -539,8 +546,19 @@ defineExpose({ handleSave, isDirty, saving })
         <el-tab-pane label="单据明细" name="items">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
-              <el-button v-if="!readonly" size="small" type="primary" plain @click="form.items.push(emptyLine())">+ 添加明细行</el-button>
-              <span class="text-xs text-gray-500">审核即过账：调用库存核心出库并核销销售订单锁库</span>
+              <el-button
+                v-if="!readonly && !currentDetail?.orderId && !form.items.some((l) => Boolean(l.soId || l.soItemId))"
+                size="small"
+                type="primary"
+                plain
+                @click="form.items.push(emptyLine())"
+              >
+                + 添加明细行
+              </el-button>
+              <span v-if="!readonly && (currentDetail?.orderId || form.items.some((l) => Boolean(l.soId || l.soItemId)))" class="text-xs text-amber-600">
+                关联销售订单：已锁定客户与明细物料，仅可调整数量或删行
+              </span>
+              <span v-else class="text-xs text-gray-500">审核即过账：调用库存核心出库并核销销售订单锁库</span>
             </div>
             <div class="flex items-center gap-2">
               <TaxModeSwitch
@@ -564,7 +582,16 @@ defineExpose({ handleSave, isDirty, saving })
             <el-table-column label="物料" min-width="200">
               <template #default="{ row }">
                 <span v-if="readonly" class="text-sm">{{ itemLabelOf(row.itemId) }}</span>
-                <el-select v-else v-model="row.itemId" filterable placeholder="选择物料" style="width: 100%" @change="onItemChange(row)">
+                <el-select
+                  v-else
+                  v-model="row.itemId"
+                  filterable
+                  :disabled="Boolean(row.soItemId)"
+                  :title="row.soItemId ? '关联销售订单行，禁止更换物料' : undefined"
+                  placeholder="选择物料"
+                  style="width: 100%"
+                  @change="onItemChange(row)"
+                >
                   <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
                 </el-select>
               </template>

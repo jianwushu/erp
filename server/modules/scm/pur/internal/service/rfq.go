@@ -710,6 +710,62 @@ func (s *Service) buildRFQChildren(
 	return items, sups, nil
 }
 
+// validateRFQSourceConsistency 校验采购询价单与上游采购申请的一致性（严格模式：锁定物料与计量单位，禁止混入无源行）。
+func (s *Service) validateRFQSourceConsistency(txCtx context.Context, sourcePRID *uuid.UUID, items []model.PurRFQItem) error {
+	hasSource := sourcePRID != nil && *sourcePRID != uuid.Nil
+	if !hasSource {
+		for _, it := range items {
+			if (it.SrcID != nil && *it.SrcID != uuid.Nil) || (it.SrcLineID != nil && *it.SrcLineID != uuid.Nil) {
+				hasSource = true
+				break
+			}
+		}
+	}
+	if !hasSource {
+		return nil
+	}
+
+	prLineIDs := make([]uuid.UUID, 0, len(items))
+	for _, it := range items {
+		if it.SrcLineID == nil || *it.SrcLineID == uuid.Nil || it.SrcID == nil || *it.SrcID == uuid.Nil {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行缺少关联采购申请行，关联采购申请的询价单禁止追加无源明细行", it.LineNo))
+		}
+		if it.SrcType == billtype.PurRequisition {
+			prLineIDs = append(prLineIDs, *it.SrcLineID)
+		}
+	}
+	if len(prLineIDs) == 0 {
+		return nil
+	}
+	var rows []model.PurRequisitionItem
+	if err := pgdb.DB(txCtx).Where("id IN ?", prLineIDs).Find(&rows).Error; err != nil {
+		return err
+	}
+	prMap := make(map[uuid.UUID]model.PurRequisitionItem, len(rows))
+	for _, r := range rows {
+		prMap[r.ID] = r
+	}
+	for _, it := range items {
+		if it.SrcType != billtype.PurRequisition {
+			continue
+		}
+		pr, ok := prMap[*it.SrcLineID]
+		if !ok {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购申请行不存在", it.LineNo))
+		}
+		if *it.SrcID != pr.RequisitionID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购申请单与明细行不匹配", it.LineNo))
+		}
+		if it.ItemID != pr.ItemID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与上游采购申请第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, pr.LineNo))
+		}
+		if it.UnitID != pr.UnitID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行计量单位与上游采购申请第 %d 行不一致，关联源单行禁止更换计量单位", it.LineNo, pr.LineNo))
+		}
+	}
+	return nil
+}
+
 func (s *Service) CreateRFQ(ctx context.Context, req SaveRFQReq) (*RFQDetailResp, error) {
 	var createdID uuid.UUID
 	err := s.inTx(ctx, func(txCtx context.Context) error {
@@ -763,6 +819,9 @@ func (s *Service) CreateRFQ(ctx context.Context, req SaveRFQReq) (*RFQDetailResp
 		}
 		items, sups, err := s.buildRFQChildren(txCtx, head.ID, req.Items, req.Suppliers)
 		if err != nil {
+			return err
+		}
+		if err := s.validateRFQSourceConsistency(txCtx, head.SourcePRID, items); err != nil {
 			return err
 		}
 		db := pgdb.DB(txCtx)
@@ -822,6 +881,9 @@ func (s *Service) UpdateRFQ(ctx context.Context, id uuid.UUID, req SaveRFQReq) (
 		}
 		items, sups, err := s.buildRFQChildren(txCtx, head.ID, req.Items, req.Suppliers)
 		if err != nil {
+			return err
+		}
+		if err := s.validateRFQSourceConsistency(txCtx, head.SourcePRID, items); err != nil {
 			return err
 		}
 		billDate := head.BillDate

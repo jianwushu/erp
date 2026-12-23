@@ -492,7 +492,14 @@ defineExpose({ handleSave, isDirty, saving })
       <el-form :model="form" label-width="84px" size="small" :disabled="readonly">
         <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
           <el-form-item label="供应商" :required="!currentDoc?.receiptId">
-            <el-select v-model="form.supplierId" filterable :clearable="Boolean(currentDoc?.receiptId)" placeholder="零散入库退料可为空" style="width: 100%">
+            <el-select
+              v-model="form.supplierId"
+              filterable
+              :disabled="readonly || Boolean(currentDoc?.receiptId) || form.items.some((l) => Boolean(l.receiptId || l.receiptItemId))"
+              :clearable="Boolean(currentDoc?.receiptId) && !form.items.some((l) => Boolean(l.receiptItemId))"
+              placeholder="零散入库退料可为空"
+              style="width: 100%"
+            >
               <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
             </el-select>
           </el-form-item>
@@ -540,10 +547,19 @@ defineExpose({ handleSave, isDirty, saving })
         <el-tab-pane label="退料明细" name="items">
           <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
-              <el-button v-if="!readonly" size="small" type="primary" plain @click="form.items.push(emptyLine())">
+              <el-button
+                v-if="!readonly && !currentDoc?.receiptId && !form.items.some((l) => Boolean(l.receiptId || l.receiptItemId))"
+                size="small"
+                type="primary"
+                plain
+                @click="form.items.push(emptyLine())"
+              >
                 + 添加明细行
               </el-button>
-              <span class="text-xs text-gray-500">审核出库后自动扣减对应仓库存并反写上游入库/订单</span>
+              <span v-if="!readonly && (currentDoc?.receiptId || form.items.some((l) => Boolean(l.receiptId || l.receiptItemId)))" class="text-xs text-amber-600">
+                关联原采购入库单：已锁定供应商与明细物料
+              </span>
+              <span v-else class="text-xs text-gray-500">审核出库后自动扣减对应仓库存并反写上游入库/订单</span>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <TaxModeSwitch
@@ -567,7 +583,14 @@ defineExpose({ handleSave, isDirty, saving })
             <el-table-column type="index" label="#" width="45" align="center" />
             <el-table-column label="物料" min-width="200">
               <template #default="{ row }">
-                <el-select v-model="row.itemId" filterable :disabled="readonly" style="width: 100%" @change="onItemChange(row)">
+                <el-select
+                  v-model="row.itemId"
+                  filterable
+                  :disabled="readonly || Boolean(row.receiptItemId)"
+                  :title="row.receiptItemId ? '关联原采购入库行，禁止更换物料' : undefined"
+                  style="width: 100%"
+                  @change="onItemChange(row)"
+                >
                   <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
                 </el-select>
               </template>

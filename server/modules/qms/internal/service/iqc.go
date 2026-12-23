@@ -459,6 +459,28 @@ func (s *Service) CreateOrder(ctx context.Context, req CreateOrderReq) (*model.I
 		return nil, httpx.BadRequestKey("qms.iqc.itemNotFound")
 	}
 
+	if req.ReceiptID != nil && *req.ReceiptID != uuid.Nil && s.pur != nil {
+		recOpt, err := s.pur.GetReceiptOption(ctx, *req.ReceiptID)
+		if err != nil {
+			return nil, httpx.BadRequest("关联的采购入库单不存在")
+		}
+		if recOpt != nil {
+			if recOpt.SupplierID != uuid.Nil && req.SupplierID != nil && *req.SupplierID != uuid.Nil && *req.SupplierID != recOpt.SupplierID {
+				return nil, httpx.BadRequest("来料检验单供应商与关联采购入库单供应商不一致")
+			}
+			matchedItem := false
+			for _, ln := range recOpt.Lines {
+				if ln.ItemID == req.ItemID {
+					matchedItem = true
+					break
+				}
+			}
+			if !matchedItem {
+				return nil, httpx.BadRequest("来料检验单物料不在关联采购入库单明细中，禁止更换为其他物料")
+			}
+		}
+	}
+
 	lotNo := strings.TrimSpace(req.LotNo)
 	if lotNo == "" {
 		lotNo = "LOT-" + time.Now().Format("20060102150405")

@@ -507,7 +507,13 @@ defineExpose({ handleSave, isDirty, saving })
       <el-form :model="form" label-width="84px" size="small" :disabled="readonly">
         <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
           <el-form-item label="客户" required>
-            <el-select v-model="form.customerId" filterable placeholder="选择客户" style="width: 100%">
+            <el-select
+              v-model="form.customerId"
+              filterable
+              :disabled="readonly || Boolean(currentDetail?.outboundId) || form.items.some((l) => Boolean(l.outboundId || l.outboundItemId))"
+              placeholder="选择客户"
+              style="width: 100%"
+            >
               <el-option v-for="c in customers" :key="c.id" :label="`${c.customerCode} ${c.customerName}`" :value="c.id" />
             </el-select>
           </el-form-item>
@@ -549,10 +555,19 @@ defineExpose({ handleSave, isDirty, saving })
         <el-tab-pane label="单据明细" name="items">
           <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
-              <el-button v-if="!readonly" size="small" type="primary" plain @click="form.items.push(emptyLine())">
+              <el-button
+                v-if="!readonly && !currentDetail?.outboundId && !form.items.some((l) => Boolean(l.outboundId || l.outboundItemId))"
+                size="small"
+                type="primary"
+                plain
+                @click="form.items.push(emptyLine())"
+              >
                 + 添加明细行
               </el-button>
-              <span class="text-xs text-gray-500">良品退普通仓 / 不良品退不良仓；审核按原出库成本冲回库存</span>
+              <span v-if="!readonly && (currentDetail?.outboundId || form.items.some((l) => Boolean(l.outboundId || l.outboundItemId)))" class="text-xs text-amber-600">
+                关联原销售出库单：已锁定客户与明细物料
+              </span>
+              <span v-else class="text-xs text-gray-500">良品退普通仓 / 不良品退不良仓；审核按原出库成本冲回库存</span>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <TaxModeSwitch
@@ -576,7 +591,16 @@ defineExpose({ handleSave, isDirty, saving })
             <el-table-column label="物料" min-width="200">
               <template #default="{ row }">
                 <span v-if="readonly" class="text-sm">{{ itemLabelOf(row.itemId) }}</span>
-                <el-select v-else v-model="row.itemId" filterable placeholder="选择物料" style="width: 100%" @change="onItemChange(row)">
+                <el-select
+                  v-else
+                  v-model="row.itemId"
+                  filterable
+                  :disabled="Boolean(row.outboundItemId)"
+                  :title="row.outboundItemId ? '关联原销售出库行，禁止更换物料' : undefined"
+                  placeholder="选择物料"
+                  style="width: 100%"
+                  @change="onItemChange(row)"
+                >
                   <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
                 </el-select>
               </template>

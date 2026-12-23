@@ -39,6 +39,9 @@ interface EditableRFQItem {
   qty: string
   requiredDate: string
   targetPrice: string
+  srcType?: string
+  srcId?: string | null
+  srcLineId?: string | null
   remark: string
   awardedSupplierName?: string
   awardedPrice?: string | number | null
@@ -219,6 +222,9 @@ function applyDetail(d: PurRFQ) {
     qty: String(it.qty ?? '1'),
     requiredDate: it.requiredDate ? formatDate(it.requiredDate) : '',
     targetPrice: it.targetPrice != null ? String(it.targetPrice) : '0',
+    srcType: it.srcType || '',
+    srcId: it.srcId || null,
+    srcLineId: it.srcLineId || null,
     remark: it.remark || '',
     awardedSupplierName: it.awardedSupplierName,
     awardedPrice: it.awardedPrice,
@@ -291,6 +297,9 @@ async function save(): Promise<PurRFQ | null> {
         qty: i.qty || '1',
         requiredDate: i.requiredDate ? `${i.requiredDate}T00:00:00Z` : null,
         targetPrice: i.targetPrice || '0',
+        srcType: i.srcType || undefined,
+        srcId: i.srcId || undefined,
+        srcLineId: i.srcLineId || undefined,
         remark: i.remark.trim(),
       })),
       suppliers: form.suppliers
@@ -512,16 +521,32 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
       <el-tabs v-model="activeTab" class="erp-doc-body-tabs">
         <el-tab-pane label="询价物料明细" name="items">
           <div v-if="!readonly" class="mb-2.5 flex items-center gap-2">
-            <el-button type="primary" plain size="small" @click="form.items.push(emptyItem())">
+            <el-button
+              v-if="!currentDetail?.sourcePrId && !form.items.some((l) => Boolean(l.srcId || l.srcLineId))"
+              type="primary"
+              plain
+              size="small"
+              @click="form.items.push(emptyItem())"
+            >
               + 新增询价物料
             </el-button>
+            <span v-else class="text-xs text-amber-600">关联采购申请：已锁定明细物料，禁止追加无源行</span>
           </div>
 
           <el-table :data="form.items" border stripe size="small">
             <el-table-column type="index" label="#" width="45" align="center" />
             <el-table-column label="物料" min-width="220">
               <template #default="{ row }">
-                <el-select v-if="!readonly" v-model="row.itemId" filterable placeholder="选择物料" style="width: 100%" @change="onItemChange(row)">
+                <el-select
+                  v-if="!readonly"
+                  v-model="row.itemId"
+                  filterable
+                  :disabled="Boolean(row.srcLineId)"
+                  :title="row.srcLineId ? '关联采购申请行，禁止更换物料' : undefined"
+                  placeholder="选择物料"
+                  style="width: 100%"
+                  @change="onItemChange(row)"
+                >
                   <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}${it.spec ? ' (' + it.spec + ')' : ''}`" :value="it.id" />
                 </el-select>
                 <span v-else>{{ itemMap.get(row.itemId)?.itemCode }} {{ itemMap.get(row.itemId)?.itemName }}</span>

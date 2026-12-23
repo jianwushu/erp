@@ -767,6 +767,92 @@ func (s *Service) buildOrderItems(
 	return out, totalQty, sumPricingLines(calcs), nil
 }
 
+// validateOrderSourceConsistency 校验采购订单与上游源单（采购申请 / 供应商报价）的物料与计量单位一致性（严格模式）。
+func (s *Service) validateOrderSourceConsistency(txCtx context.Context, sourcePrID *uuid.UUID, items []model.PurOrderItem) error {
+	hasSource := sourcePrID != nil && *sourcePrID != uuid.Nil
+	if !hasSource {
+		for _, it := range items {
+			if (it.SrcID != nil && *it.SrcID != uuid.Nil) || (it.SrcLineID != nil && *it.SrcLineID != uuid.Nil) {
+				hasSource = true
+				break
+			}
+		}
+	}
+	if !hasSource {
+		return nil
+	}
+
+	prLineIDs := make([]uuid.UUID, 0)
+	quoteLineIDs := make([]uuid.UUID, 0)
+	for _, it := range items {
+		if it.SrcLineID == nil || *it.SrcLineID == uuid.Nil || it.SrcID == nil || *it.SrcID == uuid.Nil || strings.TrimSpace(it.SrcType) == "" {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行缺少上游源单关联，关联源单的采购订单禁止追加无源明细行", it.LineNo))
+		}
+		switch it.SrcType {
+		case billtype.PurRequisition:
+			prLineIDs = append(prLineIDs, *it.SrcLineID)
+		case billtype.PurQuote:
+			quoteLineIDs = append(quoteLineIDs, *it.SrcLineID)
+		}
+	}
+
+	db := pgdb.DB(txCtx)
+	prMap := make(map[uuid.UUID]model.PurRequisitionItem, len(prLineIDs))
+	if len(prLineIDs) > 0 {
+		var rows []model.PurRequisitionItem
+		if err := db.Where("id IN ?", prLineIDs).Find(&rows).Error; err != nil {
+			return err
+		}
+		for _, r := range rows {
+			prMap[r.ID] = r
+		}
+	}
+	quoteMap := make(map[uuid.UUID]model.PurQuoteItem, len(quoteLineIDs))
+	if len(quoteLineIDs) > 0 {
+		var rows []model.PurQuoteItem
+		if err := db.Where("id IN ?", quoteLineIDs).Find(&rows).Error; err != nil {
+			return err
+		}
+		for _, r := range rows {
+			quoteMap[r.ID] = r
+		}
+	}
+
+	for _, it := range items {
+		switch it.SrcType {
+		case billtype.PurRequisition:
+			pr, ok := prMap[*it.SrcLineID]
+			if !ok {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购申请行不存在", it.LineNo))
+			}
+			if *it.SrcID != pr.RequisitionID {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购申请单与明细行不匹配", it.LineNo))
+			}
+			if it.ItemID != pr.ItemID {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与上游采购申请第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, pr.LineNo))
+			}
+			if it.UnitID != pr.UnitID {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行计量单位与上游采购申请第 %d 行不一致，关联源单行禁止更换计量单位", it.LineNo, pr.LineNo))
+			}
+		case billtype.PurQuote:
+			qi, ok := quoteMap[*it.SrcLineID]
+			if !ok {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的供应商报价行不存在", it.LineNo))
+			}
+			if *it.SrcID != qi.QuoteID {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的供应商报价单与明细行不匹配", it.LineNo))
+			}
+			if it.ItemID != qi.ItemID {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与上游供应商报价第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, qi.LineNo))
+			}
+			if it.UnitID != qi.UnitID {
+				return httpx.BadRequest(fmt.Sprintf("第 %d 行计量单位与上游供应商报价第 %d 行不一致，关联源单行禁止更换计量单位", it.LineNo, qi.LineNo))
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDetailResp, error) {
 	if _, err := s.validateSupplierActive(ctx, req.SupplierID); err != nil {
 		return nil, err
@@ -843,6 +929,9 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDeta
 	links := buildOrderBillLinks(items, false)
 
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		if err := s.validateOrderSourceConsistency(txCtx, head.SourcePrID, items); err != nil {
+			return err
+		}
 		db := pgdb.DB(txCtx)
 		if err := db.Create(&head).Error; err != nil {
 			return err
@@ -905,6 +994,9 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 	}
 	extraFee := money.RoundAmount(req.ExtraFee)
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		if err := s.validateOrderSourceConsistency(txCtx, head.SourcePrID, items); err != nil {
+			return err
+		}
 		db := pgdb.DB(txCtx)
 		if err := db.Model(&model.PurOrder{}).Where("id = ?", id).Updates(map[string]any{
 			"bill_date":             billDate.Truncate(24 * time.Hour),
@@ -1488,6 +1580,8 @@ func (p *poSourceProvider) LockLines(txCtx context.Context, lineIDs []uuid.UUID)
 			SrcID:  l.OrderID,
 			LineID: l.ID,
 			LineNo: l.LineNo,
+			ItemID: l.ItemID,
+			UnitID: l.UnitID,
 			Qty:    l.Qty,
 			Closed: l.Closed,
 		}
@@ -1605,6 +1699,8 @@ func buildOrderBillLinks(items []model.PurOrderItem, keepClosedTraceOnly bool) [
 				SrcID:     *it.SrcID,
 				SrcLineID: *it.SrcLineID,
 				TgtLineID: it.ID,
+				ItemID:    it.ItemID,
+				UnitID:    it.UnitID,
 				Qty:       it.Qty,
 				RuleCode:  "pur_req_to_po",
 				TraceOnly: keepClosedTraceOnly && it.Closed,
@@ -1615,6 +1711,8 @@ func buildOrderBillLinks(items []model.PurOrderItem, keepClosedTraceOnly bool) [
 				SrcID:     *it.SrcID,
 				SrcLineID: *it.SrcLineID,
 				TgtLineID: it.ID,
+				ItemID:    it.ItemID,
+				UnitID:    it.UnitID,
 				Qty:       it.Qty,
 				RuleCode:  "pur_quote_to_po",
 				TraceOnly: true,

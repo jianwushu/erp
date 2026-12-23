@@ -184,6 +184,8 @@ func (p *moSourceProvider) LockLines(txCtx context.Context, lineIDs []uuid.UUID)
 			SrcID:  o.ID,
 			LineID: o.ID,
 			LineNo: 1,
+			ItemID: o.ItemID,
+			UnitID: o.UnitID,
 			Qty:    o.PlanQty,
 			Closed: o.Closed,
 		}

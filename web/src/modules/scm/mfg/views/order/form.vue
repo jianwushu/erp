@@ -802,6 +802,8 @@ defineExpose({
             <el-select
               v-model="form.itemId"
               filterable
+              :disabled="readonly || Boolean(currentOrder?.srcLineId || currentOrder?.srcId)"
+              :title="currentOrder?.srcLineId || currentOrder?.srcId ? '关联上游销售订单，禁止更换产成品物料' : undefined"
               placeholder="选择产成品"
               style="width: 100%"
               @change="onOrderItemChange"

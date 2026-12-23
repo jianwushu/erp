@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -197,14 +198,24 @@ func (s *Service) buildReturnLines(
 		}
 		// 校验可退量 <= 已领量 - 已退量（支持同用料行拆多批累计校验）
 		if it.OrderBomID != nil && *it.OrderBomID != uuid.Nil {
-			if bom, ok := bomByID[*it.OrderBomID]; ok {
-				accum := accumByBom[*it.OrderBomID].Add(baseQty)
-				returnable := bom.IssuedQty.Sub(bom.ReturnedQty)
-				if accum.GreaterThan(returnable) {
-					return nil, decimal.Zero, httpx.BadRequest("退料数量超过该用料行可退数量")
-				}
-				accumByBom[*it.OrderBomID] = accum
+			bom, ok := bomByID[*it.OrderBomID]
+			if !ok {
+				return nil, decimal.Zero, httpx.BadRequest(fmt.Sprintf("第 %d 行关联的工单用料行不存在或不属于当前生产订单", i+1))
 			}
+			if it.ItemID != bom.ChildItemID {
+				return nil, decimal.Zero, httpx.BadRequest(fmt.Sprintf("第 %d 行子件物料与工单用料第 %d 行不一致，禁止更换物料", i+1, bom.LineNo))
+			}
+			if unitID != uuid.Nil && bom.UnitID != uuid.Nil && unitID != bom.UnitID {
+				return nil, decimal.Zero, httpx.BadRequest(fmt.Sprintf("第 %d 行计量单位与工单用料第 %d 行不一致，禁止更换计量单位", i+1, bom.LineNo))
+			}
+			accum := accumByBom[*it.OrderBomID].Add(baseQty)
+			returnable := bom.IssuedQty.Sub(bom.ReturnedQty)
+			if accum.GreaterThan(returnable) {
+				return nil, decimal.Zero, httpx.BadRequest("退料数量超过该用料行可退数量")
+			}
+			accumByBom[*it.OrderBomID] = accum
+		} else if len(bomByID) > 0 {
+			return nil, decimal.Zero, httpx.BadRequest(fmt.Sprintf("第 %d 行缺少工单用料行关联，生产退料单禁止追加无源明细行", i+1))
 		}
 		totalQty = totalQty.Add(baseQty)
 		var lineSerialNos string

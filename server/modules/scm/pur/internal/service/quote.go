@@ -470,6 +470,58 @@ func (s *Service) buildQuoteItems(
 	return items, money.RoundAmount(totAmt), money.RoundAmount(totTax), money.RoundAmount(totAmtTax), money.RoundAmount(baseAmt), money.RoundAmount(baseAmtTax), nil
 }
 
+// validateQuoteSourceConsistency 校验供应商报价单与上游询价单的物料与计量单位一致性（严格模式：允许同询价行多档阶梯，但禁止混入无源行或更换物料/单位）。
+func (s *Service) validateQuoteSourceConsistency(txCtx context.Context, rfqID *uuid.UUID, items []model.PurQuoteItem) error {
+	hasSource := rfqID != nil && *rfqID != uuid.Nil
+	if !hasSource {
+		for _, it := range items {
+			if it.RFQItemID != nil && *it.RFQItemID != uuid.Nil {
+				hasSource = true
+				break
+			}
+		}
+	}
+	if !hasSource {
+		return nil
+	}
+
+	rfqLineIDs := make([]uuid.UUID, 0, len(items))
+	seen := make(map[uuid.UUID]struct{}, len(items))
+	for _, it := range items {
+		if it.RFQItemID == nil || *it.RFQItemID == uuid.Nil {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行缺少关联询价明细行，关联询价单的报价单禁止追加无源明细行", it.LineNo))
+		}
+		if _, ok := seen[*it.RFQItemID]; !ok {
+			seen[*it.RFQItemID] = struct{}{}
+			rfqLineIDs = append(rfqLineIDs, *it.RFQItemID)
+		}
+	}
+	var rows []model.PurRFQItem
+	if err := pgdb.DB(txCtx).Where("id IN ?", rfqLineIDs).Find(&rows).Error; err != nil {
+		return err
+	}
+	rfqMap := make(map[uuid.UUID]model.PurRFQItem, len(rows))
+	for _, r := range rows {
+		rfqMap[r.ID] = r
+	}
+	for _, it := range items {
+		ri, ok := rfqMap[*it.RFQItemID]
+		if !ok {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的询价明细行不存在", it.LineNo))
+		}
+		if rfqID != nil && *rfqID != uuid.Nil && ri.RFQID != *rfqID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的询价明细行不属于当前询价单", it.LineNo))
+		}
+		if it.ItemID != ri.ItemID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与上游询价单第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, ri.LineNo))
+		}
+		if it.UnitID != ri.UnitID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行计量单位与上游询价单第 %d 行不一致，关联源单行禁止更换计量单位", it.LineNo, ri.LineNo))
+		}
+	}
+	return nil
+}
+
 func (s *Service) CreateQuote(ctx context.Context, req SaveQuoteReq) (*QuoteDetailResp, error) {
 	if req.SupplierID == uuid.Nil {
 		return nil, httpx.BadRequest("供应商不能为空")
@@ -560,6 +612,9 @@ func (s *Service) CreateQuote(ctx context.Context, req SaveQuoteReq) (*QuoteDeta
 		if err != nil {
 			return err
 		}
+		if err := s.validateQuoteSourceConsistency(txCtx, head.RFQID, items); err != nil {
+			return err
+		}
 		head.TotalAmount = totAmt
 		head.TotalTaxAmount = totTax
 		head.TotalAmountWithTax = totAmtTax
@@ -639,6 +694,9 @@ func (s *Service) UpdateQuote(ctx context.Context, id uuid.UUID, req SaveQuoteRe
 
 		items, totAmt, totTax, totAmtTax, baseAmt, baseAmtTax, err := s.buildQuoteItems(txCtx, head.ID, taxIncl, rate, req.Items)
 		if err != nil {
+			return err
+		}
+		if err := s.validateQuoteSourceConsistency(txCtx, head.RFQID, items); err != nil {
 			return err
 		}
 		uid := currentUserID(txCtx)
