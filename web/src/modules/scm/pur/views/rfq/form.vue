@@ -5,8 +5,10 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { hasPerm } from '@/kernel/directives/perm'
 import {
   QUOTE_STATUS_OPTIONS,
+  addRFQSuppliers,
   createRFQ,
   formatDate,
   formatPrice,
@@ -14,6 +16,7 @@ import {
   getRFQ,
   listPurOrgOptions,
   metaOf,
+  removeRFQSupplier,
   submitRFQ,
   todayStr,
   updateRFQ,
@@ -113,8 +116,84 @@ const supplierMap = computed(() => {
 
 const canQuoteCurrent = computed(() => {
   const d = currentDetail.value
-  return Boolean(d && d.docStatus === 'approved' && !d.closed && d.rfqStatus !== 'awarded')
+  return Boolean(d && d.docStatus === 'approved' && !d.closed && d.rfqStatus !== 'awarded' && d.awardStatus !== 'pending')
 })
+
+const canManagePublishedSuppliers = computed(() => {
+  const d = currentDetail.value
+  return Boolean(
+    props.readonly &&
+      d &&
+      d.docStatus === 'approved' &&
+      !d.closed &&
+      d.rfqStatus !== 'awarded' &&
+      d.awardStatus !== 'pending' &&
+      hasPerm('pur:rfq:edit'),
+  )
+})
+
+const invitedSupplierIds = computed(() => {
+  const set = new Set<string>()
+  for (const s of form.suppliers) {
+    if (s.supplierId) set.add(s.supplierId)
+  }
+  return set
+})
+
+const addSupDialogVisible = ref(false)
+const addSupSaving = ref(false)
+const addSupRows = ref<EditableRFQSupplier[]>([])
+
+function openAddSuppliersDialog() {
+  addSupRows.value = [emptySupplier()]
+  addSupDialogVisible.value = true
+}
+
+function isSupplierOptionDisabledInAddDialog(supplierId: string, currentRowIndex: number): boolean {
+  if (invitedSupplierIds.value.has(supplierId)) return true
+  return addSupRows.value.some((r, idx) => idx !== currentRowIndex && r.supplierId === supplierId)
+}
+
+async function confirmAddSuppliers() {
+  if (!currentDetail.value) return
+  const valid = addSupRows.value
+    .filter((s) => s.supplierId)
+    .map((s) => ({
+      supplierId: s.supplierId,
+      contactName: s.contactName.trim(),
+      contactPhone: s.contactPhone.trim(),
+      remark: s.remark.trim(),
+    }))
+  if (!valid.length) {
+    ElMessage.warning('请至少选择一家要增补的供应商')
+    return
+  }
+  addSupSaving.value = true
+  try {
+    const updated = await addRFQSuppliers(currentDetail.value.id, valid)
+    applyDetail(updated)
+    emit('loaded', updated)
+    addSupDialogVisible.value = false
+    ElMessage.success(`已增补 ${valid.length} 家受邀供应商`)
+  } finally {
+    addSupSaving.value = false
+  }
+}
+
+async function handleRemoveSupplier(row: EditableRFQSupplier) {
+  if (!currentDetail.value) return
+  const sup = supplierMap.value.get(row.supplierId)
+  const label = sup ? `${sup.supplierCode} ${sup.supplierName}` : row.supplierId
+  await ElMessageBox.confirm(`确认将「${label}」移出本次询价的受邀供应商名单？`, '移出受邀供应商', {
+    confirmButtonText: '确认移出',
+    cancelButtonText: '取消',
+    type: 'warning',
+  })
+  const updated = await removeRFQSupplier(currentDetail.value.id, row.supplierId)
+  applyDetail(updated)
+  emit('loaded', updated)
+  ElMessage.success('已移出受邀供应商')
+}
 
 const activeStep = computed(() => {
   const d = currentDetail.value
@@ -297,9 +376,9 @@ async function save(): Promise<PurRFQ | null> {
         qty: i.qty || '1',
         requiredDate: i.requiredDate ? `${i.requiredDate}T00:00:00Z` : null,
         targetPrice: i.targetPrice || '0',
-        srcType: i.srcType || undefined,
-        srcId: i.srcId || undefined,
-        srcLineId: i.srcLineId || undefined,
+        srcType: i.srcType || '',
+        srcId: i.srcId || null,
+        srcLineId: i.srcLineId || null,
         remark: i.remark.trim(),
       })),
       suppliers: form.suppliers
@@ -435,6 +514,9 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
           <el-button v-if="!readonly" type="primary" plain size="small" @click="form.suppliers.push(emptySupplier())">
             + 添加受邀供应商
           </el-button>
+          <el-button v-else-if="canManagePublishedSuppliers" type="primary" plain size="small" @click="openAddSuppliersDialog">
+            + 增补供应商
+          </el-button>
         </div>
         <el-table :data="form.suppliers" border size="small" empty-text="暂未指定受邀供应商">
           <el-table-column label="供应商" min-width="210">
@@ -493,19 +575,31 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
                   去确认
                 </el-button>
               </template>
-              <el-button
-                v-else-if="canQuoteCurrent"
-                v-perm="'pur:quote:add'"
-                link
-                type="primary"
-                size="small"
-                @click="emit('open-quote', { rfqId: currentDetail!.id, supplierId: row.supplierId })"
-              >
-                录入报价
-              </el-button>
-              <span v-else class="text-xs text-gray-400">
-                {{ currentDetail?.docStatus !== 'approved' ? '发布后可录' : '-' }}
-              </span>
+              <template v-else>
+                <el-button
+                  v-if="canQuoteCurrent"
+                  v-perm="'pur:quote:add'"
+                  link
+                  type="primary"
+                  size="small"
+                  @click="emit('open-quote', { rfqId: currentDetail!.id, supplierId: row.supplierId })"
+                >
+                  录入报价
+                </el-button>
+                <el-button
+                  v-if="canManagePublishedSuppliers && row.inviteStatus !== 'quoted'"
+                  link
+                  type="danger"
+                  size="small"
+                  class="ml-2"
+                  @click="handleRemoveSupplier(row)"
+                >
+                  移出
+                </el-button>
+                <span v-if="!canQuoteCurrent && !canManagePublishedSuppliers" class="text-xs text-gray-400">
+                  {{ currentDetail?.docStatus !== 'approved' ? '发布后可录' : '-' }}
+                </span>
+              </template>
             </template>
           </el-table-column>
           <el-table-column v-if="!readonly" label="操作" width="60" align="center">
@@ -630,6 +724,47 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
         </el-tab-pane>
       </el-tabs>
     </div>
+
+    <el-dialog v-model="addSupDialogVisible" title="增补受邀供应商" width="680px" destroy-on-close append-to-body>
+      <div class="mb-2.5 flex items-center justify-between text-xs text-gray-500">
+        <span>询价发布后物料明细已冻结，可在定标前中途增补受邀供应商参与报价。</span>
+        <el-button type="primary" plain size="small" @click="addSupRows.push(emptySupplier())">+ 添加一行</el-button>
+      </div>
+      <el-table :data="addSupRows" border size="small">
+        <el-table-column label="供应商" min-width="220">
+          <template #default="{ row, $index }">
+            <el-select v-model="row.supplierId" filterable placeholder="选择供应商" style="width: 100%">
+              <el-option
+                v-for="s in suppliers"
+                :key="s.id"
+                :label="`${s.supplierCode} ${s.supplierName}${invitedSupplierIds.has(s.id) ? ' (已受邀)' : ''}`"
+                :value="s.id"
+                :disabled="isSupplierOptionDisabledInAddDialog(s.id, $index)"
+              />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="联系人" width="110">
+          <template #default="{ row }">
+            <el-input v-model="row.contactName" size="small" placeholder="可选" />
+          </template>
+        </el-table-column>
+        <el-table-column label="联系电话" width="130">
+          <template #default="{ row }">
+            <el-input v-model="row.contactPhone" size="small" placeholder="可选" />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="55" align="center">
+          <template #default="{ $index }">
+            <el-button link type="danger" size="small" :disabled="addSupRows.length <= 1" @click="addSupRows.splice($index, 1)">删</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="addSupDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="addSupSaving" @click="confirmAddSuppliers">确认增补</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

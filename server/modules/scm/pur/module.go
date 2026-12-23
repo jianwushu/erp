@@ -224,6 +224,8 @@ func (m *Module) Routes(r *boot.Router) {
 	g.POST("/rfqs", r.Perm(PermRFQAdd), r.OperLog("采购询价单", httpx.OpCreate), m.h.CreateRFQ)
 	g.GET("/rfqs/:id", r.Perm(PermRFQList), m.h.GetRFQ)
 	g.PUT("/rfqs/:id", r.Perm(PermRFQEdit), r.OperLog("采购询价单", httpx.OpUpdate), m.h.UpdateRFQ)
+	g.POST("/rfqs/:id/suppliers", r.Perm(PermRFQEdit), r.OperLog("采购询价增补供应商", httpx.OpUpdate), m.h.AddRFQSuppliers)
+	g.DELETE("/rfqs/:id/suppliers/:supplierId", r.Perm(PermRFQEdit), r.OperLog("采购询价移出供应商", httpx.OpUpdate), m.h.RemoveRFQSupplier)
 	g.DELETE("/rfqs/:id", r.Perm(PermRFQRemove), r.OperLog("采购询价单", httpx.OpDelete), m.h.DeleteRFQ)
 	g.POST("/rfqs/:id/submit", r.Perm(PermRFQSubmit), r.OperLog("采购询价提交审批", httpx.OpUpdate), m.h.SubmitRFQ)
 	g.POST("/rfqs/:id/close", r.Perm(PermRFQClose), r.OperLog("采购询价关闭", httpx.OpUpdate), m.h.CloseRFQ)

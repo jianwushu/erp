@@ -1401,6 +1401,12 @@ export const listRFQs = (params?: {
 export const getRFQ = (id: string) => request<PurRFQ>({ url: `/pur/rfqs/${id}`, method: 'GET' })
 export const createRFQ = (data: Record<string, any>) => request<PurRFQ>({ url: '/pur/rfqs', method: 'POST', data })
 export const updateRFQ = (id: string, data: Record<string, any>) => request<PurRFQ>({ url: `/pur/rfqs/${id}`, method: 'PUT', data })
+export const addRFQSuppliers = (
+  id: string,
+  suppliers: { supplierId: string; contactName?: string; contactPhone?: string; remark?: string }[],
+) => request<PurRFQ>({ url: `/pur/rfqs/${id}/suppliers`, method: 'POST', data: { suppliers } })
+export const removeRFQSupplier = (id: string, supplierId: string) =>
+  request<PurRFQ>({ url: `/pur/rfqs/${id}/suppliers/${supplierId}`, method: 'DELETE' })
 export const deleteRFQ = (id: string) => request<void>({ url: `/pur/rfqs/${id}`, method: 'DELETE' })
 export const submitRFQ = (id: string, comment?: string) => request<PurRFQ>({ url: `/pur/rfqs/${id}/submit`, method: 'POST', data: { comment } })
 export const closeRFQ = (id: string, reason?: string) => request<PurRFQ>({ url: `/pur/rfqs/${id}/close`, method: 'POST', data: { reason } })

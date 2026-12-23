@@ -839,20 +839,7 @@ func (s *Service) CreateRFQ(ctx context.Context, req SaveRFQReq) (*RFQDetailResp
 
 		// 若来源于采购申请，写 TraceOnly 追溯关系（不占用 PR 数量）
 		if s.bill != nil {
-			prLinks := make([]billapi.LinkInput, 0)
-			for _, it := range items {
-				if it.SrcType == billtype.PurRequisition && it.SrcID != nil && it.SrcLineID != nil {
-					prLinks = append(prLinks, billapi.LinkInput{
-						SrcType:   billtype.PurRequisition,
-						SrcID:     *it.SrcID,
-						SrcLineID: *it.SrcLineID,
-						TgtLineID: it.ID,
-						Qty:       it.Qty,
-						RuleCode:  "pur_pr_to_rfq",
-						TraceOnly: true,
-					})
-				}
-			}
+			prLinks := buildRFQPRLinks(head.ID, head.SourcePRID, items)
 			if len(prLinks) > 0 {
 				if err := s.bill.Link(txCtx, billtype.PurRFQ, head.ID, head.DocStatus, prLinks); err != nil {
 					return err
@@ -944,24 +931,217 @@ func (s *Service) UpdateRFQ(ctx context.Context, id uuid.UUID, req SaveRFQReq) (
 			if err := s.bill.UnlinkTarget(txCtx, billtype.PurRFQ, head.ID); err != nil {
 				return err
 			}
-			prLinks := make([]billapi.LinkInput, 0)
-			for _, it := range items {
-				if it.SrcType == billtype.PurRequisition && it.SrcID != nil && it.SrcLineID != nil {
-					prLinks = append(prLinks, billapi.LinkInput{
-						SrcType:   billtype.PurRequisition,
-						SrcID:     *it.SrcID,
-						SrcLineID: *it.SrcLineID,
-						TgtLineID: it.ID,
-						Qty:       it.Qty,
-						RuleCode:  "pur_pr_to_rfq",
-						TraceOnly: true,
-					})
-				}
-			}
+			prLinks := buildRFQPRLinks(head.ID, head.SourcePRID, items)
 			if len(prLinks) > 0 {
 				if err := s.bill.Link(txCtx, billtype.PurRFQ, head.ID, head.DocStatus, prLinks); err != nil {
 					return err
 				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetRFQ(ctx, id)
+}
+
+// buildRFQPRLinks 构造询价单指向源采购申请的 TraceOnly 追溯链接。
+// 优先按明细行 src_type/src_id/src_line_id 建立行级追溯；若明细未携带源行但单头存在 source_pr_id，则兜底建立单头级追溯。
+func buildRFQPRLinks(headID uuid.UUID, sourcePRID *uuid.UUID, items []model.PurRFQItem) []billapi.LinkInput {
+	prLinks := make([]billapi.LinkInput, 0, len(items))
+	for _, it := range items {
+		if it.SrcType == billtype.PurRequisition && it.SrcID != nil && *it.SrcID != uuid.Nil && it.SrcLineID != nil && *it.SrcLineID != uuid.Nil {
+			prLinks = append(prLinks, billapi.LinkInput{
+				SrcType:   billtype.PurRequisition,
+				SrcID:     *it.SrcID,
+				SrcLineID: *it.SrcLineID,
+				TgtLineID: it.ID,
+				Qty:       it.Qty,
+				RuleCode:  "pur_pr_to_rfq",
+				TraceOnly: true,
+			})
+		}
+	}
+	if len(prLinks) == 0 && sourcePRID != nil && *sourcePRID != uuid.Nil {
+		prLinks = append(prLinks, billapi.LinkInput{
+			SrcType:   billtype.PurRequisition,
+			SrcID:     *sourcePRID,
+			SrcLineID: *sourcePRID,
+			TgtLineID: headID,
+			Qty:       decimal.Zero,
+			RuleCode:  "pur_pr_to_rfq",
+			TraceOnly: true,
+		})
+	}
+	return prLinks
+}
+
+func validateRFQSupplierManageable(head model.PurRFQ) error {
+	if head.DocStatus != docstate.Approved {
+		return httpx.BadRequest("仅已发布进入询价阶段的询价单允许中途增减供应商，草稿请直接编辑")
+	}
+	if head.Closed {
+		return httpx.BadRequest("已关闭的询价单不允许调整受邀供应商")
+	}
+	if head.RFQStatus == RFQStatusAwarded {
+		return httpx.BadRequest("已完成定标的询价单不允许调整受邀供应商")
+	}
+	if head.AwardStatus == docstate.Pending {
+		return httpx.BadRequest("定标审批中的询价单不允许调整受邀供应商")
+	}
+	return nil
+}
+
+// AddRFQSuppliers 询价发布后中途增补受邀供应商（不影响已冻结的询价物料与已有报价）。
+func (s *Service) AddRFQSuppliers(ctx context.Context, id uuid.UUID, supReqs []RFQSupplierReq) (*RFQDetailResp, error) {
+	if len(supReqs) == 0 {
+		return nil, httpx.BadRequest("请至少选择一家要增补的供应商")
+	}
+	err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		head, err := visibleRFQ(txCtx, db.Clauses(clause.Locking{Strength: "UPDATE"}), id)
+		if err != nil {
+			return httpx.NotFound("采购询价单不存在")
+		}
+		if err := validateRFQSupplierManageable(*head); err != nil {
+			return err
+		}
+
+		var existIDs []uuid.UUID
+		if err := db.Model(&model.PurRFQSupplier{}).Where("rfq_id = ?", head.ID).Pluck("supplier_id", &existIDs).Error; err != nil {
+			return err
+		}
+		existSet := make(map[uuid.UUID]struct{}, len(existIDs))
+		for _, sid := range existIDs {
+			existSet[sid] = struct{}{}
+		}
+
+		toAdd := make([]model.PurRFQSupplier, 0, len(supReqs))
+		addedNames := make([]string, 0, len(supReqs))
+		seen := make(map[uuid.UUID]struct{}, len(supReqs))
+		for _, sr := range supReqs {
+			if sr.SupplierID == uuid.Nil {
+				continue
+			}
+			if _, dup := seen[sr.SupplierID]; dup {
+				continue
+			}
+			seen[sr.SupplierID] = struct{}{}
+			if _, exists := existSet[sr.SupplierID]; exists {
+				continue
+			}
+			partner, err := s.validateSupplierActive(txCtx, sr.SupplierID)
+			if err != nil {
+				return err
+			}
+			toAdd = append(toAdd, model.PurRFQSupplier{
+				ID:           pgdb.NewID(),
+				RFQID:        head.ID,
+				SupplierID:   sr.SupplierID,
+				InviteStatus: RFQInviteInvited,
+				ContactName:  strings.TrimSpace(sr.ContactName),
+				ContactPhone: strings.TrimSpace(sr.ContactPhone),
+				Remark:       strings.TrimSpace(sr.Remark),
+			})
+			if partner != nil && partner.Name != "" {
+				addedNames = append(addedNames, partner.Name)
+			}
+		}
+		if len(toAdd) == 0 {
+			return httpx.BadRequest("所选供应商均已在受邀名单中")
+		}
+		if err := db.Create(&toAdd).Error; err != nil {
+			return err
+		}
+		now := time.Now()
+		uid := currentUserID(txCtx)
+		if err := db.Model(head).Updates(map[string]any{
+			"updated_by": uid,
+			"updated_at": now,
+			"version":    gorm.Expr("version + 1"),
+		}).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			comment := fmt.Sprintf("增补受邀供应商（%d 家）", len(toAdd))
+			if len(addedNames) > 0 {
+				comment = "增补受邀供应商：" + strings.Join(addedNames, "、")
+			}
+			if err := s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:      billtype.PurRFQ,
+				BillID:        head.ID,
+				BillNo:        head.BillNo,
+				Action:        docstate.ActionEdit,
+				FromStatus:    head.DocStatus,
+				ToStatus:      head.DocStatus,
+				SourceChannel: docstate.ChannelManual,
+				Comment:       comment,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetRFQ(ctx, id)
+}
+
+// RemoveRFQSupplier 询价发布后移出尚未录入报价的受邀供应商。
+func (s *Service) RemoveRFQSupplier(ctx context.Context, id uuid.UUID, supplierID uuid.UUID) (*RFQDetailResp, error) {
+	err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		head, err := visibleRFQ(txCtx, db.Clauses(clause.Locking{Strength: "UPDATE"}), id)
+		if err != nil {
+			return httpx.NotFound("采购询价单不存在")
+		}
+		if err := validateRFQSupplierManageable(*head); err != nil {
+			return err
+		}
+		var sup model.PurRFQSupplier
+		if err := db.Where("rfq_id = ? AND supplier_id = ?", head.ID, supplierID).First(&sup).Error; err != nil {
+			return httpx.NotFound("该供应商不在当前询价单受邀名单中")
+		}
+		if sup.InviteStatus == RFQInviteQuoted || (sup.QuoteID != nil && *sup.QuoteID != uuid.Nil) {
+			return httpx.BadRequest("该供应商已有报价记录，无法移出受邀名单")
+		}
+		var quoteCnt int64
+		if err := db.Model(&model.PurQuote{}).Where("rfq_id = ? AND supplier_id = ?", head.ID, supplierID).Count(&quoteCnt).Error; err != nil {
+			return err
+		}
+		if quoteCnt > 0 {
+			return httpx.BadRequest("该供应商已录入报价单，无法移出受邀名单")
+		}
+		if err := db.Delete(&sup).Error; err != nil {
+			return err
+		}
+		now := time.Now()
+		uid := currentUserID(txCtx)
+		if err := db.Model(head).Updates(map[string]any{
+			"updated_by": uid,
+			"updated_at": now,
+			"version":    gorm.Expr("version + 1"),
+		}).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			supName := supplierID.String()
+			if m := s.prefetchSuppliers(txCtx, []uuid.UUID{supplierID}); m[supplierID].Name != "" {
+				supName = m[supplierID].Name
+			}
+			if err := s.bill.LogAction(txCtx, billapi.DocLogInput{
+				BillType:      billtype.PurRFQ,
+				BillID:        head.ID,
+				BillNo:        head.BillNo,
+				Action:        docstate.ActionEdit,
+				FromStatus:    head.DocStatus,
+				ToStatus:      head.DocStatus,
+				SourceChannel: docstate.ChannelManual,
+				Comment:       "移出受邀供应商：" + supName,
+			}); err != nil {
+				return err
 			}
 		}
 		return nil

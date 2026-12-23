@@ -81,6 +81,46 @@ func (h *Handler) UpdateRFQ(c *gin.Context) {
 	httpx.OK(c, res)
 }
 
+func (h *Handler) AddRFQSuppliers(c *gin.Context) {
+	id, err := parsePathUUID(c, "id")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var body struct {
+		Suppliers []service.RFQSupplierReq `json:"suppliers"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		httpx.Fail(c, httpx.BadRequest(err.Error()))
+		return
+	}
+	res, err := h.svc.AddRFQSuppliers(c.Request.Context(), id, body.Suppliers)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *Handler) RemoveRFQSupplier(c *gin.Context) {
+	id, err := parsePathUUID(c, "id")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	supplierID, err := parsePathUUID(c, "supplierId")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	res, err := h.svc.RemoveRFQSupplier(c.Request.Context(), id, supplierID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
 func (h *Handler) DeleteRFQ(c *gin.Context) {
 	id, err := parsePathUUID(c, "id")
 	if err != nil {
