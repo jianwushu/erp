@@ -24,6 +24,7 @@ type Item struct {
 	TrackMode        string          `gorm:"size:16;not null;default:'none'" json:"trackMode"`
 	EnableExpiry     bool            `gorm:"not null;default:false" json:"enableExpiry"`
 	ShelfLifeDays    int             `gorm:"not null;default:0" json:"shelfLifeDays"`
+	NeedInspect      bool            `gorm:"not null;default:false" json:"needInspect"`
 	SafetyStock      decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"safetyStock"`
 	MinStock         decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"minStock"`
 	MaxStock         decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"maxStock"`

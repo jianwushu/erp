@@ -4,6 +4,7 @@ import (
 	"base-admin/modules/scm/mfg/internal/service"
 	"base-admin/pkg/appkit/httpx"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
@@ -220,6 +221,36 @@ func (h *Handler) UnauditReturn(c *gin.Context) {
 		return
 	}
 	resp, err := h.svc.UnauditReturn(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, resp)
+}
+
+func (h *Handler) GetReceiptMaterialMatch(c *gin.Context) {
+	orderIDStr := c.Query("orderId")
+	orderID, err := uuid.Parse(orderIDStr)
+	if err != nil || orderID == uuid.Nil {
+		httpx.Fail(c, httpx.BadRequest("无效的生产订单 ID"))
+		return
+	}
+	goodQty := decimal.Zero
+	if raw := c.Query("goodQty"); raw != "" {
+		q, err := decimal.NewFromString(raw)
+		if err != nil {
+			httpx.Fail(c, httpx.BadRequest("无效的合格数量参数"))
+			return
+		}
+		goodQty = q
+	}
+	var excludeID uuid.UUID
+	if raw := c.Query("excludeReceiptId"); raw != "" {
+		if id, err := uuid.Parse(raw); err == nil {
+			excludeID = id
+		}
+	}
+	resp, err := h.svc.GetReceiptMaterialMatch(c.Request.Context(), orderID, goodQty, excludeID)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

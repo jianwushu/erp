@@ -68,9 +68,9 @@ func parseIntCell(raw string) (int, error) {
 func parseBoolCell(raw string, def bool) bool {
 	s := strings.ToLower(strings.TrimSpace(raw))
 	switch s {
-	case "true", "1", "yes", "y", "是":
+	case "true", "1", "yes", "y", "是", "待检", "需检":
 		return true
-	case "false", "0", "no", "n", "否":
+	case "false", "0", "no", "n", "否", "免检":
 		return false
 	default:
 		return def
@@ -396,6 +396,7 @@ func (p *itemProvider) TemplateColumns() []erpimpexp.ColumnDef {
 		{Key: "supplyType", Title: "补货方式", Options: []string{"buy", "make", "outsource"}, Example: "buy", Width: 14},
 		{Key: "baseUnitCode", Title: "基本单位编码", Required: true, Example: "PCS", Width: 16},
 		{Key: "trackMode", Title: "追踪方式", Options: []string{"none", "batch", "serial"}, Example: "none", Width: 14},
+		{Key: "needInspect", Title: "检验标志", Options: []string{"false", "true"}, Example: "false", Width: 12},
 		{Key: "refPurPrice", Title: "参考采购价", MaskPerm: mask.PermPurPrice, Width: 14},
 		{Key: "refSalPrice", Title: "参考销售价", MaskPerm: mask.PermSalPrice, Width: 14},
 		{Key: "stdCost", Title: "标准成本", MaskPerm: mask.PermInvCost, Width: 14},
@@ -485,6 +486,7 @@ func (p *itemProvider) ValidateAndImport(ctx context.Context, rows []erpimpexp.R
 				SupplyType:  strings.TrimSpace(r.Values["supplyType"]),
 				BaseUnitID:  unitID,
 				TrackMode:   strings.TrimSpace(r.Values["trackMode"]),
+				NeedInspect: parseBoolCell(r.Values["needInspect"], false),
 				RefPurPrice: refPur,
 				RefSalPrice: refSal,
 				StdCost:     stdCost,
@@ -579,6 +581,7 @@ func (p *itemProvider) Export(ctx context.Context, query map[string]any, w erpim
 		if err := w.WriteRow([]any{
 			it.ItemCode, it.ItemName, it.Spec, it.Model, cc,
 			it.ItemType, it.SupplyType, unitCode[it.BaseUnitID], it.TrackMode,
+			it.NeedInspect,
 			it.RefPurPrice.String(), it.RefSalPrice.String(), it.StdCost.String(),
 			it.Status, it.Remark,
 		}); err != nil {

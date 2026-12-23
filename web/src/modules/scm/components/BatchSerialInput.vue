@@ -39,6 +39,10 @@ const props = withDefaults(
     excludePoolIds?: Array<string | null | undefined>
     /** 同单其他明细行已占用的旧数组序列号（防止跨行重复录入） */
     excludeSerialNos?: string[]
+    /** 仅手工输入批次号（不显示下拉选择，适用于采购/生产/其他入库等新建批次场景） */
+    manualBatch?: boolean
+    /** 同单批次号重复告警态 */
+    duplicateBatch?: boolean
   }>(),
   {
     field: 'batch',
@@ -54,6 +58,8 @@ const props = withDefaults(
     serialPreview: () => [],
     excludePoolIds: () => [],
     excludeSerialNos: () => [],
+    manualBatch: false,
+    duplicateBatch: false,
   },
 )
 
@@ -204,9 +210,12 @@ const serialEditable = computed(() => props.trackMode !== 'batch' && props.track
 const trackHint = computed(() =>
   props.trackMode === 'batch' ? '批次管理物料（无序列号）' : '非序列号管理物料',
 )
-const batchPlaceholder = computed(() =>
-  props.trackMode === 'batch' ? '批次管理必填（可下拉选择或输入）' : '批次号（可选）',
-)
+const batchPlaceholder = computed(() => {
+  if (props.manualBatch) {
+    return props.trackMode === 'batch' ? '批次管理必填（请手动输入）' : '手动输入批次号（可选）'
+  }
+  return props.trackMode === 'batch' ? '批次管理必填（可下拉选择或输入）' : '批次号（可选）'
+})
 const serialPlaceholder = computed(() =>
   props.direction === 'out' ? '选择在库序列号或扫码录入' : '输入序列号后回车（支持逗号批量粘贴）',
 )
@@ -242,7 +251,20 @@ const serialPlaceholder = computed(() =>
     <span v-else class="text-xs">{{ serialValue.join(', ') || '-' }}</span>
   </template>
 
-  <!-- 批次号 -->
+  <!-- 批次号（手工输入模式，不下拉） -->
+  <template v-else-if="field === 'batch' && manualBatch">
+    <el-input
+      v-model="batchValue"
+      size="small"
+      clearable
+      :placeholder="batchPlaceholder"
+      :class="{ 'batch-dup-input': duplicateBatch }"
+      style="width: 100%"
+    />
+    <div v-if="duplicateBatch" class="mt-0.5 text-xs text-red-500">批次号与同单其他行重复</div>
+  </template>
+
+  <!-- 批次号（下拉选择/输入模式） -->
   <el-select
     v-else-if="field === 'batch'"
     v-model="batchValue"
@@ -325,3 +347,9 @@ const serialPlaceholder = computed(() =>
     </div>
   </template>
 </template>
+
+<style scoped>
+.batch-dup-input :deep(.el-input__wrapper) {
+  box-shadow: 0 0 0 1px var(--el-color-danger) inset;
+}
+</style>

@@ -116,6 +116,7 @@ type ReceiptItemView struct {
 	ItemCode          string           `json:"itemCode,omitempty"`
 	ItemName          string           `json:"itemName,omitempty"`
 	Spec              string           `json:"spec,omitempty"`
+	NeedInspect       bool             `json:"needInspect"`
 	UnitID            uuid.UUID        `json:"unitId"`
 	UnitName          string           `json:"unitName,omitempty"`
 	Qty               decimal.Decimal  `json:"qty"`
@@ -525,6 +526,7 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 			ItemCode:          info.ItemCode,
 			ItemName:          info.ItemName,
 			Spec:              info.Spec,
+			NeedInspect:       info.NeedInspect,
 			UnitID:            it.UnitID,
 			UnitName:          info.BaseUnitName,
 			Qty:               it.Qty,
@@ -944,6 +946,9 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkReceiptBatchDuplicates(ctx, uuid.Nil, items); err != nil {
+		return nil, err
+	}
 	if head.WarehouseID == uuid.Nil && len(items) > 0 {
 		head.WarehouseID = items[0].WarehouseID
 	}
@@ -1037,6 +1042,9 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 
 	items, totalQty, totals, err := s.buildReceiptItems(ctx, id, req.WarehouseID, taxIncluded, exchangeRate, deductible, req.Items)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkReceiptBatchDuplicates(ctx, id, items); err != nil {
 		return nil, err
 	}
 	headWhID := req.WarehouseID
@@ -1346,6 +1354,66 @@ func (s *Service) UnauditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDet
 }
 
 // onReceiptApprove 采购入库审核生效的同事务业务效果：inv.Post(in) 过账、准时交货指标、实际入库金额反写。
+func (s *Service) checkReceiptBatchDuplicates(ctx context.Context, excludeID uuid.UUID, items []model.PurReceiptItem) error {
+	if s.inv == nil || len(items) == 0 {
+		return nil
+	}
+	lines := make([]invapi.BatchCheckLine, 0, len(items))
+	for i, it := range items {
+		lineNo := it.LineNo
+		if lineNo <= 0 {
+			lineNo = i + 1
+		}
+		lines = append(lines, invapi.BatchCheckLine{
+			LineNo:  lineNo,
+			ItemID:  it.ItemID,
+			BatchNo: it.BatchNo,
+		})
+	}
+	return s.inv.CheckDuplicateInboundBatches(ctx, billtype.PurReceipt, excludeID, lines)
+}
+
+func (s *Service) checkReceiptInspection(ctx context.Context, head model.PurReceipt, items []model.PurReceiptItem) error {
+	if s.mdm == nil || s.inspectGuard == nil || len(items) == 0 {
+		return nil
+	}
+	itemIDs := make([]uuid.UUID, 0, len(items))
+	seen := make(map[uuid.UUID]struct{}, len(items))
+	for _, it := range items {
+		if _, ok := seen[it.ItemID]; !ok {
+			seen[it.ItemID] = struct{}{}
+			itemIDs = append(itemIDs, it.ItemID)
+		}
+	}
+	itemMap, err := s.mdm.GetItems(ctx, itemIDs)
+	if err != nil {
+		return err
+	}
+	inspectLines := make([]purapi.ReceiptInspectLine, 0)
+	for i, it := range items {
+		info, ok := itemMap[it.ItemID]
+		if !ok || !info.NeedInspect {
+			continue
+		}
+		lineNo := it.LineNo
+		if lineNo <= 0 {
+			lineNo = i + 1
+		}
+		inspectLines = append(inspectLines, purapi.ReceiptInspectLine{
+			LineNo:   lineNo,
+			ItemID:   it.ItemID,
+			ItemCode: info.ItemCode,
+			ItemName: info.ItemName,
+			BatchNo:  strings.TrimSpace(it.BatchNo),
+			Qty:      it.Qty,
+		})
+	}
+	if len(inspectLines) == 0 {
+		return nil
+	}
+	return s.inspectGuard(ctx, head.ID, head.BillNo, inspectLines)
+}
+
 func (s *Service) onReceiptApprove(txCtx context.Context, id uuid.UUID) error {
 	db := pgdb.DB(txCtx)
 	var head model.PurReceipt
@@ -1360,6 +1428,12 @@ func (s *Service) onReceiptApprove(txCtx context.Context, id uuid.UUID) error {
 		return httpx.BadRequest("采购入库单明细不能为空")
 	}
 	if err := s.validateOverReceipt(txCtx, id, items); err != nil {
+		return err
+	}
+	if err := s.checkReceiptBatchDuplicates(txCtx, id, items); err != nil {
+		return err
+	}
+	if err := s.checkReceiptInspection(txCtx, head, items); err != nil {
 		return err
 	}
 	nextSeq := head.PostSeq + 1
@@ -1706,6 +1780,7 @@ func (s *Service) GetReceiptOption(ctx context.Context, id uuid.UUID) (*purapi.R
 			line.ItemCode = info.ItemCode
 			line.ItemName = info.ItemName
 			line.UnitName = info.BaseUnitName
+			line.NeedInspect = info.NeedInspect
 		}
 		opt.Lines = append(opt.Lines, line)
 	}

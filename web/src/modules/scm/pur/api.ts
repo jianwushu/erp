@@ -53,6 +53,7 @@ export interface PurItemOption {
   categoryId?: string | null
   baseUnitId: string
   trackMode: string
+  needInspect?: boolean
   defaultWhId?: string | null
 }
 

@@ -106,6 +106,12 @@ function itemTrackMode(row: InvOtherInLine): string {
   return itemMap.value.get(row.itemId)?.trackMode || ''
 }
 
+function isBatchDuplicate(row: InvOtherInLine, idx: number): boolean {
+  const bno = String(row.batchNo || '').trim()
+  if (!bno || !row.itemId) return false
+  return form.items.some((other, i) => i !== idx && other.itemId === row.itemId && String(other.batchNo || '').trim() === bno)
+}
+
 function toSerialList(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.map((x) => String(x).trim()).filter(Boolean)
   if (typeof raw === 'string') return raw.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean)
@@ -113,13 +119,23 @@ function toSerialList(raw: unknown): string[] {
 }
 
 function validateTracking(lines: InvOtherInLine[]): string | null {
+  const seenBatch = new Map<string, number>()
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]
     const mode = itemTrackMode(line)
     const qty = toNumber(line.qty)
     const serialCnt = line.serialPoolId ? Number(line.serialCount || 0) : toSerialList(line.serialNos).length
-    if (mode === 'batch' && !String(line.batchNo || '').trim()) {
+    const batchNo = String(line.batchNo || '').trim()
+    if (mode === 'batch' && !batchNo) {
       return `第 ${i + 1} 行物料为批次管理，请填写批次号`
+    }
+    if (batchNo) {
+      const bKey = `${line.itemId}::${batchNo}`
+      const prevRow = seenBatch.get(bKey)
+      if (prevRow != null) {
+        return `第 ${i + 1} 行与第 ${prevRow} 行物料批次号「${batchNo}」重复，请修改`
+      }
+      seenBatch.set(bKey, i + 1)
     }
     if (mode === 'serial') {
       if (!serialCnt) return `第 ${i + 1} 行物料为序列号管理，请录入序列号`
@@ -325,7 +341,7 @@ async function handleSave(): Promise<boolean> {
       items: validItems.map((l) => ({
         itemId: l.itemId,
         locationId: toPayloadLocationId(l.locationId),
-        batchNo: l.batchNo || '',
+        batchNo: String(l.batchNo || '').trim(),
         serialPoolId: l.serialPoolId || null,
         serialNos: !l.serialPoolId ? toSerialList(l.serialNos) : undefined,
         qty: String(l.qty),
@@ -481,7 +497,7 @@ defineExpose({ handleSave, isDirty, saving })
               </template>
             </el-table-column>
             <el-table-column label="批次号" width="180">
-              <template #default="{ row }">
+              <template #default="{ row, $index }">
                 <BatchSerialInput
                   field="batch"
                   v-model="row.batchNo"
@@ -490,6 +506,8 @@ defineExpose({ handleSave, isDirty, saving })
                   :track-mode="itemTrackMode(row)"
                   :qty="row.qty"
                   direction="in"
+                  manual-batch
+                  :duplicate-batch="isBatchDuplicate(row, $index)"
                   :disabled="readonly"
                 />
               </template>

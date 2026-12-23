@@ -73,7 +73,7 @@ const items = ref<PurItemOption[]>([])
 const currentDoc = ref<PurReturn | null>(null)
 
 const {
-  loadLocations,
+  locations,
   isLocationEnabled,
   getWarehouseLocations,
   formatLocation,
@@ -288,12 +288,15 @@ async function loadDoc(id: string) {
 }
 
 async function loadRefs() {
-  const [orgRes] = await Promise.all([
-    listPurOrgOptions().catch(() => ({ suppliers: [], warehouses: [], items: [] })),
-    loadLocations(),
-  ])
+  const orgRes = await listPurOrgOptions().catch(() => ({
+    suppliers: [],
+    warehouses: [],
+    locations: [],
+    items: [],
+  }))
   suppliers.value = orgRes?.suppliers || []
   warehouses.value = orgRes?.warehouses || []
+  locations.value = orgRes?.locations || []
   items.value = orgRes?.items || []
   refsLoaded.value = true
 }

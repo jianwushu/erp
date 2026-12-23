@@ -71,6 +71,7 @@ func (m *Module) registerMCPTools(k *boot.Kernel) {
 		SupplyType   string `json:"supplyType"`
 		BaseUnitID   string `json:"baseUnitId"`
 		BaseUnitName string `json:"baseUnitName"`
+		NeedInspect  bool   `json:"needInspect"`
 		SafetyStock  string `json:"safetyStock"`
 		Status       string `json:"status"`
 	}
@@ -105,6 +106,7 @@ func (m *Module) registerMCPTools(k *boot.Kernel) {
 					SupplyType:   it.SupplyType,
 					BaseUnitID:   it.BaseUnitID.String(),
 					BaseUnitName: it.BaseUnitName,
+					NeedInspect:  it.NeedInspect,
 					SafetyStock:  it.SafetyStock.String(),
 					Status:       it.Status,
 				})

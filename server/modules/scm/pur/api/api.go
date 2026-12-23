@@ -160,15 +160,29 @@ type RequisitionBrief struct {
 
 // ReceiptLineOption 采购入库单明细精简只读选项（供 QMS IQC 关联来料明细，不含价格等敏感列）。
 type ReceiptLineOption struct {
-	ID       uuid.UUID       `json:"id"`
-	LineNo   int             `json:"lineNo"`
-	ItemID   uuid.UUID       `json:"itemId"`
-	ItemCode string          `json:"itemCode"`
-	ItemName string          `json:"itemName"`
-	UnitName string          `json:"unitName,omitempty"`
-	BatchNo  string          `json:"batchNo,omitempty"`
-	Qty      decimal.Decimal `json:"qty"`
+	ID          uuid.UUID       `json:"id"`
+	LineNo      int             `json:"lineNo"`
+	ItemID      uuid.UUID       `json:"itemId"`
+	ItemCode    string          `json:"itemCode"`
+	ItemName    string          `json:"itemName"`
+	UnitName    string          `json:"unitName,omitempty"`
+	BatchNo     string          `json:"batchNo,omitempty"`
+	Qty         decimal.Decimal `json:"qty"`
+	NeedInspect bool            `json:"needInspect"`
 }
+
+// ReceiptInspectLine 采购入库单待检物料明细（供质量模块在入库审核前校验放行状态）。
+type ReceiptInspectLine struct {
+	LineNo   int
+	ItemID   uuid.UUID
+	ItemCode string
+	ItemName string
+	BatchNo  string
+	Qty      decimal.Decimal
+}
+
+// ReceiptInspectGuard 采购入库单审核前的来料检验守卫（由 QMS 模块注册，避免 scm -> qms 循环依赖）。
+type ReceiptInspectGuard func(ctx context.Context, receiptID uuid.UUID, receiptNo string, lines []ReceiptInspectLine) error
 
 // ReceiptOption 采购入库单精简只读选项（供 QMS IQC 关联来料单，不含价格等敏感列）。
 type ReceiptOption struct {
@@ -195,4 +209,6 @@ type Service interface {
 	ListReceiptOptions(ctx context.Context, keyword string, limit int) ([]ReceiptOption, error)
 	// GetReceiptOption 查询单张采购入库单及其明细的精简只读选项（供 QMS IQC 选单带出物料/批次/数量）。
 	GetReceiptOption(ctx context.Context, id uuid.UUID) (*ReceiptOption, error)
+	// RegisterReceiptInspectGuard 注册采购入库单审核前的来料检验守卫（供 QMS 模块装配时接入）。
+	RegisterReceiptInspectGuard(guard ReceiptInspectGuard)
 }

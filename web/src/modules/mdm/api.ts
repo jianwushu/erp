@@ -207,6 +207,7 @@ export interface MdmItem {
   trackMode: string
   enableExpiry: boolean
   shelfLifeDays: number
+  needInspect?: boolean
   safetyStock: string | number
   minStock: string | number
   maxStock: string | number
