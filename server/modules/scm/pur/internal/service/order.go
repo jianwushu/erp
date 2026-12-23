@@ -1019,17 +1019,24 @@ func (s *Service) onOrderApprove(txCtx context.Context, id uuid.UUID) error {
 	return pgdb.DB(txCtx).Model(&model.PurOrder{}).Where("id = ?", id).Update("est_amount_with_tax", estAmountWithTax).Error
 }
 
-// beforeOrderUnaudit 反审核前的业务守卫：兜底检查是否已有收料单或入库单直接关联。
+// beforeOrderUnaudit 反审核前的业务守卫：兜底检查是否已有未删除的收料单或入库单直接关联。
 func (s *Service) beforeOrderUnaudit(ctx context.Context, id uuid.UUID) error {
+	db := pgdb.DB(ctx)
 	var recCount int64
-	if err := pgdb.DB(ctx).Model(&model.PurReceiveItem{}).Where("po_id = ?", id).Count(&recCount).Error; err != nil {
+	if err := db.Table("pur_receive_item AS i").
+		Joins("JOIN pur_receive AS h ON h.id = i.receive_id").
+		Where("h.deleted_at IS NULL AND i.po_id = ?", id).
+		Count(&recCount).Error; err != nil {
 		return err
 	}
 	if recCount > 0 {
 		return httpx.BadRequestKey("pur.error.has_downstream")
 	}
 	var grnCount int64
-	if err := pgdb.DB(ctx).Model(&model.PurReceiptItem{}).Where("po_id = ?", id).Count(&grnCount).Error; err != nil {
+	if err := db.Table("pur_receipt_item AS i").
+		Joins("JOIN pur_receipt AS h ON h.id = i.receipt_id").
+		Where("h.deleted_at IS NULL AND i.po_id = ?", id).
+		Count(&grnCount).Error; err != nil {
 		return err
 	}
 	if grnCount > 0 {

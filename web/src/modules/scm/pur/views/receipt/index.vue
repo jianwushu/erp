@@ -26,7 +26,6 @@ import {
   listReceipts,
   PLATFORM_TYPE_OPTIONS,
   platformTypeLabel,
-  PURCHASE_MODE_OPTIONS,
   purchaseModeMeta,
   pushReceiptToReturn,
   todayStr,
@@ -60,7 +59,6 @@ const { list: rows, total, loading, page, pageSize, query, load: refresh, search
   listReceipts,
   {
     billNo: '',
-    purchaseMode: '',
     platformType: '',
     extOrderNo: '',
     supplierId: '',
@@ -310,11 +308,6 @@ function handleMoreCommand(row: PurReceipt, cmd: string | number | Record<string
       <el-form :inline="true" :model="query" @submit.prevent="search">
         <el-form-item label="入库单号">
           <el-input v-model="query.billNo" placeholder="GRN..." clearable style="width: 155px" @keyup.enter="search" />
-        </el-form-item>
-        <el-form-item label="采购模式">
-          <el-select v-model="query.purchaseMode" placeholder="全部" clearable style="width: 115px">
-            <el-option v-for="o in PURCHASE_MODE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-          </el-select>
         </el-form-item>
         <el-form-item label="采购渠道">
           <el-select v-model="query.platformType" placeholder="全部" clearable style="width: 120px">

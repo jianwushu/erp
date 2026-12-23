@@ -63,7 +63,7 @@ type PurReceiveItem struct {
 	PoItemID          *uuid.UUID      `gorm:"column:po_item_id;type:uuid" json:"poItemId,omitempty"`
 	ItemID            uuid.UUID       `gorm:"column:item_id;type:uuid;not null" json:"itemId"`
 	UnitID            uuid.UUID       `gorm:"column:unit_id;type:uuid;not null" json:"unitId"`
-	NeedStock         bool            `gorm:"column:need_stock;not null;default:true" json:"needStock"`
+	NeedStock         bool            `gorm:"column:need_stock;not null" json:"needStock"`
 	Qty               decimal.Decimal `gorm:"column:qty;type:numeric(20,6);not null;default:0" json:"qty"`
 	BaseQty           decimal.Decimal `gorm:"column:base_qty;type:numeric(20,6);not null;default:0" json:"baseQty"`
 	LinkedQty         decimal.Decimal `gorm:"column:linked_qty;type:numeric(20,6);not null;default:0" json:"linkedQty"`

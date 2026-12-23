@@ -132,7 +132,7 @@ WHERE m.deleted_at IS NULL
   AND (
     ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003900')))
       AND m.perms NOT LIKE '%:audit' AND m.perms NOT LIKE '%:unaudit'
-      AND m.perms NOT IN ('pur:rfq:award', 'pur:order:push', 'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:push', 'pur:return:add', 'pur:return:edit', 'pur:return:remove'))
+      AND m.perms NOT IN ('pur:rfq:award', 'pur:order:push', 'pur:receive:push', 'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:push', 'pur:return:add', 'pur:return:edit', 'pur:return:remove'))
     OR m.id IN (
       '00000000-0000-7000-8000-000000002000', -- 基础资料目录
       '00000000-0000-7000-8000-000000003000', -- 库存管理目录
@@ -156,7 +156,7 @@ FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
     ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003900')))
-      AND m.perms NOT IN ('pur:order:push', 'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:audit', 'pur:receipt:unaudit', 'pur:receipt:push', 'pur:return:add', 'pur:return:edit', 'pur:return:remove', 'pur:return:audit', 'pur:return:unaudit'))
+      AND m.perms NOT IN ('pur:order:push', 'pur:receive:push', 'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:audit', 'pur:receipt:unaudit', 'pur:receipt:push', 'pur:return:add', 'pur:return:edit', 'pur:return:remove', 'pur:return:audit', 'pur:return:unaudit'))
     OR m.id IN (
       '00000000-0000-7000-8000-000000002000',
       '00000000-0000-7000-8000-000000003000',
@@ -294,6 +294,7 @@ WHERE m.deleted_at IS NULL
     OR m.perms IN (
       'pur:requisition:list', 'pur:order:list', 'pur:order:push',
       'pur:shipment:list', 'pur:shipment:deliver',
+      'pur:receive:list', 'pur:receive:add', 'pur:receive:edit', 'pur:receive:remove', 'pur:receive:audit', 'pur:receive:unaudit', 'pur:receive:push',
       'pur:receipt:list', 'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:audit', 'pur:receipt:unaudit', 'pur:receipt:push',
       'pur:return:list', 'pur:return:add', 'pur:return:edit', 'pur:return:remove', 'pur:return:audit', 'pur:return:unaudit',
       'sal:order:list', 'sal:order:push',
@@ -322,6 +323,7 @@ FROM (VALUES
   ('00000000-0000-7000-8000-0000000040d0'::uuid, '00000000-0000-7000-8000-000000004205'),
   ('00000000-0000-7000-8000-000000004060'::uuid, '00000000-0000-7000-8000-000000004206'),
   ('00000000-0000-7000-8000-000000004090'::uuid, '00000000-0000-7000-8000-000000004207'),
+  ('00000000-0000-7000-8000-0000000040a0'::uuid, '00000000-0000-7000-8000-00000000420b'),
   ('00000000-0000-7000-8000-000000004070'::uuid, '00000000-0000-7000-8000-000000004208'),
   ('00000000-0000-7000-8000-0000000040f0'::uuid, '00000000-0000-7000-8000-000000004209'),
   ('00000000-0000-7000-8000-000000004080'::uuid, '00000000-0000-7000-8000-00000000420a'),

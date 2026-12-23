@@ -64,6 +64,9 @@ const execStatusMeta = computed(() => {
 
 const badges = computed<DocFormPageBadge[]>(() => {
   const arr: DocFormPageBadge[] = []
+  if (doc.value?.purchaseMode === 'sporadic') {
+    arr.push({ label: '零散采购', type: 'warning' })
+  }
   if (doc.value?.onTimeDelivery === true) {
     arr.push({ label: '准时交货', type: 'success' })
   } else if (doc.value?.onTimeDelivery === false) {

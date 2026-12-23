@@ -85,6 +85,7 @@ const BILL_ROUTE_MAP: Record<string, string> = {
   pur_quote: '/pur/quote',
   pur_order: '/pur/order',
   pur_order_change: '/pur/order-change',
+  pur_receive: '/pur/receive',
   pur_receipt: '/pur/receipt',
   pur_shipment: '/logistics/pur-shipment',
   pur_return: '/pur/return',

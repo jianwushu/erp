@@ -1600,10 +1600,13 @@ func (s *Service) onReceiptUnaudit(txCtx context.Context, id uuid.UUID) error {
 	return s.recalcOrderActuals(txCtx, poIDs)
 }
 
-// beforeReceiptUnaudit 反审核前守卫：兜底检查是否已被退料单引用。
+// beforeReceiptUnaudit 反审核前守卫：兜底检查是否已被未删除的退料单引用。
 func (s *Service) beforeReceiptUnaudit(ctx context.Context, id uuid.UUID) error {
 	var retCount int64
-	if err := pgdb.DB(ctx).Model(&model.PurReturnItem{}).Where("receipt_id = ?", id).Count(&retCount).Error; err != nil {
+	if err := pgdb.DB(ctx).Table("pur_return_item AS i").
+		Joins("JOIN pur_return AS h ON h.id = i.return_id").
+		Where("h.deleted_at IS NULL AND i.receipt_id = ?", id).
+		Count(&retCount).Error; err != nil {
 		return err
 	}
 	if retCount > 0 {

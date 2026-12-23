@@ -113,6 +113,7 @@ export const STAGE_WEIGHT: Record<string, number> = {
   pur_order: 55,
   pur_order_change: 58,
   pur_shipment: 60,
+  pur_receive: 61,
   pur_receipt: 62,
   pur_return: 66,
   sal_outbound: 62,

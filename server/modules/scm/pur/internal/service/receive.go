@@ -1178,7 +1178,10 @@ func (s *Service) onReceiveUnaudit(txCtx context.Context, id uuid.UUID) error {
 
 func (s *Service) beforeReceiveUnaudit(ctx context.Context, id uuid.UUID) error {
 	var grnCount int64
-	if err := pgdb.DB(ctx).Model(&model.PurReceiptItem{}).Where("receive_id = ?", id).Count(&grnCount).Error; err != nil {
+	if err := pgdb.DB(ctx).Table("pur_receipt_item AS i").
+		Joins("JOIN pur_receipt AS h ON h.id = i.receipt_id").
+		Where("h.deleted_at IS NULL AND i.receive_id = ?", id).
+		Count(&grnCount).Error; err != nil {
 		return err
 	}
 	if grnCount > 0 {
