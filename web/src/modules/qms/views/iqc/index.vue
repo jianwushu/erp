@@ -402,7 +402,16 @@
         </el-row>
 
         <div class="toolbar-row mb-8">
-          <span style="font-weight: 600">检验项明细</span>
+          <div class="toolbar-left">
+            <span style="font-weight: 600">检验项明细</span>
+            <el-switch
+              v-if="!inspectReadonly || inspectForm.recordSerialNos"
+              v-model="inspectForm.recordSerialNos"
+              :disabled="inspectReadonly || !!resultsExcelBusy"
+              size="small"
+              active-text="录入产品序列号"
+            />
+          </div>
           <div v-if="!inspectReadonly">
             <el-button size="small" :loading="resultsExcelBusy === 'download'" :disabled="submitting || !!resultsExcelBusy" @click="handleDownloadResultsTemplate">下载结果模板</el-button>
             <el-button size="small" :loading="resultsExcelBusy === 'import'" :disabled="submitting || !!resultsExcelBusy" @click="resultsExcelInput?.click()">导入 Excel</el-button>
@@ -410,7 +419,9 @@
             <el-button size="small" type="primary" plain :disabled="!!resultsExcelBusy" @click="addDefectRow">新增检验项</el-button>
           </div>
         </div>
-        <div v-if="!inspectReadonly" class="text-muted mb-12">结果模板按实际抽检数生成样本列，请勿修改表头或检验项信息。导入时只回填非空实测值，不会自动提交。</div>
+        <div v-if="!inspectReadonly" class="text-muted mb-12">
+          结果模板按实际抽检数生成样本列{{ inspectForm.recordSerialNos ? '（含第 2 行产品序列号）' : '' }}，请勿修改表头或检验项信息。导入时只回填非空内容，不会自动提交。
+        </div>
         <el-table :data="inspectForm.defectDetails" border size="small" class="mb-12">
           <el-table-column label="类别" prop="category" width="90" />
           <el-table-column label="检验项目" prop="itemName" min-width="130">
@@ -428,7 +439,31 @@
           <el-table-column label="固定值" prop="fixedValue" width="100" align="center">
             <template #default="{ row }">{{ row.fixedValue || '-' }}</template>
           </el-table-column>
-          <el-table-column v-for="sampleIndex in measurementIndexes" :key="sampleIndex" :label="`${sampleIndex}#`" min-width="115">
+          <el-table-column
+            v-for="sampleIndex in measurementIndexes"
+            :key="sampleIndex"
+            :min-width="inspectForm.recordSerialNos ? 150 : 115"
+          >
+            <template #header>
+              <div class="sample-col-header">
+                <span>{{ sampleIndex }}#</span>
+                <template v-if="inspectForm.recordSerialNos">
+                  <el-input
+                    v-if="!inspectReadonly"
+                    :model-value="inspectForm.sampleSerialNos[sampleIndex - 1] ?? ''"
+                    size="small"
+                    placeholder="产品序列号"
+                    clearable
+                    class="sample-sn-input"
+                    @click.stop
+                    @update:model-value="(value: string) => updateSampleSerialNo(sampleIndex - 1, value)"
+                  />
+                  <span v-else class="sample-sn-text mono" :title="inspectForm.sampleSerialNos[sampleIndex - 1] || ''">
+                    {{ inspectForm.sampleSerialNos[sampleIndex - 1] || '-' }}
+                  </span>
+                </template>
+              </div>
+            </template>
             <template #default="{ row }">
               <el-input
                 :model-value="row.measuredValues?.[sampleIndex - 1] ?? ''"
@@ -645,6 +680,8 @@ const inspectForm = reactive<any>({
   inspectedQty: 0,
   defectQty: 0,
   result: 'AUTO',
+  recordSerialNos: false,
+  sampleSerialNos: [] as string[],
   defectDetails: [],
   remark: '',
 })
@@ -846,6 +883,9 @@ async function openInspectDialog(row: any, readonly = false) {
   inspectForm.inspectedQty = row.inspectedQty || row.sampleSize
   inspectForm.defectQty = row.defectQty || 0
   inspectForm.result = readonly ? row.result : 'AUTO'
+  const serialNos = Array.isArray(row.sampleSerialNos) ? [...row.sampleSerialNos] : []
+  inspectForm.sampleSerialNos = serialNos
+  inspectForm.recordSerialNos = serialNos.some((s: string) => String(s ?? '').trim() !== '')
   inspectForm.remark = row.remark || ''
   inspectForm.defectDetails = JSON.parse(JSON.stringify(details))
   inspectVisible.value = true
@@ -868,6 +908,7 @@ function getResultsExcelSpec(): IqcResultsExcelSpec | undefined {
   return {
     orderNo: currentOrder.value.orderNo,
     sampleCount,
+    includeSerialNo: Boolean(inspectForm.recordSerialNos),
     items: inspectForm.defectDetails.map((row: any) => ({
       category: String(row.category ?? ''),
       itemName: String(row.itemName ?? ''),
@@ -906,15 +947,27 @@ async function handleImportResults(event: Event) {
   try {
     const data = await importIqcResults(file, spec)
     if (!inspectVisible.value || inspectReadonly.value || inspectForm.defectDetails !== details) return
+    let importedSerialCount = 0
+    if (Array.isArray(data?.sampleSerialNos)) {
+      data.sampleSerialNos.forEach((sn, sampleIndex) => {
+        if (sn === '') return
+        updateSampleSerialNo(sampleIndex, sn)
+        importedSerialCount++
+      })
+    }
     let importedCount = 0
-    data.forEach((values, rowIndex) => {
+    ;(data?.measuredValues || []).forEach((values, rowIndex) => {
       values.forEach((value, sampleIndex) => {
         if (value === '') return
         updateMeasuredValue(details[rowIndex], sampleIndex, value)
         importedCount++
       })
     })
-    ElMessage.success(`已导入 ${importedCount} 个实测值，确认后请提交判定`)
+    if (importedSerialCount > 0) {
+      ElMessage.success(`已导入 ${importedSerialCount} 个产品序列号、${importedCount} 个实测值，确认后请提交判定`)
+    } else {
+      ElMessage.success(`已导入 ${importedCount} 个实测值，确认后请提交判定`)
+    }
   } finally {
     resultsExcelBusy.value = ''
   }
@@ -938,6 +991,11 @@ const calculatedDefectQty = computed(() => {
 function updateMeasuredValue(row: any, sampleIndex: number, value: string | number) {
   if (!Array.isArray(row.measuredValues)) row.measuredValues = []
   row.measuredValues[sampleIndex] = String(value ?? '')
+}
+
+function updateSampleSerialNo(sampleIndex: number, value: string) {
+  if (!Array.isArray(inspectForm.sampleSerialNos)) inspectForm.sampleSerialNos = []
+  inspectForm.sampleSerialNos[sampleIndex] = String(value ?? '')
 }
 
 function isDetailValuePass(row: any, measuredText: string): boolean {
@@ -1017,6 +1075,24 @@ async function submitInspect() {
     return
   }
 
+  let sampleSerialNos: string[] = []
+  if (inspectForm.recordSerialNos && sampleCount > 0) {
+    const seen = new Set<string>()
+    for (let i = 0; i < sampleCount; i++) {
+      const sn = String(inspectForm.sampleSerialNos?.[i] ?? '').trim()
+      if (!sn) {
+        ElMessage.warning(`请输入 ${i + 1}# 样本的产品序列号`)
+        return
+      }
+      if (seen.has(sn)) {
+        ElMessage.warning(`产品序列号「${sn}」重复，请检查`)
+        return
+      }
+      seen.add(sn)
+      sampleSerialNos.push(sn)
+    }
+  }
+
   for (const [rowIndex, row] of inspectForm.defectDetails.entries()) {
     row.measuredValues = Array.isArray(row.measuredValues) ? row.measuredValues.slice(0, sampleCount) : []
     const missingSampleIndex = row.measuredValues.findIndex((value: string) => String(value ?? '').trim() === '')
@@ -1030,7 +1106,15 @@ async function submitInspect() {
   }
   submitting.value = true
   try {
-    const res = await submitIqcInspection({ ...inspectForm, defectQty: calculatedDefectQty.value })
+    const res = await submitIqcInspection({
+      id: inspectForm.id,
+      inspectedQty: inspectForm.inspectedQty,
+      defectQty: calculatedDefectQty.value,
+      result: inspectForm.result,
+      defectDetails: inspectForm.defectDetails,
+      sampleSerialNos,
+      remark: inspectForm.remark,
+    })
     ElMessage.success(res?.switchingLog || 'IQC 检验结果已提交')
     inspectVisible.value = false
     await loadOrders()
@@ -1210,5 +1294,23 @@ onMounted(async () => {
 .calc-explain {
   font-size: 13px;
   color: var(--el-color-primary-dark-2);
+}
+.sample-col-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.3;
+}
+.sample-sn-input {
+  width: 100%;
+  font-weight: 400;
+}
+.sample-sn-text {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--el-text-color-regular);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

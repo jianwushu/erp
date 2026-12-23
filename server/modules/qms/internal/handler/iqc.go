@@ -261,7 +261,7 @@ func (h *Handler) ExportOrders(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	headers := []string{"检验单号", "关联入库单", "供应商", "物料编码", "物料名称", "来料批次", "来料批量", "检验水平", "AQL", "严格度", "字码", "抽样量", "Ac", "Re", "实抽数", "不良数", "判定结果", "检验员", "检验时间", "转移说明"}
+	headers := []string{"检验单号", "关联入库单", "供应商", "物料编码", "物料名称", "来料批次", "来料批量", "检验水平", "AQL", "严格度", "字码", "抽样量", "Ac", "Re", "实抽数", "不良数", "判定结果", "样本序列号", "检验员", "检验时间", "转移说明"}
 	rows := make([][]any, 0, len(list))
 	for _, r := range list {
 		inspectTime := ""
@@ -272,7 +272,7 @@ func (h *Handler) ExportOrders(c *gin.Context) {
 			r.OrderNo, r.ReceiptNo, r.SupplierName, r.ItemCode, r.ItemName,
 			r.LotNo, r.LotQty.String(), r.InspectionLevel, r.AqlValue, r.Strictness,
 			r.SampleCodeLetter, r.SampleSize, r.AcQty, r.ReQty, r.InspectedQty,
-			r.DefectQty, r.Result, r.Inspector, inspectTime, r.SwitchingLog,
+			r.DefectQty, r.Result, strings.Join(r.SampleSerialNos, ", "), r.Inspector, inspectTime, r.SwitchingLog,
 		})
 	}
 	_ = writeXLSX(c, "IQC来料检验数据.xlsx", "IQC检验单", headers, rows)

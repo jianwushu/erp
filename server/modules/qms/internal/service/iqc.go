@@ -364,13 +364,14 @@ type CreateOrderReq struct {
 }
 
 type InspectSubmitReq struct {
-	ID            uuid.UUID             `json:"id"`
-	InspectedQty  int                   `json:"inspectedQty"`
-	DefectQty     int                   `json:"defectQty"`
-	Result        string                `json:"result"`
-	DefectDetails []model.IQCDefectItem `json:"defectDetails"`
-	Inspector     string                `json:"inspector"`
-	Remark        string                `json:"remark"`
+	ID              uuid.UUID             `json:"id"`
+	InspectedQty    int                   `json:"inspectedQty"`
+	DefectQty       int                   `json:"defectQty"`
+	Result          string                `json:"result"`
+	DefectDetails   []model.IQCDefectItem `json:"defectDetails"`
+	SampleSerialNos []string              `json:"sampleSerialNos"`
+	Inspector       string                `json:"inspector"`
+	Remark          string                `json:"remark"`
 }
 
 func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]model.IQCOrderView, int64, error) {
@@ -577,6 +578,7 @@ func (s *Service) CreateOrder(ctx context.Context, req CreateOrderReq) (*model.I
 		AcQty:            plan.AcQty,
 		ReQty:            plan.ReQty,
 		DefectDetails:    defectDetails,
+		SampleSerialNos:  []string{},
 		Remark:           req.Remark,
 		CreateEmp:        oper,
 		UpdateEmp:        oper,
@@ -635,6 +637,11 @@ func (s *Service) SubmitInspection(ctx context.Context, req InspectSubmitReq) (*
 		inspectedQty := req.InspectedQty
 		if inspectedQty == 0 && order.Strictness != "EXEMPT" {
 			inspectedQty = order.SampleSize
+		}
+
+		sampleSerialNos, err := normalizeSampleSerialNos(req.SampleSerialNos, inspectedQty)
+		if err != nil {
+			return err
 		}
 
 		defectQty := req.DefectQty
@@ -702,6 +709,7 @@ func (s *Service) SubmitInspection(ctx context.Context, req InspectSubmitReq) (*
 		} else {
 			order.DefectDetails = []model.IQCDefectItem{}
 		}
+		order.SampleSerialNos = sampleSerialNos
 		order.SwitchingLog = switchingLog
 		if insp := strings.TrimSpace(req.Inspector); insp != "" {
 			order.Inspector = insp
@@ -720,6 +728,45 @@ func (s *Service) SubmitInspection(ctx context.Context, req InspectSubmitReq) (*
 	}
 
 	return s.GetOrder(ctx, req.ID)
+}
+
+func normalizeSampleSerialNos(raw []string, inspectedQty int) ([]string, error) {
+	if len(raw) == 0 {
+		return []string{}, nil
+	}
+	hasAny := false
+	for _, s := range raw {
+		if strings.TrimSpace(s) != "" {
+			hasAny = true
+			break
+		}
+	}
+	if !hasAny {
+		return []string{}, nil
+	}
+	if inspectedQty <= 0 {
+		return []string{}, nil
+	}
+	if len(raw) < inspectedQty {
+		return nil, httpx.BadRequest(fmt.Sprintf("已启用产品序列号录入，请完整填写 %d 个样本的序列号", inspectedQty))
+	}
+	out := make([]string, inspectedQty)
+	seen := make(map[string]struct{}, inspectedQty)
+	for i := 0; i < inspectedQty; i++ {
+		sn := strings.TrimSpace(raw[i])
+		if sn == "" {
+			return nil, httpx.BadRequest(fmt.Sprintf("第 %d# 样本的产品序列号未录入", i+1))
+		}
+		if len(sn) > 128 {
+			return nil, httpx.BadRequest(fmt.Sprintf("第 %d# 样本的产品序列号长度不能超过 128 个字符", i+1))
+		}
+		if _, dup := seen[sn]; dup {
+			return nil, httpx.BadRequest(fmt.Sprintf("产品序列号「%s」重复，请检查", sn))
+		}
+		seen[sn] = struct{}{}
+		out[i] = sn
+	}
+	return out, nil
 }
 
 func (s *Service) DeleteOrder(ctx context.Context, id uuid.UUID) error {
@@ -850,6 +897,10 @@ func (s *Service) enrichOrders(ctx context.Context, rows []model.QmsIqcOrder) ([
 		if details == nil {
 			details = []model.IQCDefectItem{}
 		}
+		serialNos := r.SampleSerialNos
+		if serialNos == nil {
+			serialNos = []string{}
+		}
 		v := model.IQCOrderView{
 			ID:               r.ID,
 			OrderNo:          r.OrderNo,
@@ -871,6 +922,7 @@ func (s *Service) enrichOrders(ctx context.Context, rows []model.QmsIqcOrder) ([
 			Status:           r.Status,
 			Result:           r.Result,
 			DefectDetails:    details,
+			SampleSerialNos:  serialNos,
 			SwitchingLog:     r.SwitchingLog,
 			Inspector:        r.Inspector,
 			InspectTime:      r.InspectTime,

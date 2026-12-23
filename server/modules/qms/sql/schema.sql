@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS qms_iqc_order (
     status             varchar(16)   NOT NULL DEFAULT 'PENDING',
     result             varchar(24)   NOT NULL DEFAULT 'PENDING',
     defect_details     jsonb         NOT NULL DEFAULT '[]'::jsonb,
+    sample_serial_nos  jsonb         NOT NULL DEFAULT '[]'::jsonb,
     switching_log      text          NOT NULL DEFAULT '',
     inspector          varchar(64)   NOT NULL DEFAULT '',
     inspect_time       timestamptz,
@@ -90,3 +91,7 @@ CREATE INDEX IF NOT EXISTS idx_qms_iqc_order_sup_item
     ON qms_iqc_order (supplier_id, item_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_qms_iqc_order_receipt_item
     ON qms_iqc_order (receipt_id, item_id) WHERE deleted_at IS NULL AND receipt_id IS NOT NULL;
+
+-- 增量字段兼容（已建表环境可安全重复执行）
+ALTER TABLE qms_iqc_order
+    ADD COLUMN IF NOT EXISTS sample_serial_nos jsonb NOT NULL DEFAULT '[]'::jsonb;

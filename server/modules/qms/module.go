@@ -56,7 +56,7 @@ func (m *Module) Schema() schema.Requirement {
 			},
 			{
 				Name:    "qms_iqc_order",
-				Columns: []string{"id", "order_no", "receipt_id", "receipt_no", "supplier_id", "item_id", "lot_no", "lot_qty", "inspection_level", "aql_value", "strictness", "sample_code_letter", "sample_size", "ac_qty", "re_qty", "inspected_qty", "defect_qty", "status", "result", "defect_details", "switching_log", "inspector", "inspect_time", "remark", "create_emp", "update_emp"},
+				Columns: []string{"id", "order_no", "receipt_id", "receipt_no", "supplier_id", "item_id", "lot_no", "lot_qty", "inspection_level", "aql_value", "strictness", "sample_code_letter", "sample_size", "ac_qty", "re_qty", "inspected_qty", "defect_qty", "status", "result", "defect_details", "sample_serial_nos", "switching_log", "inspector", "inspect_time", "remark", "create_emp", "update_emp"},
 				Tenant:  true,
 			},
 		},

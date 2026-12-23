@@ -68,7 +68,13 @@ export interface IqcInspectionTemplate {
 export interface IqcResultsExcelSpec {
   orderNo: string
   sampleCount: number
+  includeSerialNo?: boolean
   items: Pick<IqcInspectionItem, 'category' | 'itemName' | 'lowerLimit' | 'upperLimit' | 'fixedValue'>[]
+}
+
+export interface IqcResultsImportResp {
+  sampleSerialNos?: string[]
+  measuredValues: string[][]
 }
 
 export interface PageResult<T> {
@@ -190,7 +196,7 @@ export const importIqcResults = (file: File, spec: IqcResultsExcelSpec) => {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('spec', JSON.stringify(spec))
-  return request<string[][]>({
+  return request<IqcResultsImportResp>({
     url: '/qms/iqc/orders/inspect/excel/import',
     method: 'post',
     data: formData,

@@ -129,6 +129,7 @@ type QmsIqcOrder struct {
 	Status           string          `gorm:"column:status;size:16;not null;default:'PENDING'" json:"status"`
 	Result           string          `gorm:"column:result;size:24;not null;default:'PENDING'" json:"result"`
 	DefectDetails    []IQCDefectItem `gorm:"column:defect_details;type:jsonb;serializer:json;not null" json:"defectDetails"`
+	SampleSerialNos  []string        `gorm:"column:sample_serial_nos;type:jsonb;serializer:json;not null" json:"sampleSerialNos"`
 	SwitchingLog     string          `gorm:"column:switching_log;type:text;not null;default:''" json:"switchingLog"`
 	Inspector        string          `gorm:"column:inspector;size:64;not null;default:''" json:"inspector"`
 	InspectTime      *time.Time      `gorm:"column:inspect_time" json:"inspectTime,omitempty"`
@@ -166,6 +167,7 @@ type IQCOrderView struct {
 	Status           string          `json:"status"`
 	Result           string          `json:"result"`
 	DefectDetails    []IQCDefectItem `json:"defectDetails"`
+	SampleSerialNos  []string        `json:"sampleSerialNos"`
 	SwitchingLog     string          `json:"switchingLog"`
 	Inspector        string          `json:"inspector"`
 	InspectTime      *time.Time      `json:"inspectTime,omitempty"`
