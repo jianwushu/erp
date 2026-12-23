@@ -13,7 +13,7 @@ type PurReturn struct {
 	pgdb.BaseModel
 	BillNo             string          `gorm:"column:bill_no;size:40;not null" json:"billNo"`
 	BillDate           time.Time       `gorm:"column:bill_date;type:date;not null" json:"billDate"`
-	SupplierID         uuid.UUID       `gorm:"column:supplier_id;type:uuid;not null" json:"supplierId"`
+	SupplierID         *uuid.UUID      `gorm:"column:supplier_id;type:uuid" json:"supplierId,omitempty"`
 	WarehouseID        uuid.UUID       `gorm:"column:warehouse_id;type:uuid;not null" json:"warehouseId"`
 	ReceiptID          *uuid.UUID      `gorm:"column:receipt_id;type:uuid" json:"receiptId,omitempty"`
 	OrderID            *uuid.UUID      `gorm:"column:order_id;type:uuid" json:"orderId,omitempty"`

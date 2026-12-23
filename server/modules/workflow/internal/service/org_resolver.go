@@ -7,6 +7,7 @@ import (
 	wfapi "base-admin/modules/workflow/api"
 	"base-admin/modules/workflow/internal/engine"
 	"base-admin/modules/workflow/model"
+	coreapi "base-admin/modules/core/api"
 	"base-admin/pkg/appkit/pgdb"
 
 	"github.com/google/uuid"
@@ -192,7 +193,7 @@ func (r *dbOrgResolver) FindAdminUsers(ctx context.Context) ([]Assignee, error) 
 	var userIDs []uuid.UUID
 	err := pgdb.DB(ctx).Table("sys_user_role AS ur").
 		Joins("JOIN sys_role AS r ON r.id = ur.role_id AND r.deleted_at IS NULL").
-		Where("r.code = 'admin' AND r.status = 1").
+		Where("r.code = ? AND r.is_builtin = true AND r.status = 1", coreapi.RoleCodeSuperAdmin).
 		Distinct("ur.user_id").
 		Pluck("ur.user_id", &userIDs).Error
 	if err != nil {

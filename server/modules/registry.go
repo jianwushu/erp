@@ -19,14 +19,15 @@ import (
 // platform 统一承载通用附件（file）、消息通知与推送（message）、导入导出引擎（impexp）；
 // 通知公告（notice）已并入 core。
 func All() []boot.Module {
-	platformMod := platform.New()
+	coreMod := core.New()
+	platformMod := platform.New(coreMod.API())
 	billMod := bill.New(platformMod.Sender()).WithFileService(platformMod.FileAPI())
 	mdmMod := mdm.New(platformMod.Registry()).WithFileService(platformMod.FileAPI())
 	scmMod := scm.New(mdmMod.API(), billMod.API(), platformMod.Sender(), platformMod.Registry())
 	qmsMod := qms.New(mdmMod.API(), scmMod.PurAPI())
 
 	return []boot.Module{
-		core.New(),
+		coreMod,
 		platformMod,
 		mcp.New(),
 		tenant.New(),

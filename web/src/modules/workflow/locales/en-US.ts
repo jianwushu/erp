@@ -269,7 +269,7 @@ export default {
   statusSwitch: {
     enableConfirm: 'Enabling "{name}" will automatically disable other active workflow for the same business object. Continue?',
     enableSimpleConfirm: 'Enable workflow "{name}"?',
-    disableConfirm: 'After disabling "{name}", business submissions will be blocked until another workflow is enabled. Continue?',
+    disableConfirm: 'After disabling "{name}", approval workflow will be turned off for this business object and new submissions will be auto-approved by default. Continue?',
     disableSimpleConfirm: 'Disable workflow "{name}"?',
     enabledMsg: 'Workflow enabled',
     disabledMsg: 'Workflow disabled',

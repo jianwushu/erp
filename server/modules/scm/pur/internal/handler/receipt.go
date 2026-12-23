@@ -26,20 +26,38 @@ func (h *Handler) ListReceipts(c *gin.Context) {
 		return
 	}
 	rows, total, err := h.svc.ListReceipts(c.Request.Context(), service.ReceiptQuery{
-		BillNo:      strings.TrimSpace(c.Query("billNo")),
-		SupplierID:  supID,
-		WarehouseID: whID,
-		OrderID:     orderID,
-		DocStatus:   strings.TrimSpace(c.Query("docStatus")),
-		Status:      strings.TrimSpace(c.Query("status")),
-		Page:        page,
-		PageSize:    pageSize,
+		BillNo:       strings.TrimSpace(c.Query("billNo")),
+		SupplierID:   supID,
+		WarehouseID:  whID,
+		OrderID:      orderID,
+		PurchaseMode: strings.TrimSpace(c.Query("purchaseMode")),
+		PlatformType: strings.TrimSpace(c.Query("platformType")),
+		ExtOrderNo:   strings.TrimSpace(c.Query("extOrderNo")),
+		ShopName:     strings.TrimSpace(c.Query("shopName")),
+		DocStatus:    strings.TrimSpace(c.Query("docStatus")),
+		Status:       strings.TrimSpace(c.Query("status")),
+		Page:         page,
+		PageSize:     pageSize,
 	})
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	httpx.OK(c, gin.H{"list": rows, "total": total, "page": page, "pageSize": pageSize})
+}
+
+func (h *Handler) CheckReceiptExtOrderNo(c *gin.Context) {
+	excludeID, err := parseOptionalUUID(c.Query("excludeId"), "excludeId")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	matches, err := h.svc.CheckExtOrderNo(c.Request.Context(), strings.TrimSpace(c.Query("extOrderNo")), excludeID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"exists": len(matches) > 0, "matches": matches})
 }
 
 func (h *Handler) GetReceipt(c *gin.Context) {

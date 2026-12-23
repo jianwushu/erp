@@ -929,7 +929,7 @@ func (s *Service) loadCostFacts(ctx context.Context, basis string, taxIncl bool,
 	var recRows []struct {
 		DocID      uuid.UUID       `gorm:"column:doc_id"`
 		BillDate   time.Time       `gorm:"column:bill_date"`
-		SupplierID uuid.UUID       `gorm:"column:supplier_id"`
+		SupplierID *uuid.UUID      `gorm:"column:supplier_id"`
 		ItemID     uuid.UUID       `gorm:"column:item_id"`
 		Qty        decimal.Decimal `gorm:"column:qty"`
 		Amount     decimal.Decimal `gorm:"column:amount"`
@@ -943,15 +943,19 @@ func (s *Service) loadCostFacts(ctx context.Context, basis string, taxIncl bool,
 	}
 	for _, r := range recRows {
 		docSet[r.DocID] = struct{}{}
+		sid := uuid.Nil
+		if r.SupplierID != nil {
+			sid = *r.SupplierID
+		}
 		facts = append(facts, costLineFact{
-			BillDate: r.BillDate, SupplierID: r.SupplierID, ItemID: r.ItemID, Qty: r.Qty, Amount: r.Amount,
+			BillDate: r.BillDate, SupplierID: sid, ItemID: r.ItemID, Qty: r.Qty, Amount: r.Amount,
 		})
 	}
 
 	var retRows []struct {
 		DocID      uuid.UUID       `gorm:"column:doc_id"`
 		BillDate   time.Time       `gorm:"column:bill_date"`
-		SupplierID uuid.UUID       `gorm:"column:supplier_id"`
+		SupplierID *uuid.UUID      `gorm:"column:supplier_id"`
 		ItemID     uuid.UUID       `gorm:"column:item_id"`
 		Qty        decimal.Decimal `gorm:"column:qty"`
 		Amount     decimal.Decimal `gorm:"column:amount"`
@@ -964,8 +968,12 @@ func (s *Service) loadCostFacts(ctx context.Context, basis string, taxIncl bool,
 		return nil, 0, err
 	}
 	for _, r := range retRows {
+		sid := uuid.Nil
+		if r.SupplierID != nil {
+			sid = *r.SupplierID
+		}
 		facts = append(facts, costLineFact{
-			BillDate: r.BillDate, SupplierID: r.SupplierID, ItemID: r.ItemID, Qty: r.Qty, Amount: r.Amount, IsReturn: true,
+			BillDate: r.BillDate, SupplierID: sid, ItemID: r.ItemID, Qty: r.Qty, Amount: r.Amount, IsReturn: true,
 		})
 	}
 	return facts, len(docSet), nil
@@ -1142,7 +1150,9 @@ func (s *Service) GetCostAnalysis(ctx context.Context, q CostAnalysisQuery) (*Co
 		}
 		code, name := "", ""
 		if groupBy == "supplier" {
-			if p, ok := supMap[x.id]; ok {
+			if x.id == uuid.Nil {
+				code, name = "SPORADIC", "零散采购（无供应商）"
+			} else if p, ok := supMap[x.id]; ok {
 				code, name = p.Code, p.Name
 			}
 		} else {

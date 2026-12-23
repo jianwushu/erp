@@ -110,3 +110,11 @@ ALTER TABLE pur_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL D
 ### 采购单据隐藏菜单路由（`seed.sql` 第 5 段）
 
 全部 10 类采购单据（价目表、价目变更、采购申请、采购询价、供应商报价、采购订单、订单变更、采购入库、采购发运、采购退料）的新建、编辑、查看统一改为隐藏菜单专属页（无 `id` 为新建、`?id=xxx` 为编辑、`?id=xxx&mode=view` 为只读查看），隐藏菜单 ID 段 `00000000-0000-7000-8000-000000004201` ~ `420a`。已有库升级请重新执行 `server/modules/scm/pur/sql/seed.sql`（幂等插入隐藏菜单并自动按租户复制授权给已拥有对应列表菜单的角色）。
+
+### 零散采购入库扩展升级 SQL
+
+`pur_receipt` 已支持零散采购入库模式（`purchase_mode = formal | sporadic`），零散模式下 `supplier_id` 允许为空，并记录购买渠道、店铺名、平台订单号、快递单号、采购人、垫付人、支付方式、报销单号及明细商品链接（`pur_receipt_item.product_url`），同时放宽 `pur_return.supplier_id` 为可空以支持零散入库下推退料。已有库升级请按序重新执行：
+
+1. `server/modules/scm/pur/sql/schema.sql`（末尾幂等增量升级段）
+2. `server/modules/scm/pur/sql/seed.sql`（新增 `pur_purchase_mode` / `pur_platform_type` / `pur_pay_method` 字典）
+3. `server/modules/bill/sql/seed.sql`（`bill_attachment_category` 新增 `ec_order` 电商订单 / `receipt_ticket` 实体小票）

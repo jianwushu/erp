@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/core/model"
 	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/authz"
@@ -130,7 +131,7 @@ func (s *Service) ensureRolesAssignable(ctx context.Context, roleIDs []uuid.UUID
 	}
 	roleIDsValid := make([]uuid.UUID, 0, len(roles))
 	for _, r := range roles {
-		if r.IsBuiltin && r.Code == "admin" {
+		if r.IsBuiltin && r.Code == coreapi.RoleCodeSuperAdmin {
 			return httpx.ForbiddenKey("core.user.cannot_assign_admin")
 		}
 		// 非超管不得分配数据范围大于自身权限的角色。
@@ -162,7 +163,7 @@ func (s *Service) hasAdminRole(ctx context.Context, roleIDs []uuid.UUID) (bool, 
 	}
 	var cnt int64
 	if err := pgdb.DB(ctx).Model(&model.SysRole{}).
-		Where("id IN ? AND is_builtin = true AND code = ?", roleIDs, "admin").
+		Where("id IN ? AND is_builtin = true AND code = ?", roleIDs, coreapi.RoleCodeSuperAdmin).
 		Count(&cnt).Error; err != nil {
 		return false, err
 	}
@@ -174,7 +175,7 @@ func (s *Service) countActiveAdmins(ctx context.Context) (int64, error) {
 	var cnt int64
 	err := pgdb.DB(ctx).Table("sys_user u").
 		Joins("JOIN sys_user_role ur ON ur.user_id = u.id").
-		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.is_builtin = true AND r.code = 'admin' AND r.deleted_at IS NULL").
+		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.is_builtin = true AND r.code = ? AND r.status = 1 AND r.deleted_at IS NULL", coreapi.RoleCodeSuperAdmin).
 		Where("u.deleted_at IS NULL AND u.status = 1").
 		Select("COUNT(DISTINCT u.id)").
 		Scan(&cnt).Error

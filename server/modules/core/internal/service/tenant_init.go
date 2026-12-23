@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/core/model"
 	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/authz"
@@ -38,7 +39,7 @@ func (s *Service) InitTenant(ctx context.Context, _ uuid.UUID, adminPassword str
 	// 2. 内置角色（租户管理员 + 普通用户）
 	adminRole := &model.SysRole{
 		Name:      "超级管理员",
-		Code:      "admin",
+		Code:      coreapi.RoleCodeSuperAdmin,
 		Sort:      1,
 		DataScope: authz.ScopeAll,
 		Status:    1,

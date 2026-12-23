@@ -54,31 +54,21 @@ type InstanceDetail struct {
 }
 
 // Submit 实现内核 ext.ApprovalGateway 契约：
-// - 根据 BizType 查找绑定的流程定义（biz_type = req.BizType）；
-// - 若完全未配置流程定义，默认直接通过（平滑回退直审）；
-// - 若存在绑定定义但全部停用，返回错误拦截（禁止静默直审）；
+// - 根据 BizType 查找启用中的流程定义（biz_type = req.BizType AND status = 1）；
+// - 若未配置流程定义或绑定定义均处于停用状态，视为不启用审批流，默认直接通过（平滑回退直审）；
 // - 若存在启用定义，则创建审批实例并自动推进 DAG。
 func (s *Service) Submit(ctx context.Context, req ext.ApprovalRequest) (ext.ApprovalResult, error) {
 	bizType := strings.TrimSpace(req.BizType)
 	if bizType == "" {
 		return ext.ApprovalResult{Status: wfapi.StatusApproved}, nil
 	}
-	var defs []model.WfDefinition
-	if err := pgdb.DB(ctx).Where("biz_type = ?", bizType).Order("status DESC, updated_at DESC").Find(&defs).Error; err != nil {
-		return ext.ApprovalResult{}, err
-	}
-	if len(defs) == 0 {
-		return ext.ApprovalResult{Status: wfapi.StatusApproved}, nil
-	}
-	var activeDef *model.WfDefinition
-	for i := range defs {
-		if defs[i].Status == 1 {
-			activeDef = &defs[i]
-			break
+	var activeDef model.WfDefinition
+	err := pgdb.DB(ctx).Where("biz_type = ? AND status = 1", bizType).Order("updated_at DESC").First(&activeDef).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ext.ApprovalResult{Status: wfapi.StatusApproved}, nil
 		}
-	}
-	if activeDef == nil {
-		return ext.ApprovalResult{}, httpx.BadRequestKey("workflow.definition_disabled", s.bizObjectName(bizType))
+		return ext.ApprovalResult{}, err
 	}
 
 	var bizID *uuid.UUID
@@ -86,7 +76,7 @@ func (s *Service) Submit(ctx context.Context, req ext.ApprovalRequest) (ext.Appr
 		id := req.BizID
 		bizID = &id
 	}
-	inst, err := s.startWithDefinition(ctx, activeDef, StartInstanceReq{
+	inst, err := s.startWithDefinition(ctx, &activeDef, StartInstanceReq{
 		BizType:  bizType,
 		BizID:    bizID,
 		Title:    req.Title,

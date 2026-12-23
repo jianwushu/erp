@@ -8,14 +8,34 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// 采购入库模式常量。
+const (
+	PurchaseModeFormal   = "formal"   // 正式采购
+	PurchaseModeSporadic = "sporadic" // 零散采购（电商/实体店等非正式采购）
+)
+
+// IsValidPurchaseMode 校验采购入库模式是否合法。
+func IsValidPurchaseMode(mode string) bool {
+	return mode == PurchaseModeFormal || mode == PurchaseModeSporadic
+}
+
 // PurReceipt 采购入库单主表（pur_receipt）。
 type PurReceipt struct {
 	pgdb.BaseModel
 	BillNo             string          `gorm:"column:bill_no;size:40;not null" json:"billNo"`
 	BillDate           time.Time       `gorm:"column:bill_date;type:date;not null" json:"billDate"`
-	SupplierID         uuid.UUID       `gorm:"column:supplier_id;type:uuid;not null" json:"supplierId"`
+	SupplierID         *uuid.UUID      `gorm:"column:supplier_id;type:uuid" json:"supplierId,omitempty"`
 	WarehouseID        uuid.UUID       `gorm:"column:warehouse_id;type:uuid;not null" json:"warehouseId"`
 	OrderID            *uuid.UUID      `gorm:"column:order_id;type:uuid" json:"orderId,omitempty"`
+	PurchaseMode       string          `gorm:"column:purchase_mode;size:16;not null;default:'formal'" json:"purchaseMode"`
+	PlatformType       string          `gorm:"column:platform_type;size:32;not null;default:''" json:"platformType"`
+	ShopName           string          `gorm:"column:shop_name;size:128;not null;default:''" json:"shopName"`
+	ExtOrderNo         string          `gorm:"column:ext_order_no;size:100;not null;default:''" json:"extOrderNo"`
+	TrackingNo         string          `gorm:"column:tracking_no;size:100;not null;default:''" json:"trackingNo"`
+	BuyerID            *uuid.UUID      `gorm:"column:buyer_id;type:uuid" json:"buyerId,omitempty"`
+	PayerID            *uuid.UUID      `gorm:"column:payer_id;type:uuid" json:"payerId,omitempty"`
+	PayMethod          string          `gorm:"column:pay_method;size:24;not null;default:''" json:"payMethod"`
+	ReimburseNo        string          `gorm:"column:reimburse_no;size:64;not null;default:''" json:"reimburseNo"`
 	CurrencyCode       string          `gorm:"column:currency_code;size:10;not null;default:'CNY'" json:"currencyCode"`
 	ExchangeRate       decimal.Decimal `gorm:"column:exchange_rate;type:numeric(18,8);not null;default:1" json:"exchangeRate"`
 	TaxIncluded        bool            `gorm:"column:tax_included;not null;default:true" json:"taxIncluded"`
@@ -71,6 +91,7 @@ type PurReceiptItem struct {
 	InvUnitCost       decimal.Decimal `gorm:"column:inv_unit_cost;type:numeric(20,6);not null;default:0" json:"invUnitCost" mask:"erp:field:inv_cost" sens:"S2"`
 	InvAmount         decimal.Decimal `gorm:"column:inv_amount;type:numeric(20,2);not null;default:0" json:"invAmount" mask:"erp:field:inv_cost" sens:"S2"`
 	OnTime            *bool           `gorm:"column:on_time" json:"onTime,omitempty"`
+	ProductURL        string          `gorm:"column:product_url;size:500;not null;default:''" json:"productUrl"`
 	Remark            string          `gorm:"column:remark;size:500;not null;default:''" json:"remark"`
 }
 

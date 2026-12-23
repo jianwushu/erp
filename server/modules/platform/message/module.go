@@ -1,6 +1,7 @@
 package message
 
 import (
+	coreapi "base-admin/modules/core/api"
 	msgapi "base-admin/modules/platform/api"
 	"base-admin/modules/platform/message/locales"
 	"base-admin/pkg/appkit/boot"
@@ -9,13 +10,14 @@ import (
 )
 
 type Module struct {
-	svc *Service
-	h   *handler
+	core coreapi.Service
+	svc  *Service
+	h    *handler
 }
 
-func New() *Module {
-	svc := newService()
-	return &Module{svc: svc}
+func New(coreSvc coreapi.Service) *Module {
+	svc := newService(coreSvc)
+	return &Module{core: coreSvc, svc: svc}
 }
 
 func (m *Module) Name() string { return "message" }
@@ -25,7 +27,7 @@ func (m *Module) DependsOn() []string { return []string{"core"} }
 // Sender 暴露消息发送契约，供其他模块在 registry 或装配阶段注入依赖。
 func (m *Module) Sender() msgapi.Sender {
 	if m.svc == nil {
-		m.svc = newService()
+		m.svc = newService(m.core)
 	}
 	return m.svc
 }
@@ -35,7 +37,7 @@ func (m *Module) Setup(k *boot.Kernel) error {
 		return err
 	}
 	if m.svc == nil {
-		m.svc = newService()
+		m.svc = newService(m.core)
 	}
 	m.svc.setKernel(k)
 	m.h = newHandler(m.svc)

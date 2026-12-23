@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/core/model"
 	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/authz"
@@ -412,7 +413,7 @@ func (s *Service) LoadScope(ctx context.Context, userID uuid.UUID, deptID *uuid.
 	roleIDs := make([]uuid.UUID, 0, len(roles))
 	var customRoleIDs []uuid.UUID
 	for _, r := range roles {
-		if r.Code == "admin" && r.IsBuiltin {
+		if r.Code == coreapi.RoleCodeSuperAdmin && r.IsBuiltin {
 			sc.IsAdmin = true
 			sc.AllData = true
 			return sc, nil
@@ -561,7 +562,7 @@ func (s *Service) isUserAdmin(ctx context.Context, userID uuid.UUID) (bool, erro
 	var cnt int64
 	err := pgdb.DB(ctx).Table("sys_user_role ur").
 		Joins("JOIN sys_role r ON r.id = ur.role_id").
-		Where("ur.user_id = ? AND r.code = 'admin' AND r.is_builtin = true AND r.status = 1 AND r.deleted_at IS NULL", userID).
+		Where("ur.user_id = ? AND r.code = ? AND r.is_builtin = true AND r.status = 1 AND r.deleted_at IS NULL", userID, coreapi.RoleCodeSuperAdmin).
 		Count(&cnt).Error
 	return cnt > 0, err
 }

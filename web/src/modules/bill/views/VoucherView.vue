@@ -22,6 +22,7 @@ import { formatDate, formatDateTime } from '@/erp-kit/date'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
   addVoucherRef,
+  batchDeleteVouchers,
   createVoucher,
   deleteVoucher,
   listBillTypes,
@@ -43,7 +44,12 @@ import {
 } from '@/modules/platform/api'
 
 const router = useRouter()
-const canUploadPerm = computed(() => hasPerm('bill:attachment:upload'))
+// 外部凭证管理台账采用独立的台账级管理权限（高于单据内 bill:attachment:upload）
+const canVoucherEdit = computed(() => hasPerm('bill:voucher:edit'))
+const canVoucherDelete = computed(() => hasPerm(['bill:voucher:delete', 'bill:attachment:delete']))
+const selectedRows = ref<BillVoucher[]>([])
+const batchDeleting = ref(false)
+const hasDeletableRows = computed(() => canVoucherDelete.value || rows.value.some((r) => r.canDelete))
 
 const BILL_TYPE_ROUTE_MAP: Record<string, string> = {
   pur_requisition: '/pur/requisition',
@@ -69,6 +75,8 @@ const CATEGORIES = [
   { value: 'delivery_note', label: '送货/物流回单', tagType: 'warning' as const },
   { value: 'payment_voucher', label: '收付款回单', tagType: 'info' as const },
   { value: 'quality_cert', label: '质检报告', tagType: 'primary' as const },
+  { value: 'ec_order', label: '电商订单', tagType: 'warning' as const },
+  { value: 'receipt_ticket', label: '实体小票', tagType: 'info' as const },
   { value: 'other', label: '其他附件', tagType: 'info' as const },
 ]
 
@@ -183,6 +191,7 @@ async function load() {
       pageSize: query.pageSize,
     })
     rows.value = res.list || []
+    selectedRows.value = []
     total.value = res.total || 0
     pendingTotalCount.value = res.pendingTotalCount || 0
     pendingContractCount.value = res.pendingContractCount || 0
@@ -456,7 +465,7 @@ async function handleVoid(row: BillVoucher) {
 
 async function handleDelete(row: BillVoucher) {
   try {
-    await ElMessageBox.confirm(`确认删除「${row.docNo || row.fileName || '该记录'}」？`, '确认删除', {
+    await ElMessageBox.confirm(`确认删除「${row.docNo || row.fileName || '该记录'}」？删除操作将记入单据日志。`, '确认删除', {
       type: 'warning',
     })
     await deleteVoucher(row.id)
@@ -464,6 +473,30 @@ async function handleDelete(row: BillVoucher) {
     await load()
   } catch {
     // 取消
+  }
+}
+
+function handleSelectionChange(val: BillVoucher[]) {
+  selectedRows.value = val
+}
+
+async function handleBatchDelete() {
+  if (!selectedRows.value.length) return
+  try {
+    await ElMessageBox.confirm(
+      `确认批量删除已勾选的 ${selectedRows.value.length} 条票据/合同记录？删除后将同步解绑关联单据并记入操作日志。`,
+      '确认批量删除',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+    batchDeleting.value = true
+    const res = await batchDeleteVouchers(selectedRows.value.map((r) => r.id))
+    ElMessage.success(`已删除 ${res?.deletedCount ?? selectedRows.value.length} 条记录`)
+    selectedRows.value = []
+    await load()
+  } catch {
+    // 取消或接口提示错误
+  } finally {
+    batchDeleting.value = false
   }
 }
 
@@ -555,7 +588,20 @@ onMounted(async () => {
     </template>
 
     <template #toolbar>
-      <el-button v-if="canUploadPerm" type="primary" :icon="Plus" @click="openCreate">登记 / 上传凭证</el-button>
+      <div class="flex items-center gap-2">
+        <el-button v-if="canVoucherEdit" type="primary" :icon="Plus" @click="openCreate">登记 / 上传凭证</el-button>
+        <el-button
+          v-if="hasDeletableRows"
+          type="danger"
+          plain
+          :icon="Delete"
+          :disabled="selectedRows.length === 0"
+          :loading="batchDeleting"
+          @click="handleBatchDelete"
+        >
+          批量删除{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
+        </el-button>
+      </div>
     </template>
 
     <input
@@ -566,7 +612,14 @@ onMounted(async () => {
       @change="onQuickFileSelected"
     />
 
-    <el-table v-loading="loading" :data="rows" border stripe height="100%">
+    <el-table v-loading="loading" :data="rows" border stripe height="100%" @selection-change="handleSelectionChange">
+      <el-table-column
+        v-if="hasDeletableRows"
+        type="selection"
+        width="44"
+        align="center"
+        :selectable="(row: BillVoucher) => Boolean(row.canDelete)"
+      />
       <el-table-column label="分类" width="115">
         <template #default="{ row }">
           <el-tag :type="categoryMeta(row.category).tagType" size="small" effect="light">
@@ -698,7 +751,7 @@ onMounted(async () => {
               {{ row.fileId ? '替换' : '补传' }}
             </el-button>
             <el-button
-              v-if="canUploadPerm && row.status !== 'voided'"
+              v-if="canVoucherEdit && row.status !== 'voided'"
               link
               type="primary"
               size="small"

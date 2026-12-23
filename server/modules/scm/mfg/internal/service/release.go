@@ -1287,7 +1287,7 @@ func (s *Service) sendShortageNotify(ctx context.Context, info *shortageNotifyIn
 	orderIDCopy := head.ID
 	_ = s.msg.Send(ctx, msgapi.SendReq{
 		UserIDs:   userIDs,
-		RoleCodes: []string{"buyer", "planner", "admin"},
+		PermCodes: []string{"mfg:shortage:trigger", "mfg:shortage:sub-mo", "pur:requisition:push"},
 		Category:  msgapi.CategoryShortage,
 		Level:     msgapi.LevelWarn,
 		Title:     fmt.Sprintf("生产工单 %s 缺料预警", head.BillNo),

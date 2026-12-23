@@ -59,7 +59,7 @@ type ReturnItemReq struct {
 
 type SaveReturnReq struct {
 	BillDate       time.Time       `json:"billDate"`
-	SupplierID     uuid.UUID       `json:"supplierId" binding:"required"`
+	SupplierID     *uuid.UUID      `json:"supplierId"`
 	WarehouseID    uuid.UUID       `json:"warehouseId"`
 	ReceiptID      *uuid.UUID      `json:"receiptId"`
 	OrderID        *uuid.UUID      `json:"orderId"`
@@ -129,7 +129,7 @@ type ReturnView struct {
 	ID                 uuid.UUID        `json:"id"`
 	BillNo             string           `json:"billNo"`
 	BillDate           time.Time        `json:"billDate"`
-	SupplierID         uuid.UUID        `json:"supplierId"`
+	SupplierID         *uuid.UUID       `json:"supplierId,omitempty"`
 	SupplierCode       string           `json:"supplierCode,omitempty"`
 	SupplierName       string           `json:"supplierName,omitempty"`
 	WarehouseID        uuid.UUID        `json:"warehouseId"`
@@ -204,9 +204,11 @@ func (s *Service) toReturnView(r model.PurReturn, supMap map[uuid.UUID]mdmapi.Pa
 		CreatedAt:          r.CreatedAt,
 		UpdatedAt:          r.UpdatedAt,
 	}
-	if sup, ok := supMap[r.SupplierID]; ok {
-		v.SupplierCode = sup.Code
-		v.SupplierName = sup.Name
+	if r.SupplierID != nil && *r.SupplierID != uuid.Nil {
+		if sup, ok := supMap[*r.SupplierID]; ok {
+			v.SupplierCode = sup.Code
+			v.SupplierName = sup.Name
+		}
 	}
 	if wh, ok := whMap[r.WarehouseID]; ok {
 		v.WarehouseName = wh.WhName
@@ -262,7 +264,9 @@ func (s *Service) ListReturns(ctx context.Context, q ReturnQuery) ([]ReturnView,
 	orderIDs := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		returnIDs = append(returnIDs, r.ID)
-		supplierIDs = append(supplierIDs, r.SupplierID)
+		if r.SupplierID != nil && *r.SupplierID != uuid.Nil {
+			supplierIDs = append(supplierIDs, *r.SupplierID)
+		}
 		whIDs = append(whIDs, r.WarehouseID)
 		if r.ReceiptID != nil && *r.ReceiptID != uuid.Nil {
 			receiptIDs = append(receiptIDs, *r.ReceiptID)
@@ -353,8 +357,12 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailRes
 	}
 	whMap := s.prefetchWarehouses(ctx, permWhIDs)
 
+	var retSupIDs []uuid.UUID
+	if head.SupplierID != nil && *head.SupplierID != uuid.Nil {
+		retSupIDs = []uuid.UUID{*head.SupplierID}
+	}
 	resp := &ReturnDetailResp{
-		ReturnView: s.toReturnView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), whMap),
+		ReturnView: s.toReturnView(head, s.prefetchSuppliers(ctx, retSupIDs), whMap),
 		Names:      auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:      make([]ReturnItemView, 0, len(items)),
 	}
@@ -701,8 +709,13 @@ func (s *Service) validateOverReturn(txCtx context.Context, excludeReturnID uuid
 }
 
 func (s *Service) CreateReturn(ctx context.Context, req SaveReturnReq) (*ReturnDetailResp, error) {
-	if _, err := s.validateSupplierActive(ctx, req.SupplierID); err != nil {
-		return nil, err
+	supID := cleanOptUUID(req.SupplierID)
+	if supID != nil {
+		if _, err := s.validateSupplierActive(ctx, *supID); err != nil {
+			return nil, err
+		}
+	} else if req.ReceiptID == nil || *req.ReceiptID == uuid.Nil {
+		return nil, httpx.BadRequest("未关联零散采购入库单时，退料单必须选择供应商")
 	}
 	if err := s.checkWarehousePerm(ctx, req.WarehouseID); err != nil {
 		return nil, err
@@ -732,7 +745,7 @@ func (s *Service) CreateReturn(ctx context.Context, req SaveReturnReq) (*ReturnD
 	head := model.PurReturn{
 		BillNo:         billNo,
 		BillDate:       billDate.Truncate(24 * time.Hour),
-		SupplierID:     req.SupplierID,
+		SupplierID:     supID,
 		WarehouseID:    req.WarehouseID,
 		ReceiptID:      req.ReceiptID,
 		OrderID:        req.OrderID,
@@ -800,8 +813,13 @@ func (s *Service) CreateReturn(ctx context.Context, req SaveReturnReq) (*ReturnD
 }
 
 func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturnReq) (*ReturnDetailResp, error) {
-	if _, err := s.validateSupplierActive(ctx, req.SupplierID); err != nil {
-		return nil, err
+	supID := cleanOptUUID(req.SupplierID)
+	if supID != nil {
+		if _, err := s.validateSupplierActive(ctx, *supID); err != nil {
+			return nil, err
+		}
+	} else if req.ReceiptID == nil || *req.ReceiptID == uuid.Nil {
+		return nil, httpx.BadRequest("未关联零散采购入库单时，退料单必须选择供应商")
 	}
 	if err := s.checkWarehousePerm(ctx, req.WarehouseID); err != nil {
 		return nil, err
@@ -869,7 +887,7 @@ func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturn
 		db := pgdb.DB(txCtx)
 		if err := db.Model(&model.PurReturn{}).Where("id = ?", id).Updates(map[string]any{
 			"bill_date":             billDate.Truncate(24 * time.Hour),
-			"supplier_id":           req.SupplierID,
+			"supplier_id":           supID,
 			"warehouse_id":          headWhID,
 			"receipt_id":            req.ReceiptID,
 			"order_id":              req.OrderID,

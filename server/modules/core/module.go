@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/core/internal/handler"
 	"base-admin/modules/core/internal/notice"
 	"base-admin/modules/core/internal/service"
@@ -21,7 +22,12 @@ type Module struct {
 	notice   *notice.Module
 }
 
-func New() *Module { return &Module{} }
+func New() *Module {
+	return &Module{svc: service.New(nil)}
+}
+
+// API 暴露 core 只读能力契约，供其他模块（如 platform/message）在装配阶段注入。
+func (m *Module) API() coreapi.Service { return m.svc }
 
 func (m *Module) Name() string { return "core" }
 
@@ -29,7 +35,11 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	if err := k.I18n.Register(m.Name(), locales.FS); err != nil {
 		return err
 	}
-	m.svc = service.New(k)
+	if m.svc == nil {
+		m.svc = service.New(k)
+	} else {
+		m.svc.BindKernel(k)
+	}
 	m.h = handler.New(m.svc)
 	m.operSink = service.NewAsyncOperLogSink(k.DB, k.Logger, k.Ext.TenantRunner.Get)
 

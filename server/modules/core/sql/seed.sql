@@ -6,10 +6,10 @@ INSERT INTO sys_dept (id, parent_id, ancestors, name, sort, leader, status)
 VALUES ('01900000-0000-7000-8000-000000000001', NULL, '{}', '总公司', 1, '管理员', 1)
 ON CONFLICT (id) DO NOTHING;
 
--- 2. 内置角色（admin 不可删除、拥有全部权限）
+-- 2. 内置角色（super_admin 不可删除、拥有全部权限）
 INSERT INTO sys_role (id, name, code, sort, data_scope, status, is_builtin, remark)
 VALUES
-  ('01900000-0000-7000-8000-000000000010', '超级管理员', 'admin', 1, 1, 1, true,  '系统内置超级管理员角色'),
+  ('01900000-0000-7000-8000-000000000010', '超级管理员', 'super_admin', 1, 1, 1, true,  '系统内置超级管理员角色'),
   ('01900000-0000-7000-8000-000000000011', '基础用户',   'user',  2, 5, 1, false, '默认基础用户角色（含工作流个人审批与站内消息，支持多角色叠加）')
 ON CONFLICT (id) DO NOTHING;
 

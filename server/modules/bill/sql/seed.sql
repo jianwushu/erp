@@ -22,9 +22,11 @@ VALUES
   ('00000000-0000-7000-8000-000000001065', '00000000-0000-7000-8000-000000001000', 'bill', 'M', '每日对账报告', 'bill.menu.reconcile', 'reconcile', 'bill/reconcile/index', 'bill:reconcile:list', 'Checked', 4, true, 1),
   ('00000000-0000-7000-8000-000000001066', '00000000-0000-7000-8000-000000001065', 'bill', 'B', '手动执行对账', '', '', '', 'bill:reconcile:run', '', 1, true, 1),
 
-  -- 票据与合同台账
+  -- 票据与合同台账（外部台账权限 bill:voucher:* 高于单据内附件权限 bill:attachment:*）
   ('00000000-0000-7000-8000-000000001090', '00000000-0000-7000-8000-000000001000', 'bill', 'M', '票据与合同', 'bill.menu.voucher', 'voucher', 'bill/voucher/index', 'bill:voucher:list', 'FolderChecked', 5, true, 1),
-  ('00000000-0000-7000-8000-000000001091', '00000000-0000-7000-8000-000000001090', 'bill', 'B', '已完结单据凭证特权维护', '', '', '', 'bill:voucher:override', '', 1, true, 1),
+  ('00000000-0000-7000-8000-000000001092', '00000000-0000-7000-8000-000000001090', 'bill', 'B', '编辑票据与合同', '', '', '', 'bill:voucher:edit', '', 1, true, 1),
+  ('00000000-0000-7000-8000-000000001093', '00000000-0000-7000-8000-000000001090', 'bill', 'B', '删除票据与合同', '', '', '', 'bill:voucher:delete', '', 2, true, 1),
+  ('00000000-0000-7000-8000-000000001091', '00000000-0000-7000-8000-000000001090', 'bill', 'B', '已完结单据凭证特权维护', '', '', '', 'bill:voucher:override', '', 3, true, 1),
 
   -- 一级目录：工作台 & AI 草稿箱
   ('00000000-0000-7000-8000-000000001080', NULL, 'bill', 'D', '工作台', 'bill.menu.workspace', '/workspace', '', '', 'Odometer', 10, true, 1),
@@ -127,7 +129,9 @@ VALUES
   ('00000000-0000-7000-8000-000000001163', 'bill_attachment_category', '送货/物流回单', '{"en-US":"Delivery Note"}'::jsonb,   'delivery_note',   'warning', 3, 1),
   ('00000000-0000-7000-8000-000000001164', 'bill_attachment_category', '收付款回单',    '{"en-US":"Payment Voucher"}'::jsonb, 'payment_voucher', 'info',    4, 1),
   ('00000000-0000-7000-8000-000000001165', 'bill_attachment_category', '质检报告',      '{"en-US":"Quality Cert"}'::jsonb,    'quality_cert',    'primary', 5, 1),
-  ('00000000-0000-7000-8000-000000001166', 'bill_attachment_category', '其他附件',      '{"en-US":"Other"}'::jsonb,           'other',           'info',    6, 1),
+  ('00000000-0000-7000-8000-000000001167', 'bill_attachment_category', '电商订单',      '{"en-US":"E-Commerce Order"}'::jsonb,'ec_order',        'warning', 6, 1),
+  ('00000000-0000-7000-8000-000000001168', 'bill_attachment_category', '实体小票',      '{"en-US":"Store Receipt"}'::jsonb,   'receipt_ticket',  'info',    7, 1),
+  ('00000000-0000-7000-8000-000000001166', 'bill_attachment_category', '其他附件',      '{"en-US":"Other"}'::jsonb,           'other',           'info',    8, 1),
 
   ('00000000-0000-7000-8000-000000001171', 'bill_voucher_status', '待补传', '{"en-US":"Pending File"}'::jsonb, 'pending_file', 'warning', 1, 1),
   ('00000000-0000-7000-8000-000000001172', 'bill_voucher_status', '已归档', '{"en-US":"Archived"}'::jsonb,     'archived',     'success', 2, 1),
