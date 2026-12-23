@@ -25,7 +25,7 @@
 | 单据 | 流程定义 `code` | 提交接口 | 提交权限 | 说明 |
 |---|---|---|---|---|
 | 采购申请 | `pur_requisition` | `POST /pur/requisitions/:id/submit` | `pur:requisition:submit` | 统一走审批流（无直审） |
-| 采购询价 | `pur_rfq` | `POST /pur/rfqs/:id/submit` | `pur:rfq:submit` | 统一走审批流（无直审） |
+| 采购询价定标 | `pur_rfq_award` | `POST /pur/rfqs/:id/award` | `pur:rfq:award` | 询价发布（`POST /pur/rfqs/:id/submit`）无需审批流直通进入询价中；比价定标走审批流 |
 | 采购价目表 | `pur_price_list` | `POST /pur/price-lists/:id/submit` | `pur:price_list:submit` | 统一走审批流（无直审） |
 | 采购价目变更单 | `pur_price_change` | `POST /pur/price-changes/:id/submit` | `pur:price_change:submit` | 统一走审批流（无直审） |
 | 采购订单 | `pur_order` | `POST /pur/orders/:id/submit` | `pur:order:submit` | 统一走审批流（无直审） |
@@ -36,7 +36,7 @@
   - **采购申请（`pur_requisition`）**：按预估含税金额 `totalAmountWithTax` 分流（`<= 50,000` 采购经理单签，`> 50,000` 采购经理 + 总经理会签）。
   - **采购订单（`pur_order`）**：全部行可溯源到「已审核且未关闭」采购申请（支持申请直推及申请→已审已定标询价→中标报价→订单两条链路）且含税总额未超源申请剩余预算（`fromApprovedPr=true` 且 `prAmountExceedPct<=0`）时，走简化审批（采购经理单签复核）；其余订单（手工单、手工询价单、超预算单）按统一阈值 `50,000` 分流。
   - **订单变更单（`pur_order_change`）**：变更后含税总额 `> 50,000` 且金额增加（`amountDiff > 0`）走会签，其余走采购经理单签。
-- `buildOrderWfVars` 输出 `fromApprovedPr` / `prBudgetRemain` / `prAmountDiff` / `prAmountExceedPct` / `prQtyExceeded` / `fromApprovedRfq`；`buildOrderChangeWfVars` 输出 `totalAmountWithTax` / `oldAmountWithTax` / `amountDiff`；`buildRFQWfVars` 输出 `supplierCount` / `itemCount` / `sourcePrId` / `buyerId` / `deptId`，供流程定义自由自定义组合条件（如允许一定比例预算容差或追加不超数量限制）。
+- `buildOrderWfVars` 输出 `fromApprovedPr` / `prBudgetRemain` / `prAmountDiff` / `prAmountExceedPct` / `prQtyExceeded` / `fromApprovedRfq`；`buildOrderChangeWfVars` 输出 `totalAmountWithTax` / `oldAmountWithTax` / `amountDiff`；`buildRFQAwardWfVars` 输出 `supplierCount` / `quotedCount` / `itemCount` / `awardedAmountWithTax` / `hasNonLowest` / `awardReason` / `sourcePrId` / `buyerId` / `deptId`，供流程定义自由自定义组合条件（如非最低价中标或大额中标触发会签）。
 - 审批通过由 `workflow` 同步回调 `bill.handleWorkflowApproved`，在同一事务内执行 `OnApprove`（入库 `inv.Post`、PO 反写、金额快照等）。
 - 入库单/退料单属于实物过账，保留 `POST .../audit` 直审通道，但同样经 `bill` 引擎执行（含 `bill_doc_log` 与 `bill_link` 反写）。
 - **采购价目表与价目变更单审核后均不支持反审核**：修改局部价格请新建「采购价目变更单（`pur_price_change`）」；整表到期或替换请「到期替换」新建下期价目表并对旧表执行「手动截止（`POST /pur/price-lists/:id/close`）」。

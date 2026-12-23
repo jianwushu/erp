@@ -114,7 +114,9 @@ func TestProject(t *testing.T) {
 		{"采购询价单审批中", billtype.PurRFQ, Facts{DocStatus: Pending, RFQStatus: RFQDraft}, StatusPending, "审批中"},
 		{"采购询价单询价中", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQInquiring}, StatusApproved, "询价中"},
 		{"采购询价单评标中", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQEvaluating}, StatusInProgress, "评标中"},
-		{"采购询价单已定标", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQAwarded}, StatusDone, "已定标"},
+		{"采购询价单定标审批中", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQEvaluating, AwardStatus: Pending}, StatusPending, "定标审批中"},
+		{"采购询价单定标驳回", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQEvaluating, AwardStatus: Rejected}, StatusRejected, "定标驳回"},
+		{"采购询价单已定标", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQAwarded, AwardStatus: Approved}, StatusDone, "已定标"},
 		{"采购询价单定标后关闭为已完结", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQAwarded, Closed: true}, StatusClosed, "已完结"},
 		{"采购询价单未定标关闭为已终止", billtype.PurRFQ, Facts{DocStatus: Approved, RFQStatus: RFQInquiring, Closed: true}, StatusClosed, "已终止"},
 

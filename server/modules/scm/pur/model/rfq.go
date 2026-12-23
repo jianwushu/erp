@@ -21,8 +21,10 @@ type PurRFQ struct {
 	TaxIncluded  bool       `gorm:"column:tax_included;not null;default:true" json:"taxIncluded"`
 	SourcePRID   *uuid.UUID `gorm:"column:source_pr_id;type:uuid" json:"sourcePrId,omitempty"`
 	DocStatus    string     `gorm:"column:doc_status;size:16;not null;default:'draft'" json:"docStatus"`
-	RFQStatus    string     `gorm:"column:rfq_status;size:16;not null;default:'draft'" json:"rfqStatus"` // draft | inquiring | evaluating | awarded（关闭使用 closed 标志，不覆盖本字段）
-	AwardedAt    *time.Time `gorm:"column:awarded_at" json:"awardedAt,omitempty"`
+	RFQStatus         string     `gorm:"column:rfq_status;size:16;not null;default:'draft'" json:"rfqStatus"` // draft | inquiring | evaluating | awarded（关闭使用 closed 标志，不覆盖本字段）
+	AwardStatus       string     `gorm:"column:award_status;size:16;not null;default:''" json:"awardStatus"`  // '' | draft | pending | rejected | approved（定标审批流状态）
+	AwardWfInstanceID *uuid.UUID `gorm:"column:award_wf_instance_id;type:uuid" json:"awardWfInstanceId,omitempty"`
+	AwardedAt         *time.Time `gorm:"column:awarded_at" json:"awardedAt,omitempty"`
 	AwardReason  string     `gorm:"column:award_reason;size:500;not null;default:''" json:"awardReason"`
 	Closed       bool       `gorm:"column:closed;not null;default:false" json:"closed"`
 	ClosedBy     *uuid.UUID `gorm:"column:closed_by;type:uuid" json:"closedBy,omitempty"`
