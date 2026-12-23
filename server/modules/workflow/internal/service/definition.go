@@ -338,7 +338,7 @@ func (s *Service) UpdateDefinition(ctx context.Context, id uuid.UUID, req SaveDe
 	return s.GetDefinition(ctx, id)
 }
 
-// SetDefinitionStatus 独立切换流程定义启用/停用状态。
+// SetDefinitionStatus 独立切换流程定义启用/停用状态（不递增内容版本号 version）。
 // 启用时若绑定业务对象（biz_type != ''），在单事务内自动停用同业务对象下其他启用定义。
 func (s *Service) SetDefinitionStatus(ctx context.Context, id uuid.UUID, status int16) (*model.WfDefinition, error) {
 	if status != 0 && status != 1 {
@@ -371,27 +371,20 @@ func (s *Service) SetDefinitionStatus(ctx context.Context, id uuid.UUID, status 
 				}
 				if err := pgdb.DB(txCtx).Model(&model.WfDefinition{}).
 					Where("biz_type = ? AND status = 1 AND id <> ?", def.BizType, def.ID).
-					Updates(map[string]any{
-						"status":  0,
-						"version": gorm.Expr("version + 1"),
-					}).Error; err != nil {
+					Update("status", 0).Error; err != nil {
 					return err
 				}
 			}
 		}
 		if err := pgdb.DB(txCtx).Model(&model.WfDefinition{}).
 			Where("id = ?", def.ID).
-			Updates(map[string]any{
-				"status":  status,
-				"version": gorm.Expr("version + 1"),
-			}).Error; err != nil {
+			Update("status", status).Error; err != nil {
 			if isUniqueViolation(err) {
 				return mapDefUniqueConflict(err, def.Code)
 			}
 			return err
 		}
 		def.Status = status
-		def.Version++
 		out = &def
 		return nil
 	})

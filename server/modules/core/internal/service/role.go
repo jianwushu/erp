@@ -2,14 +2,32 @@ package service
 
 import (
 	"context"
+	"regexp"
 	"strings"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/core/model"
 	"base-admin/pkg/appkit/authz"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
 	"github.com/google/uuid"
 )
+
+var roleCodeRegexp = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+func validateRoleCode(raw string, checkFormat bool) (string, error) {
+	code := strings.TrimSpace(raw)
+	if code == "" {
+		return "", httpx.BadRequestKey("core.role.code_invalid")
+	}
+	if code == coreapi.RoleCodeSuperAdmin {
+		return "", httpx.BadRequestKey("core.role.code_reserved")
+	}
+	if checkFormat && !roleCodeRegexp.MatchString(code) {
+		return "", httpx.BadRequestKey("core.role.code_invalid")
+	}
+	return code, nil
+}
 
 type SaveRoleReq struct {
 	Name      string      `json:"name" binding:"required"`
@@ -58,18 +76,22 @@ func (s *Service) ListRoles(ctx context.Context, keyword string) ([]model.SysRol
 }
 
 func (s *Service) CreateRole(ctx context.Context, req SaveRoleReq) (*model.SysRole, error) {
+	code, err := validateRoleCode(req.Code, true)
+	if err != nil {
+		return nil, err
+	}
 	if req.DataScope == 0 {
 		req.DataScope = authz.ScopeSelfOnly
 	}
 	role := &model.SysRole{
 		Name:      req.Name,
-		Code:      strings.TrimSpace(req.Code),
+		Code:      code,
 		Sort:      req.Sort,
 		DataScope: req.DataScope,
 		Status:    req.Status,
 		Remark:    req.Remark,
 	}
-	err := s.k.Tx.InTx(ctx, func(txCtx context.Context) error {
+	err = s.k.Tx.InTx(ctx, func(txCtx context.Context) error {
 		if err := pgdb.DB(txCtx).Create(role).Error; err != nil {
 			return err
 		}
@@ -87,15 +109,20 @@ func (s *Service) UpdateRole(ctx context.Context, id uuid.UUID, req SaveRoleReq)
 		if err := pgdb.DB(txCtx).Where("id = ?", id).First(&old).Error; err != nil {
 			return err
 		}
-		if old.IsBuiltin && old.Code == "admin" {
+		if old.IsBuiltin && old.Code == coreapi.RoleCodeSuperAdmin {
 			return httpx.BadRequestKey("core.role.builtin_readonly")
 		}
-		if old.IsBuiltin && old.Code != strings.TrimSpace(req.Code) {
+		trimmedCode := strings.TrimSpace(req.Code)
+		if old.IsBuiltin && old.Code != trimmedCode {
 			return httpx.BadRequestKey("core.role.builtin_readonly")
+		}
+		code, err := validateRoleCode(trimmedCode, trimmedCode != old.Code)
+		if err != nil {
+			return err
 		}
 		if err := pgdb.DB(txCtx).Model(&model.SysRole{}).Where("id = ?", id).Updates(map[string]any{
 			"name":       req.Name,
-			"code":       strings.TrimSpace(req.Code),
+			"code":       code,
 			"sort":       req.Sort,
 			"data_scope": req.DataScope,
 			"status":     req.Status,

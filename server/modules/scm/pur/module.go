@@ -119,12 +119,12 @@ func (m *Module) Schema() schema.Requirement {
 			},
 			{
 				Name:    "pur_receipt",
-				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "warehouse_id", "order_id", "currency_code", "exchange_rate", "tax_included", "source_channel", "doc_status", "exec_status", "post_seq", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "on_time_delivery", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
+				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "warehouse_id", "order_id", "purchase_mode", "platform_type", "shop_name", "ext_order_no", "tracking_no", "buyer_id", "payer_id", "pay_method", "reimburse_no", "currency_code", "exchange_rate", "tax_included", "source_channel", "doc_status", "exec_status", "post_seq", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "on_time_delivery", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
 				Tenant:  true,
 			},
 			{
 				Name:    "pur_receipt_item",
-				Columns: []string{"id", "receipt_id", "line_no", "po_id", "po_item_id", "item_id", "unit_id", "qty", "base_qty", "linked_qty", "returned_qty", "warehouse_id", "location_id", "batch_no", "prod_date", "expiry_date", "serial_nos", "serial_pool_id", "serial_count", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "inv_unit_cost", "inv_amount", "on_time", "remark"},
+				Columns: []string{"id", "receipt_id", "line_no", "po_id", "po_item_id", "item_id", "unit_id", "qty", "base_qty", "linked_qty", "returned_qty", "warehouse_id", "location_id", "batch_no", "prod_date", "expiry_date", "serial_nos", "serial_pool_id", "serial_count", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "inv_unit_cost", "inv_amount", "on_time", "product_url", "remark"},
 				Tenant:  true,
 			},
 			{
@@ -255,6 +255,7 @@ func (m *Module) Routes(r *boot.Router) {
 
 	// 采购入库单
 	g.GET("/receipts", r.Perm(PermReceiptList), m.h.ListReceipts)
+	g.GET("/receipts/check-ext-order", r.Perm(PermReceiptList), m.h.CheckReceiptExtOrderNo)
 	g.POST("/receipts", r.Perm(PermReceiptAdd), r.OperLog("采购入库单", httpx.OpCreate), m.h.CreateReceipt)
 	g.GET("/receipts/:id", r.Perm(PermReceiptList), m.h.GetReceipt)
 	g.PUT("/receipts/:id", r.Perm(PermReceiptEdit), r.OperLog("采购入库单", httpx.OpUpdate), m.h.UpdateReceipt)

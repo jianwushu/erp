@@ -1,6 +1,7 @@
 package platform
 
 import (
+	coreapi "base-admin/modules/core/api"
 	api "base-admin/modules/platform/api"
 	"base-admin/modules/platform/file"
 	"base-admin/modules/platform/impexp"
@@ -20,10 +21,10 @@ type Module struct {
 	impexp *impexp.Module
 }
 
-// New 创建平台能力模块实例，并完成子域之间的依赖装配（impexp 依赖 file 持久化附件）。
-func New() *Module {
+// New 创建平台能力模块实例，并完成子域之间的依赖装配（impexp 依赖 file 持久化附件，message 依赖 core 只读能力）。
+func New(coreSvc coreapi.Service) *Module {
 	fileMod := file.New()
-	msgMod := message.New()
+	msgMod := message.New(coreSvc)
 	impexpMod := impexp.New(fileMod.API())
 	return &Module{
 		file:   fileMod,

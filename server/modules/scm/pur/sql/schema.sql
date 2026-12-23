@@ -205,9 +205,18 @@ CREATE TABLE IF NOT EXISTS pur_receipt (
   id                    UUID PRIMARY KEY,
   bill_no               VARCHAR(40)   NOT NULL,
   bill_date             DATE          NOT NULL,
-  supplier_id           UUID          NOT NULL,
+  supplier_id           UUID,
   warehouse_id          UUID          NOT NULL,
   order_id              UUID,
+  purchase_mode         VARCHAR(16)   NOT NULL DEFAULT 'formal',
+  platform_type         VARCHAR(32)   NOT NULL DEFAULT '',
+  shop_name             VARCHAR(128)  NOT NULL DEFAULT '',
+  ext_order_no          VARCHAR(100)  NOT NULL DEFAULT '',
+  tracking_no           VARCHAR(100)  NOT NULL DEFAULT '',
+  buyer_id              UUID,
+  payer_id              UUID,
+  pay_method            VARCHAR(24)   NOT NULL DEFAULT '',
+  reimburse_no          VARCHAR(64)   NOT NULL DEFAULT '',
   currency_code         VARCHAR(10)   NOT NULL DEFAULT 'CNY',
   exchange_rate         NUMERIC(18,8) NOT NULL DEFAULT 1,
   tax_included          BOOLEAN       NOT NULL DEFAULT TRUE,
@@ -269,6 +278,7 @@ CREATE TABLE IF NOT EXISTS pur_receipt_item (
   inv_unit_cost        NUMERIC(20,6) NOT NULL DEFAULT 0,
   inv_amount           NUMERIC(20,2) NOT NULL DEFAULT 0,
   on_time              BOOLEAN,
+  product_url          VARCHAR(500)  NOT NULL DEFAULT '',
   remark               VARCHAR(500)  NOT NULL DEFAULT ''
 );
 
@@ -280,7 +290,7 @@ CREATE TABLE IF NOT EXISTS pur_return (
   id                    UUID PRIMARY KEY,
   bill_no               VARCHAR(40)   NOT NULL,
   bill_date             DATE          NOT NULL,
-  supplier_id           UUID          NOT NULL,
+  supplier_id           UUID,
   warehouse_id          UUID          NOT NULL,
   receipt_id            UUID,
   order_id              UUID,
@@ -639,5 +649,23 @@ CREATE TABLE IF NOT EXISTS pur_shipment (
 CREATE UNIQUE INDEX IF NOT EXISTS ux_pur_shipment_no ON pur_shipment (shipment_no) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_pur_shipment_supplier ON pur_shipment (supplier_id, ship_status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_pur_shipment_tracking ON pur_shipment (tracking_no) WHERE deleted_at IS NULL AND tracking_no <> '';
+
+-- ============================================================================
+-- 增量升级（可重复执行）：零散采购入库扩展字段与空供应商兼容
+-- ============================================================================
+ALTER TABLE pur_receipt ALTER COLUMN supplier_id DROP NOT NULL;
+ALTER TABLE pur_return ALTER COLUMN supplier_id DROP NOT NULL;
+ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS purchase_mode VARCHAR(16) NOT NULL DEFAULT 'formal';
+ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS platform_type VARCHAR(32) NOT NULL DEFAULT '';
+ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS shop_name VARCHAR(128) NOT NULL DEFAULT '';
+ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS ext_order_no VARCHAR(100) NOT NULL DEFAULT '';
+ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS tracking_no VARCHAR(100) NOT NULL DEFAULT '';
+ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS buyer_id UUID;
+ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS payer_id UUID;
+ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS pay_method VARCHAR(24) NOT NULL DEFAULT '';
+ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS reimburse_no VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS product_url VARCHAR(500) NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS ix_pur_receipt_mode ON pur_receipt (purchase_mode, doc_status, bill_date) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_receipt_ext_order ON pur_receipt (ext_order_no) WHERE deleted_at IS NULL AND ext_order_no <> '';
 
 

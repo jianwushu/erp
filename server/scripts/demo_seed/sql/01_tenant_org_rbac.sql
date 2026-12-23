@@ -37,7 +37,7 @@ ON CONFLICT (id) DO NOTHING;
 -- 3. 9 类角色（1 管理员 + 1 基础用户 + 7 业务岗位角色；支持一人多角色叠加）
 INSERT INTO sys_role (id, tenant_id, name, code, sort, data_scope, status, is_builtin, remark)
 VALUES
-  ('00000099-0000-7000-8000-000100010001', '00000000-0000-7000-8000-000000000099', '租户管理员', 'demo_admin',  1, 1, 1, true,  '演示租户全权限管理员（含系统附件管理、图纸/凭证删除与全部字段权限）'),
+  ('00000099-0000-7000-8000-000100010001', '00000000-0000-7000-8000-000000000099', '租户管理员', 'super_admin', 1, 1, 1, true,  '演示租户内置超级管理员（权限短路全量可见，无需 role_menu）'),
   ('00000099-0000-7000-8000-000100010009', '00000000-0000-7000-8000-000000000099', '基础用户',   'user',        2, 5, 1, false, '全员基础权限包（工作流个人审批 + 站内消息 + 工作台追溯，支持与其他业务角色叠加）'),
   ('00000099-0000-7000-8000-000100010002', '00000000-0000-7000-8000-000000000099', '采购专员',   'pur_buyer',   3, 1, 1, false, '采购日常制单与供应商维护（收发分离，无定标/审核/入库制单权），可见采购价'),
   ('00000099-0000-7000-8000-000100010003', '00000000-0000-7000-8000-000000000099', '采购经理',   'pur_manager', 4, 1, 1, false, '采购定标/反审/变更与凭证强删，可见采购价与库存成本'),
@@ -97,12 +97,10 @@ WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
     '00000099-0000-7000-8000-000100010009'
   );
 
--- 6.1 租户管理员（demo_admin）：除租户管理外全权限（唯一拥有「附件管理 file:*」与全量图纸/凭证强删的角色）
-INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
-SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010001', m.id
-FROM sys_menu m
-WHERE m.deleted_at IS NULL AND m.module <> 'tenant'
-ON CONFLICT (role_id, menu_id) DO NOTHING;
+-- 6.1 租户管理员（super_admin）：内置超管走权限短路，不写入 sys_role_menu（同时清理历史冗余记录）
+DELETE FROM sys_role_menu
+WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND role_id = '00000099-0000-7000-8000-000100010001';
 
 -- 6.2 基础用户（user）：工作流个人审批 8 项 + 站内消息 + 工作台驾驶舱/追溯/操作日志（无仓权、无敏感价格、无附件管理）
 INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
@@ -171,7 +169,7 @@ WHERE m.deleted_at IS NULL
       'mdm:supplier:list', 'mdm:supplier:add', 'mdm:supplier:edit', 'mdm:supplier:remove', 'mdm:supplier:import', 'mdm:supplier:export',
       'inv:stock:list', 'inv:ledger:list', 'inv:summary:list',
       'qms:iqc:list', 'qms:iqc_rule:list', 'qms:iqc_template:list',
-      'bill:ai_draft:list', 'bill:ai_draft:confirm', 'bill:voucher:list', 'bill:attachment:upload', 'bill:attachment:delete',
+      'bill:ai_draft:list', 'bill:ai_draft:confirm', 'bill:voucher:list', 'bill:voucher:edit', 'bill:voucher:delete', 'bill:attachment:upload', 'bill:attachment:delete',
       'erp:field:pur_price', 'erp:field:pur_est_price', 'erp:field:inv_cost', 'erp:field:partner_contact'
     )
   )
@@ -224,7 +222,7 @@ WHERE m.deleted_at IS NULL
       'mdm:item:list', 'mdm:category:list', 'mdm:unit:list', 'mdm:warehouse:list', 'mdm:tax_rate:list', 'mdm:currency:list', 'mdm:payment_term:list',
       'mdm:customer:list', 'mdm:customer:add', 'mdm:customer:edit', 'mdm:customer:remove', 'mdm:customer:import', 'mdm:customer:export',
       'inv:stock:list', 'inv:summary:list',
-      'bill:ai_draft:list', 'bill:ai_draft:confirm', 'bill:voucher:list', 'bill:attachment:upload', 'bill:attachment:delete',
+      'bill:ai_draft:list', 'bill:ai_draft:confirm', 'bill:voucher:list', 'bill:voucher:edit', 'bill:voucher:delete', 'bill:attachment:upload', 'bill:attachment:delete',
       'erp:field:sal_price', 'erp:field:pur_est_price', 'erp:field:inv_cost', 'erp:field:margin', 'erp:field:partner_contact'
     )
   )

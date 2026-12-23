@@ -16,6 +16,7 @@ import {
   View,
 } from '@element-plus/icons-vue'
 import {
+  batchDeleteVouchers,
   createVoucher,
   deleteVoucher,
   listVouchersByBill,
@@ -37,7 +38,7 @@ import { useFieldPerm } from './useFieldPerm'
 import { formatDate, formatDateTime } from './date'
 
 const { canViewPurPrice, canViewSalPrice } = useFieldPerm()
-const canUploadPerm = computed(() => hasPerm('bill:attachment:upload'))
+const canUploadPerm = computed(() => hasPerm(['bill:voucher:edit', 'bill:attachment:upload']))
 const canViewAmount = computed(() => {
   if (props.billType.startsWith('pur_')) return canViewPurPrice.value
   if (props.billType.startsWith('sal_')) return canViewSalPrice.value
@@ -61,6 +62,8 @@ const CATEGORIES = [
   { value: 'delivery_note', label: '送货/物流回单', tagType: 'warning' as const },
   { value: 'payment_voucher', label: '收付款回单', tagType: 'info' as const },
   { value: 'quality_cert', label: '质检报告', tagType: 'primary' as const },
+  { value: 'ec_order', label: '电商订单', tagType: 'warning' as const },
+  { value: 'receipt_ticket', label: '实体小票', tagType: 'info' as const },
   { value: 'other', label: '其他附件', tagType: 'info' as const },
 ]
 
@@ -75,9 +78,12 @@ const STATUS_META: Record<string, { label: string; tagType: 'warning' | 'success
 
 const loading = ref(false)
 const quickGenerating = ref(false)
+const batchDeleting = ref(false)
 const activeCategory = ref('')
 const rows = ref<BillVoucher[]>([])
+const selectedRows = ref<BillVoucher[]>([])
 const total = ref(0)
+const hasDeletableRows = computed(() => rows.value.some((r) => r.canDelete))
 const contractCount = ref(0)
 const pendingContractCount = ref(0)
 const invoiceCount = ref(0)
@@ -137,6 +143,7 @@ async function load() {
       category: activeCategory.value || undefined,
     })
     rows.value = res.list || []
+    selectedRows.value = []
     total.value = res.total || 0
     contractCount.value = res.contractCount || 0
     pendingContractCount.value = res.pendingContractCount || 0
@@ -277,6 +284,8 @@ const docNoLabel = computed(() => {
   if (uploadForm.category === 'invoice') return '发票号码'
   if (uploadForm.category === 'delivery_note') return '运单/送货单号'
   if (uploadForm.category === 'payment_voucher') return '回单流水号'
+  if (uploadForm.category === 'ec_order') return '电商订单号'
+  if (uploadForm.category === 'receipt_ticket') return '小票流水号'
   return '凭证编号'
 })
 
@@ -284,6 +293,8 @@ const docDateLabel = computed(() => {
   if (uploadForm.category === 'contract') return '签约日期'
   if (uploadForm.category === 'invoice') return '开票日期'
   if (uploadForm.category === 'payment_voucher') return '付款/收款日期'
+  if (uploadForm.category === 'ec_order') return '下单日期'
+  if (uploadForm.category === 'receipt_ticket') return '购买日期'
   return '凭证日期'
 })
 
@@ -434,6 +445,30 @@ async function handleDelete(row: BillVoucher) {
   }
 }
 
+function handleSelectionChange(val: BillVoucher[]) {
+  selectedRows.value = val
+}
+
+async function handleBatchDelete() {
+  if (!selectedRows.value.length) return
+  try {
+    await ElMessageBox.confirm(
+      `确认批量删除已勾选的 ${selectedRows.value.length} 条凭证记录？删除操作将记入单据日志。`,
+      '确认批量删除',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+    batchDeleting.value = true
+    const res = await batchDeleteVouchers(selectedRows.value.map((r) => r.id))
+    ElMessage.success(`已删除 ${res?.deletedCount ?? selectedRows.value.length} 条凭证`)
+    selectedRows.value = []
+    await load()
+  } catch {
+    // 取消或接口提示错误
+  } finally {
+    batchDeleting.value = false
+  }
+}
+
 function formatAmount(val?: string | number | null) {
   if (val === undefined || val === null || val === '') return '-'
   const num = Number(val)
@@ -484,6 +519,18 @@ function formatAmount(val?: string | number | null) {
       <div class="flex items-center gap-2">
         <el-button size="small" :icon="Refresh" @click="load">刷新</el-button>
         <el-button
+          v-if="hasDeletableRows"
+          size="small"
+          type="danger"
+          plain
+          :icon="Delete"
+          :disabled="selectedRows.length === 0"
+          :loading="batchDeleting"
+          @click="handleBatchDelete"
+        >
+          批量删除{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
+        </el-button>
+        <el-button
           v-if="canAddNew"
           size="small"
           type="primary"
@@ -515,7 +562,14 @@ function formatAmount(val?: string | number | null) {
       </div>
     </el-empty>
 
-    <el-table v-else :data="rows" border size="small" class="w-full">
+    <el-table v-else :data="rows" border size="small" class="w-full" @selection-change="handleSelectionChange">
+      <el-table-column
+        v-if="hasDeletableRows"
+        type="selection"
+        width="40"
+        align="center"
+        :selectable="(row: BillVoucher) => Boolean(row.canDelete)"
+      />
       <el-table-column label="凭证分类" width="110">
         <template #default="{ row }">
           <el-tag :type="categoryMeta(row.category).tagType" size="small" effect="light">

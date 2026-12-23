@@ -9,6 +9,8 @@ export default {
   online: '在线用户',
   log: '日志管理',
   addMenu: '新增菜单',
+  expandAll: '全部展开',
+  collapseAll: '全部折叠',
   editMenu: '编辑菜单',
   addChild: '新增下级',
   parentMenu: '上级菜单',

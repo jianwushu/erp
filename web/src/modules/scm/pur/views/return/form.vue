@@ -391,7 +391,7 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
 })
 
 async function handleSave(): Promise<boolean> {
-  if (!form.supplierId) {
+  if (!form.supplierId && !currentDoc.value?.receiptId) {
     ElMessage.warning('请选择供应商')
     return false
   }
@@ -431,7 +431,7 @@ async function handleSave(): Promise<boolean> {
   try {
     const payload = {
       billDate: `${form.billDate}T00:00:00Z`,
-      supplierId: form.supplierId,
+      supplierId: form.supplierId || null,
       warehouseId: form.warehouseId || validLines[0].warehouseId,
       currencyCode: form.currencyCode,
       exchangeRate: form.exchangeRate || '1',
@@ -488,8 +488,8 @@ defineExpose({ handleSave, isDirty, saving })
     <div class="rounded-lg border border-gray-200 bg-white px-4 pt-3.5 pb-3">
       <el-form :model="form" label-width="84px" size="small" :disabled="readonly">
         <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-          <el-form-item label="供应商" required>
-            <el-select v-model="form.supplierId" filterable style="width: 100%">
+          <el-form-item label="供应商" :required="!currentDoc?.receiptId">
+            <el-select v-model="form.supplierId" filterable :clearable="Boolean(currentDoc?.receiptId)" placeholder="零散入库退料可为空" style="width: 100%">
               <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
             </el-select>
           </el-form-item>

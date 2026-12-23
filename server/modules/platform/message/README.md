@@ -54,7 +54,7 @@
 
 ## 模块集成
 
-在 `server/modules/registry.go` 中通过 `platform.New()` 装配，其他业务模块可通过 `platformMod.Sender()` 获取 `api.Sender` 契约发送消息（支持按用户 ID / 角色编码接收、去重窗口以及按级别与分类匹配异步外推）。目前 `bill`（每日对账预警）、`scm/mfg`（缺料预警）与 `workflow`（审批待办/抄送/结果通知）已接入。
+在 `server/modules/registry.go` 中通过 `platform.New(coreMod.API())` 装配，其他业务模块可通过 `platformMod.Sender()` 获取 `api.Sender` 契约发送消息（支持按用户 ID / 权限码接收、显式并入内置 `super_admin`、去重窗口以及按级别与分类匹配异步外推）。目前 `bill`（每日对账预警）、`scm/mfg`（缺料预警）与 `workflow`（审批待办/抄送/结果通知）已接入。
 
 ## 前端挂载点
 

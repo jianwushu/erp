@@ -30,6 +30,7 @@ import {
   useWarehouseLocations,
 } from '../../../components/useWarehouseLocations'
 import {
+  checkReceiptExtOrderNo,
   createReceipt,
   formatDate,
   formatMoney,
@@ -37,9 +38,14 @@ import {
   formatQty,
   getReceipt,
   listPurOrgOptions,
+  PAY_METHOD_OPTIONS,
+  PLATFORM_TYPE_OPTIONS,
+  PURCHASE_MODE_OPTIONS,
   todayStr,
   updateReceipt,
+  type ExtOrderCheckMatch,
   type PurItemOption,
+  type PurOrgUser,
   type PurReceipt,
   type PurSupplierOption,
   type PurWarehouseOption,
@@ -70,7 +76,9 @@ const activeTab = ref('items')
 const suppliers = ref<PurSupplierOption[]>([])
 const warehouses = ref<PurWarehouseOption[]>([])
 const items = ref<PurItemOption[]>([])
+const users = ref<PurOrgUser[]>([])
 const currentDoc = ref<PurReceipt | null>(null)
+const extOrderMatches = ref<ExtOrderCheckMatch[]>([])
 
 const {
   loadLocations,
@@ -125,6 +133,7 @@ const {
     { key: 'taxAmount', label: '税额', group: '价税成本', defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
     { key: 'amountWithTax', label: '含税金额', group: '价税成本', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
     { key: 'invUnitCost', label: '入库成本单价(未税)', group: '价税成本', defaultVisible: true, perm: ERP_FIELD_PERMS.INV_COST },
+    { key: 'productUrl', label: '商品链接', group: '其他信息', defaultVisible: false },
     { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
   ],
   [
@@ -158,20 +167,69 @@ interface ReceiptFormLine {
   price: string
   taxRate: string
   priceWithTax: string
+  productUrl: string
   remark: string
 }
 
 const form = reactive({
   billDate: todayStr(),
+  purchaseMode: 'formal' as 'formal' | 'sporadic',
   supplierId: '',
   warehouseId: '',
   orderId: '',
+  platformType: '',
+  shopName: '',
+  extOrderNo: '',
+  trackingNo: '',
+  buyerId: '',
+  payerId: '',
+  payMethod: '',
+  reimburseNo: '',
   currencyCode: 'CNY',
   exchangeRate: '1',
   taxIncluded: true,
   remark: '',
   items: [] as ReceiptFormLine[],
 })
+
+const isSporadic = computed(() => form.purchaseMode === 'sporadic')
+const hasLinkedOrder = computed(() => Boolean(form.orderId) || form.items.some((l) => Boolean(l.poId || l.poItemId)))
+
+function handlePurchaseModeChange(mode: string | number | boolean | undefined) {
+  if (mode === 'sporadic' && !props.docId) {
+    for (const line of form.items) {
+      if (line.taxRate === '13' && Number(line.price || 0) === 0 && Number(line.priceWithTax || 0) === 0) {
+        line.taxRate = '0'
+      }
+    }
+  } else if (mode === 'formal' && !props.docId) {
+    extOrderMatches.value = []
+    for (const line of form.items) {
+      if (line.taxRate === '0' && Number(line.price || 0) === 0 && Number(line.priceWithTax || 0) === 0) {
+        line.taxRate = '13'
+      }
+    }
+  }
+}
+
+async function handleExtOrderBlur() {
+  const no = form.extOrderNo.trim()
+  if (!no) {
+    extOrderMatches.value = []
+    return
+  }
+  try {
+    const res = await checkReceiptExtOrderNo(no, props.docId || undefined)
+    extOrderMatches.value = res?.matches || []
+  } catch {
+    extOrderMatches.value = []
+  }
+}
+
+function isSafeHttpUrl(url?: string): boolean {
+  if (!url) return false
+  return /^https?:\/\//i.test(url.trim())
+}
 
 let initialSnapshot = ''
 
@@ -223,21 +281,32 @@ function emptyLine(): ReceiptFormLine {
     serialCount: 0,
     serialPreview: [],
     price: '0',
-    taxRate: '13',
+    taxRate: form.purchaseMode === 'sporadic' ? '0' : '13',
     priceWithTax: '0',
+    productUrl: '',
     remark: '',
   }
 }
 
 function resetForCreate() {
   currentDoc.value = null
+  extOrderMatches.value = []
   activeTab.value = 'items'
   emit('loaded', null)
   Object.assign(form, {
     billDate: todayStr(),
+    purchaseMode: 'formal',
     supplierId: '',
     warehouseId: pickDefaultWarehouse(warehouses.value)?.id || '',
     orderId: '',
+    platformType: '',
+    shopName: '',
+    extOrderNo: '',
+    trackingNo: '',
+    buyerId: '',
+    payerId: '',
+    payMethod: '',
+    reimburseNo: '',
     currencyCode: 'CNY',
     exchangeRate: '1',
     taxIncluded: true,
@@ -253,12 +322,22 @@ async function loadDoc(id: string) {
   try {
     const detail = await getReceipt(id)
     currentDoc.value = detail
+    extOrderMatches.value = []
     emit('loaded', detail)
     Object.assign(form, {
       billDate: formatDate(detail.billDate),
-      supplierId: detail.supplierId,
+      purchaseMode: detail.purchaseMode === 'sporadic' ? 'sporadic' : 'formal',
+      supplierId: detail.supplierId || '',
       warehouseId: detail.warehouseId,
       orderId: detail.orderId || '',
+      platformType: detail.platformType || '',
+      shopName: detail.shopName || '',
+      extOrderNo: detail.extOrderNo || '',
+      trackingNo: detail.trackingNo || '',
+      buyerId: detail.buyerId || '',
+      payerId: detail.payerId || '',
+      payMethod: detail.payMethod || '',
+      reimburseNo: detail.reimburseNo || '',
       currencyCode: detail.currencyCode || 'CNY',
       exchangeRate: String(detail.exchangeRate || '1'),
       taxIncluded: detail.taxIncluded,
@@ -281,6 +360,7 @@ async function loadDoc(id: string) {
         price: String(it.price ?? '0'),
         taxRate: String(it.taxRate ?? '13'),
         priceWithTax: String(it.priceWithTax ?? '0'),
+        productUrl: it.productUrl || '',
         remark: it.remark || '',
       })),
     })
@@ -294,9 +374,10 @@ async function loadDoc(id: string) {
 
 async function loadRefs() {
   const [orgRes] = await Promise.all([
-    listPurOrgOptions().catch(() => ({ suppliers: [], warehouses: [], items: [] })),
+    listPurOrgOptions().catch(() => ({ users: [], suppliers: [], warehouses: [], items: [] })),
     loadLocations(),
   ])
+  users.value = orgRes?.users || []
   suppliers.value = orgRes?.suppliers || []
   warehouses.value = orgRes?.warehouses || []
   items.value = orgRes?.items || []
@@ -384,8 +465,12 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
 })
 
 async function handleSave(): Promise<boolean> {
-  if (!form.supplierId) {
-    ElMessage.warning('请选择供应商')
+  if (!isSporadic.value && !form.supplierId) {
+    ElMessage.warning('正式采购入库单请选择供应商')
+    return false
+  }
+  if (isSporadic.value && !form.supplierId && !form.platformType && !form.shopName.trim()) {
+    ElMessage.warning('零散采购未选择供应商时，请至少填写采购渠道或店铺/门店名称')
     return false
   }
   const validLines = form.items.filter((l) => l.itemId && Number(l.qty) > 0)
@@ -428,9 +513,18 @@ async function handleSave(): Promise<boolean> {
   try {
     const payload = {
       billDate: `${form.billDate}T00:00:00Z`,
-      supplierId: form.supplierId,
+      purchaseMode: form.purchaseMode,
+      supplierId: form.supplierId || null,
       warehouseId: form.warehouseId || validLines[0].warehouseId,
       orderId: form.orderId || null,
+      platformType: isSporadic.value ? form.platformType : '',
+      shopName: isSporadic.value ? form.shopName.trim() : '',
+      extOrderNo: isSporadic.value ? form.extOrderNo.trim() : '',
+      trackingNo: isSporadic.value ? form.trackingNo.trim() : '',
+      buyerId: isSporadic.value ? form.buyerId || null : null,
+      payerId: isSporadic.value ? form.payerId || null : null,
+      payMethod: isSporadic.value ? form.payMethod : '',
+      reimburseNo: isSporadic.value ? form.reimburseNo.trim() : '',
       currencyCode: form.currencyCode,
       exchangeRate: form.exchangeRate || '1',
       taxIncluded: form.taxIncluded,
@@ -451,6 +545,7 @@ async function handleSave(): Promise<boolean> {
         price: l.price || '0',
         taxRate: l.taxRate || '0',
         priceWithTax: l.priceWithTax || '0',
+        productUrl: isSporadic.value ? l.productUrl.trim() : '',
         remark: l.remark,
       })),
     }
@@ -482,10 +577,27 @@ defineExpose({ handleSave, isDirty, saving })
   <div v-loading="loading" class="space-y-3">
     <!-- 表头卡片 -->
     <div class="rounded-lg border border-gray-200 bg-white px-4 pt-3.5 pb-3">
-      <el-form :model="form" label-width="84px" size="small" :disabled="readonly">
+      <el-form :model="form" label-width="88px" size="small" :disabled="readonly">
         <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-          <el-form-item label="供应商" required>
-            <el-select v-model="form.supplierId" filterable style="width: 100%">
+          <el-form-item label="采购模式" required>
+            <el-radio-group
+              v-model="form.purchaseMode"
+              :disabled="readonly || hasLinkedOrder"
+              @change="handlePurchaseModeChange"
+            >
+              <el-radio-button v-for="o in PURCHASE_MODE_OPTIONS" :key="o.value" :value="o.value">
+                {{ o.label }}
+              </el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="供应商" :required="!isSporadic">
+            <el-select
+              v-model="form.supplierId"
+              filterable
+              :clearable="isSporadic"
+              :placeholder="isSporadic ? '可选（未选时按渠道/店铺标识）' : '请选择供应商'"
+              style="width: 100%"
+            >
               <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
             </el-select>
           </el-form-item>
@@ -511,9 +623,68 @@ defineExpose({ handleSave, isDirty, saving })
           <el-form-item v-if="canViewPurPrice || canViewInvCost" label="币种 / 汇率">
             <span class="text-xs text-gray-600">{{ form.currencyCode }} · {{ form.exchangeRate }}</span>
           </el-form-item>
-          <el-form-item label="整单备注" class="md:col-span-4">
+          <el-form-item label="整单备注" :class="canViewPurPrice || canViewInvCost ? 'md:col-span-3' : 'md:col-span-4'">
             <el-input v-model="form.remark" placeholder="整单备注" />
           </el-form-item>
+        </div>
+
+        <!-- 零散采购购买信息区块 -->
+        <div
+          v-if="isSporadic"
+          class="mt-2 rounded-md border border-amber-200/80 bg-amber-50/40 px-3 pt-2.5 pb-1"
+        >
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800">
+            <span class="font-medium">零散购买信息（电商平台 / 实体店）</span>
+            <span class="text-amber-700/80">保存后可在下方「凭证附件」上传电商订单截图、实体小票或后补电子发票</span>
+          </div>
+          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
+            <el-form-item label="采购渠道" :required="!form.supplierId && !form.shopName.trim()">
+              <el-select v-model="form.platformType" clearable placeholder="选择平台或实体店" style="width: 100%">
+                <el-option v-for="o in PLATFORM_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="店铺/门店名">
+              <el-input v-model="form.shopName" placeholder="如：得力京东自营 / 城东五金店" />
+            </el-form-item>
+            <el-form-item label="外部订单号">
+              <div class="w-full">
+                <el-input
+                  v-model="form.extOrderNo"
+                  placeholder="电商订单号 / 小票流水号"
+                  @blur="handleExtOrderBlur"
+                />
+                <div v-if="extOrderMatches.length" class="mt-1 text-[11px] leading-snug text-amber-700">
+                  提示：该订单号已关联
+                  <span v-for="(m, idx) in extOrderMatches" :key="m.id">
+                    <span v-if="idx > 0">、</span>
+                    <span class="font-mono font-medium">{{ m.billNo }}</span>
+                  </span>
+                  ，如非分包裹收货请核对避免重复入库
+                </div>
+              </div>
+            </el-form-item>
+            <el-form-item label="快递单号">
+              <el-input v-model="form.trackingNo" placeholder="物流/快递单号（可选）" />
+            </el-form-item>
+            <el-form-item label="实际采购人">
+              <el-select v-model="form.buyerId" filterable clearable placeholder="选择采购人" style="width: 100%">
+                <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="垫付/付款人">
+              <el-select v-model="form.payerId" filterable clearable placeholder="个人垫付时选择" style="width: 100%">
+                <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="支付方式">
+              <el-select v-model="form.payMethod" clearable placeholder="选择支付方式" style="width: 100%">
+                <el-option v-for="o in PAY_METHOD_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="报销/付款号">
+              <el-input v-model="form.reimburseNo" placeholder="关联报销单或付款流水号" />
+            </el-form-item>
+          </div>
         </div>
       </el-form>
       <div v-if="sourceRef" class="mt-1.5 border-t border-gray-100 pt-2.5 text-xs text-gray-500">
@@ -682,6 +853,21 @@ defineExpose({ handleSave, isDirty, saving })
             </el-table-column>
             <el-table-column v-if="readonly && canViewInvCost && isColVisible('invUnitCost')" label="入库成本单价(未税)" width="110" align="right">
               <template #default="{ $index }">{{ formatPrice(currentDoc?.items?.[$index]?.invUnitCost) }}</template>
+            </el-table-column>
+            <el-table-column v-if="isSporadic || isColVisible('productUrl')" label="商品链接" min-width="150">
+              <template #default="{ row }">
+                <el-input v-if="!readonly" v-model="row.productUrl" size="small" placeholder="https://..." />
+                <a
+                  v-else-if="isSafeHttpUrl(row.productUrl)"
+                  :href="row.productUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-xs text-blue-600 hover:underline"
+                >
+                  打开链接
+                </a>
+                <span v-else class="text-xs text-gray-500">{{ row.productUrl || '-' }}</span>
+              </template>
             </el-table-column>
             <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="110">
               <template #default="{ row }">

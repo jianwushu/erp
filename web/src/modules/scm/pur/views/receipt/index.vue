@@ -24,6 +24,10 @@ import {
   formatQty,
   listPurOrgOptions,
   listReceipts,
+  PLATFORM_TYPE_OPTIONS,
+  platformTypeLabel,
+  PURCHASE_MODE_OPTIONS,
+  purchaseModeMeta,
   pushReceiptToReturn,
   todayStr,
   unauditReceipt,
@@ -56,6 +60,9 @@ const { list: rows, total, loading, page, pageSize, query, load: refresh, search
   listReceipts,
   {
     billNo: '',
+    purchaseMode: '',
+    platformType: '',
+    extOrderNo: '',
     supplierId: '',
     warehouseId: '',
     status: '',
@@ -176,11 +183,14 @@ function openTrace(row: PurReceipt) {
 
 const allListColumns: ColumnDef[] = [
   { key: 'billNo', label: '入库单号', locked: true },
+  { key: 'purchaseMode', label: '采购模式' },
   { key: 'billDate', label: '入库日期' },
-  { key: 'supplierName', label: '供应商' },
+  { key: 'supplierName', label: '供应商 / 店铺' },
+  { key: 'extOrderNo', label: '外部订单号' },
   { key: 'warehouseName', label: '收货仓库' },
   { key: 'totalQty', label: '实收总量' },
   { key: 'baseAmountWithTax', label: '含税总额(本位币)' },
+  { key: 'buyerName', label: '采购人' },
   { key: 'onTimeDelivery', label: '准时交货' },
   { key: 'docStatus', label: '状态' },
   { key: 'execStatus', label: '退料状态' },
@@ -299,10 +309,23 @@ function handleMoreCommand(row: PurReceipt, cmd: string | number | Record<string
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
         <el-form-item label="入库单号">
-          <el-input v-model="query.billNo" placeholder="GRN..." clearable style="width: 170px" @keyup.enter="search" />
+          <el-input v-model="query.billNo" placeholder="GRN..." clearable style="width: 155px" @keyup.enter="search" />
+        </el-form-item>
+        <el-form-item label="采购模式">
+          <el-select v-model="query.purchaseMode" placeholder="全部" clearable style="width: 115px">
+            <el-option v-for="o in PURCHASE_MODE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="采购渠道">
+          <el-select v-model="query.platformType" placeholder="全部" clearable style="width: 120px">
+            <el-option v-for="o in PLATFORM_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="外部订单号">
+          <el-input v-model="query.extOrderNo" placeholder="电商订单/小票号" clearable style="width: 155px" @keyup.enter="search" />
         </el-form-item>
         <el-form-item label="供应商">
-          <el-select v-model="query.supplierId" placeholder="全部" clearable filterable style="width: 180px">
+          <el-select v-model="query.supplierId" placeholder="全部" clearable filterable style="width: 170px">
             <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
           </el-select>
         </el-form-item>
@@ -333,10 +356,32 @@ function handleMoreCommand(row: PurReceipt, cmd: string | number | Record<string
           <el-link type="primary" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
+      <el-table-column v-if="isListColVisible('purchaseMode')" label="采购模式" width="95" align="center">
+        <template #default="{ row }">
+          <el-tag :type="purchaseModeMeta(row.purchaseMode).tagType" size="small" effect="light">
+            {{ purchaseModeMeta(row.purchaseMode).label }}
+          </el-tag>
+        </template>
+      </el-table-column>
       <el-table-column v-if="isListColVisible('billDate')" label="入库日期" width="110">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" label="供应商" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('supplierName')" label="供应商 / 店铺" min-width="170" show-overflow-tooltip>
+        <template #default="{ row }">
+          <template v-if="row.supplierName">{{ row.supplierName }}</template>
+          <template v-else>
+            <el-tag v-if="row.platformType" size="small" type="warning" effect="plain" class="mr-1">
+              {{ platformTypeLabel(row.platformType) }}
+            </el-tag>
+            <span>{{ row.shopName || '-' }}</span>
+          </template>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('extOrderNo')" prop="extOrderNo" label="外部订单号" min-width="145" show-overflow-tooltip>
+        <template #default="{ row }">
+          <span class="font-mono text-xs">{{ row.extOrderNo || '-' }}</span>
+        </template>
+      </el-table-column>
       <el-table-column v-if="isListColVisible('warehouseName')" label="收货仓库" min-width="140">
         <template #default="{ row }">
           <el-tooltip
@@ -354,6 +399,9 @@ function handleMoreCommand(row: PurReceipt, cmd: string | number | Record<string
       </el-table-column>
       <el-table-column v-if="canViewPurPrice && isListColVisible('baseAmountWithTax')" label="含税总额(本位币)" min-width="140" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.baseAmountWithTax) }}</template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('buyerName')" prop="buyerName" label="采购人" width="100" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.buyerName || '-' }}</template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('onTimeDelivery')" label="准时交货" width="95" align="center">
         <template #default="{ row }">

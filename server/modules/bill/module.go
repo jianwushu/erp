@@ -196,16 +196,17 @@ func (m *Module) Routes(r *boot.Router) {
 	g.PUT("/attachments/:id", r.Perm(PermAttachmentUpload), r.OperLog("编辑单据凭证附件", httpx.OpUpdate), m.h.UpdateAttachment)
 	g.DELETE("/attachments/:id", r.OperLog("删除单据凭证附件", httpx.OpDelete), m.h.DeleteAttachment)
 
-	// 票据与合同台账（支持先生成合同编号、后补传扫描件、一证多单与完结态锁定）
+	// 票据与合同台账（外部台账权限 bill:voucher:* 高于单据内附件权限 bill:attachment:*；支持先生成合同编号、后补传扫描件、一证多单、批量删除与完结态锁定）
 	g.GET("/vouchers", r.Perm(PermVoucherList), m.h.ListVouchers)
 	g.GET("/vouchers/by-bill", m.h.ListVouchersByBill)
 	g.GET("/vouchers/counts", m.h.CountVouchers)
-	g.POST("/vouchers/quick-contract", r.Perm(PermAttachmentUpload), r.OperLog("生成合同编号", httpx.OpCreate), m.h.QuickGenerateContract)
-	g.POST("/vouchers", r.Perm(PermAttachmentUpload), r.OperLog("登记或上传票据/合同", httpx.OpCreate), m.h.CreateVoucher)
-	g.POST("/vouchers/:id/file", r.Perm(PermAttachmentUpload), r.OperLog("补传或替换票据文件", httpx.OpUpdate), m.h.UploadVoucherFile)
-	g.PUT("/vouchers/:id", r.Perm(PermAttachmentUpload), r.OperLog("编辑票据/合同信息", httpx.OpUpdate), m.h.UpdateVoucher)
-	g.POST("/vouchers/:id/refs", r.Perm(PermAttachmentUpload), r.OperLog("关联业务单据", httpx.OpUpdate), m.h.AddVoucherRef)
-	g.DELETE("/vouchers/:id/refs/:refId", r.Perm(PermAttachmentUpload), r.OperLog("解绑业务单据", httpx.OpDelete), m.h.RemoveVoucherRef)
-	g.POST("/vouchers/:id/void", r.Perm(PermAttachmentUpload), r.OperLog("作废票据/合同", httpx.OpUpdate), m.h.VoidVoucher)
+	g.POST("/vouchers/quick-contract", r.OperLog("生成合同编号", httpx.OpCreate), m.h.QuickGenerateContract)
+	g.POST("/vouchers", r.OperLog("登记或上传票据/合同", httpx.OpCreate), m.h.CreateVoucher)
+	g.POST("/vouchers/:id/file", r.OperLog("补传或替换票据文件", httpx.OpUpdate), m.h.UploadVoucherFile)
+	g.PUT("/vouchers/:id", r.OperLog("编辑票据/合同信息", httpx.OpUpdate), m.h.UpdateVoucher)
+	g.POST("/vouchers/:id/refs", r.Perm(PermVoucherEdit), r.OperLog("关联业务单据", httpx.OpUpdate), m.h.AddVoucherRef)
+	g.DELETE("/vouchers/:id/refs/:refId", r.Perm(PermVoucherEdit), r.OperLog("解绑业务单据", httpx.OpDelete), m.h.RemoveVoucherRef)
+	g.POST("/vouchers/:id/void", r.OperLog("作废票据/合同", httpx.OpUpdate), m.h.VoidVoucher)
+	g.POST("/vouchers/batch-delete", r.OperLog("批量删除票据/合同", httpx.OpDelete), m.h.BatchDeleteVouchers)
 	g.DELETE("/vouchers/:id", r.OperLog("删除票据/合同", httpx.OpDelete), m.h.DeleteVoucher)
 }

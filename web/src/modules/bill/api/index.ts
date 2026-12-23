@@ -501,3 +501,10 @@ export const voidVoucher = (id: string, remark = '') =>
 
 export const deleteVoucher = (id: string) =>
   request({ url: `/bill/vouchers/${id}`, method: 'DELETE' })
+
+export const batchDeleteVouchers = (ids: string[]) =>
+  request<{ deletedCount: number }>({
+    url: '/bill/vouchers/batch-delete',
+    method: 'POST',
+    data: { ids },
+  })

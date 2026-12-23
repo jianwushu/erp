@@ -1,11 +1,15 @@
 package service
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	"base-admin/modules/bill/model"
+	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/authz"
 	"base-admin/pkg/erpkit/docstate"
+	"github.com/google/uuid"
 )
 
 func TestContractCodeRuleDefaultsAndFormat(t *testing.T) {
@@ -61,5 +65,71 @@ func TestAllowedBillTypePrefixes(t *testing.T) {
 	got := allowedBillTypePrefixes(sc)
 	if len(got) != 1 || got[0] != "pur_" {
 		t.Fatalf("allowedBillTypePrefixes = %v, want [pur_]", got)
+	}
+}
+
+func TestVoucherPermHierarchyAndDeleteRules(t *testing.T) {
+	svc := New(nil)
+	uidA := uuid.New()
+	uidB := uuid.New()
+
+	ctxWith := func(uid uuid.UUID, isAdmin bool, perms ...string) context.Context {
+		pm := make(map[string]struct{}, len(perms))
+		for _, p := range perms {
+			pm[p] = struct{}{}
+		}
+		ctx := auth.IntoCtx(context.Background(), &auth.Identity{UserID: uid, Username: "tester"})
+		return authz.IntoCtx(ctx, &authz.Scope{
+			UserID:      uid,
+			IsAdmin:     isAdmin,
+			Permissions: pm,
+		})
+	}
+
+	// 1. 仅具备单据内上传权：不能在外部台账编辑，但在详情页可编辑本人可见记录，且仅可删本人待补传/未关联记录
+	ctxUploadOnly := ctxWith(uidA, false, "bill:attachment:upload")
+	if hasVoucherEditPerm(ctxUploadOnly) {
+		t.Fatalf("expected upload-only user not to have ledger edit perm")
+	}
+	if !hasVoucherAnyWritePerm(ctxUploadOnly) {
+		t.Fatalf("expected upload-only user to have bill write perm")
+	}
+	vOwnPending := &model.BillVoucher{Status: model.VoucherStatusPendingFile, UploadedBy: &uidA}
+	vOtherArchived := &model.BillVoucher{Status: model.VoucherStatusArchived, UploadedBy: &uidB}
+	if !svc.canDeleteVoucher(ctxUploadOnly, vOwnPending, nil, false) {
+		t.Fatalf("expected uploader to delete own pending voucher")
+	}
+	if svc.canDeleteVoucher(ctxUploadOnly, vOtherArchived, nil, false) {
+		t.Fatalf("expected upload-only user cannot delete other's archived voucher")
+	}
+	dtoLedger := svc.buildVoucherDTO(ctxUploadOnly, vOwnPending, nil, "", true, true)
+	if dtoLedger.CanEdit || dtoLedger.CanUploadFile {
+		t.Fatalf("expected upload-only user to be read-only in ledger view, got canEdit=%v canUploadFile=%v", dtoLedger.CanEdit, dtoLedger.CanUploadFile)
+	}
+	dtoDetail := svc.buildVoucherDTO(ctxUploadOnly, vOwnPending, nil, "pur_order", true, false)
+	if !dtoDetail.CanEdit || !dtoDetail.CanUploadFile {
+		t.Fatalf("expected upload-only user to edit in bill detail view when in scope")
+	}
+	dtoDetailOutOfScope := svc.buildVoucherDTO(ctxUploadOnly, vOtherArchived, nil, "pur_order", false, false)
+	if dtoDetailOutOfScope.CanEdit || dtoDetailOutOfScope.CanDelete || dtoDetailOutOfScope.CanVoid {
+		t.Fatalf("expected out-of-scope voucher in bill detail view to be strictly read-only")
+	}
+
+	// 2. 具备外部台账编辑/删除权：同时覆盖台账与单据详情页，权限高于单据内附件权限
+	ctxLedgerMgr := ctxWith(uidA, false, "bill:voucher:list", "bill:voucher:edit", "bill:voucher:delete")
+	if !hasVoucherEditPerm(ctxLedgerMgr) || !hasVoucherDeletePerm(ctxLedgerMgr) || !hasVoucherManagePerm(ctxLedgerMgr) {
+		t.Fatalf("expected ledger manager to have edit/delete/manage perms")
+	}
+	dtoMgrLedger := svc.buildVoucherDTO(ctxLedgerMgr, vOtherArchived, nil, "", true, true)
+	if !dtoMgrLedger.CanEdit || !dtoMgrLedger.CanDelete || !dtoMgrLedger.CanVoid {
+		t.Fatalf("expected ledger manager to edit/delete/void unlocked voucher in ledger view")
+	}
+	// 锁定态仍需 override
+	if svc.canDeleteVoucher(ctxLedgerMgr, vOtherArchived, nil, true) {
+		t.Fatalf("expected locked voucher cannot be deleted without override perm")
+	}
+	ctxOverride := ctxWith(uidA, false, "bill:voucher:delete", "bill:voucher:override")
+	if !svc.canDeleteVoucher(ctxOverride, vOtherArchived, nil, true) {
+		t.Fatalf("expected override+delete user to delete locked voucher")
 	}
 }

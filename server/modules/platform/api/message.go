@@ -40,7 +40,7 @@ func IsPerUserChannel(channelType string) bool {
 // SendReq 发送站内信及外部推送的统一请求。
 type SendReq struct {
 	UserIDs     []uuid.UUID
-	RoleCodes   []string
+	PermCodes   []string
 	Category    string
 	Level       string
 	Title       string
