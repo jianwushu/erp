@@ -271,7 +271,7 @@ function getRowActionLayout(row: PurRFQ) {
     candidates.push({ key: 'pushPriceList', label: '沉淀价目', type: 'primary' })
   }
 
-  candidates.push({ key: 'trace', label: '单据追溯', type: 'info' })
+  candidates.push({ key: 'trace', label: '追溯', type: 'info' })
   if (published && !row.closed && !awardPending && hasPerm('pur:rfq:close')) {
     candidates.push({
       key: 'close',
