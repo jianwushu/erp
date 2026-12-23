@@ -30,6 +30,8 @@ type SourceLineInfo struct {
 	SrcID         uuid.UUID
 	LineID        uuid.UUID
 	LineNo        int
+	ItemID        uuid.UUID // 可选：上游行物料 ID（非零时用于校验下游物料一致）
+	UnitID        uuid.UUID // 可选：上游行计量单位 ID（非零时用于校验下游单位一致）
 	Qty           decimal.Decimal
 	Closed        bool
 	OverTolerance *decimal.Decimal // 可选：行/物料级覆盖容差百分比（例如 5 表示 5%）
@@ -78,6 +80,8 @@ type LinkInput struct {
 	SrcID     uuid.UUID
 	SrcLineID uuid.UUID
 	TgtLineID uuid.UUID
+	ItemID    uuid.UUID // 可选：下游行物料 ID（非零时与上游行物料做一致性校验）
+	UnitID    uuid.UUID // 可选：下游行计量单位 ID（非零时与上游行单位做一致性校验）
 	Qty       decimal.Decimal
 	RuleCode  string
 	// TraceOnly 仅用于全链路追溯的关系：不占用上游行数量、不参与超额校验，也不计入 linked_qty / executed_qty。

@@ -856,7 +856,7 @@ func (p *quotationSourceProvider) LockLines(txCtx context.Context, lineIDs []uui
 	}
 	out := make(map[uuid.UUID]billapi.SourceLineInfo, len(lines))
 	for _, l := range lines {
-		out[l.ID] = billapi.SourceLineInfo{SrcID: l.QuotationID, LineID: l.ID, LineNo: l.LineNo, Qty: l.Qty, Closed: l.Closed}
+		out[l.ID] = billapi.SourceLineInfo{SrcID: l.QuotationID, LineID: l.ID, LineNo: l.LineNo, ItemID: l.ItemID, UnitID: l.UnitID, Qty: l.Qty, Closed: l.Closed}
 	}
 	return out, nil
 }

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -247,6 +248,83 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDTO, erro
 	return &dto, nil
 }
 
+// validateReturnSourceConsistency 校验销售退货单与上游销售出库单的一致性（严格模式：锁定物料、计量单位与客户，禁止混入无源行）。
+func (s *Service) validateReturnSourceConsistency(txCtx context.Context, headOutboundID *uuid.UUID, headCustomerID uuid.UUID, items []model.SalReturnItem) error {
+	hasSource := headOutboundID != nil && *headOutboundID != uuid.Nil
+	if !hasSource {
+		for _, it := range items {
+			if (it.OutboundID != nil && *it.OutboundID != uuid.Nil) || (it.OutboundItemID != nil && *it.OutboundItemID != uuid.Nil) {
+				hasSource = true
+				break
+			}
+		}
+	}
+	if !hasSource {
+		return nil
+	}
+
+	outLineIDs := make([]uuid.UUID, 0, len(items))
+	seen := make(map[uuid.UUID]struct{}, len(items))
+	for _, it := range items {
+		if it.OutboundItemID == nil || *it.OutboundItemID == uuid.Nil {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行缺少关联销售出库行，关联源单的退货单禁止追加无源明细行", it.LineNo))
+		}
+		if _, ok := seen[*it.OutboundItemID]; !ok {
+			seen[*it.OutboundItemID] = struct{}{}
+			outLineIDs = append(outLineIDs, *it.OutboundItemID)
+		}
+	}
+
+	db := pgdb.DB(txCtx)
+	var outLines []model.SalOutboundItem
+	if err := db.Where("id IN ?", outLineIDs).Find(&outLines).Error; err != nil {
+		return err
+	}
+	outLineMap := make(map[uuid.UUID]model.SalOutboundItem, len(outLines))
+	outIDs := make([]uuid.UUID, 0, len(outLines))
+	seenOut := make(map[uuid.UUID]struct{}, len(outLines))
+	for _, ol := range outLines {
+		outLineMap[ol.ID] = ol
+		if _, ok := seenOut[ol.OutboundID]; !ok {
+			seenOut[ol.OutboundID] = struct{}{}
+			outIDs = append(outIDs, ol.OutboundID)
+		}
+	}
+	var outbounds []model.SalOutbound
+	if len(outIDs) > 0 {
+		if err := db.Select("id, customer_id").Where("id IN ?", outIDs).Find(&outbounds).Error; err != nil {
+			return err
+		}
+	}
+	outMap := make(map[uuid.UUID]model.SalOutbound, len(outbounds))
+	for _, ob := range outbounds {
+		outMap[ob.ID] = ob
+	}
+
+	for _, it := range items {
+		ol, ok := outLineMap[*it.OutboundItemID]
+		if !ok {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的原销售出库行不存在", it.LineNo))
+		}
+		if it.OutboundID != nil && *it.OutboundID != uuid.Nil && *it.OutboundID != ol.OutboundID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的销售出库单与出库行不匹配", it.LineNo))
+		}
+		if headOutboundID != nil && *headOutboundID != uuid.Nil && ol.OutboundID != *headOutboundID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的销售出库行不属于当前源销售出库单", it.LineNo))
+		}
+		if it.ItemID != ol.ItemID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与原销售出库单第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, ol.LineNo))
+		}
+		if it.UnitID != ol.UnitID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行计量单位与原销售出库单第 %d 行不一致，关联源单行禁止更换计量单位", it.LineNo, ol.LineNo))
+		}
+		if ob, ok := outMap[ol.OutboundID]; ok && headCustomerID != uuid.Nil && ob.CustomerID != headCustomerID {
+			return httpx.BadRequest("退货单客户与关联销售出库单客户不一致，禁止修改客户")
+		}
+	}
+	return nil
+}
+
 func (s *Service) CreateReturn(ctx context.Context, req SaveReturnReq) (*ReturnDTO, error) {
 	if err := validateReturnReq(req); err != nil {
 		return nil, err
@@ -295,6 +373,9 @@ func (s *Service) CreateReturn(ctx context.Context, req SaveReturnReq) (*ReturnD
 		}
 		items, totals, totalCost, err := s.buildReturnItems(txCtx, hdr.ID, req.WarehouseID, req.TaxIncluded, rate, req.Items)
 		if err != nil {
+			return err
+		}
+		if err := s.validateReturnSourceConsistency(txCtx, hdr.OutboundID, hdr.CustomerID, items); err != nil {
 			return err
 		}
 		whIDs := make([]uuid.UUID, 0, len(items)+1)
@@ -349,12 +430,20 @@ func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturn
 		if !docstate.CanEdit(hdr.DocStatus) {
 			return httpx.BadRequest("仅草稿或驳回状态的销售退货单允许编辑")
 		}
+		if hdr.OutboundID != nil && *hdr.OutboundID != uuid.Nil {
+			if req.OutboundID != nil && *req.OutboundID != *hdr.OutboundID {
+				return httpx.BadRequest("已关联销售出库单的退货单禁止变更源销售出库单")
+			}
+		}
 		cur, rate := s.resolveExchangeRate(txCtx, req.CurrencyCode, req.ExchangeRate)
 		if err := pgdb.DB(txCtx).Where("return_id = ?", id).Delete(&model.SalReturnItem{}).Error; err != nil {
 			return err
 		}
 		items, totals, totalCost, err := s.buildReturnItems(txCtx, id, req.WarehouseID, req.TaxIncluded, rate, req.Items)
 		if err != nil {
+			return err
+		}
+		if err := s.validateReturnSourceConsistency(txCtx, hdr.OutboundID, req.CustomerID, items); err != nil {
 			return err
 		}
 		whIDs := make([]uuid.UUID, 0, len(items)+2)
@@ -581,6 +670,8 @@ func (s *Service) linkReturnSources(txCtx context.Context, returnID uuid.UUID, s
 				SrcID:     *it.OutboundID,
 				SrcLineID: *it.OutboundItemID,
 				TgtLineID: it.ID,
+				ItemID:    it.ItemID,
+				UnitID:    it.UnitID,
 				Qty:       it.Qty,
 				RuleCode:  "sot_to_srt",
 			})

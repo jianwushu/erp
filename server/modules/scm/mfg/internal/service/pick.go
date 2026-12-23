@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -306,19 +307,29 @@ func (s *Service) buildPickLines(
 		// 检查超领（支持同工单 BOM 行按多批次拆行后累加合并判断是否超领）
 		overQty := decimal.Zero
 		if it.OrderBomID != nil && *it.OrderBomID != uuid.Nil {
-			if bom, ok := bomByID[*it.OrderBomID]; ok {
-				netIssued := bom.IssuedQty.Sub(bom.ReturnedQty)
-				prevAccum := accumByBom[*it.OrderBomID]
-				remainQuota := bom.RequiredQty.Sub(netIssued).Sub(prevAccum)
-				if remainQuota.IsNegative() {
-					remainQuota = decimal.Zero
-				}
-				if baseQty.GreaterThan(remainQuota) {
-					overQty = baseQty.Sub(remainQuota)
-					isOver = true
-				}
-				accumByBom[*it.OrderBomID] = prevAccum.Add(baseQty)
+			bom, ok := bomByID[*it.OrderBomID]
+			if !ok {
+				return nil, decimal.Zero, false, "", httpx.BadRequest(fmt.Sprintf("第 %d 行关联的工单用料行不存在或不属于当前生产订单", i+1))
 			}
+			if it.ItemID != bom.ChildItemID {
+				return nil, decimal.Zero, false, "", httpx.BadRequest(fmt.Sprintf("第 %d 行子件物料与工单用料第 %d 行不一致，禁止更换物料（如需替代请先在工单执行替代料）", i+1, bom.LineNo))
+			}
+			if unitID != uuid.Nil && bom.UnitID != uuid.Nil && unitID != bom.UnitID {
+				return nil, decimal.Zero, false, "", httpx.BadRequest(fmt.Sprintf("第 %d 行计量单位与工单用料第 %d 行不一致，禁止更换计量单位", i+1, bom.LineNo))
+			}
+			netIssued := bom.IssuedQty.Sub(bom.ReturnedQty)
+			prevAccum := accumByBom[*it.OrderBomID]
+			remainQuota := bom.RequiredQty.Sub(netIssued).Sub(prevAccum)
+			if remainQuota.IsNegative() {
+				remainQuota = decimal.Zero
+			}
+			if baseQty.GreaterThan(remainQuota) {
+				overQty = baseQty.Sub(remainQuota)
+				isOver = true
+			}
+			accumByBom[*it.OrderBomID] = prevAccum.Add(baseQty)
+		} else if len(bomByID) > 0 {
+			return nil, decimal.Zero, false, "", httpx.BadRequest(fmt.Sprintf("第 %d 行缺少工单用料行关联，生产领料单禁止追加无源明细行", i+1))
 		}
 		totalQty = totalQty.Add(baseQty)
 		var lineSerialNos string

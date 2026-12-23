@@ -196,6 +196,14 @@ const form = reactive({
 
 const isSporadic = computed(() => form.purchaseMode === 'sporadic')
 
+const hasLinkedOrder = computed(() =>
+  Boolean(
+    form.orderId ||
+      form.receiveId ||
+      form.items.some((l) => Boolean(l.poId || l.poItemId || l.receiveId || l.receiveItemId)),
+  ),
+)
+
 async function handleExtOrderBlur() {
   const no = form.extOrderNo.trim()
   if (!no) {
@@ -574,7 +582,8 @@ defineExpose({ handleSave, isDirty, saving })
             <el-select
               v-model="form.supplierId"
               filterable
-              :clearable="isSporadic"
+              :disabled="readonly || hasLinkedOrder"
+              :clearable="isSporadic && !hasLinkedOrder"
               :placeholder="isSporadic ? '可选（未选时按渠道/店铺标识）' : '请选择供应商'"
               style="width: 100%"
             >
@@ -681,10 +690,11 @@ defineExpose({ handleSave, isDirty, saving })
         <el-tab-pane label="入库明细" name="items">
           <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
-              <el-button v-if="!readonly" size="small" type="primary" plain @click="form.items.push(emptyLine())">
+              <el-button v-if="!readonly && !hasLinkedOrder" size="small" type="primary" plain @click="form.items.push(emptyLine())">
                 + 添加明细行
               </el-button>
-              <span class="text-xs text-gray-500">支持批次 / 效期 / 序列号管理</span>
+              <span v-if="!readonly && hasLinkedOrder" class="text-xs text-amber-600">关联采购订单：已锁定供应商与明细物料，仅可调整数量或删行</span>
+              <span v-else class="text-xs text-gray-500">支持批次 / 效期 / 序列号管理</span>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <TaxModeSwitch
@@ -708,7 +718,14 @@ defineExpose({ handleSave, isDirty, saving })
             <el-table-column type="index" label="#" width="45" align="center" />
             <el-table-column label="物料" min-width="190">
               <template #default="{ row }">
-                <el-select v-model="row.itemId" filterable :disabled="readonly" style="width: 100%" @change="onItemChange(row)">
+                <el-select
+                  v-model="row.itemId"
+                  filterable
+                  :disabled="readonly || Boolean(row.poItemId || row.receiveItemId)"
+                  :title="row.poItemId || row.receiveItemId ? '关联上游源单行，禁止更换物料' : undefined"
+                  style="width: 100%"
+                  @change="onItemChange(row)"
+                >
                   <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
                 </el-select>
               </template>

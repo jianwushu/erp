@@ -931,6 +931,8 @@ func (p *prSourceProvider) LockLines(txCtx context.Context, lineIDs []uuid.UUID)
 			SrcID:  r.RequisitionID,
 			LineID: r.ID,
 			LineNo: r.LineNo,
+			ItemID: r.ItemID,
+			UnitID: r.UnitID,
 			Qty:    r.Qty,
 			Closed: r.Closed,
 		}

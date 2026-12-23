@@ -107,6 +107,9 @@ export interface MfgOrderView {
   planStartDate?: string
   planEndDate?: string
   planTrackNo: string
+  srcType?: string
+  srcId?: string | null
+  srcLineId?: string | null
   targetWhId?: string
   targetWhName?: string
   ownerId?: string | null

@@ -505,6 +505,14 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 		if !docstate.CanEdit(head.DocStatus) {
 			return httpx.BadRequestKey("mfg.err.docNotEditable")
 		}
+		if head.SrcType != "" && head.SrcLineID != nil && *head.SrcLineID != uuid.Nil {
+			if req.ItemID != head.ItemID {
+				return httpx.BadRequest("关联上游单据的生产订单禁止更换产成品物料")
+			}
+			if req.UnitID != uuid.Nil && req.UnitID != head.UnitID {
+				return httpx.BadRequest("关联上游单据的生产订单禁止更换计量单位")
+			}
+		}
 
 		var itemInfo mdmapi.ItemInfo
 		if s.mdm != nil {
