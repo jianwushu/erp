@@ -19,6 +19,7 @@ type Item struct {
 	Barcode          string          `gorm:"size:64;not null;default:''" json:"barcode"`
 	CategoryID       *uuid.UUID      `gorm:"type:uuid" json:"categoryId,omitempty"`
 	ItemType         string          `gorm:"size:20;not null;default:'goods'" json:"itemType"`
+	NeedStock        bool            `gorm:"column:need_stock;not null" json:"needStock"`
 	SupplyType       string          `gorm:"size:20;not null;default:'buy'" json:"supplyType"`
 	BaseUnitID       uuid.UUID       `gorm:"type:uuid;not null" json:"baseUnitId"`
 	TrackMode        string          `gorm:"size:16;not null;default:'none'" json:"trackMode"`

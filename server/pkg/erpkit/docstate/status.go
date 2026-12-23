@@ -109,6 +109,7 @@ type family int
 const (
 	famUnknown family = iota
 	famPurOrder
+	famPurReceive
 	famSalOrder
 	famRequisition
 	famQuotation
@@ -129,6 +130,8 @@ func familyOf(billType string) family {
 	switch billType {
 	case billtype.PurOrder:
 		return famPurOrder
+	case billtype.PurReceive:
+		return famPurReceive
 	case billtype.SalOrder:
 		return famSalOrder
 	case billtype.PurRequisition:
@@ -218,6 +221,8 @@ func Project(billType string, f Facts) Projection {
 	switch fam {
 	case famPurOrder:
 		return projectExec(f.ExecStatus, "待收货", "部分收货", "已收货")
+	case famPurReceive:
+		return projectExec(f.ExecStatus, "待入库", "部分入库", "已完成")
 	case famSalOrder:
 		return projectExec(f.ExecStatus, "待出库", "部分出库", "已出库")
 	case famQuotation:
@@ -431,6 +436,15 @@ func AllowedActions(billType string, f Facts) []string {
 		case StatusDone:
 			return []string{ActionUnaudit}
 		}
+	case famPurReceive:
+		switch st {
+		case StatusDraft, StatusRejected:
+			return []string{ActionEdit, ActionDelete, ActionAudit, ActionVoid}
+		case StatusApproved, StatusInProgress:
+			return []string{ActionUnaudit, ActionPush}
+		case StatusDone:
+			return []string{ActionUnaudit}
+		}
 	case famInvTransfer:
 		switch st {
 		case StatusDraft, StatusRejected:
@@ -546,6 +560,15 @@ func FilterCond(billType string, s Status) (string, error) {
 			return "doc_status = 'approved' AND closed = false AND exec_status = 'partial'", nil
 		case StatusDone:
 			return "doc_status = 'approved' AND closed = false AND exec_status = 'done'", nil
+		}
+	case famPurReceive:
+		switch s {
+		case StatusApproved:
+			return "doc_status = 'approved' AND exec_status = 'none'", nil
+		case StatusInProgress:
+			return "doc_status = 'approved' AND exec_status = 'partial'", nil
+		case StatusDone:
+			return "doc_status = 'approved' AND exec_status = 'done'", nil
 		}
 	case famRequisition:
 		return filterRequisition(s), nil

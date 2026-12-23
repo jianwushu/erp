@@ -118,3 +118,13 @@ ALTER TABLE pur_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL D
 1. `server/modules/scm/pur/sql/schema.sql`（末尾幂等增量升级段）
 2. `server/modules/scm/pur/sql/seed.sql`（新增 `pur_purchase_mode` / `pur_platform_type` / `pur_pay_method` 字典）
 3. `server/modules/bill/sql/seed.sql`（`bill_attachment_category` 新增 `ec_order` 电商订单 / `receipt_ticket` 实体小票）
+
+### 采购收料单（`pur_receive`）与物料入库开关升级 SQL
+
+在采购订单与采购入库单之间新增可选的「采购收料单（`pur_receive` / `pur_receive_item`）」，用于区分入库物料（`need_stock = true`）与非入库物料（`need_stock = false`，审核即完结不入仓），并将零散采购入口收口到收料单。已有库升级请按序重新执行：
+
+1. `server/modules/mdm/sql/schema.sql`（末尾幂等增量升级段：`mdm_item.need_stock`）
+2. `server/modules/bill/sql/seed.sql`（新增 `pur_po_to_receive` 与 `pur_receive_to_receipt` 转换规则）
+3. `server/modules/scm/pur/sql/schema.sql`（新建 `pur_receive` / `pur_receive_item`，并在 `pur_receipt` / `pur_receipt_item` 追加 `receive_id` / `receive_item_id`）
+4. `server/modules/scm/pur/sql/seed.sql`（新增「采购收料」菜单、按钮权限与隐藏编辑页 `420b`，并自动同步授权）
+5. `server/modules/scm/pur/sql/tenant.sql`（为 `pur_receive` / `pur_receive_item` 追加 `tenant_id` 列、索引及租户内唯一索引）

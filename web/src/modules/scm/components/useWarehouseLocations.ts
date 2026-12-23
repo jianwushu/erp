@@ -75,7 +75,7 @@ export function useWarehouseLocations(warehousesRef?: Ref<MdmWarehouse[]>) {
   function getWarehouseLocations(warehouseId?: string | null, activeOnly = true): MdmLocation[] {
     if (!warehouseId) return []
     return locations.value.filter(
-      (l) => l.warehouseId === warehouseId && (!activeOnly || l.status === 'active'),
+      (l) => l.warehouseId === warehouseId && (!activeOnly || !l.status || l.status === 'active'),
     )
   }
 

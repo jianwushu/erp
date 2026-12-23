@@ -336,9 +336,15 @@ function warehouseNameOf(whId?: string | null): string {
   return warehouses.value.find((w) => w.id === whId)?.whName || '-'
 }
 
+function isNonStockItem(itemId?: string): boolean {
+  if (!itemId) return false
+  return itemMap.value.get(itemId)?.needStock === false
+}
+
 function handleFormWhChange() {
   if (!form.warehouseId) return
   for (const row of form.items) {
+    if (isNonStockItem(row.itemId)) continue
     if (!row.warehouseId) {
       row.warehouseId = form.warehouseId
     }
@@ -348,9 +354,13 @@ function handleFormWhChange() {
 function applyDefaultWhToAllLines() {
   if (!form.warehouseId) return
   for (const row of form.items) {
+    if (isNonStockItem(row.itemId)) {
+      row.warehouseId = ''
+      continue
+    }
     row.warehouseId = form.warehouseId
   }
-  ElMessage.success('已将默认收货仓应用到全部明细行')
+  ElMessage.success('已将默认收货仓应用到全部需入库明细行')
 }
 
 function onCurrencyChange(code: string) {
@@ -413,10 +423,14 @@ function onItemChange(line: FormLine) {
   const info = itemMap.value.get(line.itemId)
   if (!info) return
   line.unitId = info.baseUnitId || ''
-  // 策略 A：物料默认仓优先于表头默认仓
-  const nextWh = info.defaultWhId || form.warehouseId || line.warehouseId || ''
-  if (nextWh) {
-    line.warehouseId = nextWh
+  if (info.needStock === false) {
+    line.warehouseId = ''
+  } else {
+    // 策略 A：物料默认仓优先于表头默认仓
+    const nextWh = info.defaultWhId || form.warehouseId || line.warehouseId || ''
+    if (nextWh) {
+      line.warehouseId = nextWh
+    }
   }
   if (Number(line.price || 0) === 0 && Number(line.priceWithTax || 0) === 0) {
     line.priceSource = 'manual'
@@ -560,7 +574,7 @@ async function save(): Promise<PurOrder | null> {
         discountRate: l.discountRate || '0',
         priceSource: l.priceSource || undefined,
         expectedDate: l.expectedDate ? `${l.expectedDate}T00:00:00Z` : null,
-        warehouseId: l.warehouseId || null,
+        warehouseId: isNonStockItem(l.itemId) ? null : l.warehouseId || null,
         srcType: l.srcType || undefined,
         srcId: l.srcId || null,
         srcLineId: l.srcLineId || null,
@@ -775,15 +789,19 @@ defineExpose({ handleSave, handleSubmit, isDirty, saving })
                 <span v-else class="text-gray-400">原始</span>
               </template>
             </el-table-column>
-            <el-table-column label="收货仓库" width="145">
+            <el-table-column label="收货仓库" width="155">
               <template #default="{ row }">
-                <span v-if="readonly">{{ warehouseNameOf(row.warehouseId) }}</span>
+                <template v-if="readonly">
+                  <el-tag v-if="isNonStockItem(row.itemId)" size="small" type="info" effect="plain">非入库</el-tag>
+                  <span v-else>{{ warehouseNameOf(row.warehouseId) }}</span>
+                </template>
                 <el-select
                   v-else
                   v-model="row.warehouseId"
                   filterable
                   clearable
-                  placeholder="默认/指定仓库"
+                  :disabled="isNonStockItem(row.itemId)"
+                  :placeholder="isNonStockItem(row.itemId) ? '非入库无需选仓' : '默认/指定仓库'"
                   size="small"
                   style="width: 100%"
                 >

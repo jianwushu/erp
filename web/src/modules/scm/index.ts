@@ -39,6 +39,8 @@ export default defineModule({
     'pur/order/edit/index': () => import('./pur/views/order/edit/index.vue'),
     'pur/order-change/index': () => import('./pur/views/order-change/index.vue'),
     'pur/order-change/edit/index': () => import('./pur/views/order-change/edit/index.vue'),
+    'pur/receive/index': () => import('./pur/views/receive/index.vue'),
+    'pur/receive/edit/index': () => import('./pur/views/receive/edit/index.vue'),
     'pur/receipt/index': () => import('./pur/views/receipt/index.vue'),
     'pur/receipt/edit/index': () => import('./pur/views/receipt/edit/index.vue'),
     'pur/shipment/index': () => import('./pur/views/shipment/index.vue'),

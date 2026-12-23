@@ -200,6 +200,7 @@ export interface MdmItem {
   categoryId?: string | null
   categoryName?: string
   itemType: string
+  needStock?: boolean
   supplyType: string
   baseUnitId: string
   baseUnitCode?: string

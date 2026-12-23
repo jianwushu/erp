@@ -63,6 +63,7 @@ type ItemInfo struct {
 	Barcode           string          `json:"barcode"`
 	CategoryID        *uuid.UUID      `json:"categoryId,omitempty"`
 	ItemType          string          `json:"itemType"`
+	NeedStock         bool            `json:"needStock"`
 	SupplyType        string          `json:"supplyType"`
 	BaseUnitID        uuid.UUID       `json:"baseUnitId"`
 	BaseUnitCode      string          `json:"baseUnitCode"`
@@ -142,6 +143,7 @@ type ItemOption struct {
 	Spec             string           `json:"spec,omitempty"`
 	Model            string           `json:"model,omitempty"`
 	ItemType         string           `json:"itemType"`
+	NeedStock        bool             `json:"needStock"`
 	SupplyType       string           `json:"supplyType"`
 	CategoryID       *uuid.UUID       `json:"categoryId,omitempty"`
 	BaseUnitID       uuid.UUID        `json:"baseUnitId"`

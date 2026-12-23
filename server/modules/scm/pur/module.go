@@ -118,13 +118,23 @@ func (m *Module) Schema() schema.Requirement {
 				Tenant:  true,
 			},
 			{
+				Name:    "pur_receive",
+				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "order_id", "warehouse_id", "receive_dept_id", "receiver_id", "purchase_mode", "platform_type", "shop_name", "ext_order_no", "tracking_no", "buyer_id", "payer_id", "pay_method", "reimburse_no", "currency_code", "exchange_rate", "tax_included", "source_channel", "doc_status", "exec_status", "total_qty", "stock_qty", "non_stock_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "on_time_delivery", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
+				Tenant:  true,
+			},
+			{
+				Name:    "pur_receive_item",
+				Columns: []string{"id", "receive_id", "line_no", "po_id", "po_item_id", "item_id", "unit_id", "need_stock", "qty", "base_qty", "linked_qty", "stocked_qty", "warehouse_id", "receive_dept_id", "receiver_id", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "on_time", "product_url", "remark"},
+				Tenant:  true,
+			},
+			{
 				Name:    "pur_receipt",
-				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "warehouse_id", "order_id", "purchase_mode", "platform_type", "shop_name", "ext_order_no", "tracking_no", "buyer_id", "payer_id", "pay_method", "reimburse_no", "currency_code", "exchange_rate", "tax_included", "source_channel", "doc_status", "exec_status", "post_seq", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "on_time_delivery", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
+				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "warehouse_id", "order_id", "receive_id", "purchase_mode", "platform_type", "shop_name", "ext_order_no", "tracking_no", "buyer_id", "payer_id", "pay_method", "reimburse_no", "currency_code", "exchange_rate", "tax_included", "source_channel", "doc_status", "exec_status", "post_seq", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "on_time_delivery", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
 				Tenant:  true,
 			},
 			{
 				Name:    "pur_receipt_item",
-				Columns: []string{"id", "receipt_id", "line_no", "po_id", "po_item_id", "item_id", "unit_id", "qty", "base_qty", "linked_qty", "returned_qty", "warehouse_id", "location_id", "batch_no", "prod_date", "expiry_date", "serial_nos", "serial_pool_id", "serial_count", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "inv_unit_cost", "inv_amount", "on_time", "product_url", "remark"},
+				Columns: []string{"id", "receipt_id", "line_no", "po_id", "po_item_id", "receive_id", "receive_item_id", "item_id", "unit_id", "qty", "base_qty", "linked_qty", "returned_qty", "warehouse_id", "location_id", "batch_no", "prod_date", "expiry_date", "serial_nos", "serial_pool_id", "serial_count", "price", "tax_rate", "price_with_tax", "amount", "tax_amount", "amount_with_tax", "base_amount", "base_amount_with_tax", "inv_unit_cost", "inv_amount", "on_time", "product_url", "remark"},
 				Tenant:  true,
 			},
 			{
@@ -242,6 +252,7 @@ func (m *Module) Routes(r *boot.Router) {
 	g.POST("/orders/:id/unaudit", r.Perm(PermOrderUnaudit), r.OperLog("采购订单反审核", httpx.OpUpdate), m.h.UnauditOrder)
 	g.POST("/orders/:id/close", r.Perm(PermOrderClose), r.OperLog("采购订单关闭", httpx.OpUpdate), m.h.CloseOrder)
 	g.POST("/orders/:id/reopen", r.Perm(PermOrderReopen), r.OperLog("采购订单重新打开", httpx.OpUpdate), m.h.ReopenOrder)
+	g.POST("/orders/:id/push-receive", r.Perm(PermOrderPush), r.OperLog("采购订单下推收料", httpx.OpCreate), m.h.PushOrderToReceive)
 	g.POST("/orders/:id/push-receipt", r.Perm(PermOrderPush), r.OperLog("采购订单下推入库", httpx.OpCreate), m.h.PushOrderToReceipt)
 
 	// 采购订单变更单
@@ -252,6 +263,17 @@ func (m *Module) Routes(r *boot.Router) {
 	g.POST("/order-changes/:id/submit", r.Perm(PermOrderChangeSubmit), r.OperLog("采购订单变更提交审批", httpx.OpUpdate), m.h.SubmitOrderChange)
 	// 上游单据行变更明细下钻（采购订单行 / 采购申请行）
 	g.GET("/line-changes", r.Perm(PermOrderChangeList), m.h.ListLineChanges)
+
+	// 采购收料单（可选环节，区分入库/非入库物料 + 零散采购入口）
+	g.GET("/receives", r.Perm(PermReceiveList), m.h.ListReceives)
+	g.GET("/receives/check-ext-order", r.Perm(PermReceiveList), m.h.CheckReceiveExtOrderNo)
+	g.POST("/receives", r.Perm(PermReceiveAdd), r.OperLog("采购收料单", httpx.OpCreate), m.h.CreateReceive)
+	g.GET("/receives/:id", r.Perm(PermReceiveList), m.h.GetReceive)
+	g.PUT("/receives/:id", r.Perm(PermReceiveEdit), r.OperLog("采购收料单", httpx.OpUpdate), m.h.UpdateReceive)
+	g.DELETE("/receives/:id", r.Perm(PermReceiveRemove), r.OperLog("采购收料单", httpx.OpDelete), m.h.DeleteReceive)
+	g.POST("/receives/:id/audit", r.Perm(PermReceiveAudit), r.OperLog("采购收料审核", httpx.OpUpdate), m.h.AuditReceive)
+	g.POST("/receives/:id/unaudit", r.Perm(PermReceiveUnaudit), r.OperLog("采购收料反审核", httpx.OpUpdate), m.h.UnauditReceive)
+	g.POST("/receives/:id/push-receipt", r.Perm(PermReceivePush), r.OperLog("采购收料下推入库", httpx.OpCreate), m.h.PushReceiveToReceipt)
 
 	// 采购入库单
 	g.GET("/receipts", r.Perm(PermReceiptList), m.h.ListReceipts)

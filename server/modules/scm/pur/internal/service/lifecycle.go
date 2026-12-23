@@ -153,6 +153,17 @@ func (s *Service) registerBillTypes() {
 	})
 
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
+		BillType:      billtype.PurReceive,
+		Name:          "采购收料单",
+		HasInventory:  false,
+		LoadState:     s.loadPurState(billtype.PurReceive),
+		UpdateState:   s.updatePurState(billtype.PurReceive),
+		OnApprove:     s.onReceiveApprove,
+		OnUnaudit:     s.onReceiveUnaudit,
+		BeforeUnaudit: s.beforeReceiveUnaudit,
+	})
+
+	s.bill.RegisterBillType(billapi.BillTypeSpec{
 		BillType:      billtype.PurReceipt,
 		Name:          "采购入库单",
 		HasInventory:  true,
@@ -241,6 +252,14 @@ func (s *Service) loadPurState(billType string) func(context.Context, uuid.UUID,
 			st.BillNo, st.BillDate, st.DocStatus = m.BillNo, m.BillDate, m.DocStatus
 			st.SourceChannel = docstate.ChannelManual
 			st.WfInstanceID, st.Version = m.WfInstanceID, m.Version
+		case billtype.PurReceive:
+			var m model.PurReceive
+			if err := db.Where("id = ?", id).First(&m).Error; err != nil {
+				return nil, purStateErr(err)
+			}
+			st.BillNo, st.BillDate, st.DocStatus = m.BillNo, m.BillDate, m.DocStatus
+			st.SourceChannel = m.SourceChannel
+			st.WfInstanceID, st.Version = m.WfInstanceID, m.Version
 		case billtype.PurReceipt:
 			var m model.PurReceipt
 			if err := db.Where("id = ?", id).First(&m).Error; err != nil {
@@ -318,6 +337,8 @@ func (s *Service) updatePurState(billType string) func(context.Context, uuid.UUI
 			target = &model.PurQuote{}
 		case billtype.PurOrderChange:
 			target = &model.PurOrderChange{}
+		case billtype.PurReceive:
+			target = &model.PurReceive{}
 		case billtype.PurReceipt:
 			target = &model.PurReceipt{}
 		case billtype.PurReturn:

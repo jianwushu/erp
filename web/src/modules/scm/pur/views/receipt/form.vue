@@ -40,7 +40,6 @@ import {
   listPurOrgOptions,
   PAY_METHOD_OPTIONS,
   PLATFORM_TYPE_OPTIONS,
-  PURCHASE_MODE_OPTIONS,
   todayStr,
   updateReceipt,
   type ExtOrderCheckMatch,
@@ -152,6 +151,8 @@ const {
 interface ReceiptFormLine {
   poId?: string | null
   poItemId?: string | null
+  receiveId?: string | null
+  receiveItemId?: string | null
   itemId: string
   unitId: string
   warehouseId: string
@@ -177,6 +178,7 @@ const form = reactive({
   supplierId: '',
   warehouseId: '',
   orderId: '',
+  receiveId: '',
   platformType: '',
   shopName: '',
   extOrderNo: '',
@@ -193,24 +195,6 @@ const form = reactive({
 })
 
 const isSporadic = computed(() => form.purchaseMode === 'sporadic')
-const hasLinkedOrder = computed(() => Boolean(form.orderId) || form.items.some((l) => Boolean(l.poId || l.poItemId)))
-
-function handlePurchaseModeChange(mode: string | number | boolean | undefined) {
-  if (mode === 'sporadic' && !props.docId) {
-    for (const line of form.items) {
-      if (line.taxRate === '13' && Number(line.price || 0) === 0 && Number(line.priceWithTax || 0) === 0) {
-        line.taxRate = '0'
-      }
-    }
-  } else if (mode === 'formal' && !props.docId) {
-    extOrderMatches.value = []
-    for (const line of form.items) {
-      if (line.taxRate === '0' && Number(line.price || 0) === 0 && Number(line.priceWithTax || 0) === 0) {
-        line.taxRate = '13'
-      }
-    }
-  }
-}
 
 async function handleExtOrderBlur() {
   const no = form.extOrderNo.trim()
@@ -299,6 +283,7 @@ function resetForCreate() {
     supplierId: '',
     warehouseId: pickDefaultWarehouse(warehouses.value)?.id || '',
     orderId: '',
+    receiveId: '',
     platformType: '',
     shopName: '',
     extOrderNo: '',
@@ -330,6 +315,7 @@ async function loadDoc(id: string) {
       supplierId: detail.supplierId || '',
       warehouseId: detail.warehouseId,
       orderId: detail.orderId || '',
+      receiveId: detail.receiveId || '',
       platformType: detail.platformType || '',
       shopName: detail.shopName || '',
       extOrderNo: detail.extOrderNo || '',
@@ -345,6 +331,8 @@ async function loadDoc(id: string) {
       items: (detail.items || []).map((it) => ({
         poId: it.poId,
         poItemId: it.poItemId,
+        receiveId: it.receiveId,
+        receiveItemId: it.receiveItemId,
         itemId: it.itemId,
         unitId: it.unitId || '',
         warehouseId: it.warehouseId || detail.warehouseId || '',
@@ -517,6 +505,7 @@ async function handleSave(): Promise<boolean> {
       supplierId: form.supplierId || null,
       warehouseId: form.warehouseId || validLines[0].warehouseId,
       orderId: form.orderId || null,
+      receiveId: form.receiveId || null,
       platformType: isSporadic.value ? form.platformType : '',
       shopName: isSporadic.value ? form.shopName.trim() : '',
       extOrderNo: isSporadic.value ? form.extOrderNo.trim() : '',
@@ -532,6 +521,8 @@ async function handleSave(): Promise<boolean> {
       items: validLines.map((l) => ({
         poId: l.poId || null,
         poItemId: l.poItemId || null,
+        receiveId: l.receiveId || null,
+        receiveItemId: l.receiveItemId || null,
         itemId: l.itemId,
         unitId: l.unitId || undefined,
         warehouseId: l.warehouseId,
@@ -579,17 +570,6 @@ defineExpose({ handleSave, isDirty, saving })
     <div class="rounded-lg border border-gray-200 bg-white px-4 pt-3.5 pb-3">
       <el-form :model="form" label-width="88px" size="small" :disabled="readonly">
         <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-          <el-form-item label="采购模式" required>
-            <el-radio-group
-              v-model="form.purchaseMode"
-              :disabled="readonly || hasLinkedOrder"
-              @change="handlePurchaseModeChange"
-            >
-              <el-radio-button v-for="o in PURCHASE_MODE_OPTIONS" :key="o.value" :value="o.value">
-                {{ o.label }}
-              </el-radio-button>
-            </el-radio-group>
-          </el-form-item>
           <el-form-item label="供应商" :required="!isSporadic">
             <el-select
               v-model="form.supplierId"
@@ -623,7 +603,7 @@ defineExpose({ handleSave, isDirty, saving })
           <el-form-item v-if="canViewPurPrice || canViewInvCost" label="币种 / 汇率">
             <span class="text-xs text-gray-600">{{ form.currencyCode }} · {{ form.exchangeRate }}</span>
           </el-form-item>
-          <el-form-item label="整单备注" :class="canViewPurPrice || canViewInvCost ? 'md:col-span-3' : 'md:col-span-4'">
+          <el-form-item label="整单备注" class="md:col-span-4">
             <el-input v-model="form.remark" placeholder="整单备注" />
           </el-form-item>
         </div>

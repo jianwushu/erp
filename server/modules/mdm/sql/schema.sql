@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS mdm_item (
     barcode             varchar(64)    NOT NULL DEFAULT '',
     category_id         uuid,
     item_type           varchar(20)    NOT NULL DEFAULT 'goods', -- raw | semi | finished | goods | service
+    need_stock          boolean        NOT NULL DEFAULT true,    -- 是否需入库（服务/耗材等非入库物料为 false）
     supply_type         varchar(20)    NOT NULL DEFAULT 'buy',   -- buy | make | outsource
     base_unit_id        uuid           NOT NULL,
     track_mode          varchar(16)    NOT NULL DEFAULT 'none',  -- none | batch | serial
@@ -446,3 +447,7 @@ CREATE TABLE IF NOT EXISTS mdm_bom_image (
 
 CREATE INDEX IF NOT EXISTS idx_mdm_bom_image_bom
     ON mdm_bom_image (bom_id);
+
+-- 增量升级：物料是否需入库开关
+ALTER TABLE mdm_item ADD COLUMN IF NOT EXISTS need_stock boolean NOT NULL DEFAULT true;
+UPDATE mdm_item SET need_stock = false WHERE item_type = 'service' AND need_stock = true;

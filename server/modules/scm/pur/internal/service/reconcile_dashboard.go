@@ -175,19 +175,23 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		Where("doc_status = ? AND bill_date >= ?", docstate.Approved, monthStart).
 		Scan(&monthStats).Error
 
-	// 实际采购额（入库口径）：本月已审核入库 - 本月已审核退料
-	var monthReceiptAgg, monthReturnAgg struct {
+	// 实际采购额（收料+直推入库口径）：本月已审收料单 + 未经收料单直推的已审入库单 - 本月已审核退料
+	var monthReceiveAgg, monthReceiptAgg, monthReturnAgg struct {
 		Amt decimal.Decimal `gorm:"column:amt"`
 	}
-	_ = db.Model(&model.PurReceipt{}).
+	_ = db.Model(&model.PurReceive{}).
 		Select("COALESCE(SUM(base_amount_with_tax), 0) AS amt").
 		Where("deleted_at IS NULL AND doc_status = ? AND bill_date >= ?", docstate.Approved, monthStart).
+		Scan(&monthReceiveAgg).Error
+	_ = db.Model(&model.PurReceipt{}).
+		Select("COALESCE(SUM(base_amount_with_tax), 0) AS amt").
+		Where("deleted_at IS NULL AND doc_status = ? AND receive_id IS NULL AND bill_date >= ?", docstate.Approved, monthStart).
 		Scan(&monthReceiptAgg).Error
 	_ = db.Model(&model.PurReturn{}).
 		Select("COALESCE(SUM(base_amount_with_tax), 0) AS amt").
 		Where("deleted_at IS NULL AND doc_status = ? AND bill_date >= ?", docstate.Approved, monthStart).
 		Scan(&monthReturnAgg).Error
-	monthReceiptNet := monthReceiptAgg.Amt.Sub(monthReturnAgg.Amt).Round(2)
+	monthReceiptNet := monthReceiveAgg.Amt.Add(monthReceiptAgg.Amt).Sub(monthReturnAgg.Amt).Round(2)
 
 	// 本月关闭订单的未执行金额（备查）：按关闭时的剩余数量（qty - executed_qty）折算含税金额
 	var closedUnexec struct {
@@ -205,7 +209,7 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		Count(&openReceiptPOs).Error
 
 	var pendingCount int64
-	for _, tbl := range []string{"pur_requisition", "pur_price_list", "pur_price_change", "pur_order", "pur_order_change", "pur_receipt", "pur_return"} {
+	for _, tbl := range []string{"pur_requisition", "pur_price_list", "pur_price_change", "pur_order", "pur_order_change", "pur_receive", "pur_receipt", "pur_return"} {
 		var c int64
 		q := db.Table(tbl).Where("doc_status = ? AND deleted_at IS NULL", docstate.Pending)
 		q = applyPurTableDataScope(ctx, q, tbl)
