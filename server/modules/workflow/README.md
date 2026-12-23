@@ -45,10 +45,9 @@ wfapi.RegisterBizObject(k.Ext.ApprovalGateway.Get(), wfapi.BizObjectOption{
 
 **审批解析与启停语义**：
 - 未注册任何工作流模块 → 内核默认 `DirectApprovalGateway` 直审；
-- 已注册本模块，但 `biz_type` 未绑定任何定义 → 直审（平滑兼容）；
-- 已注册本模块，且 `biz_type` 存在绑定定义但全部停用 → 返回 `workflow.definition_disabled` 拦截提交（禁止静默直审）；
+- 已注册本模块，但 `biz_type` 未绑定定义或绑定定义均处于停用状态 → 视为不启用审批流，提交单据默认直审通过（无需删除流程定义）；
 - 同一 `biz_type` 可有多条流程定义，数据库唯一索引保证同一时刻最多一条启用（多租户下由 `sql/tenant.sql` 改为 `(tenant_id, biz_type)` 唯一）；
-- 启停切换统一走 `PUT /workflow/definitions/:id/status`，启用时自动在单事务内停用同业务其他启用流程；编辑保存 `PUT /workflow/definitions/:id` 不再修改 `status`；
+- 启停切换统一走 `PUT /workflow/definitions/:id/status`（仅变更状态，不递增内容版本号 `version`），启用时自动在单事务内停用同业务其他启用流程；编辑保存 `PUT /workflow/definitions/:id` 不再修改 `status`；
 - 仅停用状态且无 `pending` 实例的定义允许删除。
 
 **替换外部 OA 工作流**：

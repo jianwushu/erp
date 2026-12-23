@@ -30,14 +30,18 @@ import (
 // ============================================================================
 
 type ReceiptQuery struct {
-	BillNo      string
-	SupplierID  *uuid.UUID
-	WarehouseID *uuid.UUID
-	OrderID     *uuid.UUID
-	DocStatus   string
-	Status      string
-	Page        int
-	PageSize    int
+	BillNo       string
+	SupplierID   *uuid.UUID
+	WarehouseID  *uuid.UUID
+	OrderID      *uuid.UUID
+	PurchaseMode string
+	PlatformType string
+	ExtOrderNo   string
+	ShopName     string
+	DocStatus    string
+	Status       string
+	Page         int
+	PageSize     int
 }
 
 type ReceiptItemReq struct {
@@ -56,14 +60,24 @@ type ReceiptItemReq struct {
 	Price        decimal.Decimal `json:"price"`
 	TaxRate      decimal.Decimal `json:"taxRate"`
 	PriceWithTax decimal.Decimal `json:"priceWithTax"`
+	ProductURL   string          `json:"productUrl"`
 	Remark       string          `json:"remark"`
 }
 
 type SaveReceiptReq struct {
 	BillDate      time.Time        `json:"billDate"`
-	SupplierID    uuid.UUID        `json:"supplierId" binding:"required"`
+	SupplierID    *uuid.UUID       `json:"supplierId"`
 	WarehouseID   uuid.UUID        `json:"warehouseId"`
 	OrderID       *uuid.UUID       `json:"orderId"`
+	PurchaseMode  string           `json:"purchaseMode"`
+	PlatformType  string           `json:"platformType"`
+	ShopName      string           `json:"shopName"`
+	ExtOrderNo    string           `json:"extOrderNo"`
+	TrackingNo    string           `json:"trackingNo"`
+	BuyerID       *uuid.UUID       `json:"buyerId"`
+	PayerID       *uuid.UUID       `json:"payerId"`
+	PayMethod     string           `json:"payMethod"`
+	ReimburseNo   string           `json:"reimburseNo"`
 	CurrencyCode  string           `json:"currencyCode"`
 	ExchangeRate  decimal.Decimal  `json:"exchangeRate"`
 	TaxIncluded   *bool            `json:"taxIncluded"`
@@ -128,6 +142,7 @@ type ReceiptItemView struct {
 	InvUnitCost       *decimal.Decimal `json:"invUnitCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	InvAmount         *decimal.Decimal `json:"invAmount,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	OnTime            *bool            `json:"onTime,omitempty"`
+	ProductURL        string           `json:"productUrl,omitempty"`
 	Remark            string           `json:"remark"`
 }
 
@@ -135,7 +150,7 @@ type ReceiptView struct {
 	ID                 uuid.UUID        `json:"id"`
 	BillNo             string           `json:"billNo"`
 	BillDate           time.Time        `json:"billDate"`
-	SupplierID         uuid.UUID        `json:"supplierId"`
+	SupplierID         *uuid.UUID       `json:"supplierId,omitempty"`
 	SupplierCode       string           `json:"supplierCode,omitempty"`
 	SupplierName       string           `json:"supplierName,omitempty"`
 	WarehouseID        uuid.UUID        `json:"warehouseId"`
@@ -143,6 +158,17 @@ type ReceiptView struct {
 	WarehouseNames     []string         `json:"warehouseNames,omitempty"`
 	OrderID            *uuid.UUID       `json:"orderId,omitempty"`
 	OrderBillNo        string           `json:"orderBillNo,omitempty"`
+	PurchaseMode       string           `json:"purchaseMode"`
+	PlatformType       string           `json:"platformType,omitempty"`
+	ShopName           string           `json:"shopName,omitempty"`
+	ExtOrderNo         string           `json:"extOrderNo,omitempty"`
+	TrackingNo         string           `json:"trackingNo,omitempty"`
+	BuyerID            *uuid.UUID       `json:"buyerId,omitempty"`
+	BuyerName          string           `json:"buyerName,omitempty"`
+	PayerID            *uuid.UUID       `json:"payerId,omitempty"`
+	PayerName          string           `json:"payerName,omitempty"`
+	PayMethod          string           `json:"payMethod,omitempty"`
+	ReimburseNo        string           `json:"reimburseNo,omitempty"`
 	CurrencyCode       string           `json:"currencyCode"`
 	ExchangeRate       decimal.Decimal  `json:"exchangeRate"`
 	TaxIncluded        bool             `json:"taxIncluded"`
@@ -193,6 +219,10 @@ func (s *Service) toReceiptView(r model.PurReceipt, supMap map[uuid.UUID]mdmapi.
 		DocStatus:  r.DocStatus,
 		ExecStatus: r.ExecStatus,
 	})
+	mode := r.PurchaseMode
+	if mode == "" {
+		mode = model.PurchaseModeFormal
+	}
 	v := ReceiptView{
 		ID:                 r.ID,
 		BillNo:             r.BillNo,
@@ -200,6 +230,15 @@ func (s *Service) toReceiptView(r model.PurReceipt, supMap map[uuid.UUID]mdmapi.
 		SupplierID:         r.SupplierID,
 		WarehouseID:        r.WarehouseID,
 		OrderID:            r.OrderID,
+		PurchaseMode:       mode,
+		PlatformType:       r.PlatformType,
+		ShopName:           r.ShopName,
+		ExtOrderNo:         r.ExtOrderNo,
+		TrackingNo:         r.TrackingNo,
+		BuyerID:            r.BuyerID,
+		PayerID:            r.PayerID,
+		PayMethod:          r.PayMethod,
+		ReimburseNo:        r.ReimburseNo,
 		CurrencyCode:       r.CurrencyCode,
 		ExchangeRate:       r.ExchangeRate,
 		TaxIncluded:        r.TaxIncluded,
@@ -223,9 +262,11 @@ func (s *Service) toReceiptView(r model.PurReceipt, supMap map[uuid.UUID]mdmapi.
 		CreatedAt:          r.CreatedAt,
 		UpdatedAt:          r.UpdatedAt,
 	}
-	if sup, ok := supMap[r.SupplierID]; ok {
-		v.SupplierCode = sup.Code
-		v.SupplierName = sup.Name
+	if r.SupplierID != nil && *r.SupplierID != uuid.Nil {
+		if sup, ok := supMap[*r.SupplierID]; ok {
+			v.SupplierCode = sup.Code
+			v.SupplierName = sup.Name
+		}
 	}
 	if wh, ok := whMap[r.WarehouseID]; ok {
 		v.WarehouseName = wh.WhName
@@ -255,6 +296,18 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 	if q.OrderID != nil && *q.OrderID != uuid.Nil {
 		db = db.Where("order_id = ?", *q.OrderID)
 	}
+	if q.PurchaseMode != "" {
+		db = db.Where("purchase_mode = ?", q.PurchaseMode)
+	}
+	if q.PlatformType != "" {
+		db = db.Where("platform_type = ?", q.PlatformType)
+	}
+	if q.ExtOrderNo != "" {
+		db = db.Where("ext_order_no ILIKE ?", "%"+q.ExtOrderNo+"%")
+	}
+	if q.ShopName != "" {
+		db = db.Where("shop_name ILIKE ?", "%"+q.ShopName+"%")
+	}
 	if q.DocStatus != "" {
 		db = db.Where("doc_status = ?", q.DocStatus)
 	}
@@ -278,12 +331,21 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 	supplierIDs := make([]uuid.UUID, 0, len(rows))
 	whIDs := make([]uuid.UUID, 0, len(rows))
 	orderIDs := make([]uuid.UUID, 0, len(rows))
+	userIDs := make([]uuid.UUID, 0, len(rows)*2)
 	for _, r := range rows {
 		receiptIDs = append(receiptIDs, r.ID)
-		supplierIDs = append(supplierIDs, r.SupplierID)
+		if r.SupplierID != nil && *r.SupplierID != uuid.Nil {
+			supplierIDs = append(supplierIDs, *r.SupplierID)
+		}
 		whIDs = append(whIDs, r.WarehouseID)
 		if r.OrderID != nil && *r.OrderID != uuid.Nil {
 			orderIDs = append(orderIDs, *r.OrderID)
+		}
+		if r.BuyerID != nil && *r.BuyerID != uuid.Nil {
+			userIDs = append(userIDs, *r.BuyerID)
+		}
+		if r.PayerID != nil && *r.PayerID != uuid.Nil {
+			userIDs = append(userIDs, *r.PayerID)
 		}
 	}
 	docWhMap, err := loadDocWarehouseIDs(ctx, &model.PurReceiptItem{}, "receipt_id", receiptIDs)
@@ -295,6 +357,7 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 	}
 	supMap := s.prefetchSuppliers(ctx, supplierIDs)
 	whMap := s.prefetchWarehouses(ctx, whIDs)
+	userMap, _ := auditmeta.ResolveUserDeptMaps(ctx, userIDs, nil)
 	orderNoMap := make(map[uuid.UUID]string, len(orderIDs))
 	if len(orderIDs) > 0 {
 		var orders []struct {
@@ -314,6 +377,16 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 	out := make([]ReceiptView, 0, len(rows))
 	for _, r := range rows {
 		v := s.toReceiptView(r, supMap, whMap)
+		if r.BuyerID != nil {
+			if u, ok := userMap[*r.BuyerID]; ok {
+				v.BuyerName = u.DisplayName()
+			}
+		}
+		if r.PayerID != nil {
+			if u, ok := userMap[*r.PayerID]; ok {
+				v.PayerName = u.DisplayName()
+			}
+		}
 		if names := collectWarehouseNames(docWhMap[r.ID], whMap); len(names) > 0 {
 			v.WarehouseNames = names
 			if v.WarehouseName == "" {
@@ -358,10 +431,34 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 	}
 	whMap := s.prefetchWarehouses(ctx, permWhIDs)
 
+	var supIDs []uuid.UUID
+	if head.SupplierID != nil && *head.SupplierID != uuid.Nil {
+		supIDs = []uuid.UUID{*head.SupplierID}
+	}
 	resp := &ReceiptDetailResp{
-		ReceiptView: s.toReceiptView(head, s.prefetchSuppliers(ctx, []uuid.UUID{head.SupplierID}), whMap),
+		ReceiptView: s.toReceiptView(head, s.prefetchSuppliers(ctx, supIDs), whMap),
 		Names:       auditmeta.ResolveNames(ctx, nil, head.CreatedBy, head.UpdatedBy, head.ApprovedBy),
 		Items:       make([]ReceiptItemView, 0, len(items)),
+	}
+	var uIDs []uuid.UUID
+	if head.BuyerID != nil && *head.BuyerID != uuid.Nil {
+		uIDs = append(uIDs, *head.BuyerID)
+	}
+	if head.PayerID != nil && *head.PayerID != uuid.Nil {
+		uIDs = append(uIDs, *head.PayerID)
+	}
+	if len(uIDs) > 0 {
+		uMap, _ := auditmeta.ResolveUserDeptMaps(ctx, uIDs, nil)
+		if head.BuyerID != nil {
+			if u, ok := uMap[*head.BuyerID]; ok {
+				resp.BuyerName = u.DisplayName()
+			}
+		}
+		if head.PayerID != nil {
+			if u, ok := uMap[*head.PayerID]; ok {
+				resp.PayerName = u.DisplayName()
+			}
+		}
 	}
 	if names := collectWarehouseNames(lineWhIDs, whMap); len(names) > 0 {
 		resp.WarehouseNames = names
@@ -454,6 +551,7 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 			InvUnitCost:       decPtr(it.InvUnitCost),
 			InvAmount:         decPtr(it.InvAmount),
 			OnTime:            it.OnTime,
+			ProductURL:        it.ProductURL,
 			Remark:            it.Remark,
 		})
 	}
@@ -576,6 +674,7 @@ func (s *Service) buildReceiptItems(
 			BaseAmountWithTax: calc.AmountWithTaxLocal,
 			InvUnitCost:       invUnitCost,
 			InvAmount:         money.RoundAmount(invAmt),
+			ProductURL:        strings.TrimSpace(r.ProductURL),
 			Remark:            r.Remark,
 		})
 	}
@@ -703,8 +802,90 @@ func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uu
 	return nil
 }
 
+// CheckExtOrderMatch 外部订单号重复检查命中项。
+type CheckExtOrderMatch struct {
+	ID         uuid.UUID `json:"id"`
+	BillNo     string    `json:"billNo"`
+	BillDate   time.Time `json:"billDate"`
+	DocStatus  string    `json:"docStatus"`
+	ShopName   string    `json:"shopName,omitempty"`
+	ExtOrderNo string    `json:"extOrderNo"`
+}
+
+// CheckExtOrderNo 检查当前租户内是否存在相同外部订单号的采购入库单（用于零散采购防重提醒）。
+func (s *Service) CheckExtOrderNo(ctx context.Context, extOrderNo string, excludeID *uuid.UUID) ([]CheckExtOrderMatch, error) {
+	extOrderNo = strings.TrimSpace(extOrderNo)
+	if extOrderNo == "" {
+		return []CheckExtOrderMatch{}, nil
+	}
+	db := pgdb.DB(ctx).Model(&model.PurReceipt{}).
+		Select("id, bill_no, bill_date, doc_status, shop_name, ext_order_no").
+		Where("ext_order_no = ?", extOrderNo)
+	if excludeID != nil && *excludeID != uuid.Nil {
+		db = db.Where("id <> ?", *excludeID)
+	}
+	var rows []CheckExtOrderMatch
+	if err := db.Order("created_at DESC").Limit(10).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func (s *Service) normalizeAndValidateReceiptMode(ctx context.Context, req *SaveReceiptReq) (string, *uuid.UUID, error) {
+	mode := strings.TrimSpace(req.PurchaseMode)
+	if mode == "" {
+		mode = model.PurchaseModeFormal
+	}
+	if !model.IsValidPurchaseMode(mode) {
+		return "", nil, httpx.BadRequest("无效的采购入库模式，仅支持 formal / sporadic")
+	}
+	hasPO := req.OrderID != nil && *req.OrderID != uuid.Nil
+	if !hasPO {
+		for _, it := range req.Items {
+			if (it.PoID != nil && *it.PoID != uuid.Nil) || (it.PoItemID != nil && *it.PoItemID != uuid.Nil) {
+				hasPO = true
+				break
+			}
+		}
+	}
+	if mode == model.PurchaseModeSporadic && hasPO {
+		return "", nil, httpx.BadRequest("零散采购模式不可关联采购订单")
+	}
+	var supID *uuid.UUID
+	if req.SupplierID != nil && *req.SupplierID != uuid.Nil {
+		id := *req.SupplierID
+		supID = &id
+	}
+	if mode == model.PurchaseModeFormal {
+		if supID == nil {
+			return "", nil, httpx.BadRequest("正式采购入库单必须选择供应商")
+		}
+		if _, err := s.validateSupplierActive(ctx, *supID); err != nil {
+			return "", nil, err
+		}
+	} else {
+		if supID != nil {
+			if _, err := s.validateSupplierActive(ctx, *supID); err != nil {
+				return "", nil, err
+			}
+		} else if strings.TrimSpace(req.PlatformType) == "" && strings.TrimSpace(req.ShopName) == "" {
+			return "", nil, httpx.BadRequest("零散采购未选择供应商时，请至少填写采购渠道或店铺/门店名称")
+		}
+	}
+	return mode, supID, nil
+}
+
+func cleanOptUUID(id *uuid.UUID) *uuid.UUID {
+	if id == nil || *id == uuid.Nil {
+		return nil
+	}
+	v := *id
+	return &v
+}
+
 func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*ReceiptDetailResp, error) {
-	if _, err := s.validateSupplierActive(ctx, req.SupplierID); err != nil {
+	purchaseMode, supID, err := s.normalizeAndValidateReceiptMode(ctx, &req)
+	if err != nil {
 		return nil, err
 	}
 	if err := s.checkWarehousePerm(ctx, req.WarehouseID); err != nil {
@@ -735,9 +916,18 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 	head := model.PurReceipt{
 		BillNo:        billNo,
 		BillDate:      billDate.Truncate(24 * time.Hour),
-		SupplierID:    req.SupplierID,
+		SupplierID:    supID,
 		WarehouseID:   req.WarehouseID,
-		OrderID:       req.OrderID,
+		OrderID:       cleanOptUUID(req.OrderID),
+		PurchaseMode:  purchaseMode,
+		PlatformType:  strings.TrimSpace(req.PlatformType),
+		ShopName:      strings.TrimSpace(req.ShopName),
+		ExtOrderNo:    strings.TrimSpace(req.ExtOrderNo),
+		TrackingNo:    strings.TrimSpace(req.TrackingNo),
+		BuyerID:       cleanOptUUID(req.BuyerID),
+		PayerID:       cleanOptUUID(req.PayerID),
+		PayMethod:     strings.TrimSpace(req.PayMethod),
+		ReimburseNo:   strings.TrimSpace(req.ReimburseNo),
 		CurrencyCode:  currencyCode,
 		ExchangeRate:  exchangeRate,
 		TaxIncluded:   taxIncluded,
@@ -804,7 +994,8 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 }
 
 func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveReceiptReq) (*ReceiptDetailResp, error) {
-	if _, err := s.validateSupplierActive(ctx, req.SupplierID); err != nil {
+	purchaseMode, supID, err := s.normalizeAndValidateReceiptMode(ctx, &req)
+	if err != nil {
 		return nil, err
 	}
 	if err := s.checkWarehousePerm(ctx, req.WarehouseID); err != nil {
@@ -876,9 +1067,18 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 		db := pgdb.DB(txCtx)
 		if err := db.Model(&model.PurReceipt{}).Where("id = ?", id).Updates(map[string]any{
 			"bill_date":             billDate.Truncate(24 * time.Hour),
-			"supplier_id":           req.SupplierID,
+			"supplier_id":           supID,
 			"warehouse_id":          headWhID,
-			"order_id":              req.OrderID,
+			"order_id":              cleanOptUUID(req.OrderID),
+			"purchase_mode":         purchaseMode,
+			"platform_type":         strings.TrimSpace(req.PlatformType),
+			"shop_name":             strings.TrimSpace(req.ShopName),
+			"ext_order_no":          strings.TrimSpace(req.ExtOrderNo),
+			"tracking_no":           strings.TrimSpace(req.TrackingNo),
+			"buyer_id":              cleanOptUUID(req.BuyerID),
+			"payer_id":              cleanOptUUID(req.PayerID),
+			"pay_method":            strings.TrimSpace(req.PayMethod),
+			"reimburse_no":          strings.TrimSpace(req.ReimburseNo),
 			"currency_code":         currencyCode,
 			"exchange_rate":         exchangeRate,
 			"tax_included":          taxIncluded,
@@ -1067,11 +1267,13 @@ func (s *Service) PushOrderToReceipt(ctx context.Context, poID uuid.UUID, req Pu
 		remark = fmt.Sprintf("由采购订单 %s 下推入库", po.BillNo)
 	}
 	taxIncluded := po.TaxIncluded
+	supID := po.SupplierID
 	return s.CreateReceipt(ctx, SaveReceiptReq{
 		BillDate:      billDate,
-		SupplierID:    po.SupplierID,
+		SupplierID:    &supID,
 		WarehouseID:   whID,
 		OrderID:       &po.ID,
+		PurchaseMode:  model.PurchaseModeFormal,
 		CurrencyCode:  po.CurrencyCode,
 		ExchangeRate:  po.ExchangeRate,
 		TaxIncluded:   &taxIncluded,
@@ -1165,7 +1367,11 @@ func (s *Service) onReceiptApprove(txCtx context.Context, id uuid.UUID) error {
 	if s.inv != nil {
 		postLines := make([]invapi.PostLine, 0, len(items))
 		for _, it := range items {
-			supID := head.SupplierID
+			var supIDPtr *uuid.UUID
+			if head.SupplierID != nil && *head.SupplierID != uuid.Nil {
+				sid := *head.SupplierID
+				supIDPtr = &sid
+			}
 			amtWithTaxLocal := it.BaseAmountWithTax
 			taxAmtLocal := amtWithTaxLocal.Sub(it.BaseAmount)
 			unitCostWithTax := decimal.Zero
@@ -1182,7 +1388,7 @@ func (s *Service) onReceiptApprove(txCtx context.Context, id uuid.UUID) error {
 				BatchNo:         it.BatchNo,
 				ProdDate:        it.ProdDate,
 				ExpiryDate:      it.ExpiryDate,
-				SupplierID:      &supID,
+				SupplierID:      supIDPtr,
 				StockStatus:     invapi.StockStatusNormal,
 				Qty:             it.BaseQty,
 				UnitCost:        it.InvUnitCost,

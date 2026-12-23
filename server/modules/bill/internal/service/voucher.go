@@ -177,6 +177,15 @@ func hasVoucherOverridePerm(ctx context.Context) bool {
 	return sc.IsAdmin || sc.HasPerm("bill:voucher:override")
 }
 
+// hasVoucherEditPerm 判断是否具备外部台账编辑权（高于单据内 bill:attachment:upload）。
+func hasVoucherEditPerm(ctx context.Context) bool {
+	sc, ok := authz.FromCtx(ctx)
+	if !ok || sc == nil {
+		return false
+	}
+	return sc.IsAdmin || sc.HasPerm("bill:voucher:edit")
+}
+
 func hasVoucherUploadPerm(ctx context.Context) bool {
 	sc, ok := authz.FromCtx(ctx)
 	if !ok || sc == nil {
@@ -185,12 +194,31 @@ func hasVoucherUploadPerm(ctx context.Context) bool {
 	return sc.IsAdmin || sc.HasPerm("bill:attachment:upload")
 }
 
+// hasVoucherAnyWritePerm 具备外部台账编辑权或单据内凭证上传权（用于单据内操作与兼容调用）。
+func hasVoucherAnyWritePerm(ctx context.Context) bool {
+	return hasVoucherEditPerm(ctx) || hasVoucherUploadPerm(ctx)
+}
+
 func hasVoucherDeletePerm(ctx context.Context) bool {
 	sc, ok := authz.FromCtx(ctx)
 	if !ok || sc == nil {
 		return false
 	}
-	return sc.IsAdmin || sc.HasPerm("bill:attachment:delete")
+	return sc.IsAdmin || sc.HasPerm("bill:voucher:delete") || sc.HasPerm("bill:attachment:delete")
+}
+
+// hasVoucherLedgerDeletePerm 具备外部台账级删除权。
+func hasVoucherLedgerDeletePerm(ctx context.Context) bool {
+	sc, ok := authz.FromCtx(ctx)
+	if !ok || sc == nil {
+		return false
+	}
+	return sc.IsAdmin || sc.HasPerm("bill:voucher:delete")
+}
+
+// hasVoucherManagePerm 具备外部台账级管理权限（编辑、删除或特权维护任一即可）。
+func hasVoucherManagePerm(ctx context.Context) bool {
+	return hasVoucherOverridePerm(ctx) || hasVoucherEditPerm(ctx) || hasVoucherLedgerDeletePerm(ctx)
 }
 
 // allowedBillTypePrefixes 根据当前用户已授予的模块权限码推导可访问的单据类型前缀。
@@ -222,11 +250,14 @@ func allowedBillTypePrefixes(sc *authz.Scope) []string {
 
 // applyVoucherVisibility 为票据与合同查询注入两层隔离：
 // 1. 行级数据权限（authz.DataScope：按 dept_id / uploaded_by 过滤本人、本部门或全部）；
-// 2. 业务域隔离（非管理员/非特权角色只能看到未绑定单据的本人/本部门记录，或绑定了自己有权限的业务域单据的记录）。
+// 2. 业务域隔离（非管理员、非台账管理角色只能看到未绑定单据的本人/本部门记录，或绑定了自己有权限的业务域单据的记录）。
 func applyVoucherVisibility(ctx context.Context, db *gorm.DB) *gorm.DB {
-	db = authz.DataScope(ctx, db, authz.ScopeCols{Dept: "dept_id", User: "uploaded_by"})
 	sc, ok := authz.FromCtx(ctx)
 	if !ok || sc == nil || sc.IsAdmin || sc.HasPerm("bill:voucher:override") {
+		return db
+	}
+	db = authz.DataScope(ctx, db, authz.ScopeCols{Dept: "dept_id", User: "uploaded_by"})
+	if hasVoucherManagePerm(ctx) {
 		return db
 	}
 	prefixes := allowedBillTypePrefixes(sc)
@@ -421,6 +452,17 @@ func (s *Service) QuickGenerateContract(ctx context.Context, req QuickContractRe
 
 // CreateVoucher 登记或上传票据/合同（文件可选；支持自动生成合同号或手动输入）。
 func (s *Service) CreateVoucher(ctx context.Context, in CreateVoucherInput) (*VoucherDTO, error) {
+	if in.BillID == nil || *in.BillID == uuid.Nil {
+		// 外部台账独立登记（未绑定业务单据）需具备台账编辑权限
+		if !hasVoucherEditPerm(ctx) {
+			return nil, httpx.Forbidden("缺少票据与合同台账编辑权限（bill:voucher:edit）")
+		}
+	} else {
+		if !hasVoucherAnyWritePerm(ctx) {
+			return nil, httpx.Forbidden("缺少单据凭证上传或台账编辑权限")
+		}
+	}
+
 	cat := normalizeAttachmentCategory(in.Category)
 	if !model.IsValidAttachmentCategory(cat) {
 		return nil, httpx.BadRequest("不支持的凭证分类: " + cat)
@@ -583,12 +625,15 @@ func (s *Service) CreateVoucher(ctx context.Context, in CreateVoucherInput) (*Vo
 		return nil, err
 	}
 
-	dto := s.buildVoucherDTO(ctx, &rec, refs, bt)
+	dto := s.buildVoucherDTO(ctx, &rec, refs, bt, true, in.BillID == nil || *in.BillID == uuid.Nil)
 	return &dto, nil
 }
 
 // UploadVoucherFile 为已有票据/合同记录补传或替换扫描件（pending_file 自动转为 archived）。
 func (s *Service) UploadVoucherFile(ctx context.Context, voucherID uuid.UUID, in UploadVoucherFileInput) (*VoucherDTO, error) {
+	if !hasVoucherAnyWritePerm(ctx) {
+		return nil, httpx.Forbidden("缺少单据凭证上传或台账编辑权限")
+	}
 	if s.fileSvc == nil {
 		return nil, httpx.Internal("附件存储服务未装配", nil)
 	}
@@ -697,12 +742,15 @@ func (s *Service) UploadVoucherFile(ctx context.Context, voucherID uuid.UUID, in
 	rec.SizeBytes = meta.SizeBytes
 	rec.HasThumb = meta.HasThumb
 
-	dto := s.buildVoucherDTO(ctx, &rec, refs, "")
+	dto := s.buildVoucherDTO(ctx, &rec, refs, "", true, false)
 	return &dto, nil
 }
 
 // UpdateVoucher 更新票据/合同元数据（分类、编号、日期、金额、备注）。
 func (s *Service) UpdateVoucher(ctx context.Context, id uuid.UUID, req UpdateVoucherReq) (*VoucherDTO, error) {
+	if !hasVoucherAnyWritePerm(ctx) {
+		return nil, httpx.Forbidden("缺少单据凭证编辑或台账编辑权限")
+	}
 	recPtr, err := s.loadVisibleVoucher(ctx, id)
 	if err != nil {
 		return nil, err
@@ -783,12 +831,15 @@ func (s *Service) UpdateVoucher(ctx context.Context, id uuid.UUID, req UpdateVou
 	rec.Amount = amt
 	rec.Remark = strings.TrimSpace(req.Remark)
 
-	dto := s.buildVoucherDTO(ctx, &rec, refs, "")
+	dto := s.buildVoucherDTO(ctx, &rec, refs, "", true, false)
 	return &dto, nil
 }
 
 // AddVoucherRef 将已有票据/合同关联到新单据（支持框架合同一证多单）。
 func (s *Service) AddVoucherRef(ctx context.Context, voucherID uuid.UUID, req AddVoucherRefReq) (*VoucherDTO, error) {
+	if !hasVoucherEditPerm(ctx) {
+		return nil, httpx.Forbidden("缺少票据与合同台账编辑权限（bill:voucher:edit）")
+	}
 	bt := strings.TrimSpace(req.BillType)
 	if !billtype.IsValid(bt) {
 		return nil, httpx.BadRequest("无效的单据类型: " + bt)
@@ -863,12 +914,15 @@ func (s *Service) AddVoucherRef(ctx context.Context, voucherID uuid.UUID, req Ad
 
 	var refs []model.BillVoucherRef
 	_ = pgdb.DB(ctx).Where("voucher_id = ?", rec.ID).Order("created_at ASC").Find(&refs).Error
-	dto := s.buildVoucherDTO(ctx, &rec, refs, "")
+	dto := s.buildVoucherDTO(ctx, &rec, refs, "", true, true)
 	return &dto, nil
 }
 
 // RemoveVoucherRef 解除票据与某张单据的关联关系。
 func (s *Service) RemoveVoucherRef(ctx context.Context, voucherID, refID uuid.UUID) error {
+	if !hasVoucherEditPerm(ctx) {
+		return httpx.Forbidden("缺少票据与合同台账编辑权限（bill:voucher:edit）")
+	}
 	recPtr, err := s.loadVisibleVoucher(ctx, voucherID)
 	if err != nil {
 		return err
@@ -910,6 +964,9 @@ func (s *Service) RemoveVoucherRef(ctx context.Context, voucherID, refID uuid.UU
 
 // VoidVoucher 作废票据/合同（保留留痕，不回收序号）。
 func (s *Service) VoidVoucher(ctx context.Context, id uuid.UUID, remark string) (*VoucherDTO, error) {
+	if !hasVoucherAnyWritePerm(ctx) && !hasVoucherDeletePerm(ctx) {
+		return nil, httpx.Forbidden("缺少票据/合同作废权限")
+	}
 	recPtr, err := s.loadVisibleVoucher(ctx, id)
 	if err != nil {
 		return nil, err
@@ -977,7 +1034,7 @@ func (s *Service) VoidVoucher(ctx context.Context, id uuid.UUID, remark string) 
 
 	rec.Status = model.VoucherStatusVoided
 	rec.Remark = newRemark
-	dto := s.buildVoucherDTO(ctx, &rec, refs, "")
+	dto := s.buildVoucherDTO(ctx, &rec, refs, "", true, false)
 	return &dto, nil
 }
 
@@ -1042,6 +1099,107 @@ func (s *Service) DeleteVoucher(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// BatchDeleteVouchers 批量删除票据/合同（任一记录无权或已锁定则整体拒绝，保证原子性）。
+func (s *Service) BatchDeleteVouchers(ctx context.Context, ids []uuid.UUID) (int, error) {
+	if len(ids) == 0 {
+		return 0, httpx.BadRequest("请选择要删除的凭证记录")
+	}
+	// 去重
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	uniqueIDs := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			uniqueIDs = append(uniqueIDs, id)
+		}
+	}
+	if len(uniqueIDs) == 0 {
+		return 0, httpx.BadRequest("请选择要删除的凭证记录")
+	}
+
+	var recs []model.BillVoucher
+	if err := applyVoucherVisibility(ctx, pgdb.DB(ctx).Model(&model.BillVoucher{})).
+		Where("id IN ?", uniqueIDs).
+		Find(&recs).Error; err != nil {
+		return 0, err
+	}
+	if len(recs) != len(uniqueIDs) {
+		return 0, httpx.Forbidden("部分所选凭证不存在或无权删除，已取消本次批量删除")
+	}
+
+	refsByVoucher, err := s.loadRefsByVoucherIDs(ctx, recs)
+	if err != nil {
+		return 0, err
+	}
+
+	for i := range recs {
+		rec := &recs[i]
+		refs := refsByVoucher[rec.ID]
+		locked, lockedReason, _ := s.evaluateVoucherLock(ctx, rec, refs)
+		if locked && !hasVoucherOverridePerm(ctx) {
+			label := rec.DocNo
+			if label == "" {
+				label = rec.FileName
+			}
+			return 0, httpx.Forbidden(fmt.Sprintf("凭证「%s」%s，仅管理员或具备特权维护权限的角色可删除", label, lockedReason))
+		}
+		if !s.canDeleteVoucher(ctx, rec, refs, locked) {
+			label := rec.DocNo
+			if label == "" {
+				label = rec.FileName
+			}
+			return 0, httpx.Forbidden(fmt.Sprintf("无权删除凭证「%s」（仅上传人本人未锁定待补传/草稿或具备删除权限的角色可删除）", label))
+		}
+	}
+
+	candidateFiles := make(map[uuid.UUID]struct{})
+	if err := s.runInTx(ctx, func(txCtx context.Context) error {
+		if err := pgdb.DB(txCtx).Where("voucher_id IN ?", uniqueIDs).Delete(&model.BillVoucherRef{}).Error; err != nil {
+			return err
+		}
+		if err := pgdb.DB(txCtx).Where("id IN ?", uniqueIDs).Delete(&model.BillVoucher{}).Error; err != nil {
+			return err
+		}
+		for i := range recs {
+			rec := &recs[i]
+			if rec.FileID != nil && *rec.FileID != uuid.Nil {
+				candidateFiles[*rec.FileID] = struct{}{}
+			}
+			comment := fmt.Sprintf("批量删除[%s] %s", attachmentCategoryLabel(rec.Category), rec.FileName)
+			if rec.DocNo != "" {
+				comment += fmt.Sprintf("（编号：%s）", rec.DocNo)
+			}
+			for _, r := range refsByVoucher[rec.ID] {
+				if err := s.LogAction(txCtx, api.DocLogInput{
+					BillType: r.BillType,
+					BillID:   r.BillID,
+					BillNo:   r.BillNo,
+					Action:   ActionAttachRemove,
+					Comment:  comment,
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+
+	if s.fileSvc != nil {
+		for fid := range candidateFiles {
+			var remain int64
+			if err := pgdb.DB(ctx).Model(&model.BillVoucher{}).Where("file_id = ?", fid).Count(&remain).Error; err == nil && remain == 0 {
+				_ = s.fileSvc.Delete(ctx, fid)
+			}
+		}
+	}
+	return len(recs), nil
+}
+
 // ListVouchersByBill 查询指定单据关联的全部票据与合同。
 func (s *Service) ListVouchersByBill(ctx context.Context, bt string, billID uuid.UUID, category string) (*VoucherByBillResp, error) {
 	bt = strings.TrimSpace(bt)
@@ -1084,13 +1242,24 @@ func (s *Service) ListVouchersByBill(ctx context.Context, bt string, billID uuid
 		return nil, err
 	}
 
+	// 计算当前用户在行级 DataScope + 业务域规则下具备写操作视野的凭证集合，确保前端按钮状态与后端 loadVisibleVoucher 严格一致。
+	writableSet := make(map[uuid.UUID]bool, len(rows))
+	var writableIDs []uuid.UUID
+	if err := applyVoucherVisibility(ctx, pgdb.DB(ctx).Model(&model.BillVoucher{})).
+		Where("id IN ?", refIDs).
+		Pluck("id", &writableIDs).Error; err == nil {
+		for _, id := range writableIDs {
+			writableSet[id] = true
+		}
+	}
+
 	canSeeAmt := canViewAttachmentAmount(ctx, bt)
 	invoiceSum := decimal.Zero
 	hasInvoiceAmt := false
 
 	for i := range rows {
 		r := &rows[i]
-		dto := s.buildVoucherDTO(ctx, r, refsByVoucher[r.ID], bt)
+		dto := s.buildVoucherDTO(ctx, r, refsByVoucher[r.ID], bt, writableSet[r.ID], false)
 		resp.List = append(resp.List, dto)
 		if r.Status == model.VoucherStatusVoided {
 			continue
@@ -1214,7 +1383,7 @@ func (s *Service) ListVouchers(ctx context.Context, q ListVouchersQuery) (*ListV
 	list := make([]VoucherDTO, 0, len(rows))
 	for i := range rows {
 		r := &rows[i]
-		list = append(list, s.buildVoucherDTO(ctx, r, refsByVoucher[r.ID], ""))
+		list = append(list, s.buildVoucherDTO(ctx, r, refsByVoucher[r.ID], "", true, true))
 	}
 
 	return &ListVouchersResp{
@@ -1253,13 +1422,13 @@ func (s *Service) canDeleteVoucher(ctx context.Context, v *model.BillVoucher, re
 	if hasVoucherDeletePerm(ctx) {
 		return true
 	}
-	// 非强制删除权：仅允许待补传状态或所有关联单据均处草稿态且为上传人本人
-	if hasVoucherUploadPerm(ctx) {
+	// 非强制删除权：仅允许待补传状态、未关联单据或所有关联单据均处草稿态且为上传人本人
+	if hasVoucherAnyWritePerm(ctx) {
 		if me, ok := auth.FromCtx(ctx); ok && v.UploadedBy != nil && *v.UploadedBy == me.UserID {
-			if v.Status == model.VoucherStatusPendingFile {
+			if v.Status == model.VoucherStatusPendingFile || len(refs) == 0 {
 				return true
 			}
-			allDraft := len(refs) > 0
+			allDraft := true
 			for _, r := range refs {
 				if !s.inspectBillLockState(ctx, r.BillType, r.BillID).IsDraft {
 					allDraft = false
@@ -1293,16 +1462,24 @@ func canViewVoucherAmount(ctx context.Context, contextBillType string, refs []mo
 	return true
 }
 
-func (s *Service) buildVoucherDTO(ctx context.Context, v *model.BillVoucher, refs []model.BillVoucherRef, contextBillType string) VoucherDTO {
+func (s *Service) buildVoucherDTO(ctx context.Context, v *model.BillVoucher, refs []model.BillVoucherRef, contextBillType string, writableInScope bool, isLedgerView bool) VoucherDTO {
 	locked, lockedReason, allowGrace := s.evaluateVoucherLock(ctx, v, refs)
 	override := hasVoucherOverridePerm(ctx)
-	canUploadPerm := hasVoucherUploadPerm(ctx)
+
+	// 外部凭证管理台账（isLedgerView=true）以台账级权限 bill:voucher:edit / bill:voucher:delete 为准，权限高于单据详情页；
+	// 单据详情页（isLedgerView=false）允许 bill:voucher:edit 或 bill:attachment:upload，且严格受 writableInScope 约束。
+	var canWritePerm bool
+	if isLedgerView {
+		canWritePerm = hasVoucherEditPerm(ctx)
+	} else {
+		canWritePerm = hasVoucherAnyWritePerm(ctx)
+	}
 
 	isVoided := v.Status == model.VoucherStatusVoided
-	canEdit := !isVoided && canUploadPerm && (!locked || override)
-	canUploadFile := !isVoided && canUploadPerm && (!locked || allowGrace || override)
-	canVoid := !isVoided && (canUploadPerm || hasVoucherDeletePerm(ctx)) && (!locked || override)
-	canDelete := s.canDeleteVoucher(ctx, v, refs, locked)
+	canEdit := writableInScope && !isVoided && canWritePerm && (!locked || override)
+	canUploadFile := writableInScope && !isVoided && canWritePerm && (!locked || allowGrace || override)
+	canVoid := writableInScope && !isVoided && (canWritePerm || hasVoucherDeletePerm(ctx)) && (!locked || override)
+	canDelete := writableInScope && s.canDeleteVoucher(ctx, v, refs, locked)
 
 	var amt *decimal.Decimal
 	if canViewVoucherAmount(ctx, contextBillType, refs) && v.Amount != nil {

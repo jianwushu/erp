@@ -287,3 +287,33 @@ func (h *Handler) DeleteVoucher(c *gin.Context) {
 	}
 	httpx.OK(c, nil)
 }
+
+// BatchDeleteVouchers POST /bill/vouchers/batch-delete
+func (h *Handler) BatchDeleteVouchers(c *gin.Context) {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.Fail(c, httpx.BadRequest(err.Error()))
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(req.IDs))
+	for _, raw := range req.IDs {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		u, err := uuid.Parse(raw)
+		if err != nil {
+			httpx.Fail(c, httpx.BadRequest("无效的凭证 ID: "+raw))
+			return
+		}
+		ids = append(ids, u)
+	}
+	deleted, err := h.svc.BatchDeleteVouchers(c.Request.Context(), ids)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"deletedCount": deleted})
+}

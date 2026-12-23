@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
+import { Plus, ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import type { MenuNode } from '@/kernel/stores/auth'
@@ -11,7 +11,14 @@ import { createMenu, deleteMenu, listMenus, updateMenu } from '../../api/menu'
 const { t } = useI18n()
 const loading = ref(false)
 const tree = ref<MenuNode[]>([])
+const expanded = ref(false)
+const expandVersion = ref(0)
 const dialogVisible = ref(false)
+
+function toggleExpandAll() {
+  expanded.value = !expanded.value
+  expandVersion.value += 1
+}
 const editingId = ref('')
 const saving = ref(false)
 
@@ -123,9 +130,12 @@ onMounted(load)
   >
     <template #toolbar>
       <el-button v-perm="'system:menu:add'" type="primary" :icon="Plus" @click="openCreate(null)">{{ t('system.menu.addMenu') }}</el-button>
+      <el-button :icon="expanded ? ArrowUp : ArrowDown" @click="toggleExpandAll">
+        {{ expanded ? t('system.menu.collapseAll') : t('system.menu.expandAll') }}
+      </el-button>
     </template>
 
-    <el-table :data="tree" v-loading="loading" height="100%" row-key="id" default-expand-all border>
+    <el-table :key="expandVersion" :data="tree" v-loading="loading" height="100%" row-key="id" :default-expand-all="expanded" border>
       <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.menu.name')" min-width="180" show-overflow-tooltip />
       <el-table-column v-if="isColVisible('menuType')" prop="menuType" :label="t('system.menu.type')" width="100">
         <template #default="{ row }">

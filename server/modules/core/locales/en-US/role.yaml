@@ -1,3 +1,5 @@
 invalid_params: Invalid role parameters
 builtin_readonly: Built-in super admin role cannot be modified
 builtin_undeletable: Built-in role cannot be deleted
+code_reserved: Role code is reserved by the system
+code_invalid: Role code must start with a lowercase letter and contain only lowercase letters, digits, or underscores

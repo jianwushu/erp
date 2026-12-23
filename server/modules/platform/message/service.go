@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	coreapi "base-admin/modules/core/api"
 	msgapi "base-admin/modules/platform/api"
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/httpx"
@@ -29,6 +30,7 @@ const (
 // Service 消息中心领域服务，实现 api.Sender 契约。
 type Service struct {
 	k          *boot.Kernel
+	core       coreapi.Service
 	httpClient *http.Client
 
 	tokenMu sync.Mutex
@@ -38,8 +40,9 @@ type Service struct {
 	pushSem chan struct{}
 }
 
-func newService() *Service {
+func newService(coreSvc coreapi.Service) *Service {
 	return &Service{
+		core: coreSvc,
 		httpClient: &http.Client{
 			Timeout: externalPushTimeout,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -101,7 +104,7 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 	}
 	dedupKey := strings.TrimSpace(req.DedupKey)
 
-	// 1. 解析并去重接收用户（UserIDs + RoleCodes）
+	// 1. 解析并去重接收用户（UserIDs + PermCodes，含内置 super_admin）
 	recipientSet := make(map[uuid.UUID]struct{}, len(req.UserIDs))
 	recipients := make([]uuid.UUID, 0, len(req.UserIDs))
 	addUser := func(uid uuid.UUID) {
@@ -117,18 +120,15 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 		addUser(uid)
 	}
 
-	if len(req.RoleCodes) > 0 {
-		var roleUserIDs []uuid.UUID
-		err := pgdb.DB(ctx).
-			Table("sys_user_role ur").
-			Select("DISTINCT ur.user_id").
-			Joins("JOIN sys_role r ON r.id = ur.role_id").
-			Where("r.code IN ? AND r.status = 1 AND r.deleted_at IS NULL", req.RoleCodes).
-			Pluck("ur.user_id", &roleUserIDs).Error
+	if len(req.PermCodes) > 0 {
+		if s.core == nil {
+			return httpx.Internal("core api not initialized for message service", nil)
+		}
+		permUserIDs, err := s.core.ListUserIDsByPerms(ctx, req.PermCodes)
 		if err != nil {
 			return err
 		}
-		for _, uid := range roleUserIDs {
+		for _, uid := range permUserIDs {
 			addUser(uid)
 		}
 	}
@@ -203,8 +203,8 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 		}
 	}
 
-	// 若指定了目标用户/角色但全部被去重跳过，则不再重复触发外部推送
-	hasTargets := len(req.UserIDs) > 0 || len(req.RoleCodes) > 0
+	// 若指定了目标用户/权限但全部被去重跳过，则不再重复触发外部推送
+	hasTargets := len(req.UserIDs) > 0 || len(req.PermCodes) > 0
 	if hasTargets && len(recipients) == 0 {
 		return nil
 	}

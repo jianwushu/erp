@@ -269,7 +269,7 @@ export default {
   statusSwitch: {
     enableConfirm: '启用「{name}」将自动停用同业务对象当前启用的流程，是否继续？',
     enableSimpleConfirm: '确定启用流程「{name}」吗？',
-    disableConfirm: '停用「{name}」后，该业务提交审批将被拦截（除非启用其他流程），是否继续？',
+    disableConfirm: '停用「{name}」后，该业务对象将不启用审批流，新提交单据将默认直接审核通过，是否继续？',
     disableSimpleConfirm: '确定停用流程「{name}」吗？',
     enabledMsg: '流程已启用',
     disabledMsg: '流程已停用',

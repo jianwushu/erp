@@ -105,9 +105,12 @@ ON CONFLICT DO NOTHING;
 -- 2. 采购管理核心字典
 INSERT INTO sys_dict_type (id, name, code, status, remark)
 VALUES
-  ('00000000-0000-7000-8000-000000004101', '采购取价来源',   'pur_price_source', 1, '采购单价来源枚举'),
-  ('00000000-0000-7000-8000-000000004104', '价目表适用范围', 'pur_price_scope',  1, '供应商价目表或通用价目表'),
-  ('00000000-0000-7000-8000-000000004105', '采购价格类型',   'pur_price_type',   1, '采购/委外/VMI价格类型')
+  ('00000000-0000-7000-8000-000000004101', '采购取价来源',   'pur_price_source',  1, '采购单价来源枚举'),
+  ('00000000-0000-7000-8000-000000004104', '价目表适用范围', 'pur_price_scope',   1, '供应商价目表或通用价目表'),
+  ('00000000-0000-7000-8000-000000004105', '采购价格类型',   'pur_price_type',    1, '采购/委外/VMI价格类型'),
+  ('00000000-0000-7000-8000-000000004106', '采购入库模式',   'pur_purchase_mode', 1, '正式采购/零散采购入库模式'),
+  ('00000000-0000-7000-8000-000000004107', '零散采购渠道',   'pur_platform_type', 1, '零散采购电商平台或实体店渠道'),
+  ('00000000-0000-7000-8000-000000004108', '零散支付方式',   'pur_pay_method',    1, '零散采购付款/垫付方式')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO sys_dict_data (id, dict_code, label, label_i18n, value, tag_type, sort, status)
@@ -124,7 +127,21 @@ VALUES
 
   ('00000000-0000-7000-8000-000000004151', 'pur_price_type', '采购', '{"en-US":"Purchase"}'::jsonb,  'purchase',  'primary', 1, 1),
   ('00000000-0000-7000-8000-000000004152', 'pur_price_type', '委外', '{"en-US":"Outsource"}'::jsonb, 'outsource', 'warning', 2, 1),
-  ('00000000-0000-7000-8000-000000004153', 'pur_price_type', 'VMI',  '{"en-US":"VMI"}'::jsonb,       'vmi',       'info',    3, 1)
+  ('00000000-0000-7000-8000-000000004153', 'pur_price_type', 'VMI',  '{"en-US":"VMI"}'::jsonb,       'vmi',       'info',    3, 1),
+
+  ('00000000-0000-7000-8000-000000004161', 'pur_purchase_mode', '正式采购', '{"en-US":"Formal"}'::jsonb,   'formal',   'primary', 1, 1),
+  ('00000000-0000-7000-8000-000000004162', 'pur_purchase_mode', '零散采购', '{"en-US":"Sporadic"}'::jsonb, 'sporadic', 'warning', 2, 1),
+
+  ('00000000-0000-7000-8000-000000004171', 'pur_platform_type', '京东',       '{"en-US":"JD"}'::jsonb,            'jd',            'danger',  1, 1),
+  ('00000000-0000-7000-8000-000000004172', 'pur_platform_type', '淘宝/天猫',  '{"en-US":"Taobao/Tmall"}'::jsonb,  'taobao',        'warning', 2, 1),
+  ('00000000-0000-7000-8000-000000004173', 'pur_platform_type', '1688',       '{"en-US":"1688"}'::jsonb,          '1688',          'primary', 3, 1),
+  ('00000000-0000-7000-8000-000000004174', 'pur_platform_type', '拼多多',     '{"en-US":"Pinduoduo"}'::jsonb,     'pdd',           'danger',  4, 1),
+  ('00000000-0000-7000-8000-000000004175', 'pur_platform_type', '线下实体店', '{"en-US":"Offline Store"}'::jsonb, 'offline_store', 'success', 5, 1),
+  ('00000000-0000-7000-8000-000000004176', 'pur_platform_type', '其他渠道',   '{"en-US":"Other"}'::jsonb,         'other',         'info',    6, 1),
+
+  ('00000000-0000-7000-8000-000000004181', 'pur_pay_method', '企业/公户支付', '{"en-US":"Company Pay"}'::jsonb,      'company_card',     'primary', 1, 1),
+  ('00000000-0000-7000-8000-000000004182', 'pur_pay_method', '个人垫付',      '{"en-US":"Personal Advance"}'::jsonb, 'personal_advance', 'warning', 2, 1),
+  ('00000000-0000-7000-8000-000000004183', 'pur_pay_method', '备用金',        '{"en-US":"Petty Cash"}'::jsonb,       'petty_cash',       'info',    3, 1)
 ON CONFLICT DO NOTHING;
 
 -- 3. 存量库幂等迁移：将采购发运归入「物流管理」一级目录

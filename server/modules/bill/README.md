@@ -19,5 +19,6 @@ psql "$DATABASE_URL" -f server/modules/bill/sql/tenant.sql   # 注册 tenant 模
 - 单据凭证附件（`bill_attachment`，保留兼容）与 **票据与合同台账（`bill_voucher` / `bill_voucher_ref`）**：
   - 复用 `bill_code_rule` 扩展编码键 `bill_voucher_contract`（默认 `ZCW` + 当天 `yyyyMMdd` + 3 位按日重置流水，如 `ZCW20261222001`），支持自动发号防撞与手动输入；
   - 支持先在订单生成/登记合同编号（`pending_file` 待补传）后回传扫描件（自动变为 `archived` 已归档），以及一证多单关联与全局台账查询（菜单「票据与合同」）；
+  - 权限分层：外部「票据与合同」台账拥有独立的 `bill:voucher:list / edit / delete / override` 管理权限（权限高于单据详情页内 `bill:attachment:upload / delete`），支持单条与批量删除（`POST /bill/vouchers/batch-delete`）；单据详情页内的按钮操作权限与行级 `DataScope` 保持严格一致；
   - 完结单据自动只读锁控：关联单据进入终态（`done`/`closed`/`voided`）后，普通用户自动只读；可通过业务参数 `bill.voucher.post_done_grace_days`（默认 `0`）配置完结后一次性补传宽限天数；具 `bill:voucher:override` 权限或管理员可免审批维护并写入 `bill_doc_log` 留痕；
   - 存量库重新按序执行 `schema.sql` / `seed.sql` / `tenant.sql` 即可建表、迁入存量附件并注册菜单权限。

@@ -17,7 +17,7 @@ func TestSeedSQLConsistency(t *testing.T) {
 		t.Fatalf("read seed.sql failed: %v", err)
 	}
 	content := string(raw)
-	for _, p := range New().Perms() {
+	for _, p := range New(nil).Perms() {
 		if !strings.Contains(content, "'"+p.Code+"'") {
 			t.Errorf("seed.sql 缺少权限码: %s", p.Code)
 		}
