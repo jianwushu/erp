@@ -27,6 +27,7 @@ type PurReceipt struct {
 	SupplierID         *uuid.UUID      `gorm:"column:supplier_id;type:uuid" json:"supplierId,omitempty"`
 	WarehouseID        uuid.UUID       `gorm:"column:warehouse_id;type:uuid;not null" json:"warehouseId"`
 	OrderID            *uuid.UUID      `gorm:"column:order_id;type:uuid" json:"orderId,omitempty"`
+	ReceiveID          *uuid.UUID      `gorm:"column:receive_id;type:uuid" json:"receiveId,omitempty"`
 	PurchaseMode       string          `gorm:"column:purchase_mode;size:16;not null;default:'formal'" json:"purchaseMode"`
 	PlatformType       string          `gorm:"column:platform_type;size:32;not null;default:''" json:"platformType"`
 	ShopName           string          `gorm:"column:shop_name;size:128;not null;default:''" json:"shopName"`
@@ -66,6 +67,8 @@ type PurReceiptItem struct {
 	LineNo            int             `gorm:"column:line_no;not null" json:"lineNo"`
 	PoID              *uuid.UUID      `gorm:"column:po_id;type:uuid" json:"poId,omitempty"`
 	PoItemID          *uuid.UUID      `gorm:"column:po_item_id;type:uuid" json:"poItemId,omitempty"`
+	ReceiveID         *uuid.UUID      `gorm:"column:receive_id;type:uuid" json:"receiveId,omitempty"`
+	ReceiveItemID     *uuid.UUID      `gorm:"column:receive_item_id;type:uuid" json:"receiveItemId,omitempty"`
 	ItemID            uuid.UUID       `gorm:"column:item_id;type:uuid;not null" json:"itemId"`
 	UnitID            uuid.UUID       `gorm:"column:unit_id;type:uuid;not null" json:"unitId"`
 	Qty               decimal.Decimal `gorm:"column:qty;type:numeric(20,6);not null;default:0" json:"qty"`

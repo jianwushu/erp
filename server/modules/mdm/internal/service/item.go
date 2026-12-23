@@ -51,6 +51,7 @@ type ItemResp struct {
 	CategoryID        *uuid.UUID       `json:"categoryId,omitempty"`
 	CategoryName      string           `json:"categoryName,omitempty"`
 	ItemType          string           `json:"itemType"`
+	NeedStock         bool             `json:"needStock"`
 	SupplyType        string           `json:"supplyType"`
 	BaseUnitID        uuid.UUID        `json:"baseUnitId"`
 	BaseUnitCode      string           `json:"baseUnitCode,omitempty"`
@@ -106,6 +107,7 @@ type SaveItemReq struct {
 	Barcode          string             `json:"barcode"`
 	CategoryID       *uuid.UUID         `json:"categoryId"`
 	ItemType         string             `json:"itemType"`
+	NeedStock        *bool              `json:"needStock"`
 	SupplyType       string             `json:"supplyType"`
 	BaseUnitID       uuid.UUID          `json:"baseUnitId" binding:"required"`
 	TrackMode        string             `json:"trackMode"`
@@ -149,6 +151,7 @@ func buildItemResp(it model.Item, catNames map[uuid.UUID]string, units map[uuid.
 		Barcode:          it.Barcode,
 		CategoryID:       it.CategoryID,
 		ItemType:         it.ItemType,
+		NeedStock:        it.NeedStock,
 		SupplyType:       it.SupplyType,
 		BaseUnitID:       it.BaseUnitID,
 		TrackMode:        it.TrackMode,
@@ -328,6 +331,10 @@ func validateItemReq(req *SaveItemReq) error {
 	if req.ItemType == "" {
 		req.ItemType = mdmapi.ItemTypeGoods
 	}
+	if req.NeedStock == nil {
+		v := req.ItemType != mdmapi.ItemTypeService
+		req.NeedStock = &v
+	}
 	if req.SupplyType == "" {
 		req.SupplyType = mdmapi.SupplyTypeBuy
 	}
@@ -396,6 +403,7 @@ func (s *Service) CreateItem(ctx context.Context, req SaveItemReq) (*ItemResp, e
 			Barcode:          strings.TrimSpace(req.Barcode),
 			CategoryID:       req.CategoryID,
 			ItemType:         req.ItemType,
+			NeedStock:        *req.NeedStock,
 			SupplyType:       req.SupplyType,
 			BaseUnitID:       req.BaseUnitID,
 			TrackMode:        req.TrackMode,
@@ -456,6 +464,7 @@ func (s *Service) UpdateItem(ctx context.Context, id uuid.UUID, req SaveItemReq)
 			"barcode":             strings.TrimSpace(req.Barcode),
 			"category_id":         req.CategoryID,
 			"item_type":           req.ItemType,
+			"need_stock":          *req.NeedStock,
 			"supply_type":         req.SupplyType,
 			"base_unit_id":        req.BaseUnitID,
 			"track_mode":          req.TrackMode,
@@ -616,6 +625,7 @@ func toItemInfo(it model.Item, baseUnit model.Unit) mdmapi.ItemInfo {
 		Barcode:           it.Barcode,
 		CategoryID:        it.CategoryID,
 		ItemType:          it.ItemType,
+		NeedStock:         it.NeedStock,
 		SupplyType:        it.SupplyType,
 		BaseUnitID:        it.BaseUnitID,
 		BaseUnitCode:      baseUnit.UnitCode,

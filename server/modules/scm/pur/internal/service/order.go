@@ -173,6 +173,7 @@ type OrderView struct {
 	LastChangeBillNo string          `json:"lastChangeBillNo,omitempty"`
 	LastChangeType   string          `json:"lastChangeType,omitempty"`
 	RemainQty        decimal.Decimal `json:"remainQty"`
+	RemainStockQty   decimal.Decimal `json:"remainStockQty"`
 	ApprovedAt       *time.Time      `json:"approvedAt,omitempty"`
 	CreatedAt        time.Time       `json:"createdAt"`
 	UpdatedAt        time.Time       `json:"updatedAt"`
@@ -402,6 +403,7 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 	if err != nil {
 		return nil, 0, err
 	}
+	remainStockMap := s.loadOrderRemainStockQty(ctx, orderIDs)
 	out := make([]OrderView, 0, len(rows))
 	for _, r := range rows {
 		v := s.toOrderView(r, supMap, whMap)
@@ -432,8 +434,10 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 			v.SourcePrBillNo = prBillMap[*r.SourcePrID]
 		}
 		v.RemainQty = remainMap[r.ID]
+		v.RemainStockQty = remainStockMap[r.ID]
 		if r.Closed {
 			v.RemainQty = decimal.Zero
+			v.RemainStockQty = decimal.Zero
 		}
 		if f, ok := flags[r.ID]; ok {
 			v.Changed = true
@@ -449,6 +453,43 @@ func (s *Service) ListOrders(ctx context.Context, q OrderQuery) ([]OrderView, in
 type purRemainRow struct {
 	DocID     uuid.UUID       `gorm:"column:doc_id"`
 	RemainQty decimal.Decimal `gorm:"column:remain_qty"`
+}
+
+// loadOrderRemainStockQty 批量计算采购订单中「需入库物料（mdm_item.need_stock=true）」的剩余可下推数量。
+func (s *Service) loadOrderRemainStockQty(ctx context.Context, orderIDs []uuid.UUID) map[uuid.UUID]decimal.Decimal {
+	out := make(map[uuid.UUID]decimal.Decimal, len(orderIDs))
+	if len(orderIDs) == 0 {
+		return out
+	}
+	var lines []model.PurOrderItem
+	if err := pgdb.DB(ctx).
+		Select("order_id, item_id, qty, linked_qty").
+		Where("order_id IN ? AND closed = false AND qty > linked_qty", orderIDs).
+		Find(&lines).Error; err != nil || len(lines) == 0 {
+		return out
+	}
+	itemIDs := make([]uuid.UUID, 0, len(lines))
+	seen := make(map[uuid.UUID]struct{}, len(lines))
+	for _, l := range lines {
+		if _, ok := seen[l.ItemID]; !ok {
+			seen[l.ItemID] = struct{}{}
+			itemIDs = append(itemIDs, l.ItemID)
+		}
+	}
+	var itemMap map[uuid.UUID]mdmapi.ItemInfo
+	if s.mdm != nil {
+		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
+	}
+	for _, l := range lines {
+		needStock := true
+		if info, ok := itemMap[l.ItemID]; ok {
+			needStock = info.NeedStock
+		}
+		if needStock {
+			out[l.OrderID] = out[l.OrderID].Add(l.Qty.Sub(l.LinkedQty))
+		}
+	}
+	return out
 }
 
 // loadPurRemainQty 批量聚合采购单据行的剩余可下推数量。
@@ -553,10 +594,14 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderDetailResp,
 		resp.SourcePrBillNo = prMap[*head.SourcePrID]
 	}
 	for _, it := range items {
-		if !head.Closed && !it.Closed && it.Qty.GreaterThan(it.LinkedQty) {
-			resp.RemainQty = resp.RemainQty.Add(it.Qty.Sub(it.LinkedQty))
-		}
 		info := itemMap[it.ItemID]
+		if !head.Closed && !it.Closed && it.Qty.GreaterThan(it.LinkedQty) {
+			rem := it.Qty.Sub(it.LinkedQty)
+			resp.RemainQty = resp.RemainQty.Add(rem)
+			if s.mdm == nil || info.NeedStock {
+				resp.RemainStockQty = resp.RemainStockQty.Add(rem)
+			}
+		}
 		summary := summarizeLineChanges(changeMap[it.ID])
 		resp.Items = append(resp.Items, OrderItemView{
 			ID:                it.ID,
@@ -974,8 +1019,15 @@ func (s *Service) onOrderApprove(txCtx context.Context, id uuid.UUID) error {
 	return pgdb.DB(txCtx).Model(&model.PurOrder{}).Where("id = ?", id).Update("est_amount_with_tax", estAmountWithTax).Error
 }
 
-// beforeOrderUnaudit 反审核前的业务守卫：兜底检查是否已有入库单直接关联。
+// beforeOrderUnaudit 反审核前的业务守卫：兜底检查是否已有收料单或入库单直接关联。
 func (s *Service) beforeOrderUnaudit(ctx context.Context, id uuid.UUID) error {
+	var recCount int64
+	if err := pgdb.DB(ctx).Model(&model.PurReceiveItem{}).Where("po_id = ?", id).Count(&recCount).Error; err != nil {
+		return err
+	}
+	if recCount > 0 {
+		return httpx.BadRequestKey("pur.error.has_downstream")
+	}
 	var grnCount int64
 	if err := pgdb.DB(ctx).Model(&model.PurReceiptItem{}).Where("po_id = ?", id).Count(&grnCount).Error; err != nil {
 		return err
@@ -1011,12 +1063,20 @@ func (s *Service) loadOpenOrderDownstreamNos(txCtx context.Context, orderID uuid
 	db := pgdb.DB(txCtx)
 	openStatuses := []string{docstate.Draft, docstate.Pending, docstate.Rejected}
 	receiptNos := make([]string, 0)
-	if err := db.Model(&model.PurReceipt{}).
-		Where("deleted_at IS NULL AND doc_status IN ? AND (order_id = ? OR id IN (SELECT receipt_id FROM pur_receipt_item WHERE po_id = ?))",
+	if err := db.Model(&model.PurReceive{}).
+		Where("deleted_at IS NULL AND doc_status IN ? AND (order_id = ? OR id IN (SELECT receive_id FROM pur_receive_item WHERE po_id = ?))",
 			openStatuses, orderID, orderID).
 		Order("bill_no ASC").Pluck("bill_no", &receiptNos).Error; err != nil {
 		return nil, nil, err
 	}
+	var directGrnNos []string
+	if err := db.Model(&model.PurReceipt{}).
+		Where("deleted_at IS NULL AND doc_status IN ? AND (order_id = ? OR id IN (SELECT receipt_id FROM pur_receipt_item WHERE po_id = ?))",
+			openStatuses, orderID, orderID).
+		Order("bill_no ASC").Pluck("bill_no", &directGrnNos).Error; err != nil {
+		return nil, nil, err
+	}
+	receiptNos = append(receiptNos, directGrnNos...)
 	returnNos := make([]string, 0)
 	if err := db.Model(&model.PurReturn{}).
 		Where("deleted_at IS NULL AND doc_status IN ? AND (order_id = ? OR id IN (SELECT return_id FROM pur_return_item WHERE po_id = ?))",
@@ -1331,6 +1391,19 @@ func (s *Service) recalcOrderActuals(txCtx context.Context, poIDs []uuid.UUID) e
 	}
 	db := pgdb.DB(txCtx)
 	for _, poID := range unique {
+		// 合并已审核收料单 + 未经收料单直推的已审核入库单（避免双算）
+		var recAgg struct {
+			BaseAmt    decimal.Decimal
+			BaseAmtTax decimal.Decimal
+		}
+		if err := db.Table("pur_receive_item AS i").
+			Select("COALESCE(SUM(i.base_amount), 0) AS base_amt, COALESCE(SUM(i.base_amount_with_tax), 0) AS base_amt_tax").
+			Joins("JOIN pur_receive AS h ON h.id = i.receive_id").
+			Where("h.deleted_at IS NULL AND h.doc_status = ? AND i.po_id = ?", docstate.Approved, poID).
+			Scan(&recAgg).Error; err != nil {
+			return err
+		}
+
 		var grnAgg struct {
 			BaseAmt    decimal.Decimal
 			BaseAmtTax decimal.Decimal
@@ -1338,10 +1411,12 @@ func (s *Service) recalcOrderActuals(txCtx context.Context, poIDs []uuid.UUID) e
 		if err := db.Table("pur_receipt_item AS i").
 			Select("COALESCE(SUM(i.base_amount), 0) AS base_amt, COALESCE(SUM(i.base_amount_with_tax), 0) AS base_amt_tax").
 			Joins("JOIN pur_receipt AS h ON h.id = i.receipt_id").
-			Where("h.deleted_at IS NULL AND h.doc_status = ? AND i.po_id = ?", docstate.Approved, poID).
+			Where("h.deleted_at IS NULL AND h.doc_status = ? AND i.receive_item_id IS NULL AND i.po_id = ?", docstate.Approved, poID).
 			Scan(&grnAgg).Error; err != nil {
 			return err
 		}
+		actualBaseAmt := recAgg.BaseAmt.Add(grnAgg.BaseAmt)
+		actualBaseAmtTax := recAgg.BaseAmtTax.Add(grnAgg.BaseAmtTax)
 
 		var prtAgg struct {
 			BaseAmt    decimal.Decimal
@@ -1356,8 +1431,8 @@ func (s *Service) recalcOrderActuals(txCtx context.Context, poIDs []uuid.UUID) e
 		}
 
 		if err := db.Model(&model.PurOrder{}).Where("id = ?", poID).Updates(map[string]any{
-			"actual_receipt_amount":          money.RoundAmount(grnAgg.BaseAmt),
-			"actual_receipt_amount_with_tax": money.RoundAmount(grnAgg.BaseAmtTax),
+			"actual_receipt_amount":          money.RoundAmount(actualBaseAmt),
+			"actual_receipt_amount_with_tax": money.RoundAmount(actualBaseAmtTax),
 			"actual_return_amount":           money.RoundAmount(prtAgg.BaseAmt),
 			"actual_return_amount_with_tax":  money.RoundAmount(prtAgg.BaseAmtTax),
 		}).Error; err != nil {

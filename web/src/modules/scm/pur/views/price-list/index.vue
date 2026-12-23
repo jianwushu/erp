@@ -107,11 +107,8 @@ function resetQuery() {
   load()
 }
 
-function openCreate(defaultScope: 'supplier' | 'general' = 'supplier') {
-  void router.push({
-    path: '/pur/price-list/edit',
-    query: defaultScope === 'general' ? { scope: 'general' } : undefined,
-  })
+function openCreate() {
+  void router.push({ path: '/pur/price-list/edit' })
 }
 
 function openDetail(row: PurPriceList, editAfterLoad = false) {
@@ -443,11 +440,8 @@ onActivated(() => {
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'pur:price_list:add'" type="primary" :icon="Plus" @click="openCreate('supplier')">
-        新增供应商价目表
-      </el-button>
-      <el-button v-perm="'pur:price_list:add'" type="success" plain :icon="Plus" @click="openCreate('general')">
-        新增通用价目表
+      <el-button v-perm="'pur:price_list:add'" type="primary" :icon="Plus" @click="openCreate()">
+        新建采购价目表
       </el-button>
       <el-button v-perm="'pur:price_list:export'" :icon="Download" :loading="exporting" @click="handleExport()">
         导出汇总

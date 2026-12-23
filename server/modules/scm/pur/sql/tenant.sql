@@ -9,6 +9,8 @@ SELECT tenant_enable('pur_order');
 SELECT tenant_enable('pur_order_item');
 SELECT tenant_enable('pur_order_change');
 SELECT tenant_enable('pur_order_change_item');
+SELECT tenant_enable('pur_receive');
+SELECT tenant_enable('pur_receive_item');
 SELECT tenant_enable('pur_receipt');
 SELECT tenant_enable('pur_receipt_item');
 SELECT tenant_enable('pur_return');
@@ -40,6 +42,10 @@ CREATE UNIQUE INDEX ux_pur_order_bill_no
 DROP INDEX IF EXISTS ux_pur_order_change_bill_no;
 CREATE UNIQUE INDEX ux_pur_order_change_bill_no
     ON pur_order_change (tenant_id, bill_no) WHERE deleted_at IS NULL;
+
+DROP INDEX IF EXISTS ux_pur_receive_bill_no;
+CREATE UNIQUE INDEX ux_pur_receive_bill_no
+    ON pur_receive (tenant_id, bill_no) WHERE deleted_at IS NULL;
 
 DROP INDEX IF EXISTS ux_pur_receipt_bill_no;
 CREATE UNIQUE INDEX ux_pur_receipt_bill_no

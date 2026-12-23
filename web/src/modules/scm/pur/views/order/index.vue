@@ -27,6 +27,7 @@ import {
   formatQty,
   listOrders,
   listPurOrgOptions,
+  pushOrderToReceive,
   pushOrderToReceipt,
   reopenOrder,
   submitOrder,
@@ -106,11 +107,18 @@ function canContinueOrder(order?: PurOrder | null): boolean {
   return Boolean(order && (order.status === 'approved' || order.status === 'in_progress'))
 }
 
-/** 已审核、未关闭且仍有剩余可入库数量的采购订单允许下推入库。 */
+/** 已审核、未关闭且仍有剩余可收料数量的采购订单允许下推收料。 */
 function canPushOrder(order?: PurOrder | null): boolean {
   return Boolean(
     order && (order.status === 'approved' || order.status === 'in_progress') && Number(order.remainQty || 0) > 0,
   )
+}
+
+/** 已审核、未关闭且仍有剩余「需入库物料」数量的采购订单才允许直接下推入库。 */
+function canPushOrderToReceipt(order?: PurOrder | null): boolean {
+  if (!order || (order.status !== 'approved' && order.status !== 'in_progress')) return false
+  const stockRem = order.remainStockQty !== undefined ? Number(order.remainStockQty) : Number(order.remainQty || 0)
+  return stockRem > 0
 }
 
 function formatDocWarehouses(row: { warehouseName?: string; warehouseNames?: string[] }): { text: string; tip: string } {
@@ -188,6 +196,15 @@ const pushForm = reactive({
 })
 const pushing = ref(false)
 
+async function handlePushReceive(row: PurOrder) {
+  const rec = await pushOrderToReceive(row.id, {
+    billDate: `${todayStr()}T00:00:00Z`,
+    remark: `由采购订单 ${row.billNo} 下推收料`,
+  })
+  ElMessage.success(`已生成采购收料单草稿：${rec.billNo}`)
+  router.push({ path: '/pur/receive/edit', query: { id: rec.id } })
+}
+
 function openPushReceipt(row: PurOrder) {
   pushOrderRow.value = row
   pushForm.warehouseId = row.warehouseId || pickDefaultWarehouse(warehouses.value)?.id || ''
@@ -264,6 +281,7 @@ const {
 type RowActionKey =
   | 'edit'
   | 'submit'
+  | 'pushReceive'
   | 'push'
   | 'change'
   | 'unaudit'
@@ -294,6 +312,9 @@ function getRowActionLayout(row: PurOrder): {
     candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
   }
   if (canPushOrder(row) && hasPerm('pur:order:push')) {
+    candidates.push({ key: 'pushReceive', label: '下推收料', type: 'primary' })
+  }
+  if (canPushOrderToReceipt(row) && hasPerm('pur:order:push')) {
     candidates.push({ key: 'push', label: '下推入库', type: 'primary' })
   }
   if (canContinueOrder(row) && hasPerm('pur:order_change:add')) {
@@ -313,9 +334,18 @@ function getRowActionLayout(row: PurOrder): {
     candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
   }
 
-  const primaryOrder: RowActionKey[] = ['edit', 'submit', 'push', 'reopen']
+  const primaryOrder: RowActionKey[] = ['edit', 'submit', 'pushReceive', 'push', 'reopen']
   const primaryIdx = candidates.findIndex((item) => primaryOrder.includes(item.key))
   const primary = primaryIdx >= 0 ? candidates.splice(primaryIdx, 1)[0] : null
+
+  // 下推收料与下推入库同时可用时，行内并排显示，避免用户忽略更多里的下推入口
+  if (primary?.key === 'pushReceive') {
+    const pushIdx = candidates.findIndex((item) => item.key === 'push')
+    if (pushIdx >= 0) {
+      const inlineExtra = candidates.splice(pushIdx, 1)[0]
+      return { primary, inlineExtra, more: candidates }
+    }
+  }
 
   if (candidates.length === 1) {
     return { primary, inlineExtra: candidates[0], more: [] }
@@ -344,6 +374,9 @@ function triggerRowAction(row: PurOrder, key: RowActionKey) {
       break
     case 'submit':
       void handleSubmit(row)
+      break
+    case 'pushReceive':
+      void handlePushReceive(row)
       break
     case 'push':
       openPushReceipt(row)
@@ -542,6 +575,14 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
     <template #extra>
       <!-- 下推采购入库弹窗 -->
       <el-dialog v-model="pushDialogVisible" title="下推生成采购入库单" width="460px">
+        <el-alert
+          v-if="pushOrderRow && Number(pushOrderRow.remainQty || 0) > Number(pushOrderRow.remainStockQty || 0)"
+          type="info"
+          :closable="false"
+          show-icon
+          class="mb-3"
+          title="本单包含非入库物料，下推入库仅包含需入库物料；非入库物料请使用「下推收料」。"
+        />
         <el-form label-width="90px">
           <el-form-item label="源采购订单">
             <el-input :model-value="pushOrderRow?.billNo" disabled />

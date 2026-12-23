@@ -30,7 +30,7 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 	}
 	var rows []model.Item
 	if err := db.Select(
-		"id", "item_code", "item_name", "spec", "model", "item_type", "supply_type",
+		"id", "item_code", "item_name", "spec", "model", "item_type", "need_stock", "supply_type",
 		"category_id", "base_unit_id", "track_mode", "lead_time_days",
 		"default_tax_rate_id", "default_wh_id", "ref_pur_price", "ref_sal_price",
 	).
@@ -57,6 +57,7 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 			Spec:             r.Spec,
 			Model:            r.Model,
 			ItemType:         r.ItemType,
+			NeedStock:        r.NeedStock,
 			SupplyType:       r.SupplyType,
 			CategoryID:       r.CategoryID,
 			BaseUnitID:       r.BaseUnitID,

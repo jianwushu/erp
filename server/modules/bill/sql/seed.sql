@@ -141,8 +141,10 @@ ON CONFLICT (id) DO NOTHING;
 -- 3. 预置核心单据转换规则（BOTP）
 INSERT INTO bill_convert_rule (id, rule_code, name, src_type, tgt_type, enabled, merge_policy, split_policy, over_tolerance, require_src_approved, field_mapping, remark)
 VALUES
-  ('00000000-0000-7000-8000-000000001201', 'pur_req_to_po',         '采购申请转采购订单', 'pur_requisition', 'pur_order',    true, 'by_partner', 'by_supplier',  0, true, '{}'::jsonb, '采购申请下推采购订单'),
-  ('00000000-0000-7000-8000-000000001203', 'pur_po_to_receipt',     '采购订单转采购入库', 'pur_order',       'pur_receipt',  true, 'by_partner', 'none',         0, true, '{}'::jsonb, '采购订单下推采购入库单'),
+  ('00000000-0000-7000-8000-000000001201', 'pur_req_to_po',          '采购申请转采购订单', 'pur_requisition', 'pur_order',    true, 'by_partner', 'by_supplier',  0, true, '{}'::jsonb, '采购申请下推采购订单'),
+  ('00000000-0000-7000-8000-000000001202', 'pur_po_to_receive',      '采购订单转采购收料', 'pur_order',       'pur_receive',  true, 'by_partner', 'none',         0, true, '{}'::jsonb, '采购订单下推采购收料单'),
+  ('00000000-0000-7000-8000-000000001212', 'pur_receive_to_receipt', '采购收料转采购入库', 'pur_receive',     'pur_receipt',  true, 'by_partner', 'none',         0, true, '{}'::jsonb, '采购收料单需入库行下推采购入库单'),
+  ('00000000-0000-7000-8000-000000001203', 'pur_po_to_receipt',      '采购订单转采购入库', 'pur_order',       'pur_receipt',  true, 'by_partner', 'none',         0, true, '{}'::jsonb, '采购订单直接下推采购入库单'),
   ('00000000-0000-7000-8000-000000001204', 'pur_receipt_to_return', '采购入库转采购退料', 'pur_receipt',     'pur_return',   true, 'none',       'none',         0, true, '{}'::jsonb, '基于原入库单行退料'),
   ('00000000-0000-7000-8000-000000001205', 'sal_quote_to_order',    '销售报价转销售订单', 'sal_quotation',   'sal_order',    true, 'none',       'none',         0, true, '{}'::jsonb, '销售报价下推销售订单'),
   ('00000000-0000-7000-8000-000000001206', 'sal_order_to_outbound', '销售订单转销售出库', 'sal_order',       'sal_outbound', true, 'by_partner', 'by_warehouse', 0, true, '{}'::jsonb, '销售订单下推销售出库单'),

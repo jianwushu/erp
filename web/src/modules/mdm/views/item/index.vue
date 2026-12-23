@@ -95,6 +95,7 @@ const form = reactive({
   barcode: '',
   categoryId: '' as string | null,
   itemType: 'raw',
+  needStock: true,
   supplyType: 'buy',
   baseUnitId: '',
   trackMode: 'none',
@@ -171,6 +172,7 @@ function resetForm() {
     barcode: '',
     categoryId: null,
     itemType: 'raw',
+    needStock: true,
     supplyType: 'buy',
     baseUnitId: units.value[0]?.id || '',
     trackMode: 'none',
@@ -194,6 +196,23 @@ function resetForm() {
   galleryItems.value = []
 }
 
+function handleNeedStockChange(val: string | number | boolean) {
+  const enabled = Boolean(val)
+  form.needStock = enabled
+  if (!enabled) {
+    form.defaultWhId = null
+    form.trackMode = 'none'
+    form.enableExpiry = false
+    form.shelfLifeDays = 0
+  }
+}
+
+function handleItemTypeChange(val: string) {
+  if (val === 'service') {
+    handleNeedStockChange(false)
+  }
+}
+
 function openCreate() {
   isEdit.value = false
   drawerTab.value = 'basic'
@@ -214,6 +233,7 @@ async function openEdit(row: MdmItem) {
     barcode: detail.barcode || '',
     categoryId: detail.categoryId || null,
     itemType: detail.itemType || 'raw',
+    needStock: detail.needStock !== false,
     supplyType: detail.supplyType || 'buy',
     baseUnitId: detail.baseUnitId || '',
     trackMode: detail.trackMode || 'none',
@@ -287,17 +307,18 @@ async function save() {
     barcode: form.barcode.trim(),
     categoryId: form.categoryId || null,
     itemType: form.itemType,
+    needStock: form.needStock,
     supplyType: form.supplyType,
     baseUnitId: form.baseUnitId,
-    trackMode: form.trackMode,
-    enableExpiry: form.enableExpiry,
-    shelfLifeDays: Number(form.shelfLifeDays) || 0,
+    trackMode: form.needStock ? form.trackMode : 'none',
+    enableExpiry: form.needStock ? form.enableExpiry : false,
+    shelfLifeDays: form.needStock && form.enableExpiry ? Number(form.shelfLifeDays) || 0 : 0,
     safetyStock: form.safetyStock || '0',
     minStock: form.minStock || '0',
     maxStock: form.maxStock || '0',
     leadTimeDays: Number(form.leadTimeDays) || 0,
     defaultTaxRateId: form.defaultTaxRateId || null,
-    defaultWhId: form.defaultWhId || null,
+    defaultWhId: form.needStock ? form.defaultWhId || null : null,
     coverFileId: cover ? cover.fileId : null,
     status: form.status,
     remark: form.remark.trim(),
@@ -665,7 +686,7 @@ onMounted(() => {
                 />
               </el-form-item>
               <el-form-item label="物料属性">
-                <el-select v-model="form.itemType" style="width: 100%">
+                <el-select v-model="form.itemType" style="width: 100%" @change="handleItemTypeChange">
                   <el-option
                     v-for="opt in ITEM_TYPE_OPTIONS"
                     :key="opt.value"
@@ -694,30 +715,6 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item label="追踪方式">
-                <el-select v-model="form.trackMode" style="width: 100%">
-                  <el-option
-                    v-for="opt in TRACK_MODE_OPTIONS"
-                    :key="opt.value"
-                    :label="opt.label"
-                    :value="opt.value"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="启用保质期">
-                <div class="flex items-center gap-3">
-                  <el-switch v-model="form.enableExpiry" />
-                  <el-input-number
-                    v-if="form.enableExpiry"
-                    v-model="form.shelfLifeDays"
-                    :min="1"
-                    :max="36500"
-                    size="small"
-                    style="width: 120px"
-                  />
-                  <span v-if="form.enableExpiry" class="text-xs text-gray-500">天</span>
-                </div>
-              </el-form-item>
               <el-form-item label="默认税率">
                 <el-select v-model="form.defaultTaxRateId" clearable style="width: 100%">
                   <el-option
@@ -728,8 +725,26 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
+            </div>
+
+            <el-divider content-position="left">仓储与入库设置</el-divider>
+            <div class="grid grid-cols-2 gap-x-4">
+              <el-form-item label="需入库管理">
+                <div class="flex items-center gap-2">
+                  <el-switch v-model="form.needStock" @change="handleNeedStockChange" />
+                  <span class="text-xs text-gray-500">
+                    {{ form.needStock ? '收料后需下推入库单记账' : '非入库物料（收料即完结）' }}
+                  </span>
+                </div>
+              </el-form-item>
               <el-form-item label="默认仓库">
-                <el-select v-model="form.defaultWhId" clearable style="width: 100%">
+                <el-select
+                  v-model="form.defaultWhId"
+                  clearable
+                  :disabled="!form.needStock"
+                  :placeholder="form.needStock ? '请选择默认入库/出库仓库' : '非入库物料无需设置默认仓库'"
+                  style="width: 100%"
+                >
                   <el-option
                     v-for="w in warehouses"
                     :key="w.id"
@@ -738,6 +753,34 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
+              <el-form-item label="追踪方式">
+                <el-select v-model="form.trackMode" :disabled="!form.needStock" style="width: 100%">
+                  <el-option
+                    v-for="opt in TRACK_MODE_OPTIONS"
+                    :key="opt.value"
+                    :label="opt.label"
+                    :value="opt.value"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="启用保质期">
+                <div class="flex items-center gap-3">
+                  <el-switch v-model="form.enableExpiry" :disabled="!form.needStock" />
+                  <el-input-number
+                    v-if="form.needStock && form.enableExpiry"
+                    v-model="form.shelfLifeDays"
+                    :min="1"
+                    :max="36500"
+                    size="small"
+                    style="width: 120px"
+                  />
+                  <span v-if="form.needStock && form.enableExpiry" class="text-xs text-gray-500">天</span>
+                </div>
+              </el-form-item>
+            </div>
+
+            <el-divider content-position="left">状态与备注</el-divider>
+            <div class="grid grid-cols-2 gap-x-4">
               <el-form-item label="状态">
                 <el-radio-group v-model="form.status">
                   <el-radio value="active">启用</el-radio>

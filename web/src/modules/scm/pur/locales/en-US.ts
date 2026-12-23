@@ -16,6 +16,8 @@ export default {
     orderEdit: 'Edit Purchase Order',
     orderChange: 'PO Changes',
     orderChangeEdit: 'Edit PO Change',
+    receive: 'Purchase Receiving',
+    receiveEdit: 'Edit Purchase Receiving',
     receipt: 'Purchase Receipts',
     receiptEdit: 'Edit Purchase Receipt',
     shipment: 'Purchase Shipments',

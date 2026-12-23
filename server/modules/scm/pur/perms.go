@@ -50,6 +50,15 @@ var (
 	PermOrderChangeRemove = authz.Perm{Code: "pur:order_change:remove", Name: "采购订单变更删除"}
 	PermOrderChangeSubmit = authz.Perm{Code: "pur:order_change:submit", Name: "采购订单变更提交审批"}
 
+	// 采购收料单
+	PermReceiveList    = authz.Perm{Code: "pur:receive:list", Name: "采购收料查询"}
+	PermReceiveAdd     = authz.Perm{Code: "pur:receive:add", Name: "采购收料新增"}
+	PermReceiveEdit    = authz.Perm{Code: "pur:receive:edit", Name: "采购收料编辑"}
+	PermReceiveRemove  = authz.Perm{Code: "pur:receive:remove", Name: "采购收料删除"}
+	PermReceiveAudit   = authz.Perm{Code: "pur:receive:audit", Name: "采购收料审核"}
+	PermReceiveUnaudit = authz.Perm{Code: "pur:receive:unaudit", Name: "采购收料反审核"}
+	PermReceivePush    = authz.Perm{Code: "pur:receive:push", Name: "采购收料下推入库"}
+
 	// 采购入库单
 	PermReceiptList    = authz.Perm{Code: "pur:receipt:list", Name: "采购入库查询"}
 	PermReceiptAdd     = authz.Perm{Code: "pur:receipt:add", Name: "采购入库新增"}
@@ -106,6 +115,7 @@ func (m *Module) Perms() []authz.Perm {
 		PermQuoteList, PermQuoteAdd, PermQuoteEdit, PermQuoteRemove, PermQuoteConfirm,
 		PermOrderList, PermOrderAdd, PermOrderEdit, PermOrderRemove, PermOrderUnaudit, PermOrderSubmit, PermOrderClose, PermOrderReopen, PermOrderPush, PermOrderImport, PermOrderExport,
 		PermOrderChangeList, PermOrderChangeAdd, PermOrderChangeRemove, PermOrderChangeSubmit,
+		PermReceiveList, PermReceiveAdd, PermReceiveEdit, PermReceiveRemove, PermReceiveAudit, PermReceiveUnaudit, PermReceivePush,
 		PermReceiptList, PermReceiptAdd, PermReceiptEdit, PermReceiptRemove, PermReceiptAudit, PermReceiptUnaudit, PermReceiptPush,
 		PermReturnList, PermReturnAdd, PermReturnEdit, PermReturnRemove, PermReturnAudit, PermReturnUnaudit,
 		PermShipmentList, PermShipmentAdd, PermShipmentEdit, PermShipmentRemove, PermShipmentDispatch, PermShipmentDeliver,

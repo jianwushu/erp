@@ -16,6 +16,8 @@ export default {
     orderEdit: '采购订单编辑',
     orderChange: '采购订单变更',
     orderChangeEdit: '采购订单变更编辑',
+    receive: '采购收料',
+    receiveEdit: '采购收料编辑',
     receipt: '采购入库',
     receiptEdit: '采购入库编辑',
     shipment: '采购发运',

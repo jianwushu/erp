@@ -46,9 +46,11 @@ type ReceiptQuery struct {
 }
 
 type ReceiptItemReq struct {
-	PoID         *uuid.UUID      `json:"poId"`
-	PoItemID     *uuid.UUID      `json:"poItemId"`
-	ItemID       uuid.UUID       `json:"itemId" binding:"required"`
+	PoID          *uuid.UUID      `json:"poId"`
+	PoItemID      *uuid.UUID      `json:"poItemId"`
+	ReceiveID     *uuid.UUID      `json:"receiveId"`
+	ReceiveItemID *uuid.UUID      `json:"receiveItemId"`
+	ItemID        uuid.UUID       `json:"itemId" binding:"required"`
 	UnitID       uuid.UUID       `json:"unitId"`
 	Qty          decimal.Decimal `json:"qty"`
 	WarehouseID  *uuid.UUID      `json:"warehouseId"`
@@ -70,6 +72,7 @@ type SaveReceiptReq struct {
 	SupplierID    *uuid.UUID       `json:"supplierId"`
 	WarehouseID   uuid.UUID        `json:"warehouseId"`
 	OrderID       *uuid.UUID       `json:"orderId"`
+	ReceiveID     *uuid.UUID       `json:"receiveId"`
 	PurchaseMode  string           `json:"purchaseMode"`
 	PlatformType  string           `json:"platformType"`
 	ShopName      string           `json:"shopName"`
@@ -112,6 +115,8 @@ type ReceiptItemView struct {
 	LineNo            int              `json:"lineNo"`
 	PoID              *uuid.UUID       `json:"poId,omitempty"`
 	PoItemID          *uuid.UUID       `json:"poItemId,omitempty"`
+	ReceiveID         *uuid.UUID       `json:"receiveId,omitempty"`
+	ReceiveItemID     *uuid.UUID       `json:"receiveItemId,omitempty"`
 	ItemID            uuid.UUID        `json:"itemId"`
 	ItemCode          string           `json:"itemCode,omitempty"`
 	ItemName          string           `json:"itemName,omitempty"`
@@ -159,6 +164,8 @@ type ReceiptView struct {
 	WarehouseNames     []string         `json:"warehouseNames,omitempty"`
 	OrderID            *uuid.UUID       `json:"orderId,omitempty"`
 	OrderBillNo        string           `json:"orderBillNo,omitempty"`
+	ReceiveID          *uuid.UUID       `json:"receiveId,omitempty"`
+	ReceiveBillNo      string           `json:"receiveBillNo,omitempty"`
 	PurchaseMode       string           `json:"purchaseMode"`
 	PlatformType       string           `json:"platformType,omitempty"`
 	ShopName           string           `json:"shopName,omitempty"`
@@ -231,6 +238,7 @@ func (s *Service) toReceiptView(r model.PurReceipt, supMap map[uuid.UUID]mdmapi.
 		SupplierID:         r.SupplierID,
 		WarehouseID:        r.WarehouseID,
 		OrderID:            r.OrderID,
+		ReceiveID:          r.ReceiveID,
 		PurchaseMode:       mode,
 		PlatformType:       r.PlatformType,
 		ShopName:           r.ShopName,
@@ -480,6 +488,12 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 			resp.OrderBillNo = po.BillNo
 		}
 	}
+	if head.ReceiveID != nil && *head.ReceiveID != uuid.Nil {
+		var rcv struct{ BillNo string }
+		if err := db.Model(&model.PurReceive{}).Select("bill_no").Where("id = ?", *head.ReceiveID).Take(&rcv).Error; err == nil {
+			resp.ReceiveBillNo = rcv.BillNo
+		}
+	}
 	var poolIDs []uuid.UUID
 	for _, it := range items {
 		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
@@ -521,6 +535,8 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 			LineNo:            it.LineNo,
 			PoID:              it.PoID,
 			PoItemID:          it.PoItemID,
+			ReceiveID:         it.ReceiveID,
+			ReceiveItemID:     it.ReceiveItemID,
 			ItemID:            it.ItemID,
 			ItemCode:          info.ItemCode,
 			ItemName:          info.ItemName,
@@ -653,6 +669,8 @@ func (s *Service) buildReceiptItems(
 			LineNo:            idx + 1,
 			PoID:              r.PoID,
 			PoItemID:          r.PoItemID,
+			ReceiveID:         cleanOptUUID(r.ReceiveID),
+			ReceiveItemID:     cleanOptUUID(r.ReceiveItemID),
 			ItemID:            r.ItemID,
 			UnitID:            unitID,
 			Qty:               r.Qty,
@@ -725,11 +743,23 @@ func (s *Service) validateOrderOpenForReceipt(txCtx context.Context, orderID *uu
 	return nil
 }
 
-// validateOverReceipt 检查关联采购订单行的超收容差（pur.receipt.over_tolerance）。
+// validateOverReceipt 检查入库单关联上游行（直推 PO 行或来源收料单行）的数量上限。
 func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uuid.UUID, items []model.PurReceiptItem) error {
+	// 1. 来自收料单的行：校验对应收料单已审核、need_stock=true 且累计入库量不超过收料量
+	recLineQty := make(map[uuid.UUID]decimal.Decimal)
+	recLineIDs := make([]uuid.UUID, 0)
+	// 2. 未经收料单直推 PO 的行：按 PO 容差校验（合并已存在收料单与直推入库单）
 	poLineQty := make(map[uuid.UUID]decimal.Decimal)
 	poLineIDs := make([]uuid.UUID, 0)
 	for _, it := range items {
+		if it.ReceiveItemID != nil && *it.ReceiveItemID != uuid.Nil {
+			id := *it.ReceiveItemID
+			if _, ok := recLineQty[id]; !ok {
+				recLineIDs = append(recLineIDs, id)
+			}
+			recLineQty[id] = recLineQty[id].Add(it.Qty)
+			continue
+		}
 		if it.PoItemID == nil || *it.PoItemID == uuid.Nil {
 			continue
 		}
@@ -739,6 +769,51 @@ func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uu
 		}
 		poLineQty[id] = poLineQty[id].Add(it.Qty)
 	}
+
+	db := pgdb.DB(txCtx)
+	if len(recLineIDs) > 0 {
+		var recLines []model.PurReceiveItem
+		if err := db.Where("id IN ?", recLineIDs).Find(&recLines).Error; err != nil {
+			return err
+		}
+		recLineMap := make(map[uuid.UUID]model.PurReceiveItem, len(recLines))
+		recHeadIDs := make([]uuid.UUID, 0, len(recLines))
+		for _, rl := range recLines {
+			recLineMap[rl.ID] = rl
+			recHeadIDs = append(recHeadIDs, rl.ReceiveID)
+		}
+		var unapprovedCnt int64
+		if err := db.Model(&model.PurReceive{}).Where("id IN ? AND doc_status <> ?", recHeadIDs, docstate.Approved).Count(&unapprovedCnt).Error; err != nil {
+			return err
+		}
+		if unapprovedCnt > 0 {
+			return httpx.BadRequest("仅已审核的采购收料单允许生成采购入库单")
+		}
+		for id, curQty := range recLineQty {
+			rl, ok := recLineMap[id]
+			if !ok {
+				return httpx.BadRequest("关联的采购收料单行不存在")
+			}
+			if !rl.NeedStock {
+				return httpx.BadRequest("非入库物料行不允许生成采购入库单")
+			}
+			var otherQty decimal.Decimal
+			q := db.Table("pur_receipt_item AS i").
+				Select("COALESCE(SUM(i.qty), 0)").
+				Joins("JOIN pur_receipt AS h ON h.id = i.receipt_id").
+				Where("h.deleted_at IS NULL AND h.doc_status <> ? AND i.receive_item_id = ?", docstate.Voided, id)
+			if excludeReceiptID != uuid.Nil {
+				q = q.Where("h.id <> ?", excludeReceiptID)
+			}
+			if err := q.Scan(&otherQty).Error; err != nil {
+				return err
+			}
+			if otherQty.Add(curQty).GreaterThan(rl.Qty) {
+				return httpx.BadRequest("入库数量超过来源采购收料单的可入库数量")
+			}
+		}
+	}
+
 	if len(poLineIDs) == 0 {
 		return nil
 	}
@@ -751,7 +826,6 @@ func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uu
 		}
 	}
 
-	db := pgdb.DB(txCtx)
 	var poLines []model.PurOrderItem
 	if err := db.Where("id IN ?", poLineIDs).Find(&poLines).Error; err != nil {
 		return err
@@ -784,19 +858,27 @@ func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uu
 		if pl.Closed {
 			return httpx.BadRequestKey("pur.error.order_closed")
 		}
-		var otherQty decimal.Decimal
+		var otherGrnQty decimal.Decimal
 		q := db.Table("pur_receipt_item AS i").
 			Select("COALESCE(SUM(i.qty), 0)").
 			Joins("JOIN pur_receipt AS h ON h.id = i.receipt_id").
-			Where("h.deleted_at IS NULL AND h.doc_status <> ? AND i.po_item_id = ?", docstate.Voided, id)
+			Where("h.deleted_at IS NULL AND h.doc_status <> ? AND i.receive_item_id IS NULL AND i.po_item_id = ?", docstate.Voided, id)
 		if excludeReceiptID != uuid.Nil {
 			q = q.Where("h.id <> ?", excludeReceiptID)
 		}
-		if err := q.Scan(&otherQty).Error; err != nil {
+		if err := q.Scan(&otherGrnQty).Error; err != nil {
+			return err
+		}
+		var otherRecQty decimal.Decimal
+		if err := db.Table("pur_receive_item AS i").
+			Select("COALESCE(SUM(i.qty), 0)").
+			Joins("JOIN pur_receive AS h ON h.id = i.receive_id").
+			Where("h.deleted_at IS NULL AND h.doc_status <> ? AND i.po_item_id = ?", docstate.Voided, id).
+			Scan(&otherRecQty).Error; err != nil {
 			return err
 		}
 		maxAllowed := pl.Qty.Mul(money.One.Add(tolPct.Div(money.Hundred)))
-		if otherQty.Add(curQty).GreaterThan(maxAllowed) {
+		if otherGrnQty.Add(otherRecQty).Add(curQty).GreaterThan(maxAllowed) {
 			return httpx.BadRequestKey("pur.error.over_receipt_exceeded")
 		}
 	}
@@ -920,6 +1002,7 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 		SupplierID:    supID,
 		WarehouseID:   req.WarehouseID,
 		OrderID:       cleanOptUUID(req.OrderID),
+		ReceiveID:     cleanOptUUID(req.ReceiveID),
 		PurchaseMode:  purchaseMode,
 		PlatformType:  strings.TrimSpace(req.PlatformType),
 		ShopName:      strings.TrimSpace(req.ShopName),
@@ -956,14 +1039,23 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 
 	links := make([]billapi.LinkInput, 0)
 	for _, it := range items {
-		if it.PoID != nil && it.PoItemID != nil {
+		if it.ReceiveID != nil && it.ReceiveItemID != nil {
+			links = append(links, billapi.LinkInput{
+				SrcType:   billtype.PurReceive,
+				SrcID:     *it.ReceiveID,
+				SrcLineID: *it.ReceiveItemID,
+				TgtLineID: it.ID,
+				Qty:       it.Qty,
+				RuleCode:  "pur_receive_to_receipt",
+			})
+		} else if it.PoID != nil && it.PoItemID != nil {
 			links = append(links, billapi.LinkInput{
 				SrcType:   billtype.PurOrder,
 				SrcID:     *it.PoID,
 				SrcLineID: *it.PoItemID,
 				TgtLineID: it.ID,
 				Qty:       it.Qty,
-				RuleCode:  "pur_order_to_pur_receipt",
+				RuleCode:  "pur_po_to_receipt",
 			})
 		}
 	}
@@ -1046,14 +1138,23 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 
 	links := make([]billapi.LinkInput, 0)
 	for _, it := range items {
-		if it.PoID != nil && it.PoItemID != nil {
+		if it.ReceiveID != nil && it.ReceiveItemID != nil {
+			links = append(links, billapi.LinkInput{
+				SrcType:   billtype.PurReceive,
+				SrcID:     *it.ReceiveID,
+				SrcLineID: *it.ReceiveItemID,
+				TgtLineID: it.ID,
+				Qty:       it.Qty,
+				RuleCode:  "pur_receive_to_receipt",
+			})
+		} else if it.PoID != nil && it.PoItemID != nil {
 			links = append(links, billapi.LinkInput{
 				SrcType:   billtype.PurOrder,
 				SrcID:     *it.PoID,
 				SrcLineID: *it.PoItemID,
 				TgtLineID: it.ID,
 				Qty:       it.Qty,
-				RuleCode:  "pur_order_to_pur_receipt",
+				RuleCode:  "pur_po_to_receipt",
 			})
 		}
 	}
@@ -1071,6 +1172,7 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 			"supplier_id":           supID,
 			"warehouse_id":          headWhID,
 			"order_id":              cleanOptUUID(req.OrderID),
+			"receive_id":            cleanOptUUID(req.ReceiveID),
 			"purchase_mode":         purchaseMode,
 			"platform_type":         strings.TrimSpace(req.PlatformType),
 			"shop_name":             strings.TrimSpace(req.ShopName),
@@ -1201,6 +1303,9 @@ func (s *Service) PushOrderToReceipt(ctx context.Context, poID uuid.UUID, req Pu
 			poIDCopy := po.ID
 			poItemIDCopy := pi.ID
 			info := itemMap[pi.ItemID]
+			if s.mdm != nil && !info.NeedStock {
+				return nil, httpx.BadRequest("非入库物料不允许直接下推采购入库单，请下推采购收料单")
+			}
 			lineWh := resolveLineWarehouse(l.WarehouseID, nil, uuid.Nil)
 			if lineWh == uuid.Nil {
 				lineWh = resolveLineWarehouse(pi.WarehouseID, info.DefaultWhID, whID)
@@ -1236,6 +1341,9 @@ func (s *Service) PushOrderToReceipt(ctx context.Context, poID uuid.UUID, req Pu
 			poIDCopy := po.ID
 			poItemIDCopy := pi.ID
 			info := itemMap[pi.ItemID]
+			if s.mdm != nil && !info.NeedStock {
+				continue
+			}
 			lineWh := resolveLineWarehouse(pi.WarehouseID, info.DefaultWhID, whID)
 			if lineWh == uuid.Nil {
 				return nil, httpx.BadRequest("请指定收货仓库")
@@ -1256,7 +1364,7 @@ func (s *Service) PushOrderToReceipt(ctx context.Context, poID uuid.UUID, req Pu
 	}
 
 	if len(receiptItems) == 0 {
-		return nil, httpx.BadRequest("没有可下推收货的采购订单明细")
+		return nil, httpx.BadRequest("没有可下推入库的采购订单明细（非入库物料请下推采购收料单）")
 	}
 
 	billDate := req.BillDate

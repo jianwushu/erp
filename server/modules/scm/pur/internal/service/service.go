@@ -141,6 +141,7 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 		s.bill.RegisterSource(billtype.PurQuote, &purTraceOnlyProvider{bt: billtype.PurQuote})
 		s.bill.RegisterSource(billtype.PurOrder, &poSourceProvider{})
 		s.bill.RegisterSource(billtype.PurOrderChange, &purTraceOnlyProvider{bt: billtype.PurOrderChange})
+		s.bill.RegisterSource(billtype.PurReceive, &receiveSourceProvider{})
 		s.bill.RegisterSource(billtype.PurReceipt, &receiptSourceProvider{})
 		s.bill.RegisterSource(billtype.PurShipment, &purTraceOnlyProvider{bt: billtype.PurShipment})
 		s.bill.RegisterSource(billtype.PurReturn, &purTraceOnlyProvider{bt: billtype.PurReturn})

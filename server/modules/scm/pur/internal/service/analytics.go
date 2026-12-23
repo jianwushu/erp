@@ -925,7 +925,33 @@ func (s *Service) loadCostFacts(ctx context.Context, basis string, taxIncl bool,
 		return facts, len(docSet), nil
 	}
 
-	// 默认：实际入库净额（入库 - 退料）
+	// 默认：实际收货净额（已审收料单 + 未经收料单直推的已审入库单 - 退料）
+	var rcvRows []struct {
+		DocID      uuid.UUID       `gorm:"column:doc_id"`
+		BillDate   time.Time       `gorm:"column:bill_date"`
+		SupplierID *uuid.UUID      `gorm:"column:supplier_id"`
+		ItemID     uuid.UUID       `gorm:"column:item_id"`
+		Qty        decimal.Decimal `gorm:"column:qty"`
+		Amount     decimal.Decimal `gorm:"column:amount"`
+	}
+	if err := db.Table("pur_receive_item AS i").
+		Joins("JOIN pur_receive AS h ON h.id = i.receive_id").
+		Select("h.id AS doc_id, h.bill_date, h.supplier_id, i.item_id, i.qty, "+amtCol+" AS amount").
+		Where("h.deleted_at IS NULL AND h.doc_status = ? AND h.bill_date BETWEEN ? AND ?", docstate.Approved, from, to).
+		Scan(&rcvRows).Error; err != nil {
+		return nil, 0, err
+	}
+	for _, r := range rcvRows {
+		docSet[r.DocID] = struct{}{}
+		sid := uuid.Nil
+		if r.SupplierID != nil {
+			sid = *r.SupplierID
+		}
+		facts = append(facts, costLineFact{
+			BillDate: r.BillDate, SupplierID: sid, ItemID: r.ItemID, Qty: r.Qty, Amount: r.Amount,
+		})
+	}
+
 	var recRows []struct {
 		DocID      uuid.UUID       `gorm:"column:doc_id"`
 		BillDate   time.Time       `gorm:"column:bill_date"`
@@ -937,7 +963,7 @@ func (s *Service) loadCostFacts(ctx context.Context, basis string, taxIncl bool,
 	if err := db.Table("pur_receipt_item AS i").
 		Joins("JOIN pur_receipt AS h ON h.id = i.receipt_id").
 		Select("h.id AS doc_id, h.bill_date, h.supplier_id, i.item_id, i.qty, "+amtCol+" AS amount").
-		Where("h.deleted_at IS NULL AND h.doc_status = ? AND h.bill_date BETWEEN ? AND ?", docstate.Approved, from, to).
+		Where("h.deleted_at IS NULL AND h.doc_status = ? AND i.receive_item_id IS NULL AND h.bill_date BETWEEN ? AND ?", docstate.Approved, from, to).
 		Scan(&recRows).Error; err != nil {
 		return nil, 0, err
 	}

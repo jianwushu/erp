@@ -668,4 +668,97 @@ ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS product_url VARCHAR(500) N
 CREATE INDEX IF NOT EXISTS ix_pur_receipt_mode ON pur_receipt (purchase_mode, doc_status, bill_date) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_pur_receipt_ext_order ON pur_receipt (ext_order_no) WHERE deleted_at IS NULL AND ext_order_no <> '';
 
+-- ============================================================================
+-- 采购收料单（可选环节，区分入库/非入库物料 + 零散采购统一入口）
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS pur_receive (
+  id                    UUID          PRIMARY KEY,
+  bill_no               VARCHAR(40)   NOT NULL,
+  bill_date             DATE          NOT NULL,
+  supplier_id           UUID,
+  order_id              UUID,
+  warehouse_id          UUID,
+  receive_dept_id       UUID,
+  receiver_id           UUID,
+  purchase_mode         VARCHAR(16)   NOT NULL DEFAULT 'formal', -- formal | sporadic
+  platform_type         VARCHAR(32)   NOT NULL DEFAULT '',
+  shop_name             VARCHAR(128)  NOT NULL DEFAULT '',
+  ext_order_no          VARCHAR(100)  NOT NULL DEFAULT '',
+  tracking_no           VARCHAR(100)  NOT NULL DEFAULT '',
+  buyer_id              UUID,
+  payer_id              UUID,
+  pay_method            VARCHAR(24)   NOT NULL DEFAULT '',
+  reimburse_no          VARCHAR(64)   NOT NULL DEFAULT '',
+  currency_code         VARCHAR(10)   NOT NULL DEFAULT 'CNY',
+  exchange_rate         NUMERIC(18,8) NOT NULL DEFAULT 1,
+  tax_included          BOOLEAN       NOT NULL DEFAULT TRUE,
+  source_channel        VARCHAR(16)   NOT NULL DEFAULT 'manual',
+  doc_status            VARCHAR(16)   NOT NULL DEFAULT 'draft',
+  exec_status           VARCHAR(16)   NOT NULL DEFAULT 'none',
+  total_qty             NUMERIC(20,6) NOT NULL DEFAULT 0,
+  stock_qty             NUMERIC(20,6) NOT NULL DEFAULT 0,
+  non_stock_qty         NUMERIC(20,6) NOT NULL DEFAULT 0,
+  total_amount          NUMERIC(20,2) NOT NULL DEFAULT 0,
+  total_tax_amount      NUMERIC(20,2) NOT NULL DEFAULT 0,
+  total_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0,
+  base_amount           NUMERIC(20,2) NOT NULL DEFAULT 0,
+  base_amount_with_tax  NUMERIC(20,2) NOT NULL DEFAULT 0,
+  on_time_delivery      BOOLEAN,
+  remark                VARCHAR(500)  NOT NULL DEFAULT '',
+  version               INT           NOT NULL DEFAULT 1,
+  wf_instance_id        UUID,
+  approved_by           UUID,
+  approved_at           TIMESTAMPTZ,
+  created_by            UUID,
+  updated_by            UUID,
+  created_at            TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at            TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  deleted_at            TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_pur_receive_bill_no ON pur_receive (bill_no) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_receive_order ON pur_receive (order_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_receive_mode ON pur_receive (purchase_mode, doc_status, bill_date) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_receive_ext_order ON pur_receive (ext_order_no) WHERE deleted_at IS NULL AND ext_order_no <> '';
+
+CREATE TABLE IF NOT EXISTS pur_receive_item (
+  id                    UUID          PRIMARY KEY,
+  receive_id            UUID          NOT NULL REFERENCES pur_receive(id) ON DELETE CASCADE,
+  line_no               INT           NOT NULL,
+  po_id                 UUID,
+  po_item_id            UUID,
+  item_id               UUID          NOT NULL,
+  unit_id               UUID          NOT NULL,
+  need_stock            BOOLEAN       NOT NULL DEFAULT TRUE,
+  qty                   NUMERIC(20,6) NOT NULL DEFAULT 0,
+  base_qty              NUMERIC(20,6) NOT NULL DEFAULT 0,
+  linked_qty            NUMERIC(20,6) NOT NULL DEFAULT 0,
+  stocked_qty           NUMERIC(20,6) NOT NULL DEFAULT 0,
+  warehouse_id          UUID,
+  receive_dept_id       UUID,
+  receiver_id           UUID,
+  price                 NUMERIC(20,6) NOT NULL DEFAULT 0,
+  tax_rate              NUMERIC(10,4) NOT NULL DEFAULT 0,
+  price_with_tax        NUMERIC(20,6) NOT NULL DEFAULT 0,
+  amount                NUMERIC(20,2) NOT NULL DEFAULT 0,
+  tax_amount            NUMERIC(20,2) NOT NULL DEFAULT 0,
+  amount_with_tax       NUMERIC(20,2) NOT NULL DEFAULT 0,
+  base_amount           NUMERIC(20,2) NOT NULL DEFAULT 0,
+  base_amount_with_tax  NUMERIC(20,2) NOT NULL DEFAULT 0,
+  on_time               BOOLEAN,
+  product_url           VARCHAR(500)  NOT NULL DEFAULT '',
+  remark                VARCHAR(500)  NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS ix_pur_receive_item_head ON pur_receive_item (receive_id, line_no);
+CREATE INDEX IF NOT EXISTS ix_pur_receive_item_po ON pur_receive_item (po_id, po_item_id);
+CREATE INDEX IF NOT EXISTS ix_pur_receive_item_item ON pur_receive_item (item_id);
+
+-- 增量升级（可重复执行）：采购入库单关联来源收料单
+ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS receive_id UUID;
+ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS receive_id UUID;
+ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS receive_item_id UUID;
+CREATE INDEX IF NOT EXISTS ix_pur_receipt_receive ON pur_receipt (receive_id) WHERE deleted_at IS NULL AND receive_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_receipt_item_receive ON pur_receipt_item (receive_id, receive_item_id) WHERE receive_id IS NOT NULL;
+
 

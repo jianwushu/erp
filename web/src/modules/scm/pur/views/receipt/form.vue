@@ -582,13 +582,18 @@ defineExpose({ handleSave, isDirty, saving })
           <el-form-item label="采购模式" required>
             <el-radio-group
               v-model="form.purchaseMode"
-              :disabled="readonly || hasLinkedOrder"
+              :disabled="readonly || hasLinkedOrder || !props.docId"
               @change="handlePurchaseModeChange"
             >
               <el-radio-button v-for="o in PURCHASE_MODE_OPTIONS" :key="o.value" :value="o.value">
                 {{ o.label }}
               </el-radio-button>
             </el-radio-group>
+            <span v-if="!props.docId && !readonly" class="ml-2 text-xs text-gray-400">
+              零散采购请从
+              <el-button link type="primary" size="small" @click="router.push('/pur/receive/edit?mode=sporadic')">采购收料</el-button>
+              发起
+            </span>
           </el-form-item>
           <el-form-item label="供应商" :required="!isSporadic">
             <el-select
