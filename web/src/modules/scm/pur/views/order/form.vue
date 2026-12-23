@@ -737,9 +737,18 @@ defineExpose({ handleSave, handleSubmit, isDirty, saving })
         <el-tab-pane label="单据明细" name="items">
           <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
-              <el-button v-if="!readonly" size="small" type="primary" plain @click="form.items.push(emptyLine())">
+              <el-button
+                v-if="!readonly && !currentOrder?.sourcePrId && !form.items.some((l) => Boolean(l.srcId || l.srcLineId))"
+                size="small"
+                type="primary"
+                plain
+                @click="form.items.push(emptyLine())"
+              >
                 + 添加明细行
               </el-button>
+              <span v-if="!readonly && (currentOrder?.sourcePrId || form.items.some((l) => Boolean(l.srcId || l.srcLineId)))" class="text-xs text-amber-600">
+                关联上游源单：已锁定明细物料，禁止追加无源行
+              </span>
               <TaxModeSwitch
                 v-model="form.taxIncluded"
                 :perm="ERP_FIELD_PERMS.PUR_PRICE"
@@ -766,7 +775,8 @@ defineExpose({ handleSave, handleSubmit, isDirty, saving })
                   v-model="row.itemId"
                   filterable
                   placeholder="选择物料"
-                  :disabled="readonly"
+                  :disabled="readonly || Boolean(row.srcLineId)"
+                  :title="row.srcLineId ? '关联上游源单行，禁止更换物料' : undefined"
                   style="width: 100%"
                   @change="onItemChange(row)"
                 >

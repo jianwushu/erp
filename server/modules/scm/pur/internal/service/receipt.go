@@ -745,6 +745,85 @@ func (s *Service) validateOrderOpenForReceipt(txCtx context.Context, orderID *uu
 	return nil
 }
 
+// validateReceiptSourceConsistency 校验采购入库单与上游采购订单的一致性（严格模式：关联订单禁止混入无源行，锁定物料、计量单位与供应商）。
+func (s *Service) validateReceiptSourceConsistency(txCtx context.Context, headOrderID, headSupplierID *uuid.UUID, items []model.PurReceiptItem) error {
+	hasSource := headOrderID != nil && *headOrderID != uuid.Nil
+	if !hasSource {
+		for _, it := range items {
+			if (it.PoID != nil && *it.PoID != uuid.Nil) || (it.PoItemID != nil && *it.PoItemID != uuid.Nil) {
+				hasSource = true
+				break
+			}
+		}
+	}
+	if !hasSource {
+		return nil
+	}
+
+	poLineIDs := make([]uuid.UUID, 0, len(items))
+	seen := make(map[uuid.UUID]struct{}, len(items))
+	for _, it := range items {
+		if it.PoItemID == nil || *it.PoItemID == uuid.Nil {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行缺少关联采购订单行，关联源单的入库单禁止追加无源明细行", it.LineNo))
+		}
+		if _, ok := seen[*it.PoItemID]; !ok {
+			seen[*it.PoItemID] = struct{}{}
+			poLineIDs = append(poLineIDs, *it.PoItemID)
+		}
+	}
+
+	db := pgdb.DB(txCtx)
+	var poLines []model.PurOrderItem
+	if err := db.Where("id IN ?", poLineIDs).Find(&poLines).Error; err != nil {
+		return err
+	}
+	poLineMap := make(map[uuid.UUID]model.PurOrderItem, len(poLines))
+	orderIDs := make([]uuid.UUID, 0, len(poLines))
+	seenOrder := make(map[uuid.UUID]struct{}, len(poLines))
+	for _, pl := range poLines {
+		poLineMap[pl.ID] = pl
+		if _, ok := seenOrder[pl.OrderID]; !ok {
+			seenOrder[pl.OrderID] = struct{}{}
+			orderIDs = append(orderIDs, pl.OrderID)
+		}
+	}
+	var orders []model.PurOrder
+	if len(orderIDs) > 0 {
+		if err := db.Select("id, supplier_id, closed, doc_status").Where("id IN ?", orderIDs).Find(&orders).Error; err != nil {
+			return err
+		}
+	}
+	orderMap := make(map[uuid.UUID]model.PurOrder, len(orders))
+	for _, o := range orders {
+		orderMap[o.ID] = o
+	}
+
+	for _, it := range items {
+		pl, ok := poLineMap[*it.PoItemID]
+		if !ok {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购订单行不存在", it.LineNo))
+		}
+		if it.PoID != nil && *it.PoID != uuid.Nil && *it.PoID != pl.OrderID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购订单与订单行不匹配", it.LineNo))
+		}
+		if headOrderID != nil && *headOrderID != uuid.Nil && pl.OrderID != *headOrderID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购订单行不属于当前源采购订单", it.LineNo))
+		}
+		if it.ItemID != pl.ItemID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与上游采购订单第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, pl.LineNo))
+		}
+		if it.UnitID != pl.UnitID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行计量单位与上游采购订单第 %d 行不一致，关联源单行禁止更换计量单位", it.LineNo, pl.LineNo))
+		}
+		if po, ok := orderMap[pl.OrderID]; ok {
+			if headSupplierID != nil && *headSupplierID != uuid.Nil && po.SupplierID != *headSupplierID {
+				return httpx.BadRequest("入库单供应商与关联采购订单供应商不一致，禁止修改供应商")
+			}
+		}
+	}
+	return nil
+}
+
 // validateOverReceipt 检查入库单关联上游行（直推 PO 行或来源收料单行）的数量上限。
 func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uuid.UUID, items []model.PurReceiptItem) error {
 	// 1. 来自收料单的行：校验对应收料单已审核、need_stock=true 且累计入库量不超过收料量
@@ -1059,6 +1138,8 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 				SrcID:     *it.PoID,
 				SrcLineID: *it.PoItemID,
 				TgtLineID: it.ID,
+				ItemID:    it.ItemID,
+				UnitID:    it.UnitID,
 				Qty:       it.Qty,
 				RuleCode:  "pur_po_to_receipt",
 			})
@@ -1067,6 +1148,9 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
 		if err := s.validateOrderOpenForReceipt(txCtx, head.OrderID); err != nil {
+			return err
+		}
+		if err := s.validateReceiptSourceConsistency(txCtx, head.OrderID, head.SupplierID, items); err != nil {
 			return err
 		}
 		if err := s.validateOverReceipt(txCtx, uuid.Nil, items); err != nil {
@@ -1144,6 +1228,13 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 		headWhID = items[0].WarehouseID
 	}
 
+	reqOrderID := cleanOptUUID(req.OrderID)
+	if head.OrderID != nil && *head.OrderID != uuid.Nil {
+		if reqOrderID == nil || *reqOrderID != *head.OrderID {
+			return nil, httpx.BadRequest("已关联采购订单的入库单禁止解除或变更源采购订单")
+		}
+	}
+
 	links := make([]billapi.LinkInput, 0)
 	for _, it := range items {
 		if it.ReceiveID != nil && it.ReceiveItemID != nil {
@@ -1161,6 +1252,8 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 				SrcID:     *it.PoID,
 				SrcLineID: *it.PoItemID,
 				TgtLineID: it.ID,
+				ItemID:    it.ItemID,
+				UnitID:    it.UnitID,
 				Qty:       it.Qty,
 				RuleCode:  "pur_po_to_receipt",
 			})
@@ -1168,7 +1261,10 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 	}
 
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
-		if err := s.validateOrderOpenForReceipt(txCtx, req.OrderID); err != nil {
+		if err := s.validateOrderOpenForReceipt(txCtx, reqOrderID); err != nil {
+			return err
+		}
+		if err := s.validateReceiptSourceConsistency(txCtx, reqOrderID, supID, items); err != nil {
 			return err
 		}
 		if err := s.validateOverReceipt(txCtx, id, items); err != nil {
@@ -1709,6 +1805,8 @@ func (p *receiptSourceProvider) LockLines(txCtx context.Context, lineIDs []uuid.
 			SrcID:  l.ReceiptID,
 			LineID: l.ID,
 			LineNo: l.LineNo,
+			ItemID: l.ItemID,
+			UnitID: l.UnitID,
 			Qty:    l.Qty,
 		}
 	}

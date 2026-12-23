@@ -657,6 +657,85 @@ func (s *Service) buildReturnItems(
 	return out, totalQty, sumPricingLines(calcs), nil
 }
 
+// validateReturnSourceConsistency 校验采购退料单与上游采购入库单的一致性（严格模式：锁定物料、计量单位与供应商，禁止混入无源行）。
+func (s *Service) validateReturnSourceConsistency(txCtx context.Context, headReceiptID, headSupplierID *uuid.UUID, items []model.PurReturnItem) error {
+	hasSource := headReceiptID != nil && *headReceiptID != uuid.Nil
+	if !hasSource {
+		for _, it := range items {
+			if (it.ReceiptID != nil && *it.ReceiptID != uuid.Nil) || (it.ReceiptItemID != nil && *it.ReceiptItemID != uuid.Nil) {
+				hasSource = true
+				break
+			}
+		}
+	}
+	if !hasSource {
+		return nil
+	}
+
+	recLineIDs := make([]uuid.UUID, 0, len(items))
+	seen := make(map[uuid.UUID]struct{}, len(items))
+	for _, it := range items {
+		if it.ReceiptItemID == nil || *it.ReceiptItemID == uuid.Nil {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行缺少关联采购入库行，关联源单的退料单禁止追加无源明细行", it.LineNo))
+		}
+		if _, ok := seen[*it.ReceiptItemID]; !ok {
+			seen[*it.ReceiptItemID] = struct{}{}
+			recLineIDs = append(recLineIDs, *it.ReceiptItemID)
+		}
+	}
+
+	db := pgdb.DB(txCtx)
+	var recLines []model.PurReceiptItem
+	if err := db.Where("id IN ?", recLineIDs).Find(&recLines).Error; err != nil {
+		return err
+	}
+	recLineMap := make(map[uuid.UUID]model.PurReceiptItem, len(recLines))
+	recIDs := make([]uuid.UUID, 0, len(recLines))
+	seenRec := make(map[uuid.UUID]struct{}, len(recLines))
+	for _, rl := range recLines {
+		recLineMap[rl.ID] = rl
+		if _, ok := seenRec[rl.ReceiptID]; !ok {
+			seenRec[rl.ReceiptID] = struct{}{}
+			recIDs = append(recIDs, rl.ReceiptID)
+		}
+	}
+	var receipts []model.PurReceipt
+	if len(recIDs) > 0 {
+		if err := db.Select("id, supplier_id").Where("id IN ?", recIDs).Find(&receipts).Error; err != nil {
+			return err
+		}
+	}
+	recMap := make(map[uuid.UUID]model.PurReceipt, len(receipts))
+	for _, r := range receipts {
+		recMap[r.ID] = r
+	}
+
+	for _, it := range items {
+		rl, ok := recLineMap[*it.ReceiptItemID]
+		if !ok {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的原采购入库行不存在", it.LineNo))
+		}
+		if it.ReceiptID != nil && *it.ReceiptID != uuid.Nil && *it.ReceiptID != rl.ReceiptID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购入库单与入库行不匹配", it.LineNo))
+		}
+		if headReceiptID != nil && *headReceiptID != uuid.Nil && rl.ReceiptID != *headReceiptID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购入库行不属于当前源采购入库单", it.LineNo))
+		}
+		if it.ItemID != rl.ItemID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与原采购入库单第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, rl.LineNo))
+		}
+		if it.UnitID != rl.UnitID {
+			return httpx.BadRequest(fmt.Sprintf("第 %d 行计量单位与原采购入库单第 %d 行不一致，关联源单行禁止更换计量单位", it.LineNo, rl.LineNo))
+		}
+		if rec, ok := recMap[rl.ReceiptID]; ok && rec.SupplierID != nil && *rec.SupplierID != uuid.Nil {
+			if headSupplierID == nil || *headSupplierID != *rec.SupplierID {
+				return httpx.BadRequest("退料单供应商与关联采购入库单供应商不一致，禁止修改供应商")
+			}
+		}
+	}
+	return nil
+}
+
 // validateOverReturn 检查退料量不得超过原入库行可退量（<= received - returned）。
 func (s *Service) validateOverReturn(txCtx context.Context, excludeReturnID uuid.UUID, items []model.PurReturnItem) error {
 	recLineQty := make(map[uuid.UUID]decimal.Decimal)
@@ -783,6 +862,8 @@ func (s *Service) CreateReturn(ctx context.Context, req SaveReturnReq) (*ReturnD
 				SrcID:     *it.ReceiptID,
 				SrcLineID: *it.ReceiptItemID,
 				TgtLineID: it.ID,
+				ItemID:    it.ItemID,
+				UnitID:    it.UnitID,
 				Qty:       it.Qty,
 				RuleCode:  "pur_receipt_to_pur_return",
 			})
@@ -790,6 +871,9 @@ func (s *Service) CreateReturn(ctx context.Context, req SaveReturnReq) (*ReturnD
 	}
 
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		if err := s.validateReturnSourceConsistency(txCtx, cleanOptUUID(head.ReceiptID), head.SupplierID, items); err != nil {
+			return err
+		}
 		if err := s.validateOverReturn(txCtx, uuid.Nil, items); err != nil {
 			return err
 		}
@@ -866,6 +950,13 @@ func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturn
 		headWhID = items[0].WarehouseID
 	}
 
+	reqReceiptID := cleanOptUUID(req.ReceiptID)
+	if head.ReceiptID != nil && *head.ReceiptID != uuid.Nil {
+		if reqReceiptID == nil || *reqReceiptID != *head.ReceiptID {
+			return nil, httpx.BadRequest("已关联采购入库单的退料单禁止解除或变更源采购入库单")
+		}
+	}
+
 	links := make([]billapi.LinkInput, 0)
 	for _, it := range items {
 		if it.ReceiptID != nil && it.ReceiptItemID != nil {
@@ -874,6 +965,8 @@ func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturn
 				SrcID:     *it.ReceiptID,
 				SrcLineID: *it.ReceiptItemID,
 				TgtLineID: it.ID,
+				ItemID:    it.ItemID,
+				UnitID:    it.UnitID,
 				Qty:       it.Qty,
 				RuleCode:  "pur_receipt_to_pur_return",
 			})
@@ -881,6 +974,9 @@ func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturn
 	}
 
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		if err := s.validateReturnSourceConsistency(txCtx, reqReceiptID, supID, items); err != nil {
+			return err
+		}
 		if err := s.validateOverReturn(txCtx, id, items); err != nil {
 			return err
 		}

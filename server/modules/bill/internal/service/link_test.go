@@ -115,3 +115,36 @@ func TestValidateLinkQty(t *testing.T) {
 		t.Fatalf("expected counted link with positive qty to be valid, got %v", err)
 	}
 }
+
+func TestValidateLinkSourceMatch(t *testing.T) {
+	srcID := uuid.New()
+	otherSrcID := uuid.New()
+	itemA := uuid.New()
+	itemC := uuid.New()
+	unitPCS := uuid.New()
+	unitBOX := uuid.New()
+
+	info := api.SourceLineInfo{
+		SrcID:  srcID,
+		LineID: uuid.New(),
+		LineNo: 1,
+		ItemID: itemA,
+		UnitID: unitPCS,
+	}
+
+	if err := validateLinkSourceMatch(api.LinkInput{SrcID: srcID, ItemID: itemA, UnitID: unitPCS}, info, "PO-001"); err != nil {
+		t.Fatalf("expected matching source/item/unit to pass, got %v", err)
+	}
+	if err := validateLinkSourceMatch(api.LinkInput{SrcID: srcID}, info, "PO-001"); err != nil {
+		t.Fatalf("expected header-only link (nil item/unit) to pass, got %v", err)
+	}
+	if err := validateLinkSourceMatch(api.LinkInput{SrcID: otherSrcID, ItemID: itemA, UnitID: unitPCS}, info, "PO-001"); err == nil {
+		t.Fatal("expected mismatched srcId to fail")
+	}
+	if err := validateLinkSourceMatch(api.LinkInput{SrcID: srcID, ItemID: itemC, UnitID: unitPCS}, info, "PO-001"); err == nil {
+		t.Fatal("expected mismatched itemId (A -> C) to fail")
+	}
+	if err := validateLinkSourceMatch(api.LinkInput{SrcID: srcID, ItemID: itemA, UnitID: unitBOX}, info, "PO-001"); err == nil {
+		t.Fatal("expected mismatched unitId (PCS -> BOX) to fail")
+	}
+}

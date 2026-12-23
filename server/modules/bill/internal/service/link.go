@@ -84,6 +84,19 @@ type linkSrcKey struct {
 	lineID  uuid.UUID
 }
 
+func validateLinkSourceMatch(nl api.LinkInput, info api.SourceLineInfo, srcLabel string) error {
+	if nl.SrcID != uuid.Nil && info.SrcID != uuid.Nil && nl.SrcID != info.SrcID {
+		return httpx.BadRequest(fmt.Sprintf("上游单据行(行号 %d)与指定的源单据不匹配", info.LineNo))
+	}
+	if nl.ItemID != uuid.Nil && info.ItemID != uuid.Nil && nl.ItemID != info.ItemID {
+		return httpx.BadRequest(fmt.Sprintf("上游单据 %s 第 %d 行物料不一致，关联源单行禁止更换物料", srcLabel, info.LineNo))
+	}
+	if nl.UnitID != uuid.Nil && info.UnitID != uuid.Nil && nl.UnitID != info.UnitID {
+		return httpx.BadRequest(fmt.Sprintf("上游单据 %s 第 %d 行计量单位不一致，关联源单行禁止更换计量单位", srcLabel, info.LineNo))
+	}
+	return nil
+}
+
 func validateLinkQty(nl api.LinkInput) error {
 	if nl.TraceOnly {
 		if nl.Qty.IsNegative() {
@@ -203,7 +216,20 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 			return globalTol
 		}
 
-		// 2. 校验新增关联行的关闭状态与超额容差（仅“计入型”关系参与数量校验）
+		// 2. 校验新增关联行的关闭状态、源单/物料/单位一致性与超额容差（仅“计入型”关系参与数量校验）
+		for _, nl := range links {
+			if nl.TraceOnly {
+				continue
+			}
+			info, hasInfo := lockedInfo[linkSrcKey{nl.SrcType, nl.SrcLineID}]
+			if !hasInfo {
+				continue
+			}
+			if err := validateLinkSourceMatch(nl, info, s.sourceLabel(txCtx, nl.SrcType, info.SrcID)); err != nil {
+				return err
+			}
+		}
+
 		for _, k := range keys {
 			addQty, hasNew := countByLine[k]
 			if !hasNew {

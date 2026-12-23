@@ -902,7 +902,18 @@ defineExpose({ handleSave, handleSubmit, isDirty, saving })
         <el-tab-pane label="单据明细" name="items">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <el-button v-if="!readonly" size="small" type="primary" plain @click="form.items.push(emptyLine())">+ 添加明细行</el-button>
+        <el-button
+          v-if="!readonly && !currentOrder?.sourceQuoteId && !form.items.some((l) => Boolean(l.srcId || l.srcLineId))"
+          size="small"
+          type="primary"
+          plain
+          @click="form.items.push(emptyLine())"
+        >
+          + 添加明细行
+        </el-button>
+        <span v-if="!readonly && (currentOrder?.sourceQuoteId || form.items.some((l) => Boolean(l.srcId || l.srcLineId)))" class="text-xs text-amber-600">
+          关联销售报价单：已锁定明细物料，禁止追加无源行
+        </span>
         <el-button size="small" plain @click="openStockPicker()">库存查询</el-button>
         <el-button size="small" plain :icon="Refresh" :loading="stockRefreshing" @click="refreshAllStocks(true)">
           刷新库存
@@ -936,6 +947,8 @@ defineExpose({ handleSave, handleSubmit, isDirty, saving })
             v-else
             v-model="row.itemId"
             filterable
+            :disabled="Boolean(row.srcLineId)"
+            :title="row.srcLineId ? '关联上游报价单行，禁止更换物料' : undefined"
             placeholder="选择物料"
             style="width: 100%"
             @change="onItemChange(row)"
