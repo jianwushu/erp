@@ -6,6 +6,7 @@
  * 2. 行级「需入库」开关（按物料主档 needStock 自动带出，可按行覆盖），区分入库物料与非入库物料。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   calcDocPricing,
@@ -55,6 +56,7 @@ const emit = defineEmits<{
   (e: 'loading', v: boolean): void
 }>()
 
+const router = useRouter()
 const { canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -147,8 +149,8 @@ async function handleExtOrderNoBlur() {
   }
 }
 
-function handleTaxIncludedChange(v: boolean) {
-  syncPricesOnTaxModeChange(form.items, v)
+function handleTaxIncludedChange(_next: boolean, prev: boolean) {
+  syncPricesOnTaxModeChange(form.items, prev, undefined, form.exchangeRate || '1')
 }
 
 const docTotals = computed(() =>
@@ -195,11 +197,14 @@ const footerTotals = computed<Array<{ label: string; value: string; emphasis?: b
 })
 
 const sourceRef = computed<DocSourceRef | null>(() => {
-  if (!currentDoc.value?.orderBillNo) return null
+  const poNo = currentDoc.value?.orderBillNo
+  if (!poNo) return null
   return {
     label: '采购订单',
-    billNo: currentDoc.value.orderBillNo,
-    to: `/pur/order?billNo=${encodeURIComponent(currentDoc.value.orderBillNo)}`,
+    billNo: poNo,
+    onClick: () => {
+      router.push({ path: '/pur/order', query: { billNo: poNo } })
+    },
   }
 })
 
@@ -253,6 +258,7 @@ function addLine() {
 }
 
 function removeLine(idx: number) {
+  if (form.items.length <= 1) return
   form.items.splice(idx, 1)
 }
 
@@ -405,14 +411,14 @@ async function handleSave(): Promise<boolean> {
     warehouseId: form.warehouseId || null,
     receiveDeptId: form.receiveDeptId || null,
     receiverId: form.receiverId || null,
-    platformType: form.platformType,
-    shopName: form.shopName.trim(),
-    extOrderNo: form.extOrderNo.trim(),
-    trackingNo: form.trackingNo.trim(),
-    buyerId: form.buyerId || null,
-    payerId: form.payerId || null,
-    payMethod: form.payMethod,
-    reimburseNo: form.reimburseNo.trim(),
+    platformType: isSporadic.value ? form.platformType : '',
+    shopName: isSporadic.value ? form.shopName.trim() : '',
+    extOrderNo: isSporadic.value ? form.extOrderNo.trim() : '',
+    trackingNo: isSporadic.value ? form.trackingNo.trim() : '',
+    buyerId: isSporadic.value ? form.buyerId || null : null,
+    payerId: isSporadic.value ? form.payerId || null : null,
+    payMethod: isSporadic.value ? form.payMethod : '',
+    reimburseNo: isSporadic.value ? form.reimburseNo.trim() : '',
     currencyCode: form.currencyCode,
     exchangeRate: form.exchangeRate || '1',
     taxIncluded: form.taxIncluded,
@@ -430,7 +436,7 @@ async function handleSave(): Promise<boolean> {
       price: l.price || '0',
       taxRate: l.taxRate || '0',
       priceWithTax: l.priceWithTax || '0',
-      productUrl: l.productUrl.trim(),
+      productUrl: isSporadic.value ? l.productUrl.trim() : '',
       remark: l.remark,
     })),
   }
@@ -484,7 +490,8 @@ defineExpose({ handleSave, isDirty, saving })
             <el-select
               v-model="form.supplierId"
               filterable
-              :clearable="isSporadic"
+              :disabled="readonly || hasLinkedOrder"
+              :clearable="isSporadic && !hasLinkedOrder"
               :placeholder="isSporadic ? '可选（未选时填渠道/店铺）' : '请选择供应商'"
               style="width: 100%"
             >
@@ -568,10 +575,16 @@ defineExpose({ handleSave, isDirty, saving })
       <el-tabs v-model="activeTab">
         <el-tab-pane label="收料明细" name="items">
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <el-button v-if="!readonly" type="primary" plain size="small" @click="addLine">添加行</el-button>
+            <div class="flex flex-wrap items-center gap-2">
+              <el-button v-if="!readonly && !hasLinkedOrder" type="primary" plain size="small" @click="addLine">添加行</el-button>
+              <span v-if="!readonly && hasLinkedOrder" class="text-xs text-amber-600">
+                关联采购订单：已锁定供应商与明细物料，仅可调整数量或删行
+              </span>
               <span v-if="sourceRef" class="text-xs text-gray-500">
-                来源：{{ sourceRef.label }} <span class="font-mono text-blue-600">{{ sourceRef.billNo }}</span>
+                来源：
+                <el-link type="primary" class="!text-xs font-mono" @click="sourceRef.onClick?.()">
+                  {{ sourceRef.label }} {{ sourceRef.billNo }}
+                </el-link>
               </span>
             </div>
             <div v-if="canViewPurPrice" class="flex items-center gap-2">
@@ -587,6 +600,8 @@ defineExpose({ handleSave, isDirty, saving })
                   v-if="!readonly"
                   v-model="row.itemId"
                   filterable
+                  :disabled="Boolean(row.poItemId)"
+                  :title="row.poItemId ? '关联上游采购订单行，禁止更换物料' : undefined"
                   placeholder="选择物料"
                   style="width: 100%"
                   @change="onSelectItem(row)"
@@ -666,7 +681,7 @@ defineExpose({ handleSave, isDirty, saving })
             </el-table-column>
             <el-table-column v-if="!readonly" label="操作" width="60" align="center" fixed="right">
               <template #default="{ $index }">
-                <el-button link type="danger" size="small" @click="removeLine($index)">删除</el-button>
+                <el-button link type="danger" size="small" :disabled="form.items.length <= 1" @click="removeLine($index)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>
