@@ -108,7 +108,7 @@ func (m *Module) Schema() schema.Requirement {
 				Name: "mdm_item",
 				Columns: []string{
 					"id", "item_code", "item_name", "spec", "model", "barcode", "category_id",
-					"item_type", "need_stock", "supply_type", "base_unit_id", "track_mode", "enable_expiry", "shelf_life_days",
+					"item_type", "need_stock", "supply_type", "base_unit_id", "track_mode", "enable_expiry", "shelf_life_days", "need_inspect",
 					"safety_stock", "min_stock", "max_stock", "lead_time_days",
 					"ref_pur_price", "ref_sal_price", "std_cost", "std_labor_cost", "std_overhead_cost",
 					"default_tax_rate_id", "default_wh_id", "cover_file_id", "ext_attrs", "status",

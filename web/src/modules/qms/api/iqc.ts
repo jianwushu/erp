@@ -12,6 +12,7 @@ export interface IqcItemOption {
   itemName: string
   spec?: string
   baseUnitName?: string
+  needInspect?: boolean
 }
 
 export interface IqcReceiptLineOption {
@@ -23,6 +24,7 @@ export interface IqcReceiptLineOption {
   unitName?: string
   batchNo?: string
   qty: string | number
+  needInspect?: boolean
 }
 
 export interface IqcReceiptOption {

@@ -304,6 +304,13 @@ type SerialLineRef struct {
 	SerialNos    []string   `json:"serialNos,omitempty"`
 }
 
+// BatchCheckLine 入库单据明细行批次号防重校验入参。
+type BatchCheckLine struct {
+	LineNo  int       `json:"lineNo"`
+	ItemID  uuid.UUID `json:"itemId"`
+	BatchNo string    `json:"batchNo"`
+}
+
 // Service inv 库存核心对外服务接口（全系统唯一写库存入口）。
 type Service interface {
 	Post(txCtx context.Context, cmd PostCmd) ([]LedgerResult, error)
@@ -319,4 +326,5 @@ type Service interface {
 	ActiveLedgerBillIDs(ctx context.Context, billType string) (map[uuid.UUID]bool, error)
 	GetSerialPoolSummaries(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.UUID]SerialPoolSummary, error)
 	CheckDuplicateSerialsAcrossLines(ctx context.Context, lines []SerialLineRef) error
+	CheckDuplicateInboundBatches(ctx context.Context, excludeBillType string, excludeBillID uuid.UUID, lines []BatchCheckLine) error
 }

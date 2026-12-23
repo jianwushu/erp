@@ -36,6 +36,9 @@ func New(mdmSvc mdmapi.Service, purSvc purapi.Service) *Service {
 
 func (s *Service) BindKernel(k *boot.Kernel) {
 	s.tx = k.Tx
+	if s.pur != nil {
+		s.pur.RegisterReceiptInspectGuard(s.ValidateReceiptInspection)
+	}
 }
 
 func currentOper(ctx context.Context) string {
@@ -699,6 +702,109 @@ func (s *Service) SubmitInspection(ctx context.Context, req InspectSubmitReq) (*
 
 func (s *Service) DeleteOrder(ctx context.Context, id uuid.UUID) error {
 	return pgdb.DB(ctx).Where("id = ?", id).Delete(&model.QmsIqcOrder{}).Error
+}
+
+var passedIQCResults = []string{"PASS", "EXEMPT_PASS", "CONCESSION"}
+
+func isPassedIQCOrder(order model.QmsIqcOrder) bool {
+	if !strings.EqualFold(strings.TrimSpace(order.Status), "COMPLETED") {
+		return false
+	}
+	res := strings.ToUpper(strings.TrimSpace(order.Result))
+	for _, okRes := range passedIQCResults {
+		if res == okRes {
+			return true
+		}
+	}
+	return false
+}
+
+func findMissingInspectionLines(lines []purapi.ReceiptInspectLine, orders []model.QmsIqcOrder) []purapi.ReceiptInspectLine {
+	if len(lines) == 0 {
+		return nil
+	}
+	passedAnyLot := make(map[uuid.UUID]bool, len(orders))
+	passedByLot := make(map[string]bool, len(orders))
+	for _, ord := range orders {
+		if !isPassedIQCOrder(ord) {
+			continue
+		}
+		passedAnyLot[ord.ItemID] = true
+		if lot := strings.TrimSpace(ord.LotNo); lot != "" {
+			passedByLot[ord.ItemID.String()+"|"+lot] = true
+		}
+	}
+	var missing []purapi.ReceiptInspectLine
+	for _, ln := range lines {
+		batch := strings.TrimSpace(ln.BatchNo)
+		if batch != "" {
+			if !passedByLot[ln.ItemID.String()+"|"+batch] {
+				missing = append(missing, ln)
+			}
+		} else {
+			if !passedAnyLot[ln.ItemID] {
+				missing = append(missing, ln)
+			}
+		}
+	}
+	return missing
+}
+
+// ValidateReceiptInspection 校验采购入库单中待检物料是否均已有通过的 IQC 检验单（PASS / EXEMPT_PASS / CONCESSION）。
+func (s *Service) ValidateReceiptInspection(ctx context.Context, receiptID uuid.UUID, receiptNo string, lines []purapi.ReceiptInspectLine) error {
+	if len(lines) == 0 {
+		return nil
+	}
+	itemIDs := make([]uuid.UUID, 0, len(lines))
+	seen := make(map[uuid.UUID]struct{}, len(lines))
+	for _, ln := range lines {
+		if _, ok := seen[ln.ItemID]; !ok {
+			seen[ln.ItemID] = struct{}{}
+			itemIDs = append(itemIDs, ln.ItemID)
+		}
+	}
+
+	db := pgdb.DB(ctx).Model(&model.QmsIqcOrder{}).
+		Where("item_id IN ?", itemIDs).
+		Where("status = ? AND result IN ?", "COMPLETED", passedIQCResults)
+	billNo := strings.TrimSpace(receiptNo)
+	if billNo != "" {
+		db = db.Where("(receipt_id = ? OR (receipt_id IS NULL AND receipt_no = ?))", receiptID, billNo)
+	} else {
+		db = db.Where("receipt_id = ?", receiptID)
+	}
+
+	var orders []model.QmsIqcOrder
+	if err := db.Find(&orders).Error; err != nil {
+		return err
+	}
+
+	missing := findMissingInspectionLines(lines, orders)
+	if len(missing) == 0 {
+		return nil
+	}
+	limit := len(missing)
+	if limit > 5 {
+		limit = 5
+	}
+	parts := make([]string, 0, limit)
+	for i := 0; i < limit; i++ {
+		ln := missing[i]
+		label := strings.TrimSpace(strings.TrimSpace(ln.ItemCode) + " " + strings.TrimSpace(ln.ItemName))
+		if label == "" {
+			label = ln.ItemID.String()
+		}
+		if batch := strings.TrimSpace(ln.BatchNo); batch != "" {
+			parts = append(parts, fmt.Sprintf("第%d行物料「%s」(批次 %s)", ln.LineNo, label, batch))
+		} else {
+			parts = append(parts, fmt.Sprintf("第%d行物料「%s」", ln.LineNo, label))
+		}
+	}
+	msg := "待检物料缺少已通过的 IQC 检验单，无法审核入库：" + strings.Join(parts, "；")
+	if len(missing) > limit {
+		msg += fmt.Sprintf(" 等共 %d 行", len(missing))
+	}
+	return httpx.BadRequest(msg)
 }
 
 func (s *Service) enrichOrders(ctx context.Context, rows []model.QmsIqcOrder) ([]model.IQCOrderView, error) {

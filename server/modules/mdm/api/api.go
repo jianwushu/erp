@@ -72,6 +72,7 @@ type ItemInfo struct {
 	TrackMode         string          `json:"trackMode"`
 	EnableExpiry      bool            `json:"enableExpiry"`
 	ShelfLifeDays     int             `json:"shelfLifeDays"`
+	NeedInspect       bool            `json:"needInspect"`
 	SafetyStock       decimal.Decimal `json:"safetyStock"`
 	MinStock          decimal.Decimal `json:"minStock"`
 	MaxStock          decimal.Decimal `json:"maxStock"`
@@ -149,6 +150,7 @@ type ItemOption struct {
 	BaseUnitID       uuid.UUID        `json:"baseUnitId"`
 	BaseUnitName     string           `json:"baseUnitName,omitempty"`
 	TrackMode        string           `json:"trackMode"`
+	NeedInspect      bool             `json:"needInspect"`
 	LeadTimeDays     int              `json:"leadTimeDays"`
 	DefaultTaxRateID *uuid.UUID       `json:"defaultTaxRateId,omitempty"`
 	DefaultWhID      *uuid.UUID       `json:"defaultWhId,omitempty"`

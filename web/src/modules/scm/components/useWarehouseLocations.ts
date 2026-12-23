@@ -22,17 +22,25 @@ export function formatLocationLabel(loc: Pick<MdmLocation, 'locCode' | 'locName'
   return loc.locCode || loc.locName || '-'
 }
 
+export interface WarehouseLocationItem {
+  id: string
+  warehouseId: string
+  locCode: string
+  locName: string
+  status?: string
+}
+
 /**
  * 仓库-库位联动 Composable（供 inv / pur / sal / mfg 页面复用）。
  * - 一次性拉取库位主档，支持全页按 warehouseId 过滤选项与按 locationId 翻译展示名称；
  * - 结合仓库列表判断某仓库是否开启 enableLocation。
  */
 export function useWarehouseLocations(warehousesRef?: Ref<MdmWarehouse[]>) {
-  const locations = ref<MdmLocation[]>([])
+  const locations = ref<WarehouseLocationItem[]>([])
   const loadingLocations = ref(false)
 
   const locationMap = computed(() => {
-    const m = new Map<string, MdmLocation>()
+    const m = new Map<string, WarehouseLocationItem>()
     for (const loc of locations.value) {
       m.set(loc.id, loc)
     }
@@ -72,7 +80,7 @@ export function useWarehouseLocations(warehousesRef?: Ref<MdmWarehouse[]>) {
     return !!wh?.enableLocation
   }
 
-  function getWarehouseLocations(warehouseId?: string | null, activeOnly = true): MdmLocation[] {
+  function getWarehouseLocations(warehouseId?: string | null, activeOnly = true): WarehouseLocationItem[] {
     if (!warehouseId) return []
     return locations.value.filter(
       (l) => l.warehouseId === warehouseId && (!activeOnly || !l.status || l.status === 'active'),

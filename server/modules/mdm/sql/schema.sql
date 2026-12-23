@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS mdm_item (
     track_mode          varchar(16)    NOT NULL DEFAULT 'none',  -- none | batch | serial
     enable_expiry       boolean        NOT NULL DEFAULT false,
     shelf_life_days     int            NOT NULL DEFAULT 0,
+    need_inspect        boolean        NOT NULL DEFAULT false,   -- 物料检验标志：true=待检，false=免检
     safety_stock        numeric(20,6)  NOT NULL DEFAULT 0,
     min_stock           numeric(20,6)  NOT NULL DEFAULT 0,
     max_stock           numeric(20,6)  NOT NULL DEFAULT 0,
@@ -145,6 +146,7 @@ CREATE INDEX IF NOT EXISTS idx_mdm_item_category
     ON mdm_item (category_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mdm_item_barcode
     ON mdm_item (barcode) WHERE deleted_at IS NULL AND barcode <> '';
+ALTER TABLE mdm_item ADD COLUMN IF NOT EXISTS need_inspect boolean NOT NULL DEFAULT false;
 
 -- 7. 物料辅助单位换算
 CREATE TABLE IF NOT EXISTS mdm_item_uom (

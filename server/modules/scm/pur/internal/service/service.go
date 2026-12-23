@@ -30,10 +30,11 @@ var (
 
 // Service pur 采购管理核心服务（实现 purapi.Service）。
 type Service struct {
-	mdm  mdmapi.Service
-	bill billapi.Service
-	inv  invapi.Service
-	tx   *pgdb.TxManager
+	mdm          mdmapi.Service
+	bill         billapi.Service
+	inv          invapi.Service
+	tx           *pgdb.TxManager
+	inspectGuard purapi.ReceiptInspectGuard
 }
 
 var _ purapi.Service = (*Service)(nil)
@@ -49,6 +50,11 @@ func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service) 
 
 // MDM 返回 mdm 只读服务供同模块 impexp Provider 使用。
 func (s *Service) MDM() mdmapi.Service { return s.mdm }
+
+// RegisterReceiptInspectGuard 注册采购入库单审核前的来料检验守卫（供 QMS 模块注册）。
+func (s *Service) RegisterReceiptInspectGuard(guard purapi.ReceiptInspectGuard) {
+	s.inspectGuard = guard
+}
 
 // RefOptionsResp 采购单据公用下拉选项：部门/人员 + 供应商/税率/币种/物料/仓库/库位精简只读选项。
 // 供应商/税率/币种/物料/仓库/库位由 mdm 对外 api 提供精简字段，采购角色无需被授予 mdm 列表权限即可获取下拉数据。

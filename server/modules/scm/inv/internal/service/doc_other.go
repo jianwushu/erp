@@ -247,6 +247,9 @@ func (s *Service) CreateOtherIn(ctx context.Context, req SaveOtherInReq) (*Other
 			Remark:          strings.TrimSpace(it.Remark),
 		})
 	}
+	if err := s.checkOtherInBatchDuplicates(ctx, uuid.Nil, items); err != nil {
+		return nil, err
+	}
 	{
 		var poolIDs []uuid.UUID
 		for _, it := range items {
@@ -376,6 +379,9 @@ func (s *Service) UpdateOtherIn(ctx context.Context, id uuid.UUID, req SaveOther
 				Remark:          strings.TrimSpace(it.Remark),
 			})
 		}
+		if err := s.checkOtherInBatchDuplicates(txCtx, id, items); err != nil {
+			return err
+		}
 		{
 			var poolIDs []uuid.UUID
 			for _, it := range items {
@@ -448,6 +454,25 @@ func (s *Service) DeleteOtherIn(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
+func (s *Service) checkOtherInBatchDuplicates(ctx context.Context, excludeID uuid.UUID, items []model.InvOtherInItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	lines := make([]invapi.BatchCheckLine, 0, len(items))
+	for i, it := range items {
+		lineNo := it.LineNo
+		if lineNo <= 0 {
+			lineNo = i + 1
+		}
+		lines = append(lines, invapi.BatchCheckLine{
+			LineNo:  lineNo,
+			ItemID:  it.ItemID,
+			BatchNo: it.BatchNo,
+		})
+	}
+	return s.CheckDuplicateInboundBatches(ctx, billtype.InvOtherIn, excludeID, lines)
+}
+
 func (s *Service) AuditOtherIn(ctx context.Context, id uuid.UUID) (*OtherInDetailResp, error) {
 	uid := currentUserID(ctx)
 	now := time.Now()
@@ -474,6 +499,9 @@ func (s *Service) AuditOtherIn(ctx context.Context, id uuid.UUID) (*OtherInDetai
 		}
 		if len(items) == 0 {
 			return httpx.BadRequest("其他入库单明细不能为空")
+		}
+		if err := s.checkOtherInBatchDuplicates(txCtx, doc.ID, items); err != nil {
+			return err
 		}
 		nextSeq := doc.PostSeq + 1
 		lines := make([]invapi.PostLine, 0, len(items))

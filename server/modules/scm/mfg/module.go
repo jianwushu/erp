@@ -151,6 +151,7 @@ func (m *Module) Routes(r *boot.Router) {
 
 	// 生产入库（MRC）
 	g.GET("/receipts", r.Perm(PermReceiptList), m.h.ListReceipts)
+	g.GET("/receipts/material-match", r.Perm(PermReceiptList), m.h.GetReceiptMaterialMatch)
 	g.POST("/receipts", r.Perm(PermReceiptAdd), r.OperLog("生产入库", httpx.OpCreate), m.h.CreateReceipt)
 	g.GET("/receipts/:id", r.Perm(PermReceiptList), m.h.GetReceipt)
 	g.PUT("/receipts/:id", r.Perm(PermReceiptEdit), r.OperLog("生产入库", httpx.OpUpdate), m.h.UpdateReceipt)

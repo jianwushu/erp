@@ -80,7 +80,7 @@ const currentDoc = ref<PurReceipt | null>(null)
 const extOrderMatches = ref<ExtOrderCheckMatch[]>([])
 
 const {
-  loadLocations,
+  locations,
   isLocationEnabled,
   getWarehouseLocations,
   formatLocation,
@@ -94,6 +94,12 @@ const itemMap = computed(() => {
 
 function itemTrackMode(itemId: string): string {
   return itemMap.value.get(itemId)?.trackMode || ''
+}
+
+function isBatchDuplicate(row: ReceiptFormLine, idx: number): boolean {
+  const bno = String(row.batchNo || '').trim()
+  if (!bno || !row.itemId) return false
+  return form.items.some((other, i) => i !== idx && other.itemId === row.itemId && String(other.batchNo || '').trim() === bno)
 }
 
 function toSerialList(raw: unknown): string[] {
@@ -361,13 +367,17 @@ async function loadDoc(id: string) {
 }
 
 async function loadRefs() {
-  const [orgRes] = await Promise.all([
-    listPurOrgOptions().catch(() => ({ users: [], suppliers: [], warehouses: [], items: [] })),
-    loadLocations(),
-  ])
+  const orgRes = await listPurOrgOptions().catch(() => ({
+    users: [],
+    suppliers: [],
+    warehouses: [],
+    locations: [],
+    items: [],
+  }))
   users.value = orgRes?.users || []
   suppliers.value = orgRes?.suppliers || []
   warehouses.value = orgRes?.warehouses || []
+  locations.value = orgRes?.locations || []
   items.value = orgRes?.items || []
   refsLoaded.value = true
 }
@@ -466,6 +476,7 @@ async function handleSave(): Promise<boolean> {
     ElMessage.warning('请至少录入一条有效入库明细')
     return false
   }
+  const seenBatch = new Map<string, number>()
   for (let i = 0; i < validLines.length; i += 1) {
     const line = validLines[i]
     if (!line.warehouseId) {
@@ -479,9 +490,19 @@ async function handleSave(): Promise<boolean> {
     const mode = itemTrackMode(line.itemId)
     const qty = Number(line.qty)
     const serialCnt = line.serialPoolId ? line.serialCount : line.serialNos.length
-    if (mode === 'batch' && !String(line.batchNo || '').trim()) {
+    const batchNo = String(line.batchNo || '').trim()
+    if (mode === 'batch' && !batchNo) {
       ElMessage.warning(`第 ${i + 1} 行物料为批次管理，请填写批次号`)
       return false
+    }
+    if (batchNo) {
+      const bKey = `${line.itemId}::${batchNo}`
+      const prevRow = seenBatch.get(bKey)
+      if (prevRow != null) {
+        ElMessage.warning(`第 ${i + 1} 行与第 ${prevRow} 行物料批次号「${batchNo}」重复，请修改`)
+        return false
+      }
+      seenBatch.set(bKey, i + 1)
     }
     if (mode === 'serial') {
       if (!serialCnt) {
@@ -528,7 +549,7 @@ async function handleSave(): Promise<boolean> {
         warehouseId: l.warehouseId,
         locationId: toPayloadLocationId(l.locationId),
         qty: l.qty,
-        batchNo: l.batchNo,
+        batchNo: String(l.batchNo || '').trim(),
         prodDate: l.prodDate ? `${l.prodDate}T00:00:00Z` : null,
         expiryDate: l.expiryDate ? `${l.expiryDate}T00:00:00Z` : null,
         serialPoolId: l.serialPoolId || null,
@@ -758,7 +779,7 @@ defineExpose({ handleSave, isDirty, saving })
               </template>
             </el-table-column>
             <el-table-column v-if="isColVisible('batchNo')" label="批次号" width="180">
-              <template #default="{ row }">
+              <template #default="{ row, $index }">
                 <BatchSerialInput
                   field="batch"
                   v-model="row.batchNo"
@@ -767,6 +788,8 @@ defineExpose({ handleSave, isDirty, saving })
                   :track-mode="itemTrackMode(row.itemId)"
                   :qty="row.qty"
                   direction="in"
+                  manual-batch
+                  :duplicate-batch="isBatchDuplicate(row, $index)"
                   :disabled="readonly"
                 />
               </template>

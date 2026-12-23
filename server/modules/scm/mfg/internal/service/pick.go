@@ -959,11 +959,27 @@ func (s *Service) enrichPickViews(ctx context.Context, rows []model.MfgPick) []P
 		}
 		var orders []model.MfgOrder
 		if err := db.Where("id IN ?", orderIDs).Find(&orders).Error; err == nil {
+			bomsByOrder := make(map[uuid.UUID][]model.MfgOrderBom, len(orders))
+			var orderBoms []model.MfgOrderBom
+			if err := db.Where("order_id IN ?", orderIDs).Order("line_no ASC").Find(&orderBoms).Error; err == nil {
+				for _, b := range orderBoms {
+					bomsByOrder[b.OrderID] = append(bomsByOrder[b.OrderID], b)
+				}
+			}
 			for _, ord := range orders {
 				if ord.Closed {
 					continue
 				}
-				rem := ord.PlanQty.Sub(ord.CompletedQty).Sub(unapprovedByOrder[ord.ID])
+				occupied := ord.CompletedQty.Add(unapprovedByOrder[ord.ID])
+				rem := ord.PlanQty.Sub(occupied)
+				if !rem.IsPositive() {
+					continue
+				}
+				if maxReceivable, hasBom := CalcMaxReceivableQty(ord, bomsByOrder[ord.ID], occupied); hasBom {
+					if maxReceivable.LessThan(rem) {
+						rem = maxReceivable
+					}
+				}
 				if rem.IsPositive() {
 					remainReceiptByOrder[ord.ID] = rem
 				}

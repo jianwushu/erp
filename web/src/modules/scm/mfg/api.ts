@@ -573,6 +573,40 @@ export interface MfgReceiptDetailResp extends MfgReceiptView {
   items: MfgReceiptItemView[]
 }
 
+export interface ReceiptMaterialMatchLine {
+  orderBomId: string
+  lineNo: number
+  childItemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitId: string
+  unitName?: string
+  qtyPer: string
+  requiredQty: string
+  issuedQty: string
+  returnedQty: string
+  netIssuedQty: string
+  consumedQty: string
+  availablePickQty: string
+  needQty: string
+  shortageQty: string
+  satisfied: boolean
+}
+
+export interface ReceiptMaterialMatchResp {
+  orderId: string
+  orderBillNo: string
+  planQty: string
+  completedQty: string
+  pendingGoodQty: string
+  incomingGoodQty: string
+  hasBom: boolean
+  maxReceivableQty: string
+  satisfied: boolean
+  lines: ReceiptMaterialMatchLine[]
+}
+
 export interface MfgCostVarianceView {
   id: string
   orderId: string
@@ -643,6 +677,13 @@ export const unauditMfgReturn = (id: string) =>
 
 export const listMfgReceipts = (params: Record<string, any>) =>
   request<PageResult<MfgReceiptView>>({ url: '/mfg/receipts', method: 'GET', params })
+
+export const getMfgReceiptMaterialMatch = (params: {
+  orderId: string
+  goodQty?: string
+  excludeReceiptId?: string
+}) =>
+  request<ReceiptMaterialMatchResp>({ url: '/mfg/receipts/material-match', method: 'GET', params })
 
 export const createMfgReceipt = (data: Record<string, any>) =>
   request<any>({ url: '/mfg/receipts', method: 'POST', data })

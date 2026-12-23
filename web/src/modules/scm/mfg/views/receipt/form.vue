@@ -28,6 +28,7 @@ import {
   formatPrice,
   formatQty,
   getMfgReceipt,
+  getMfgReceiptMaterialMatch,
   listMfgOrderOptions,
   listMfgOrgOptions,
   toSerialList,
@@ -38,6 +39,8 @@ import {
   type MfgOrderView,
   type MfgReceiptView,
   type MfgWarehouseOption,
+  type ReceiptMaterialMatchLine,
+  type ReceiptMaterialMatchResp,
 } from '../../api'
 
 const props = withDefaults(
@@ -157,6 +160,81 @@ const loading = ref(false)
 const saving = ref(false)
 const activeTab = ref('items')
 const currentDoc = ref<MfgReceiptView | null>(null)
+const materialMatch = ref<ReceiptMaterialMatchResp | null>(null)
+const materialMatchLoading = ref(false)
+
+function roundQty6(v: number): number {
+  return Math.round(v * 1e6) / 1e6
+}
+
+const isApprovedDoc = computed(() => currentDoc.value?.docStatus === 'approved')
+
+interface ComputedMaterialMatchLine extends ReceiptMaterialMatchLine {
+  liveNeedQty: number
+  liveShortageQty: number
+  liveSatisfied: boolean
+}
+
+const computedMatchLines = computed<ComputedMaterialMatchLine[]>(() => {
+  const m = materialMatch.value
+  if (!m || !m.lines?.length) return []
+  const planQty = Number(m.planQty || 0)
+  const prevGood = Number(m.completedQty || 0) + Number(m.pendingGoodQty || 0)
+  const incomingGood = isApprovedDoc.value ? 0 : totalGoodQty.value
+  const cumGood = prevGood + incomingGood
+  return m.lines.map((ln) => {
+    const reqQty = Number(ln.requiredQty || 0)
+    const qtyPer = Number(ln.qtyPer || 0)
+    const netIssued = Number(ln.issuedQty || 0) - Number(ln.returnedQty || 0)
+    const consumed = Number(ln.consumedQty || 0)
+    let cumNeed = 0
+    if (cumGood > 0 && reqQty > 0) {
+      cumNeed = planQty > 0 ? roundQty6((reqQty * cumGood) / planQty) : roundQty6(qtyPer * cumGood)
+    }
+    const liveNeedQty = isApprovedDoc.value ? 0 : Math.max(0, roundQty6(cumNeed - consumed))
+    const rawShort = incomingGood > 0 && reqQty > 0 && cumNeed > netIssued ? roundQty6(cumNeed - netIssued) : 0
+    const liveShortageQty = rawShort > 0 ? rawShort : 0
+    return {
+      ...ln,
+      liveNeedQty,
+      liveShortageQty,
+      liveSatisfied: liveShortageQty <= 0,
+    }
+  })
+})
+
+const shortageMatchLines = computed(() => computedMatchLines.value.filter((ln) => !ln.liveSatisfied))
+const hasMaterialShortage = computed(
+  () => !isApprovedDoc.value && !!materialMatch.value?.hasBom && totalGoodQty.value > 0 && shortageMatchLines.value.length > 0,
+)
+
+async function loadMaterialMatch(orderId: string, applyDefaultQty = false) {
+  if (!orderId) {
+    materialMatch.value = null
+    return
+  }
+  materialMatchLoading.value = true
+  try {
+    const res = await getMfgReceiptMaterialMatch({
+      orderId,
+      goodQty: '0',
+      excludeReceiptId: props.docId || undefined,
+    })
+    if (form.orderId !== orderId) return
+    materialMatch.value = res
+    if (applyDefaultQty && isCreate.value && form.items.length === 1 && res.hasBom) {
+      const ord = selectedOrder.value
+      const planRem = Math.max(0, Number(ord?.planQty || 0) - Number(ord?.completedQty || 0) - Number(res.pendingGoodQty || 0))
+      const maxRecv = Math.max(0, Number(res.maxReceivableQty || 0))
+      const suggested = Math.min(planRem, maxRecv)
+      form.items[0].goodQty = suggested > 0 ? String(suggested) : '0'
+    }
+  } catch {
+    materialMatch.value = null
+  } finally {
+    materialMatchLoading.value = false
+  }
+}
 
 const form = reactive({
   billDate: todayStr(),
@@ -181,6 +259,12 @@ const selectedOrder = computed(() => orders.value.find((o) => o.id === form.orde
 
 function trackModeOf(row: ReceiptFormLine): string {
   return row.trackMode || itemMap.value.get(row.itemId)?.trackMode || ''
+}
+
+function isBatchDuplicate(row: ReceiptFormLine, idx: number): boolean {
+  const bno = String(row.batchNo || '').trim()
+  if (!bno || !row.itemId) return false
+  return form.items.some((other, i) => i !== idx && other.itemId === row.itemId && String(other.batchNo || '').trim() === bno)
 }
 
 function itemLabelOf(row: ReceiptFormLine): string {
@@ -218,7 +302,10 @@ function handleRowWhChange(row: ReceiptFormLine) {
 
 function onOrderChange() {
   const ord = selectedOrder.value
-  if (!ord) return
+  if (!ord) {
+    materialMatch.value = null
+    return
+  }
   const info = itemMap.value.get(ord.itemId)
   for (const line of form.items) {
     line.itemId = ord.itemId
@@ -231,10 +318,12 @@ function onOrderChange() {
     if (rem > 0) form.items[0].goodQty = String(rem)
     if (ord.targetWhId) form.items[0].warehouseId = ord.targetWhId
   }
+  void loadMaterialMatch(ord.id, isCreate.value)
 }
 
 function resetForCreate() {
   currentDoc.value = null
+  materialMatch.value = null
   activeTab.value = 'items'
   Object.assign(form, {
     billDate: todayStr(),
@@ -279,6 +368,9 @@ async function loadDoc(id: string) {
     if (!form.items.length) form.items.push(emptyLine(selectedOrder.value))
     initialSnapshot = snapshot()
     emit('loaded', detail)
+    if (detail.orderId) {
+      void loadMaterialMatch(detail.orderId, false)
+    }
   } finally {
     loading.value = false
     emit('loading', false)
@@ -364,6 +456,7 @@ async function handleSave(): Promise<boolean> {
     ElMessage.warning('请为每条明细选择入库仓库')
     return false
   }
+  const seenBatch = new Map<string, number>()
   for (let i = 0; i < validLines.length; i += 1) {
     const line = validLines[i]
     if (isLocationEnabled(line.warehouseId) && Number(line.goodQty || 0) > 0 && !normalizeLocationId(line.locationId)) {
@@ -373,9 +466,19 @@ async function handleSave(): Promise<boolean> {
     const mode = trackModeOf(line)
     const goodQty = Number(line.goodQty || 0)
     const serialCnt = line.serialPoolId ? Number(line.serialCount || 0) : (line.serialNos || []).length
-    if (mode === 'batch' && !String(line.batchNo || '').trim()) {
+    const batchNo = String(line.batchNo || '').trim()
+    if (mode === 'batch' && !batchNo) {
       ElMessage.warning(`第 ${i + 1} 行物料为批次管理，请填写批次号`)
       return false
+    }
+    if (batchNo) {
+      const bKey = `${line.itemId}::${batchNo}`
+      const prevRow = seenBatch.get(bKey)
+      if (prevRow != null) {
+        ElMessage.warning(`第 ${i + 1} 行与第 ${prevRow} 行物料批次号「${batchNo}」重复，请修改`)
+        return false
+      }
+      seenBatch.set(bKey, i + 1)
     }
     if (mode === 'serial') {
       if (goodQty > 0 && !serialCnt) {
@@ -390,6 +493,15 @@ async function handleSave(): Promise<boolean> {
       ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与合格量（${goodQty}）不一致`)
       return false
     }
+  }
+  if (hasMaterialShortage.value) {
+    const first = shortageMatchLines.value[0]
+    const label = [first.itemCode, first.itemName].filter(Boolean).join(' ') || `第${first.lineNo}行物料`
+    const more = shortageMatchLines.value.length > 1 ? ` 等 ${shortageMatchLines.value.length} 项物料` : ''
+    ElMessage.warning(
+      `领用物料库存不足，不允许入库：${label}（本次需耗 ${formatQty(first.liveNeedQty)}，领用余量 ${formatQty(first.availablePickQty)}，缺口 ${formatQty(first.liveShortageQty)}）${more}，请先完成生产领料`,
+    )
+    return false
   }
   saving.value = true
   try {
@@ -468,6 +580,12 @@ defineExpose({ handleSave, isDirty, reload, saving })
             <span v-if="selectedOrder" class="text-xs text-gray-600">
               计划 {{ formatQty(selectedOrder.planQty) }} / 已完工 {{ formatQty(selectedOrder.completedQty) }} / 已报废
               {{ formatQty(selectedOrder.scrapQty) }}
+              <template v-if="materialMatch?.hasBom && !isApprovedDoc">
+                / 领料可入
+                <span :class="Number(materialMatch.maxReceivableQty || 0) > 0 ? 'font-semibold text-emerald-700' : 'font-semibold text-red-600'">
+                  {{ formatQty(materialMatch.maxReceivableQty) }}
+                </span>
+              </template>
             </span>
             <span v-else class="text-xs text-gray-400">选择生产订单后自动带出</span>
           </el-form-item>
@@ -563,7 +681,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
               </template>
             </el-table-column>
             <el-table-column v-if="isColVisible('batchNo')" label="批次号" width="200">
-              <template #default="{ row }">
+              <template #default="{ row, $index }">
                 <BatchSerialInput
                   field="batch"
                   v-model="row.batchNo"
@@ -572,6 +690,8 @@ defineExpose({ handleSave, isDirty, reload, saving })
                   :track-mode="trackModeOf(row)"
                   :qty="row.goodQty"
                   direction="in"
+                  manual-batch
+                  :duplicate-batch="isBatchDuplicate(row, $index)"
                   :disabled="readonly"
                 />
               </template>
@@ -646,6 +766,86 @@ defineExpose({ handleSave, isDirty, reload, saving })
                 <span class="tabular-nums" :class="item.highlight ? 'font-bold' : 'font-semibold'">{{ item.value }}</span>
               </div>
             </div>
+          </div>
+
+          <!-- 领用物料匹配校验面板 -->
+          <div
+            v-if="form.orderId && (materialMatchLoading || computedMatchLines.length > 0)"
+            v-loading="materialMatchLoading"
+            class="mt-4 rounded-md border border-gray-200 bg-white p-3"
+          >
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-medium text-gray-800">领用物料匹配</span>
+                <el-tag v-if="hasMaterialShortage" type="danger" size="small">领用库存不足</el-tag>
+                <el-tag v-else-if="!isApprovedDoc && totalGoodQty > 0" type="success" size="small">领用齐套</el-tag>
+                <span v-if="materialMatch?.hasBom && !isApprovedDoc" class="text-xs text-gray-500">
+                  按当前已领物料最多可入库
+                  <strong class="text-gray-800">{{ formatQty(materialMatch.maxReceivableQty) }}</strong>
+                  <template v-if="Number(materialMatch.pendingGoodQty || 0) > 0">
+                    （另有未审核入库草稿 {{ formatQty(materialMatch.pendingGoodQty) }}）
+                  </template>
+                </span>
+              </div>
+            </div>
+
+            <el-alert
+              v-if="hasMaterialShortage"
+              type="error"
+              :closable="false"
+              show-icon
+              class="mb-2"
+              :title="`当前入库合格量 ${formatQty(totalGoodQty)} 存在 ${shortageMatchLines.length} 项子件领用库存不足，不允许入库，请先完成生产领料或调低入库数量。`"
+            />
+
+            <el-table :data="computedMatchLines" border stripe size="small">
+              <el-table-column type="index" label="#" width="45" align="center" />
+              <el-table-column label="子件物料" min-width="200">
+                <template #default="{ row }">
+                  <div>{{ [row.itemCode, row.itemName].filter(Boolean).join(' ') || row.childItemId }}</div>
+                  <div v-if="row.spec" class="text-xs text-gray-400">{{ row.spec }}</div>
+                </template>
+              </el-table-column>
+              <el-table-column prop="unitName" label="单位" width="70" align="center" />
+              <el-table-column label="工单应领" width="95" align="right">
+                <template #default="{ row }">
+                  <span class="tabular-nums">{{ formatQty(row.requiredQty) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="净已领量" width="95" align="right">
+                <template #default="{ row }">
+                  <span class="tabular-nums">{{ formatQty(row.netIssuedQty) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="前期已耗" width="95" align="right">
+                <template #default="{ row }">
+                  <span class="tabular-nums text-gray-500">{{ formatQty(row.consumedQty) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="领用余量" width="95" align="right">
+                <template #default="{ row }">
+                  <span class="tabular-nums font-medium">{{ formatQty(row.availablePickQty) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="!isApprovedDoc" label="本次需耗" width="95" align="right">
+                <template #default="{ row }">
+                  <span class="tabular-nums">{{ formatQty(row.liveNeedQty) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="!isApprovedDoc" label="缺口" width="95" align="right">
+                <template #default="{ row }">
+                  <span :class="row.liveShortageQty > 0 ? 'tabular-nums font-semibold text-red-600' : 'tabular-nums text-gray-400'">
+                    {{ formatQty(row.liveShortageQty) }}
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="!isApprovedDoc" label="状态" width="80" align="center">
+                <template #default="{ row }">
+                  <el-tag v-if="row.liveSatisfied" type="success" size="small">充足</el-tag>
+                  <el-tag v-else type="danger" size="small">不足</el-tag>
+                </template>
+              </el-table-column>
+            </el-table>
           </div>
         </el-tab-pane>
 

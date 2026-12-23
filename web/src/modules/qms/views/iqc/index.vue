@@ -289,7 +289,7 @@
             <el-option
               v-for="line in receiptLines"
               :key="line.id"
-              :label="`${line.itemCode} - ${line.itemName} / 批次 ${line.batchNo || '未填写'} / 数量 ${formatQty(line.qty)}`"
+              :label="`${line.needInspect ? '[待检] ' : ''}${line.itemCode} - ${line.itemName} / 批次 ${line.batchNo || '未填写'} / 数量 ${formatQty(line.qty)}`"
               :value="line.id"
             />
           </el-select>

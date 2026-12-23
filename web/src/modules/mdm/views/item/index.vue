@@ -47,6 +47,7 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
     categoryId: string
     itemType: string
     supplyType: string
+    needInspect: string
     status: string
   }
 >(listItems, {
@@ -54,6 +55,7 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   categoryId: '',
   itemType: '',
   supplyType: '',
+  needInspect: '',
   status: '',
 })
 
@@ -101,6 +103,7 @@ const form = reactive({
   trackMode: 'none',
   enableExpiry: false,
   shelfLifeDays: 0,
+  needInspect: false,
   safetyStock: '0',
   minStock: '0',
   maxStock: '0',
@@ -178,6 +181,7 @@ function resetForm() {
     trackMode: 'none',
     enableExpiry: false,
     shelfLifeDays: 0,
+    needInspect: false,
     safetyStock: '0',
     minStock: '0',
     maxStock: '0',
@@ -239,6 +243,7 @@ async function openEdit(row: MdmItem) {
     trackMode: detail.trackMode || 'none',
     enableExpiry: !!detail.enableExpiry,
     shelfLifeDays: detail.shelfLifeDays ?? 0,
+    needInspect: !!detail.needInspect,
     safetyStock: String(detail.safetyStock ?? '0'),
     minStock: String(detail.minStock ?? '0'),
     maxStock: String(detail.maxStock ?? '0'),
@@ -313,6 +318,7 @@ async function save() {
     trackMode: form.needStock ? form.trackMode : 'none',
     enableExpiry: form.needStock ? form.enableExpiry : false,
     shelfLifeDays: form.needStock && form.enableExpiry ? Number(form.shelfLifeDays) || 0 : 0,
+    needInspect: form.needInspect,
     safetyStock: form.safetyStock || '0',
     minStock: form.minStock || '0',
     maxStock: form.maxStock || '0',
@@ -398,6 +404,7 @@ const allListColumnDefs: ColumnDef[] = [
   { key: 'baseUnit', label: '单位' },
   { key: 'bom', label: 'BOM 配置' },
   { key: 'trackMode', label: '追踪' },
+  { key: 'needInspect', label: '检验标志' },
   { key: 'refPurPrice', label: '参考采购价(未税)' },
   { key: 'refSalPrice', label: '参考销售价(未税)' },
   { key: 'stdCost', label: '标准成本(未税)' },
@@ -477,6 +484,12 @@ onMounted(() => {
               :label="opt.label"
               :value="opt.value"
             />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="检验标志">
+          <el-select v-model="query.needInspect" placeholder="全部" clearable style="width: 95px">
+            <el-option label="待检" value="true" />
+            <el-option label="免检" value="false" />
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
@@ -583,6 +596,13 @@ onMounted(() => {
       <el-table-column v-if="isListColVisible('trackMode')" label="追踪" width="85" align="center">
         <template #default="{ row }">
           {{ labelOf(TRACK_MODE_OPTIONS, row.trackMode) }}
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isListColVisible('needInspect')" label="检验标志" width="85" align="center">
+        <template #default="{ row }">
+          <el-tag size="small" :type="row.needInspect ? 'warning' : 'info'">
+            {{ row.needInspect ? '待检' : '免检' }}
+          </el-tag>
         </template>
       </el-table-column>
       <el-table-column
@@ -714,6 +734,9 @@ onMounted(() => {
                     :value="u.id"
                   />
                 </el-select>
+              </el-form-item>
+              <el-form-item label="检验标志">
+                <el-switch v-model="form.needInspect" active-text="待检" inactive-text="免检" />
               </el-form-item>
               <el-form-item label="默认税率">
                 <el-select v-model="form.defaultTaxRateId" clearable style="width: 100%">

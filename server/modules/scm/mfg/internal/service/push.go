@@ -254,9 +254,22 @@ func (s *Service) PushReceiptFromPick(ctx context.Context, pickID uuid.UUID) (*R
 			Scan(&unapprovedGoodQty).Error; err != nil {
 			return err
 		}
-		remain := head.PlanQty.Sub(head.CompletedQty).Sub(unapprovedGoodQty)
+		occupied := head.CompletedQty.Add(unapprovedGoodQty)
+		remain := head.PlanQty.Sub(occupied)
 		if !remain.IsPositive() {
 			return httpx.BadRequest("该工单计划数量已全部完工或已生成完工入库草稿，无需再下推入库")
+		}
+		var boms []model.MfgOrderBom
+		if err := db.Where("order_id = ?", head.ID).Order("line_no ASC").Find(&boms).Error; err != nil {
+			return err
+		}
+		if maxReceivable, hasBom := CalcMaxReceivableQty(head, boms, occupied); hasBom {
+			if !maxReceivable.IsPositive() {
+				return httpx.BadRequest("当前已领物料库存不足以继续完工入库，请先补领物料")
+			}
+			if maxReceivable.LessThan(remain) {
+				remain = maxReceivable
+			}
 		}
 		whID := uuid.Nil
 		if head.TargetWhID != nil {

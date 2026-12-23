@@ -88,3 +88,5 @@ CREATE INDEX IF NOT EXISTS idx_qms_iqc_order_lot
     ON qms_iqc_order (lot_no) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_qms_iqc_order_sup_item
     ON qms_iqc_order (supplier_id, item_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_qms_iqc_order_receipt_item
+    ON qms_iqc_order (receipt_id, item_id) WHERE deleted_at IS NULL AND receipt_id IS NOT NULL;

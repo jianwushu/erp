@@ -272,6 +272,12 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkMfgReceiptBatchDuplicates(ctx, uuid.Nil, lines); err != nil {
+		return nil, err
+	}
+	if err := s.assertReceiptMaterialSufficient(ctx, order, uuid.Nil, totalGood, true); err != nil {
+		return nil, err
+	}
 
 	billNo, err := s.nextCode(ctx, billtype.MfgReceipt, "MRC")
 	if err != nil {
@@ -340,6 +346,12 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 		if err != nil {
 			return err
 		}
+		if err := s.checkMfgReceiptBatchDuplicates(txCtx, id, lines); err != nil {
+			return err
+		}
+		if err := s.assertReceiptMaterialSufficient(txCtx, order, head.ID, totalGood, true); err != nil {
+			return err
+		}
 		billDate := head.BillDate
 		if !req.BillDate.IsZero() {
 			billDate = req.BillDate
@@ -402,6 +414,25 @@ func (s *Service) DeleteReceipt(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
+func (s *Service) checkMfgReceiptBatchDuplicates(ctx context.Context, excludeID uuid.UUID, items []model.MfgReceiptItem) error {
+	if s.inv == nil || len(items) == 0 {
+		return nil
+	}
+	lines := make([]invapi.BatchCheckLine, 0, len(items))
+	for i, it := range items {
+		lineNo := it.LineNo
+		if lineNo <= 0 {
+			lineNo = i + 1
+		}
+		lines = append(lines, invapi.BatchCheckLine{
+			LineNo:  lineNo,
+			ItemID:  it.ItemID,
+			BatchNo: it.BatchNo,
+		})
+	}
+	return s.inv.CheckDuplicateInboundBatches(ctx, billtype.MfgReceipt, excludeID, lines)
+}
+
 // AuditReceipt 审核过账生产完工入库单：按工单当前分批单位成本 inv.Post(in)，回写 completed_qty/scrap_qty/actual_receipt_cost，达标自动置 finished。
 func (s *Service) AuditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailResp, error) {
 	err := s.inTx(ctx, func(txCtx context.Context) error {
@@ -425,6 +456,12 @@ func (s *Service) AuditReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetai
 		}
 		var items []model.MfgReceiptItem
 		if err := db.Where("receipt_id = ?", head.ID).Order("line_no ASC").Find(&items).Error; err != nil {
+			return err
+		}
+		if err := s.checkMfgReceiptBatchDuplicates(txCtx, head.ID, items); err != nil {
+			return err
+		}
+		if err := s.assertReceiptMaterialSufficient(txCtx, order, head.ID, head.TotalGoodQty, false); err != nil {
 			return err
 		}
 

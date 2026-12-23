@@ -60,6 +60,7 @@ type ItemResp struct {
 	TrackMode         string           `json:"trackMode"`
 	EnableExpiry      bool             `json:"enableExpiry"`
 	ShelfLifeDays     int              `json:"shelfLifeDays"`
+	NeedInspect       bool             `json:"needInspect"`
 	SafetyStock       decimal.Decimal  `json:"safetyStock"`
 	MinStock          decimal.Decimal  `json:"minStock"`
 	MaxStock          decimal.Decimal  `json:"maxStock"`
@@ -113,6 +114,7 @@ type SaveItemReq struct {
 	TrackMode        string             `json:"trackMode"`
 	EnableExpiry     bool               `json:"enableExpiry"`
 	ShelfLifeDays    int                `json:"shelfLifeDays"`
+	NeedInspect      bool               `json:"needInspect"`
 	SafetyStock      decimal.Decimal    `json:"safetyStock"`
 	MinStock         decimal.Decimal    `json:"minStock"`
 	MaxStock         decimal.Decimal    `json:"maxStock"`
@@ -136,9 +138,10 @@ type ItemListQuery struct {
 	httpx.PageQuery
 	Keyword    string `form:"keyword"`
 	CategoryID string `form:"categoryId"`
-	ItemType   string `form:"itemType"`
-	SupplyType string `form:"supplyType"`
-	Status     string `form:"status"`
+	ItemType    string `form:"itemType"`
+	SupplyType  string `form:"supplyType"`
+	NeedInspect string `form:"needInspect"`
+	Status      string `form:"status"`
 }
 
 func buildItemResp(it model.Item, catNames map[uuid.UUID]string, units map[uuid.UUID]model.Unit) ItemResp {
@@ -157,6 +160,7 @@ func buildItemResp(it model.Item, catNames map[uuid.UUID]string, units map[uuid.
 		TrackMode:        it.TrackMode,
 		EnableExpiry:     it.EnableExpiry,
 		ShelfLifeDays:    it.ShelfLifeDays,
+		NeedInspect:      it.NeedInspect,
 		SafetyStock:      it.SafetyStock,
 		MinStock:         it.MinStock,
 		MaxStock:         it.MaxStock,
@@ -209,6 +213,9 @@ func (s *Service) ListItems(ctx context.Context, q ItemListQuery) (httpx.PageRes
 	}
 	if st := strings.TrimSpace(q.SupplyType); st != "" {
 		db = db.Where("supply_type = ?", st)
+	}
+	if ni := strings.ToLower(strings.TrimSpace(q.NeedInspect)); ni == "true" || ni == "false" {
+		db = db.Where("need_inspect = ?", ni == "true")
 	}
 	if status := strings.TrimSpace(q.Status); status != "" {
 		db = db.Where("status = ?", status)
@@ -409,6 +416,7 @@ func (s *Service) CreateItem(ctx context.Context, req SaveItemReq) (*ItemResp, e
 			TrackMode:        req.TrackMode,
 			EnableExpiry:     req.EnableExpiry,
 			ShelfLifeDays:    req.ShelfLifeDays,
+			NeedInspect:      req.NeedInspect,
 			SafetyStock:      req.SafetyStock,
 			MinStock:         req.MinStock,
 			MaxStock:         req.MaxStock,
@@ -470,6 +478,7 @@ func (s *Service) UpdateItem(ctx context.Context, id uuid.UUID, req SaveItemReq)
 			"track_mode":          req.TrackMode,
 			"enable_expiry":       req.EnableExpiry,
 			"shelf_life_days":     req.ShelfLifeDays,
+			"need_inspect":        req.NeedInspect,
 			"safety_stock":        req.SafetyStock,
 			"min_stock":           req.MinStock,
 			"max_stock":           req.MaxStock,
@@ -634,6 +643,7 @@ func toItemInfo(it model.Item, baseUnit model.Unit) mdmapi.ItemInfo {
 		TrackMode:         it.TrackMode,
 		EnableExpiry:      it.EnableExpiry,
 		ShelfLifeDays:     it.ShelfLifeDays,
+		NeedInspect:       it.NeedInspect,
 		SafetyStock:       it.SafetyStock,
 		MinStock:          it.MinStock,
 		MaxStock:          it.MaxStock,
