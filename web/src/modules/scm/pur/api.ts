@@ -1299,6 +1299,8 @@ export interface PurRFQ {
   sourcePrNo?: string
   docStatus: string
   rfqStatus: string
+  awardStatus?: string
+  awardWfInstanceId?: string | null
   /** 统一状态（只读投影） */
   status?: string
   statusLabel?: string
@@ -1367,6 +1369,8 @@ export interface RFQCompareMatrix {
   billNo: string
   title: string
   rfqStatus: string
+  awardStatus?: string
+  awardWfInstanceId?: string | null
   taxIncluded: boolean
   closed?: boolean
   awardedAt?: string | null

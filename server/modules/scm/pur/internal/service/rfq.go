@@ -91,9 +91,11 @@ type RFQView struct {
 	TaxIncluded    bool       `json:"taxIncluded"`
 	SourcePRID     *uuid.UUID `json:"sourcePrId,omitempty"`
 	SourcePRNo     string     `json:"sourcePrNo,omitempty"`
-	DocStatus      string     `json:"docStatus"`
-	RFQStatus      string     `json:"rfqStatus"`
-	Status         string     `json:"status"`
+	DocStatus         string     `json:"docStatus"`
+	RFQStatus         string     `json:"rfqStatus"`
+	AwardStatus       string     `json:"awardStatus"`
+	AwardWfInstanceID *uuid.UUID `json:"awardWfInstanceId,omitempty"`
+	Status            string     `json:"status"`
 	StatusLabel    string     `json:"statusLabel"`
 	StatusTag      string     `json:"statusTag"`
 	AwardedAt      *time.Time `json:"awardedAt,omitempty"`
@@ -205,8 +207,10 @@ type RFQCompareMatrixResp struct {
 	RFQID          uuid.UUID          `json:"rfqId"`
 	BillNo         string             `json:"billNo"`
 	Title          string             `json:"title"`
-	RFQStatus      string             `json:"rfqStatus"`
-	TaxIncluded    bool               `json:"taxIncluded"`
+	RFQStatus         string             `json:"rfqStatus"`
+	AwardStatus       string             `json:"awardStatus"`
+	AwardWfInstanceID *uuid.UUID         `json:"awardWfInstanceId,omitempty"`
+	TaxIncluded       bool               `json:"taxIncluded"`
 	Closed         bool               `json:"closed"`
 	AwardedAt      *time.Time         `json:"awardedAt,omitempty"`
 	AwardReason    string             `json:"awardReason"`
@@ -384,24 +388,27 @@ func (s *Service) ListRFQs(ctx context.Context, q RFQQuery) ([]RFQView, int64, e
 	out := make([]RFQView, 0, len(rows))
 	for _, r := range rows {
 		proj := docstate.Project(billtype.PurRFQ, docstate.Facts{
-			DocStatus: r.DocStatus,
-			RFQStatus: r.RFQStatus,
-			Closed:    r.Closed,
+			DocStatus:   r.DocStatus,
+			RFQStatus:   r.RFQStatus,
+			AwardStatus: r.AwardStatus,
+			Closed:      r.Closed,
 		})
 		v := RFQView{
-			ID:             r.ID,
-			BillNo:         r.BillNo,
-			Title:          r.Title,
-			BillDate:       r.BillDate.Format("2006-01-02"),
-			DeadlineAt:     r.DeadlineAt,
-			BuyerID:        r.BuyerID,
-			DeptID:         r.DeptID,
-			CurrencyCode:   r.CurrencyCode,
-			TaxIncluded:    r.TaxIncluded,
-			SourcePRID:     r.SourcePRID,
-			DocStatus:      r.DocStatus,
-			RFQStatus:      r.RFQStatus,
-			Status:         string(proj.Status),
+			ID:                r.ID,
+			BillNo:            r.BillNo,
+			Title:             r.Title,
+			BillDate:          r.BillDate.Format("2006-01-02"),
+			DeadlineAt:        r.DeadlineAt,
+			BuyerID:           r.BuyerID,
+			DeptID:            r.DeptID,
+			CurrencyCode:      r.CurrencyCode,
+			TaxIncluded:       r.TaxIncluded,
+			SourcePRID:        r.SourcePRID,
+			DocStatus:         r.DocStatus,
+			RFQStatus:         r.RFQStatus,
+			AwardStatus:       r.AwardStatus,
+			AwardWfInstanceID: r.AwardWfInstanceID,
+			Status:            string(proj.Status),
 			StatusLabel:    proj.Label,
 			StatusTag:      proj.Tag,
 			AwardedAt:      r.AwardedAt,
@@ -571,26 +578,29 @@ func (s *Service) GetRFQ(ctx context.Context, id uuid.UUID) (*RFQDetailResp, err
 	pushedOrdersMap := s.loadRFQPushedOrderNos(ctx, []uuid.UUID{head.ID})
 
 	proj := docstate.Project(billtype.PurRFQ, docstate.Facts{
-		DocStatus: head.DocStatus,
-		RFQStatus: head.RFQStatus,
-		Closed:    head.Closed,
+		DocStatus:   head.DocStatus,
+		RFQStatus:   head.RFQStatus,
+		AwardStatus: head.AwardStatus,
+		Closed:      head.Closed,
 	})
 	resp := &RFQDetailResp{
 		RFQView: RFQView{
-			ID:             head.ID,
-			BillNo:         head.BillNo,
-			Title:          head.Title,
-			BillDate:       head.BillDate.Format("2006-01-02"),
-			DeadlineAt:     head.DeadlineAt,
-			BuyerID:        head.BuyerID,
-			DeptID:         head.DeptID,
-			CurrencyCode:   head.CurrencyCode,
-			TaxIncluded:    head.TaxIncluded,
-			SourcePRID:     head.SourcePRID,
-			SourcePRNo:     sourcePRNo,
-			DocStatus:      head.DocStatus,
-			RFQStatus:      head.RFQStatus,
-			Status:         string(proj.Status),
+			ID:                head.ID,
+			BillNo:            head.BillNo,
+			Title:             head.Title,
+			BillDate:          head.BillDate.Format("2006-01-02"),
+			DeadlineAt:        head.DeadlineAt,
+			BuyerID:           head.BuyerID,
+			DeptID:            head.DeptID,
+			CurrencyCode:      head.CurrencyCode,
+			TaxIncluded:       head.TaxIncluded,
+			SourcePRID:        head.SourcePRID,
+			SourcePRNo:        sourcePRNo,
+			DocStatus:         head.DocStatus,
+			RFQStatus:         head.RFQStatus,
+			AwardStatus:       head.AwardStatus,
+			AwardWfInstanceID: head.AwardWfInstanceID,
+			Status:            string(proj.Status),
 			StatusLabel:    proj.Label,
 			StatusTag:      proj.Tag,
 			AwardedAt:      head.AwardedAt,
@@ -932,7 +942,8 @@ func (s *Service) SubmitRFQ(ctx context.Context, id uuid.UUID, comment string) (
 	if _, err := visibleRFQ(ctx, pgdb.DB(ctx), id); err != nil {
 		return nil, httpx.NotFound("采购询价单不存在")
 	}
-	if _, err := s.bill.Submit(ctx, billapi.ActionReq{BillType: billtype.PurRFQ, BillID: id, Comment: comment}); err != nil {
+	// 采购询价单发布无需审批流，直接审核生效进入「询价中」。
+	if _, err := s.bill.Audit(ctx, billapi.ActionReq{BillType: billtype.PurRFQ, BillID: id, Comment: comment}); err != nil {
 		return nil, err
 	}
 	return s.GetRFQ(ctx, id)
@@ -958,6 +969,9 @@ func (s *Service) CloseRFQ(ctx context.Context, id uuid.UUID, reason string) (*R
 		}
 		if head.Closed {
 			return httpx.BadRequest("询价单已关闭")
+		}
+		if head.AwardStatus == docstate.Pending {
+			return httpx.BadRequest("询价单定标审批中，请等待审批完成或撤回后再关闭")
 		}
 		now := time.Now()
 		uid := currentUserID(txCtx)
@@ -1361,11 +1375,13 @@ func (s *Service) GetRFQCompareMatrix(ctx context.Context, rfqID uuid.UUID) (*RF
 	pushedOrdersMap := s.loadRFQPushedOrderNos(ctx, []uuid.UUID{head.ID})
 
 	resp := &RFQCompareMatrixResp{
-		RFQID:          head.ID,
-		BillNo:         head.BillNo,
-		Title:          head.Title,
-		RFQStatus:      head.RFQStatus,
-		TaxIncluded:    head.TaxIncluded,
+		RFQID:             head.ID,
+		BillNo:            head.BillNo,
+		Title:             head.Title,
+		RFQStatus:         head.RFQStatus,
+		AwardStatus:       head.AwardStatus,
+		AwardWfInstanceID: head.AwardWfInstanceID,
+		TaxIncluded:       head.TaxIncluded,
 		Closed:         head.Closed,
 		AwardedAt:      head.AwardedAt,
 		AwardReason:    head.AwardReason,
@@ -1397,6 +1413,9 @@ func (s *Service) AwardRFQ(ctx context.Context, rfqID uuid.UUID, req AwardRFQReq
 		}
 		if head.RFQStatus == RFQStatusAwarded {
 			return httpx.BadRequest("该询价单已完成定标，不允许重复修改中标结果")
+		}
+		if head.AwardStatus == docstate.Pending {
+			return httpx.BadRequest("该询价单定标审批中，请等待审批完成或撤回后再修改")
 		}
 
 		var rfqItems []model.PurRFQItem
@@ -1436,14 +1455,21 @@ func (s *Service) AwardRFQ(ctx context.Context, rfqID uuid.UUID, req AwardRFQReq
 			}
 		}
 
-		// 重置该询价单旧中标标记
+		// 重置该询价单旧中标标记（含询价行旧预选字段，避免驳回重选时残留）
 		if err := db.Model(&model.PurQuoteItem{}).Where("quote_id IN ?", quoteIDs).
 			Updates(map[string]any{"is_winner": false, "win_qty": decimal.Zero}).Error; err != nil {
 			return err
 		}
+		if err := db.Model(&model.PurRFQItem{}).Where("rfq_id = ?", rfqID).
+			Updates(map[string]any{
+				"awarded_quote_item_id": nil,
+				"awarded_supplier_id":   nil,
+				"awarded_price":         nil,
+			}).Error; err != nil {
+			return err
+		}
 
 		hasNonLowest := false
-		wonQuoteIDs := make(map[uuid.UUID]struct{})
 		for _, ln := range req.Lines {
 			ri, ok := rfqItemMap[ln.RFQItemID]
 			if !ok {
@@ -1475,7 +1501,6 @@ func (s *Service) AwardRFQ(ctx context.Context, rfqID uuid.UUID, req AwardRFQReq
 			}).Error; err != nil {
 				return err
 			}
-			wonQuoteIDs[q.ID] = struct{}{}
 		}
 
 		reason := strings.TrimSpace(req.AwardReason)
@@ -1483,31 +1508,85 @@ func (s *Service) AwardRFQ(ctx context.Context, rfqID uuid.UUID, req AwardRFQReq
 			return httpx.BadRequest("存在非最低价中标行，请填写定标理由")
 		}
 
-		for _, q := range quotes {
-			st := QuoteStatusConfirmed
-			if _, won := wonQuoteIDs[q.ID]; won {
-				st = QuoteStatusAwarded
-			}
-			if err := db.Model(&model.PurQuote{}).Where("id = ?", q.ID).Update("quote_status", st).Error; err != nil {
-				return err
-			}
-		}
-
 		now := time.Now()
 		uid := currentUserID(txCtx)
-		return db.Model(head).Updates(map[string]any{
-			"rfq_status":   RFQStatusAwarded,
-			"awarded_at":   now,
+		nextAwardStatus := head.AwardStatus
+		if nextAwardStatus != docstate.Rejected {
+			nextAwardStatus = docstate.Draft
+		}
+		if err := db.Model(head).Updates(map[string]any{
 			"award_reason": reason,
+			"award_status": nextAwardStatus,
 			"updated_by":   uid,
 			"updated_at":   now,
 			"version":      gorm.Expr("version + 1"),
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+
+		// 定标发布统一经 bill 单据中台提交审批流（pur_rfq_award）：
+		// - 若租户启用了定标审批流，则进入 award_status=pending，审批通过后由 onRFQAwardApprove 正式锁定并生效；
+		// - 若租户未启用定标审批流，bill.Submit 同事务直审并自动执行 onRFQAwardApprove。
+		if s.bill != nil {
+			if _, err := s.bill.Submit(txCtx, billapi.ActionReq{
+				BillType: billtype.PurRFQAward,
+				BillID:   rfqID,
+				Comment:  reason,
+			}); err != nil {
+				return err
+			}
+			return nil
+		}
+		if err := db.Model(head).Update("award_status", docstate.Approved).Error; err != nil {
+			return err
+		}
+		return s.onRFQAwardApprove(txCtx, rfqID)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.GetRFQ(ctx, rfqID)
+}
+
+// onRFQAwardApprove 定标审批通过后的同事务回调：正式将中标报价单置为 awarded、将询价单置为已定标（awarded）。
+func (s *Service) onRFQAwardApprove(txCtx context.Context, id uuid.UUID) error {
+	db := pgdb.DB(txCtx)
+	var quotes []model.PurQuote
+	if err := db.Where("rfq_id = ? AND quote_status IN ?", id, []string{QuoteStatusConfirmed, QuoteStatusAwarded}).Find(&quotes).Error; err != nil {
+		return err
+	}
+	quoteIDs := make([]uuid.UUID, 0, len(quotes))
+	for _, q := range quotes {
+		quoteIDs = append(quoteIDs, q.ID)
+	}
+	wonQuoteIDs := make(map[uuid.UUID]struct{})
+	if len(quoteIDs) > 0 {
+		var wonIDs []uuid.UUID
+		if err := db.Model(&model.PurQuoteItem{}).
+			Where("quote_id IN ? AND is_winner = true", quoteIDs).
+			Distinct("quote_id").
+			Pluck("quote_id", &wonIDs).Error; err != nil {
+			return err
+		}
+		for _, qid := range wonIDs {
+			wonQuoteIDs[qid] = struct{}{}
+		}
+	}
+	for _, q := range quotes {
+		st := QuoteStatusConfirmed
+		if _, won := wonQuoteIDs[q.ID]; won {
+			st = QuoteStatusAwarded
+		}
+		if err := db.Model(&model.PurQuote{}).Where("id = ?", q.ID).Update("quote_status", st).Error; err != nil {
+			return err
+		}
+	}
+	now := time.Now()
+	return db.Model(&model.PurRFQ{}).Where("id = ?", id).Updates(map[string]any{
+		"rfq_status": RFQStatusAwarded,
+		"awarded_at": now,
+		"updated_at": now,
+	}).Error
 }
 
 // PushRFQToPriceList 将定标中标结果沉淀为供应商采购价目表（或已有生效价目表的价目变更单）。

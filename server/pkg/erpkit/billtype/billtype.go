@@ -14,6 +14,7 @@ const (
 	PurPriceList   = "pur_price_list"
 	PurPriceChange = "pur_price_change"
 	PurRFQ         = "pur_rfq"
+	PurRFQAward    = "pur_rfq_award"
 	PurQuote       = "pur_quote"
 	PurOrder       = "pur_order"
 	PurOrderChange = "pur_order_change"
@@ -67,6 +68,7 @@ var registry = map[string]Meta{
 	PurPriceList:   {Code: PurPriceList, Name: "采购价目表", Prefix: "PPL", Module: "pur"},
 	PurPriceChange: {Code: PurPriceChange, Name: "采购价目变更单", Prefix: "PPC", Module: "pur"},
 	PurRFQ:         {Code: PurRFQ, Name: "采购询价单", Prefix: "RFQ", Module: "pur"},
+	PurRFQAward:    {Code: PurRFQAward, Name: "采购询价定标", Prefix: "RFQ", Module: "pur"},
 	PurQuote:       {Code: PurQuote, Name: "供应商报价单", Prefix: "PQ", Module: "pur"},
 	PurOrder:       {Code: PurOrder, Name: "采购订单", Prefix: "PO", Module: "pur"},
 	PurOrderChange: {Code: PurOrderChange, Name: "采购订单变更单", Prefix: "POC", Module: "pur"},

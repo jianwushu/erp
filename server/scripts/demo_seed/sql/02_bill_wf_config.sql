@@ -328,25 +328,32 @@ VALUES
     '00000099-0000-7000-8000-000100020001'
   ),
   (
-    '00000099-0000-7000-8000-000200060009',
+    '00000099-0000-7000-8000-000200060010',
     '00000000-0000-7000-8000-000000000099',
-    'pur_rfq',
-    'pur_rfq',
-    '采购询价审批',
+    'pur_rfq_award',
+    'pur_rfq_award',
+    '采购询价定标审批（非最低价/超阈值会签）',
     'business',
-    '采购询价单发布前由采购经理审批；制单人自动跳过',
+    '询价单草稿发布无需审批；比价定标后发布生效前走审批：含非最低价中标（hasNonLowest=true）或中标含税总额 > 50,000 由采购经理与总经理会签，其余由采购经理单签审批；制单人自动跳过',
     '[
-      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]}
+      {"key":"pur_mgr_approve","name":"采购经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"]},
+      {"key":"award_countersign","name":"采购经理与总经理会签","approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
     ]'::jsonb,
     '{
       "nodes":[
-        {"id":"start","type":"start","name":"提交采购询价","x":80,"y":140},
-        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
-        {"id":"end","type":"end","name":"询价发布","x":560,"y":140}
+        {"id":"start","type":"start","name":"提交比价定标","x":80,"y":160},
+        {"id":"cond_award","type":"exclusive_gateway","name":"非最低价或>5万?","x":260,"y":160},
+        {"id":"n_countersign","type":"approval","name":"采购经理+总经理会签","x":480,"y":80,"approveMode":"all","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true},
+        {"id":"n_pur_mgr","type":"approval","name":"采购经理审批","x":480,"y":240,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010003"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"定标生效","x":740,"y":160}
       ],
       "edges":[
-        {"id":"e1","from":"start","to":"n_pur_mgr","priority":1},
-        {"id":"e2","from":"n_pur_mgr","to":"end","priority":1}
+        {"id":"e1","from":"start","to":"cond_award","priority":1},
+        {"id":"e2","from":"cond_award","to":"n_countersign","label":"非最低价中标","priority":1,"conditions":[{"field":"hasNonLowest","operator":"eq","value":true}]},
+        {"id":"e3","from":"cond_award","to":"n_countersign","label":"中标额>50000","priority":2,"conditions":[{"field":"awardedAmountWithTax","operator":"gt","value":50000}]},
+        {"id":"e4","from":"cond_award","to":"n_pur_mgr","label":"最低价且<=50000","priority":3,"isDefault":true},
+        {"id":"e5","from":"n_countersign","to":"end","priority":1},
+        {"id":"e6","from":"n_pur_mgr","to":"end","priority":1}
       ]
     }'::jsonb,
     '{"allowWithdrawAfterFirstApprove":true}'::jsonb,
@@ -386,7 +393,7 @@ SET graph = jsonb_set(
       ELSE d.nodes
     END,
     updated_at = now()
-WHERE d.code IN ('pur_order', 'pur_requisition', 'pur_rfq', 'pur_price_list', 'pur_price_change', 'pur_order_change')
+WHERE d.code IN ('pur_order', 'pur_requisition', 'pur_rfq_award', 'pur_price_list', 'pur_price_change', 'pur_order_change')
   AND jsonb_typeof(d.graph->'nodes') = 'array'
   AND EXISTS (
     SELECT 1 FROM jsonb_array_elements(d.graph->'nodes') AS n
@@ -573,3 +580,13 @@ WHERE perms IN (
   'pur:order:audit',
   'pur:order_change:audit'
 );
+
+-- ============================================================================
+-- 9. 幂等修正：停用旧的采购询价发布审批流（pur_rfq 发布已改为直通，改为对定标 pur_rfq_award 审批）
+-- ============================================================================
+UPDATE wf_definition
+SET status = 0,
+    updated_at = now()
+WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND biz_type = 'pur_rfq'
+  AND status = 1;

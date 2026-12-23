@@ -7,7 +7,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, submitResultMessage, unifiedStatusMeta, type DocFormPageBadge } from '@/erp-kit'
+import { DocFormPage, unifiedStatusMeta, type DocFormPageBadge } from '@/erp-kit'
 import type { MdmItem } from '@/modules/mdm/api'
 import {
   closeRFQ,
@@ -120,9 +120,12 @@ const canSubmit = computed(
   () => mode.value === 'edit' && isEditableStatus.value && hasPerm('pur:rfq:submit'),
 )
 
+const isAwardPending = computed(() => Boolean(doc.value && doc.value.rfqStatus !== 'awarded' && doc.value.awardStatus === 'pending'))
+const isAwardRejected = computed(() => Boolean(doc.value && doc.value.rfqStatus !== 'awarded' && doc.value.awardStatus === 'rejected'))
+
 const canQuoteCurrent = computed(() => {
   const d = doc.value
-  return Boolean(d && d.docStatus === 'approved' && !d.closed && d.rfqStatus !== 'awarded')
+  return Boolean(d && d.docStatus === 'approved' && !d.closed && d.rfqStatus !== 'awarded' && d.awardStatus !== 'pending')
 })
 
 // 页内快速报价抽屉 & 比价定标抽屉
@@ -196,11 +199,11 @@ async function handleSubmitFromEdit() {
 async function handleSubmitFromView() {
   if (!doc.value) return
   await ElMessageBox.confirm(
-    `确认提交采购询价单「${doc.value.billNo}」审批？提交后将按审批流规则流转。`,
-    '提交审批',
+    `确认发布采购询价单「${doc.value.billNo}」？发布后将直接进入询价中，可录入供应商报价。`,
+    '发布询价',
   )
-  const res = await submitRFQ(doc.value.id)
-  ElMessage.success(submitResultMessage(res.docStatus))
+  await submitRFQ(doc.value.id)
+  ElMessage.success('询价单已发布，进入询价中')
   await formRef.value?.reload()
 }
 
@@ -313,7 +316,7 @@ onBeforeRouteLeave(async () => {
       <template v-if="mode !== 'view'">
         <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
         <el-button v-if="canSubmit" size="small" type="primary" plain :loading="saving" @click="handleSubmitFromEdit">
-          提交审批
+          发布询价
         </el-button>
       </template>
       <template v-else-if="doc">
@@ -334,7 +337,7 @@ onBeforeRouteLeave(async () => {
           plain
           @click="handleSubmitFromView"
         >
-          提交审批
+          发布询价
         </el-button>
         <el-button
           v-if="canQuoteCurrent"
@@ -349,11 +352,19 @@ onBeforeRouteLeave(async () => {
           v-if="doc.docStatus === 'approved'"
           v-perm="'pur:rfq:award'"
           size="small"
-          :type="doc.rfqStatus === 'awarded' ? 'info' : 'warning'"
+          :type="doc.rfqStatus === 'awarded' ? 'info' : isAwardRejected ? 'danger' : 'warning'"
           :plain="doc.rfqStatus === 'awarded'"
           @click="openCompare(doc.id)"
         >
-          {{ doc.rfqStatus === 'awarded' ? '查看比价结果' : '比价定标' }}
+          {{
+            doc.rfqStatus === 'awarded'
+              ? '查看比价结果'
+              : isAwardPending
+                ? '查看定标审批'
+                : isAwardRejected
+                  ? '重新定标'
+                  : '比价定标'
+          }}
         </el-button>
         <template v-if="doc.rfqStatus === 'awarded'">
           <el-dropdown
@@ -383,7 +394,7 @@ onBeforeRouteLeave(async () => {
           </el-button>
         </template>
         <el-button
-          v-if="doc.docStatus === 'approved' && !doc.closed"
+          v-if="doc.docStatus === 'approved' && !doc.closed && !isAwardPending"
           v-perm="'pur:rfq:close'"
           size="small"
           :type="doc.rfqStatus === 'awarded' ? 'success' : 'danger'"

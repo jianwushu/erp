@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	billapi "base-admin/modules/bill/api"
@@ -89,20 +90,32 @@ func (s *Service) registerBillTypes() {
 	})
 
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
-		BillType: billtype.PurRFQ,
-		Name:     "采购询价单",
-		WfFormSchema: []billapi.WfFormField{
-			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
-			{Key: "deptId", Label: "申请部门", Type: "dept", Readonly: true, Group: "基本信息", Span: 1},
-			{Key: "buyerId", Label: "采购员", Type: "user", Readonly: true, Group: "基本信息", Span: 1},
-			{Key: "supplierCount", Label: "询价供应商数", Type: "number", Readonly: true, Group: "询价统计", Span: 1},
-			{Key: "itemCount", Label: "询价物料行数", Type: "number", Readonly: true, Group: "询价统计", Span: 1},
-			{Key: "sourceChannel", Label: "来源渠道", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
-		},
+		BillType:    billtype.PurRFQ,
+		Name:        "采购询价单",
 		LoadState:   s.loadPurState(billtype.PurRFQ),
 		UpdateState: s.updatePurState(billtype.PurRFQ),
-		BuildWfVars: s.buildRFQWfVars,
 		OnApprove:   s.onRFQApprove,
+	})
+
+	s.bill.RegisterBillType(billapi.BillTypeSpec{
+		BillType: billtype.PurRFQAward,
+		Name:     "采购询价定标",
+		WfFormSchema: []billapi.WfFormField{
+			{Key: "billNo", Label: "询价单号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "title", Label: "询价主题", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "deptId", Label: "申请部门", Type: "dept", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "buyerId", Label: "采购员", Type: "user", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "supplierCount", Label: "受邀供应商数", Type: "number", Readonly: true, Group: "比价定标", Span: 1},
+			{Key: "quotedCount", Label: "已报价供应商数", Type: "number", Readonly: true, Group: "比价定标", Span: 1},
+			{Key: "itemCount", Label: "询价物料行数", Type: "number", Readonly: true, Group: "比价定标", Span: 1},
+			{Key: "awardedAmountWithTax", Label: "中标含税总额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "比价定标", Span: 1},
+			{Key: "hasNonLowest", Label: "含非最低价中标", Type: "switch", Readonly: true, Group: "比价定标", Span: 1},
+			{Key: "awardReason", Label: "定标理由", Type: "textarea", Readonly: true, Group: "比价定标", Span: 2},
+		},
+		LoadState:   s.loadPurState(billtype.PurRFQAward),
+		UpdateState: s.updatePurState(billtype.PurRFQAward),
+		BuildWfVars: s.buildRFQAwardWfVars,
+		OnApprove:   s.onRFQAwardApprove,
 	})
 
 	s.bill.RegisterBillType(billapi.BillTypeSpec{
@@ -228,6 +241,19 @@ func (s *Service) loadPurState(billType string) func(context.Context, uuid.UUID,
 			st.Closed = m.Closed
 			st.SourceChannel = docstate.ChannelManual
 			st.WfInstanceID, st.Version = m.WfInstanceID, m.Version
+		case billtype.PurRFQAward:
+			var m model.PurRFQ
+			if err := db.Where("id = ?", id).First(&m).Error; err != nil {
+				return nil, purStateErr(err)
+			}
+			awStatus := strings.TrimSpace(m.AwardStatus)
+			if awStatus == "" {
+				awStatus = docstate.Draft
+			}
+			st.BillNo, st.BillDate, st.DocStatus = m.BillNo, m.BillDate, awStatus
+			st.Closed = m.Closed
+			st.SourceChannel = docstate.ChannelManual
+			st.WfInstanceID, st.Version = m.AwardWfInstanceID, m.Version
 		case billtype.PurQuote:
 			var m model.PurQuote
 			if err := db.Where("id = ?", id).First(&m).Error; err != nil {
@@ -333,6 +359,18 @@ func (s *Service) updatePurState(billType string) func(context.Context, uuid.UUI
 		case billtype.PurRFQ:
 			applyClosePatch(upd, patch)
 			target = &model.PurRFQ{}
+		case billtype.PurRFQAward:
+			awUpd := map[string]any{
+				"updated_at": time.Now(),
+				"version":    gorm.Expr("version + 1"),
+			}
+			if patch.DocStatus != nil {
+				awUpd["award_status"] = *patch.DocStatus
+			}
+			if patch.WfInstanceID != nil {
+				awUpd["award_wf_instance_id"] = *patch.WfInstanceID
+			}
+			return pgdb.DB(txCtx).Model(&model.PurRFQ{}).Where("id = ?", id).Updates(awUpd).Error
 		case billtype.PurQuote:
 			target = &model.PurQuote{}
 		case billtype.PurOrderChange:
@@ -429,23 +467,72 @@ func (s *Service) buildPriceChangeWfVars(ctx context.Context, id uuid.UUID) (map
 	return vars, nil
 }
 
-func (s *Service) buildRFQWfVars(ctx context.Context, id uuid.UUID) (map[string]any, error) {
+func (s *Service) buildRFQAwardWfVars(ctx context.Context, id uuid.UUID) (map[string]any, error) {
+	db := pgdb.DB(ctx)
 	var m model.PurRFQ
-	if err := pgdb.DB(ctx).Where("id = ?", id).First(&m).Error; err != nil {
+	if err := db.Where("id = ?", id).First(&m).Error; err != nil {
 		return nil, purStateErr(err)
 	}
-	var supplierCount, itemCount int64
-	if err := pgdb.DB(ctx).Model(&model.PurRFQSupplier{}).Where("rfq_id = ?", id).Count(&supplierCount).Error; err != nil {
+	var supStat struct {
+		Total  int64 `gorm:"column:total"`
+		Quoted int64 `gorm:"column:quoted"`
+	}
+	if err := db.Model(&model.PurRFQSupplier{}).
+		Select("COUNT(*) AS total, COUNT(*) FILTER (WHERE invite_status = 'quoted') AS quoted").
+		Where("rfq_id = ?", id).Scan(&supStat).Error; err != nil {
 		return nil, err
 	}
-	if err := pgdb.DB(ctx).Model(&model.PurRFQItem{}).Where("rfq_id = ?", id).Count(&itemCount).Error; err != nil {
+	var itemCount int64
+	if err := db.Model(&model.PurRFQItem{}).Where("rfq_id = ?", id).Count(&itemCount).Error; err != nil {
 		return nil, err
 	}
+
+	var quoteIDs []uuid.UUID
+	if err := db.Model(&model.PurQuote{}).
+		Where("rfq_id = ? AND quote_status IN ?", id, []string{QuoteStatusConfirmed, QuoteStatusAwarded}).
+		Pluck("id", &quoteIDs).Error; err != nil {
+		return nil, err
+	}
+	awardedAmount := decimal.Zero
+	hasNonLowest := false
+	if len(quoteIDs) > 0 {
+		var quoteItems []model.PurQuoteItem
+		if err := db.Where("quote_id IN ?", quoteIDs).Find(&quoteItems).Error; err != nil {
+			return nil, err
+		}
+		lowestByItem := make(map[uuid.UUID]decimal.Decimal)
+		for _, qi := range quoteItems {
+			if qi.PriceWithTax.IsPositive() {
+				if cur, ok := lowestByItem[qi.ItemID]; !ok || qi.PriceWithTax.LessThan(cur) {
+					lowestByItem[qi.ItemID] = qi.PriceWithTax
+				}
+			}
+		}
+		for _, qi := range quoteItems {
+			if !qi.IsWinner {
+				continue
+			}
+			qty := qi.WinQty
+			if !qty.IsPositive() {
+				qty = qi.Qty
+			}
+			awardedAmount = awardedAmount.Add(qi.PriceWithTax.Mul(qty))
+			if low, ok := lowestByItem[qi.ItemID]; ok && qi.PriceWithTax.GreaterThan(low) {
+				hasNonLowest = true
+			}
+		}
+	}
+
 	vars := map[string]any{
-		"billNo":        m.BillNo,
-		"supplierCount": supplierCount,
-		"itemCount":     itemCount,
-		"sourceChannel": docstate.ChannelManual,
+		"billNo":               m.BillNo,
+		"title":                m.Title,
+		"supplierCount":        supStat.Total,
+		"quotedCount":          supStat.Quoted,
+		"itemCount":            itemCount,
+		"awardedAmountWithTax": awardedAmount.Round(2).StringFixed(2),
+		"hasNonLowest":         hasNonLowest,
+		"awardReason":          m.AwardReason,
+		"sourceChannel":        docstate.ChannelManual,
 	}
 	if m.SourcePRID != nil {
 		vars["sourcePrId"] = m.SourcePRID.String()
