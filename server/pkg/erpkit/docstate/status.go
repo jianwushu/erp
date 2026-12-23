@@ -89,6 +89,7 @@ type Facts struct {
 	CountStatus string
 	ShipStatus  string
 	RFQStatus   string
+	AwardStatus string
 	QuoteStatus string
 
 	TotalQty    decimal.Decimal
@@ -280,6 +281,14 @@ func projectPurRFQ(f Facts) Projection {
 	switch strings.TrimSpace(f.RFQStatus) {
 	case RFQAwarded:
 		return Projection{Status: StatusDone, Label: "已定标", Tag: "success"}
+	}
+	switch strings.TrimSpace(f.AwardStatus) {
+	case Pending:
+		return Projection{Status: StatusPending, Label: "定标审批中", Tag: "warning"}
+	case Rejected:
+		return Projection{Status: StatusRejected, Label: "定标驳回", Tag: "danger"}
+	}
+	switch strings.TrimSpace(f.RFQStatus) {
 	case RFQEvaluating:
 		return Projection{Status: StatusInProgress, Label: "评标中", Tag: "warning"}
 	default:
@@ -535,8 +544,14 @@ func FilterCond(billType string, s Status) (string, error) {
 	case StatusDraft:
 		return "doc_status = 'draft'", nil
 	case StatusPending:
+		if fam == famPurRFQ {
+			return "(doc_status = 'pending' OR (doc_status = 'approved' AND closed = false AND rfq_status NOT IN ('awarded', 'closed') AND award_status = 'pending'))", nil
+		}
 		return "doc_status = 'pending'", nil
 	case StatusRejected:
+		if fam == famPurRFQ {
+			return "(doc_status = 'rejected' OR (doc_status = 'approved' AND closed = false AND rfq_status NOT IN ('awarded', 'closed') AND award_status = 'rejected'))", nil
+		}
 		return "doc_status = 'rejected'", nil
 	case StatusClosed:
 		switch fam {
@@ -626,9 +641,9 @@ func filterRequisition(s Status) string {
 func filterPurRFQ(s Status) string {
 	switch s {
 	case StatusApproved:
-		return "doc_status = 'approved' AND closed = false AND rfq_status NOT IN ('evaluating', 'awarded', 'closed')"
+		return "doc_status = 'approved' AND closed = false AND rfq_status NOT IN ('evaluating', 'awarded', 'closed') AND award_status NOT IN ('pending', 'rejected')"
 	case StatusInProgress:
-		return "doc_status = 'approved' AND closed = false AND rfq_status = 'evaluating'"
+		return "doc_status = 'approved' AND closed = false AND rfq_status = 'evaluating' AND award_status NOT IN ('pending', 'rejected')"
 	case StatusDone:
 		return "doc_status = 'approved' AND closed = false AND rfq_status = 'awarded'"
 	default:

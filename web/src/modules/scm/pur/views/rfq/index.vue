@@ -25,7 +25,6 @@ import {
   DocTraceDrawer,
   ListPageLayout,
   buildUnifiedStatusOptions,
-  submitResultMessage,
   unifiedStatusMeta,
   useColumnConfig,
   useRowActionColWidth,
@@ -44,6 +43,8 @@ const page = ref(1)
 const pageSize = ref(20)
 
 const RFQ_UNIFIED_STATUS_OPTIONS = buildUnifiedStatusOptions({
+  pending: '定标审批中',
+  rejected: '定标驳回',
   approved: '询价中',
   in_progress: '评标中',
   done: '已定标',
@@ -119,9 +120,9 @@ function openDetailById(id: string, edit = false) {
 }
 
 async function handleSubmit(row: PurRFQ) {
-  await ElMessageBox.confirm(`确认提交采购询价单「${row.billNo}」审批？提交后将按审批流规则流转。`, '提交审批')
-  const res = await submitRFQ(row.id)
-  ElMessage.success(submitResultMessage(res.docStatus))
+  await ElMessageBox.confirm(`确认发布采购询价单「${row.billNo}」？发布后将直接进入询价中，可录入供应商报价。`, '发布询价')
+  await submitRFQ(row.id)
+  ElMessage.success('询价单已发布，进入询价中')
   await load()
 }
 
@@ -246,16 +247,22 @@ function getRowActionLayout(row: PurRFQ) {
   const editable = (row.docStatus === 'draft' || row.docStatus === 'rejected') && !row.closed
   const published = row.docStatus === 'approved'
   const awarded = row.rfqStatus === 'awarded'
+  const awardPending = !awarded && row.awardStatus === 'pending'
+  const awardRejected = !awarded && row.awardStatus === 'rejected'
   const hasPushedOrder = Boolean(row.pushedOrderNos && row.pushedOrderNos.length > 0)
 
   if (editable && hasPerm('pur:rfq:edit')) candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
-  if (editable && hasPerm('pur:rfq:submit')) candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
+  if (editable && hasPerm('pur:rfq:submit')) candidates.push({ key: 'submit', label: '发布询价', type: 'primary' })
 
-  if (published && !row.closed && !awarded && hasPerm('pur:quote:add')) {
+  if (published && !row.closed && !awarded && !awardPending && hasPerm('pur:quote:add')) {
     candidates.push({ key: 'quote', label: '录报价', type: 'primary' })
   }
   if (published && hasPerm('pur:rfq:award')) {
-    candidates.push({ key: 'compare', label: awarded ? '比价结果' : '比价定标', type: awarded ? 'info' : 'warning' })
+    candidates.push({
+      key: 'compare',
+      label: awarded ? '比价结果' : awardPending ? '定标审批中' : awardRejected ? '重新定标' : '比价定标',
+      type: awarded ? 'info' : awardRejected ? 'danger' : 'warning',
+    })
   }
   if (awarded && !row.closed && !hasPushedOrder && hasPerm('pur:order:add')) {
     candidates.push({ key: 'pushOrder', label: '下推订单', type: 'success' })
@@ -265,7 +272,7 @@ function getRowActionLayout(row: PurRFQ) {
   }
 
   candidates.push({ key: 'trace', label: '单据追溯', type: 'info' })
-  if (published && !row.closed && hasPerm('pur:rfq:close')) {
+  if (published && !row.closed && !awardPending && hasPerm('pur:rfq:close')) {
     candidates.push({
       key: 'close',
       label: awarded ? '完结' : '终止询价',

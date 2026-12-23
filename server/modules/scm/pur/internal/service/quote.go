@@ -496,6 +496,9 @@ func (s *Service) CreateQuote(ctx context.Context, req SaveQuoteReq) (*QuoteDeta
 			if rfq.RFQStatus == RFQStatusAwarded {
 				return httpx.BadRequest("关联询价单已完成定标，不允许再录入报价")
 			}
+			if rfq.AwardStatus == docstate.Pending {
+				return httpx.BadRequest("关联询价单正在定标审批中，不允许再录入报价")
+			}
 			var existQuote model.PurQuote
 			if err := db.Where("rfq_id = ? AND supplier_id = ?", *req.RFQID, req.SupplierID).First(&existQuote).Error; err == nil {
 				return httpx.BadRequest(fmt.Sprintf("该供应商在此询价单下已有报价单（%s），请直接编辑或查看", existQuote.BillNo))
@@ -607,6 +610,9 @@ func (s *Service) UpdateQuote(ctx context.Context, id uuid.UUID, req SaveQuoteRe
 				}
 				if rfq.RFQStatus == RFQStatusAwarded {
 					return httpx.BadRequest("关联询价单已完成定标，不允许修改报价")
+				}
+				if rfq.AwardStatus == docstate.Pending {
+					return httpx.BadRequest("关联询价单正在定标审批中，不允许修改报价")
 				}
 			}
 		}
@@ -734,6 +740,9 @@ func (s *Service) confirmQuoteInTx(txCtx context.Context, head *model.PurQuote) 
 		if rfq.RFQStatus == RFQStatusAwarded {
 			return httpx.BadRequest("关联询价单已完成定标，不允许再确认报价")
 		}
+		if rfq.AwardStatus == docstate.Pending {
+			return httpx.BadRequest("关联询价单正在定标审批中，不允许再确认报价")
+		}
 	}
 
 	now := time.Now()
@@ -819,8 +828,8 @@ func (s *Service) RejectQuote(ctx context.Context, id uuid.UUID, reason string) 
 		if head.RFQID != nil && *head.RFQID != uuid.Nil {
 			var rfq model.PurRFQ
 			if err := db.Where("id = ?", *head.RFQID).First(&rfq).Error; err == nil {
-				if rfq.Closed || rfq.RFQStatus == RFQStatusAwarded {
-					return httpx.BadRequest("关联询价单已定标或已关闭，不允许退回报价")
+				if rfq.Closed || rfq.RFQStatus == RFQStatusAwarded || rfq.AwardStatus == docstate.Pending {
+					return httpx.BadRequest("关联询价单已定标、定标审批中或已关闭，不允许退回报价")
 				}
 			}
 		}

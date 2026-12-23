@@ -149,7 +149,7 @@ func (m *Module) Schema() schema.Requirement {
 			},
 			{
 				Name:    "pur_rfq",
-				Columns: []string{"id", "bill_no", "title", "bill_date", "deadline_at", "buyer_id", "dept_id", "currency_code", "tax_included", "source_pr_id", "doc_status", "rfq_status", "awarded_at", "award_reason", "closed", "closed_by", "closed_at", "close_reason", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
+				Columns: []string{"id", "bill_no", "title", "bill_date", "deadline_at", "buyer_id", "dept_id", "currency_code", "tax_included", "source_pr_id", "doc_status", "rfq_status", "award_status", "award_wf_instance_id", "awarded_at", "award_reason", "closed", "closed_by", "closed_at", "close_reason", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
 				Tenant:  true,
 			},
 			{

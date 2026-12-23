@@ -28,7 +28,6 @@ import {
   DocAuditInfo,
   DocLogsPanel,
   DocTraceGraph,
-  submitResultMessage,
   useFieldPerm,
   type DocTotalItem,
 } from '@/erp-kit'
@@ -324,13 +323,13 @@ async function handleSave(): Promise<boolean> {
 async function handleSubmit(): Promise<boolean> {
   if (!props.docId || !currentDetail.value) return false
   await ElMessageBox.confirm(
-    `确认提交采购询价单「${currentDetail.value.billNo}」审批？提交后将按审批流规则流转。`,
-    '提交审批',
+    `确认发布采购询价单「${currentDetail.value.billNo}」？发布后将直接进入询价中，可录入供应商报价。`,
+    '发布询价',
   )
   const saved = await save()
   if (!saved) return false
-  const res = await submitRFQ(saved.id)
-  ElMessage.success(submitResultMessage(res.docStatus))
+  await submitRFQ(saved.id)
+  ElMessage.success('询价单已发布，进入询价中')
   emit('saved', saved)
   return true
 }

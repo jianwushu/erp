@@ -483,9 +483,11 @@ CREATE TABLE IF NOT EXISTS pur_rfq (
   currency_code  VARCHAR(10)  NOT NULL DEFAULT 'CNY',
   tax_included   BOOLEAN      NOT NULL DEFAULT TRUE,
   source_pr_id   UUID,
-  doc_status     VARCHAR(16)  NOT NULL DEFAULT 'draft',
-  rfq_status     VARCHAR(16)  NOT NULL DEFAULT 'draft', -- draft | inquiring | evaluating | awarded | closed
-  awarded_at     TIMESTAMPTZ,
+  doc_status           VARCHAR(16)  NOT NULL DEFAULT 'draft',
+  rfq_status           VARCHAR(16)  NOT NULL DEFAULT 'draft', -- draft | inquiring | evaluating | awarded | closed
+  award_status         VARCHAR(16)  NOT NULL DEFAULT '',      -- '' | draft | pending | rejected | approved（定标审批状态）
+  award_wf_instance_id UUID,
+  awarded_at           TIMESTAMPTZ,
   award_reason   VARCHAR(500) NOT NULL DEFAULT '',
   closed         BOOLEAN      NOT NULL DEFAULT FALSE,
   closed_by      UUID,
@@ -760,5 +762,12 @@ ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS receive_id UUID;
 ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS receive_item_id UUID;
 CREATE INDEX IF NOT EXISTS ix_pur_receipt_receive ON pur_receipt (receive_id) WHERE deleted_at IS NULL AND receive_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_pur_receipt_item_receive ON pur_receipt_item (receive_id, receive_item_id) WHERE receive_id IS NOT NULL;
+
+-- ============================================================================
+-- 增量升级（可重复执行）：采购询价单定标审批流状态字段
+-- ============================================================================
+ALTER TABLE pur_rfq ADD COLUMN IF NOT EXISTS award_status VARCHAR(16) NOT NULL DEFAULT '';
+ALTER TABLE pur_rfq ADD COLUMN IF NOT EXISTS award_wf_instance_id UUID;
+UPDATE pur_rfq SET award_status = 'approved' WHERE rfq_status = 'awarded' AND award_status = '';
 
 

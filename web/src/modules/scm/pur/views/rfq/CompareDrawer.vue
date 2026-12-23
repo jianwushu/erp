@@ -46,15 +46,27 @@ const selectedWinQtys = reactive<Record<string, string>>({})
 const awardReason = ref('')
 const pushPriceMode = ref<'new' | 'change'>('new')
 
+const isAwardPending = computed(() => compareMatrix.value?.awardStatus === 'pending')
+const isAwardRejected = computed(() => compareMatrix.value?.awardStatus === 'rejected')
 const isCompareLocked = computed(() =>
-  Boolean(compareMatrix.value && (compareMatrix.value.rfqStatus === 'awarded' || compareMatrix.value.closed)),
+  Boolean(
+    compareMatrix.value &&
+      (compareMatrix.value.rfqStatus === 'awarded' || compareMatrix.value.awardStatus === 'pending' || compareMatrix.value.closed),
+  ),
 )
 
-function rfqStatusMeta(row: { closed?: boolean; rfqStatus?: string }): { label: string; tagType: StatusTagType } {
+function rfqStatusMeta(row: { closed?: boolean; rfqStatus?: string; awardStatus?: string }): {
+  label: string
+  tagType: StatusTagType
+} {
   if (row.closed) {
     return row.rfqStatus === 'awarded'
       ? { label: '已完结', tagType: 'success' }
       : { label: '已终止', tagType: 'danger' }
+  }
+  if (row.rfqStatus !== 'awarded') {
+    if (row.awardStatus === 'pending') return { label: '定标审批中', tagType: 'warning' }
+    if (row.awardStatus === 'rejected') return { label: '定标驳回', tagType: 'danger' }
   }
   const m = metaOf(RFQ_STATUS_OPTIONS, row.rfqStatus || '')
   return { label: m.label, tagType: (m.tagType || 'info') as StatusTagType }
@@ -126,15 +138,19 @@ async function confirmAward() {
     return
   }
   await ElMessageBox.confirm(
-    '确认按当前选择定标？定标后将锁定中标结果，不可再次更改，随后可直接下推采购订单或沉淀价目表。',
-    '确认定标',
-    { type: 'warning', confirmButtonText: '确认定标', cancelButtonText: '再核对一下' },
+    '确认按当前方案提交定标审批？审批通过后将锁定中标结果并开放下推采购订单或沉淀价目表（未启用定标审批流时将直接生效）。',
+    '提交定标审批',
+    { type: 'warning', confirmButtonText: '提交定标审批', cancelButtonText: '再核对一下' },
   )
   awarding.value = true
   try {
     const id = compareMatrix.value.rfqId
-    await awardRFQ(id, { awardReason: awardReason.value.trim(), lines })
-    ElMessage.success('比价定标已完成，结果已锁定')
+    const res = await awardRFQ(id, { awardReason: awardReason.value.trim(), lines })
+    if (res.awardStatus === 'pending') {
+      ElMessage.success('定标方案已提交审批，请等待审批通过')
+    } else {
+      ElMessage.success('比价定标已完成，结果已锁定')
+    }
     await refresh(id)
     emit('changed', id)
   } finally {
@@ -237,7 +253,7 @@ defineExpose({ refresh })
 
       <el-alert
         v-if="compareMatrix && isCompareLocked"
-        type="success"
+        :type="isAwardPending ? 'warning' : 'success'"
         :closable="false"
         show-icon
         :title="
@@ -245,10 +261,19 @@ defineExpose({ refresh })
             ? compareMatrix.rfqStatus === 'awarded'
               ? '该询价单已完结，定标结果已锁定，仅供查看比价记录。'
               : '该询价单已终止，仅供查看比价记录。'
-            : compareMatrix.rfqStatus === 'awarded'
-              ? '该询价单已完成定标，中标结果已锁定，不可再次更改。'
-              : '该询价单尚未定标，请选择中标报价。'
+            : isAwardPending
+              ? '定标方案正在审批中，当前方案已锁定只读；审批通过后将自动生效并开放下推采购订单与沉淀价目。'
+              : compareMatrix.rfqStatus === 'awarded'
+                ? '该询价单已完成定标，中标结果已锁定，不可再次更改。'
+                : '该询价单尚未定标，请选择中标报价。'
         "
+      />
+      <el-alert
+        v-else-if="compareMatrix && isAwardRejected"
+        type="error"
+        :closable="false"
+        show-icon
+        title="上次定标审批已被驳回或撤回，请核对并调整中标方案或定标理由后重新提交审批。"
       />
       <el-alert
         v-else-if="compareMatrix && (compareMatrix.supplierCount || 0) > (compareMatrix.quotedCount || 0)"
@@ -369,7 +394,7 @@ defineExpose({ refresh })
             :loading="awarding"
             @click="confirmAward"
           >
-            确认定标
+            {{ isAwardRejected ? '重新提交定标审批' : '提交定标审批' }}
           </el-button>
         </div>
       </div>
