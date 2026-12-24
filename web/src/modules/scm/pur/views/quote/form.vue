@@ -3,6 +3,7 @@
  * 供应商报价单表单主体（新建 / 编辑 / 查看共用，风格 A+ 双卡布局）。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Delete, Plus } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -24,7 +25,7 @@ import {
   type PurRFQ,
   type PurSupplierOption,
   type PurTaxRateOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 import { type MdmItem } from '@/modules/mdm/api'
 import {
   DocBodyCard,
@@ -75,6 +76,7 @@ const emit = defineEmits<{
   (e: 'dirtyChange', dirty: boolean): void
 }>()
 
+const { t } = useI18n()
 const { canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -156,7 +158,7 @@ function quoteTierKey(li: EditableQuoteLine): string {
 function addTierLine(index: number) {
   const cur = form.items[index]
   if (!cur || !cur.itemId) {
-    ElMessage.warning('请先选择物料再添加阶梯')
+    ElMessage.warning(t('pur.quote.selectItemBeforeTier'))
     return
   }
   const gk = quoteTierKey(cur)
@@ -385,18 +387,18 @@ async function loadDoc() {
 
 async function handleSave(autoConfirm = false): Promise<boolean> {
   if (!form.supplierId) {
-    ElMessage.warning('请选择供应商')
+    ElMessage.warning(t('pur.requisition.selectSupplierRequired'))
     return false
   }
   const validItems = form.items.filter((i) => i.itemId)
   if (!validItems.length) {
-    ElMessage.warning('请至少填写一条报价明细')
+    ElMessage.warning(t('pur.quote.itemsRequired'))
     return false
   }
   if (autoConfirm) {
     const hasZero = validItems.some((i) => Number(i.priceWithTax || 0) <= 0 && Number(i.price || 0) <= 0)
     if (hasZero) {
-      ElMessage.warning('存在单价为 0 的物料行，请填写有效报价后再确认')
+      ElMessage.warning(t('pur.quickQuote.zeroPriceWarning'))
       return false
     }
   }
@@ -429,10 +431,8 @@ async function handleSave(autoConfirm = false): Promise<boolean> {
     const saved = props.docId ? await updateQuote(props.docId, payload) : await createQuote(payload)
     ElMessage.success(
       autoConfirm
-        ? `报价单 ${saved.billNo} 已保存并确认`
-        : props.docId
-          ? '报价单已更新'
-          : '报价单已创建',
+        ? t('pur.quote.savedAndConfirmed', { billNo: saved.billNo })
+        : t(props.docId ? 'pur.quote.updatedSuccess' : 'pur.quote.createdSuccess'),
     )
     applyDetail(saved)
     initialSnapshot = snapshot()
@@ -474,43 +474,43 @@ defineExpose({ handleSave, isDirty, reload: loadDoc })
   <div v-loading="loading" class="space-y-3.5">
     <!-- ==================== 卡 1：表头卡片 ==================== -->
     <DocHeaderCard :audit-doc="currentDetail">
-      <DocKvField label="关联询价单" :readonly="readonly" :value="rfqDisplay" placeholder="供应商主动报价">
-        <el-select v-model="form.rfqId" filterable clearable size="small" placeholder="留空表示供应商主动报价" style="width: 100%" @change="onRFQChange">
+      <DocKvField :label="t('pur.quote.colRfqBillNo')" :readonly="readonly" :value="rfqDisplay" :placeholder="t('pur.quote.unsolicitedQuoteLong')">
+        <el-select v-model="form.rfqId" filterable clearable size="small" :placeholder="t('pur.quote.rfqPlaceholder')" style="width: 100%" @change="onRFQChange">
           <el-option v-for="r in activeRFQs" :key="r.id" :label="`${r.billNo} ${r.title}`" :value="r.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="供应商" required :readonly="readonly" :value="supplierDisplay">
-        <el-select v-model="form.supplierId" filterable size="small" placeholder="选择供应商" style="width: 100%">
+      <DocKvField :label="t('pur.common.fields.supplier')" required :readonly="readonly" :value="supplierDisplay">
+        <el-select v-model="form.supplierId" filterable size="small" :placeholder="t('pur.priceList.selectSupplierPlaceholder')" style="width: 100%">
           <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="报价日期" required num :readonly="readonly" :value="form.quoteDate">
+      <DocKvField :label="t('pur.quickQuote.quoteDate')" required num :readonly="readonly" :value="form.quoteDate">
         <el-date-picker v-model="form.quoteDate" type="date" size="small" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
 
-      <DocKvField label="有效开始" required num :readonly="readonly" :value="form.validFrom">
+      <DocKvField :label="t('pur.quote.validFromLabel')" required num :readonly="readonly" :value="form.validFrom">
         <el-date-picker v-model="form.validFrom" type="date" size="small" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
 
-      <DocKvField label="有效截止" num :readonly="readonly" :value="form.validTo">
+      <DocKvField :label="t('pur.quote.validToLabel')" num :readonly="readonly" :value="form.validTo">
         <el-date-picker v-model="form.validTo" type="date" clearable size="small" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
 
-      <DocKvField v-if="canViewPurPrice" label="币别" :readonly="readonly" :value="form.currencyCode">
+      <DocKvField v-if="canViewPurPrice" :label="t('pur.common.fields.currency')" :readonly="readonly" :value="form.currencyCode">
         <el-select v-model="form.currencyCode" size="small" style="width: 100%">
           <el-option v-for="c in currencies" :key="c.currencyCode" :label="`${c.currencyCode} ${c.currencyName}`" :value="c.currencyCode" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="备注" :span="canViewPurPrice ? 2 : 3" multiline :readonly="readonly" :value="form.remark">
+      <DocKvField :label="t('pur.common.fields.remark')" :span="canViewPurPrice ? 2 : 3" multiline :readonly="readonly" :value="form.remark">
         <el-input
           v-model="form.remark"
           type="textarea"
           size="small"
           :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="供应商报价条款、运费说明等"
+          :placeholder="t('pur.quote.remarkPlaceholder')"
         />
       </DocKvField>
     </DocHeaderCard>
@@ -518,7 +518,7 @@ defineExpose({ handleSave, isDirty, reload: loadDoc })
     <!-- ==================== 卡 2：明细与关联页签卡片 ==================== -->
     <DocBodyCard
       v-model="activeTab"
-      items-label="报价分录明细"
+      :items-label="t('pur.quote.itemsCardTitle')"
       :items-count="form.items.length"
       bill-type="pur_quote"
       :bill-id="currentDetail?.id || ''"
@@ -543,7 +543,7 @@ defineExpose({ handleSave, isDirty, reload: loadDoc })
             :icon="Plus"
             @click="form.items.push(emptyLine())"
           >
-            新增报价物料
+            {{ t('pur.quote.addItemBtn') }}
           </el-button>
         </div>
       </template>
@@ -551,14 +551,14 @@ defineExpose({ handleSave, isDirty, reload: loadDoc })
       <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
 
-        <el-table-column label="物料" min-width="230" fixed="left">
+        <el-table-column :label="t('pur.common.fields.item')" min-width="230" fixed="left">
           <template #default="{ row }">
             <el-select
               v-if="!readonly && !row.rfqItemId"
               v-model="row.itemId"
               filterable
               size="small"
-              placeholder="选择物料"
+              :placeholder="t('pur.priceList.selectItemPlaceholder')"
               class="erp-cell-select w-full"
               @change="onItemChange(row)"
             >
@@ -567,28 +567,28 @@ defineExpose({ handleSave, isDirty, reload: loadDoc })
             <div v-else class="min-w-0 py-0.5">
               <div class="flex items-center gap-1.5">
                 <span class="font-mono text-xs font-semibold text-slate-900">{{ itemMap.get(row.itemId)?.itemCode || '—' }}</span>
-                <span v-if="row.isWinner" class="erp-status-badge is-success">中标</span>
+                <span v-if="row.isWinner" class="erp-status-badge is-success">{{ t('pur.quickQuote.winnerTag') }}</span>
               </div>
               <div class="mt-0.5 line-clamp-2 text-xs text-slate-500">{{ itemMap.get(row.itemId)?.itemName || '—' }}</div>
             </div>
           </template>
         </el-table-column>
 
-        <el-table-column label="报价数量" width="104" align="right">
+        <el-table-column :label="t('pur.quote.colQuoteQty')" width="104" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.qty" size="small" class="erp-cell-input is-num" />
             <strong v-else class="erp-num font-semibold text-slate-900">{{ formatQty(row.qty) }}</strong>
           </template>
         </el-table-column>
 
-        <el-table-column label="起订量(≥)" width="96" align="right">
+        <el-table-column :label="t('pur.quickQuote.minQty')" width="96" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.minQty" size="small" class="erp-cell-input is-num" />
             <span v-else class="erp-num">{{ formatQty(row.minQty) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="未税单价" width="112" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.price')" width="112" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!readonly && !form.taxIncluded" v-model="row.price" size="small" class="erp-cell-input is-num" @change="recalcLine(row, false)" />
             <span v-else class="erp-num" :class="readonly ? 'text-slate-800' : 'text-slate-400'">
@@ -597,14 +597,14 @@ defineExpose({ handleSave, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="税率" width="76" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceList.colTaxRate')" width="76" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.taxRate" size="small" class="erp-cell-input is-num" @change="recalcLine(row, form.taxIncluded)" />
             <span v-else class="erp-num text-slate-500">{{ row.taxRate }}%</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="含税单价" width="112" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.priceWithTax')" width="112" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!readonly && form.taxIncluded" v-model="row.priceWithTax" size="small" class="erp-cell-input is-num" @change="recalcLine(row, true)" />
             <span v-else class="erp-num" :class="readonly ? 'text-slate-800' : 'text-slate-400'">
@@ -613,38 +613,38 @@ defineExpose({ handleSave, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="未税金额" width="108" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.amount')" width="108" align="right">
           <template #default="{ $index }"><span class="erp-num">{{ formatMoney(linePricing.lines[$index]?.amount) }}</span></template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="税额" width="92" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.taxAmount')" width="92" align="right">
           <template #default="{ $index }"><span class="erp-num text-slate-500">{{ formatMoney(linePricing.lines[$index]?.taxAmount) }}</span></template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="含税金额" width="118" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.amountWithTax')" width="118" align="right">
           <template #default="{ $index }">
             <strong class="erp-num font-semibold text-slate-900">{{ formatMoney(linePricing.lines[$index]?.amountWithTax) }}</strong>
           </template>
         </el-table-column>
 
-        <el-table-column label="交期(天)" width="88" align="center">
+        <el-table-column :label="t('pur.quickQuote.leadTimeDays')" width="88" align="center">
           <template #default="{ row }">
             <el-input-number v-if="!readonly" v-model="row.leadTimeDays" :min="0" :controls="false" size="small" class="w-16" />
-            <span v-else class="erp-num">{{ row.leadTimeDays }} 天</span>
+            <span v-else class="erp-num">{{ row.leadTimeDays }} {{ t('pur.common.fields.daysUnit') }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="备注" min-width="120">
+        <el-table-column :label="t('pur.common.fields.remark')" min-width="120">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.remark" size="small" class="erp-cell-input" />
             <span v-else class="text-slate-600">{{ row.remark || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="!readonly" label="操作" width="96" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('pur.common.fields.operation')" width="96" align="center" fixed="right">
           <template #default="{ $index }">
             <div class="inline-flex items-center gap-1">
-              <el-button link type="primary" size="small" @click="addTierLine($index)">+阶梯</el-button>
+              <el-button link type="primary" size="small" @click="addTierLine($index)">{{ t('pur.quickQuote.addTier') }}</el-button>
               <el-button link size="small" :icon="Delete" class="!text-slate-500 hover:!text-red-600" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)" />
             </div>
           </template>
@@ -652,20 +652,20 @@ defineExpose({ handleSave, isDirty, reload: loadDoc })
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ summaryTotals.itemCount }}</strong> 种物料</span>
+        <span>{{ t('pur.quote.footerItemsPrefix') }} <strong class="font-semibold text-slate-900">{{ summaryTotals.itemCount }}</strong> {{ t('pur.quote.footerItemsSuffix') }}</span>
         <span class="text-slate-300">·</span>
-        <span>{{ summaryTotals.tierCount }} 行报价阶梯</span>
+        <span>{{ t('pur.quote.footerTiersSuffix', { count: summaryTotals.tierCount }) }}</span>
       </template>
 
       <template v-if="canViewPurPrice" #footer-right>
         <span class="erp-summary-item">
-          未税报价总额<strong>{{ form.currencyCode }} {{ summaryTotals.amount }}</strong>
+          {{ t('pur.quote.footerNetTotal') }}<strong>{{ form.currencyCode }} {{ summaryTotals.amount }}</strong>
         </span>
         <span class="erp-summary-item">
-          税额<strong>{{ form.currencyCode }} {{ summaryTotals.taxAmount }}</strong>
+          {{ t('pur.common.fields.taxAmount') }}<strong>{{ form.currencyCode }} {{ summaryTotals.taxAmount }}</strong>
         </span>
         <span class="erp-summary-item is-total">
-          含税报价总额<strong>{{ form.currencyCode }} {{ summaryTotals.amountWithTax }}</strong>
+          {{ t('pur.quote.footerTaxTotal') }}<strong>{{ form.currencyCode }} {{ summaryTotals.amountWithTax }}</strong>
         </span>
       </template>
     </DocBodyCard>

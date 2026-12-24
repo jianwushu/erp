@@ -10,13 +10,18 @@
  * 3. 序列号录入实时校验「数量 N / 已录 M」，过账前即可发现不匹配。
  */
 import { computed, ref } from 'vue'
-import { getInvBatchOptions, getInvSerialOptions } from '../inv/api'
+import { useI18n } from 'vue-i18n'
+import { getInvBatchOptions, getInvSerialOptions } from '@/modules/scm/inv/api'
 import SerialManagerDialog from './SerialManagerDialog.vue'
 
 interface BatchOption {
   batchNo: string
-  label: string
+  onHand: number
+  avail: number
+  expDate: string
 }
+
+const { t } = useI18n()
 
 const props = withDefaults(
   defineProps<{
@@ -145,15 +150,8 @@ async function loadOptions(force = false) {
       if (!bno) continue
       const onHand = Number(b.qty || 0)
       const avail = Math.max(0, Number(b.availableQty || 0))
-      const expTxt = b.expDate ? ` · 效期${String(b.expDate).slice(0, 10)}` : ''
-      if (onHand > 0) {
-        opts.push({
-          batchNo: bno,
-          label: `${bno}（现存 ${onHand} / 可用 ${avail}${expTxt}）`,
-        })
-      } else {
-        opts.push({ batchNo: bno, label: `${bno}（批次档案${expTxt}）` })
-      }
+      const expDate = b.expDate ? String(b.expDate).slice(0, 10) : ''
+      opts.push({ batchNo: bno, onHand, avail, expDate })
     }
     const sns = (serialOpts || [])
       .map((s) => String(s.serialNo || '').trim())
@@ -180,10 +178,25 @@ const serialCount = computed(() =>
       : Math.max(Number(props.serialCount || 0), serialValue.value.length)
     : serialValue.value.length,
 )
+function formatBatchLabel(opt: BatchOption): string {
+  const exp = opt.expDate ? t('scm.batchSerial.expDateSuffix', { date: opt.expDate }) : ''
+  if (opt.onHand > 0) {
+    return t('scm.batchSerial.batchOptionOnHand', {
+      batchNo: opt.batchNo,
+      onHand: opt.onHand,
+      avail: opt.avail,
+      exp,
+    })
+  }
+  return t('scm.batchSerial.batchOptionMaster', { batchNo: opt.batchNo, exp })
+}
+
 const previewText = computed(() => {
   const list = props.serialPreview?.length ? props.serialPreview : serialValue.value.slice(0, 3)
   if (!list.length) return ''
-  return serialCount.value > list.length ? `${list.join(', ')} 等共 ${serialCount.value} 个` : list.join(', ')
+  return serialCount.value > list.length
+    ? t('scm.batchSerial.serialPreviewMore', { list: list.join(', '), count: serialCount.value })
+    : list.join(', ')
 })
 
 function handlePoolDialogChange(payload: {
@@ -208,16 +221,24 @@ const serialMismatch = computed(
 /** 只有明确是批次管理物料时才提示「无序列号」，物料追踪方式未知时仍渲染输入控件 */
 const serialEditable = computed(() => props.trackMode !== 'batch' && props.trackMode !== 'none')
 const trackHint = computed(() =>
-  props.trackMode === 'batch' ? '批次管理物料（无序列号）' : '非序列号管理物料',
+  props.trackMode === 'batch'
+    ? t('scm.batchSerial.trackHintBatch')
+    : t('scm.batchSerial.trackHintNonSerial'),
 )
 const batchPlaceholder = computed(() => {
   if (props.manualBatch) {
-    return props.trackMode === 'batch' ? '批次管理必填（请手动输入）' : '手动输入批次号（可选）'
+    return props.trackMode === 'batch'
+      ? t('scm.batchSerial.batchPlaceholderManualRequired')
+      : t('scm.batchSerial.batchPlaceholderManualOptional')
   }
-  return props.trackMode === 'batch' ? '批次管理必填（可下拉选择或输入）' : '批次号（可选）'
+  return props.trackMode === 'batch'
+    ? t('scm.batchSerial.batchPlaceholderRequired')
+    : t('scm.batchSerial.batchPlaceholderOptional')
 })
 const serialPlaceholder = computed(() =>
-  props.direction === 'out' ? '选择在库序列号或扫码录入' : '输入序列号后回车（支持逗号批量粘贴）',
+  props.direction === 'out'
+    ? t('scm.batchSerial.serialPlaceholderOut')
+    : t('scm.batchSerial.serialPlaceholderIn'),
 )
 </script>
 
@@ -229,11 +250,11 @@ const serialPlaceholder = computed(() =>
       <template v-if="serialCount > 0">
         <el-tooltip v-if="previewText" :content="previewText" placement="top">
           <el-button link type="primary" size="small" @click="dialogVisible = true">
-            查看 {{ serialCount }} 个序列号
+            {{ t('scm.batchSerial.viewSerials', { count: serialCount }) }}
           </el-button>
         </el-tooltip>
         <el-button v-else link type="primary" size="small" @click="dialogVisible = true">
-          查看 {{ serialCount }} 个序列号
+          {{ t('scm.batchSerial.viewSerials', { count: serialCount }) }}
         </el-button>
         <SerialManagerDialog
           v-model:visible="dialogVisible"
@@ -261,7 +282,9 @@ const serialPlaceholder = computed(() =>
       :class="{ 'batch-dup-input': duplicateBatch }"
       style="width: 100%"
     />
-    <div v-if="duplicateBatch" class="mt-0.5 text-xs text-red-500">批次号与同单其他行重复</div>
+    <div v-if="duplicateBatch" class="mt-0.5 text-xs text-red-500">
+      {{ t('scm.batchSerial.duplicateBatchError') }}
+    </div>
   </template>
 
   <!-- 批次号（下拉选择/输入模式） -->
@@ -277,7 +300,7 @@ const serialPlaceholder = computed(() =>
     style="width: 100%"
     @focus="loadOptions()"
   >
-    <el-option v-for="opt in batchOptions" :key="opt.batchNo" :label="opt.label" :value="opt.batchNo" />
+    <el-option v-for="opt in batchOptions" :key="opt.batchNo" :label="formatBatchLabel(opt)" :value="opt.batchNo" />
   </el-select>
 
   <!-- 序列号：大批量池模式（单元格摘要 + 专用弹窗） -->
@@ -291,7 +314,11 @@ const serialPlaceholder = computed(() =>
             plain
             @click="dialogVisible = true"
           >
-            {{ serialCount > 0 ? `已录 ${serialCount} / ${qtyNum || 0}` : '录入序列号' }}
+            {{
+              serialCount > 0
+                ? t('scm.batchSerial.enteredProgress', { count: serialCount, qty: qtyNum || 0 })
+                : t('scm.batchSerial.enterSerials')
+            }}
           </el-button>
         </el-tooltip>
         <el-button
@@ -301,11 +328,15 @@ const serialPlaceholder = computed(() =>
           plain
           @click="dialogVisible = true"
         >
-          {{ serialCount > 0 ? `已录 ${serialCount} / ${qtyNum || 0}` : '录入序列号' }}
+          {{
+            serialCount > 0
+              ? t('scm.batchSerial.enteredProgress', { count: serialCount, qty: qtyNum || 0 })
+              : t('scm.batchSerial.enterSerials')
+          }}
         </el-button>
       </div>
       <div v-if="serialMismatch" class="mt-0.5 text-xs text-orange-500">
-        应录 {{ qtyNum }} 个，已录 {{ serialCount }} 个
+        {{ t('scm.batchSerial.serialMismatchHint', { expected: qtyNum, entered: serialCount }) }}
       </div>
       <SerialManagerDialog
         v-model:visible="dialogVisible"
@@ -343,7 +374,7 @@ const serialPlaceholder = computed(() =>
     </el-select>
     <span v-else class="text-xs text-gray-400">{{ trackHint }}</span>
     <div v-if="serialEditable && serialMismatch" class="mt-0.5 text-xs text-orange-500">
-      应录 {{ qtyNum }} 个，已录 {{ serialCount }} 个
+      {{ t('scm.batchSerial.serialMismatchHint', { expected: qtyNum, entered: serialCount }) }}
     </div>
   </template>
 </template>

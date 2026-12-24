@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -27,8 +28,9 @@ import {
   unauditInitDoc,
   type InvInitDoc,
   type InvWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/inv/api'
 
+const { t } = useI18n()
 const router = useRouter()
 const { canViewInvCost } = useFieldPerm()
 
@@ -64,29 +66,29 @@ function openView(row: InvInitDoc) {
 }
 
 async function handleAudit(row: InvInitDoc) {
-  await ElMessageBox.confirm(`确认审核期初库存单「${row.billNo}」并过账入库？`, '审核确认', {
+  await ElMessageBox.confirm(t('inv.init.auditConfirmMsg', { billNo: row.billNo }), t('inv.common.auditConfirmTitle'), {
     type: 'warning',
   })
   await auditInitDoc(row.id)
-  ElMessage.success('审核过账成功')
+  ElMessage.success(t('inv.common.auditPostSuccess'))
   await load()
 }
 
 async function handleUnaudit(row: InvInitDoc) {
-  await ElMessageBox.confirm(`确认反审核期初库存单「${row.billNo}」？将自动生成红冲流水。`, '反审核确认', {
+  await ElMessageBox.confirm(t('inv.init.unauditConfirmMsg', { billNo: row.billNo }), t('inv.common.unauditConfirmTitle'), {
     type: 'warning',
   })
   await unauditInitDoc(row.id)
-  ElMessage.success('反审核成功')
+  ElMessage.success(t('inv.common.unauditSuccess'))
   await load()
 }
 
 async function handleDelete(row: InvInitDoc) {
-  await ElMessageBox.confirm(`确认删除草稿单据「${row.billNo}」？`, '删除确认', {
+  await ElMessageBox.confirm(t('inv.init.deleteConfirmMsg', { billNo: row.billNo }), t('inv.common.deleteConfirmTitle'), {
     type: 'warning',
   })
   await deleteInitDoc(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('inv.common.deleted'))
   await load()
 }
 
@@ -108,13 +110,13 @@ onActivated(() => {
 // ==================== 列显隐配置 ====================
 
 const allListColumns: ColumnDef[] = [
-  { key: 'billNo', label: '单据编号', locked: true },
-  { key: 'warehouse', label: '仓库' },
-  { key: 'bizDate', label: '业务日期' },
-  { key: 'docStatus', label: '状态' },
-  { key: 'totalQty', label: '总数量' },
-  { key: 'totalAmount', label: '期初总金额(未税成本)' },
-  { key: 'remark', label: '备注' },
+  { key: 'billNo', get label() { return t('inv.common.billNo') }, locked: true },
+  { key: 'warehouse', get label() { return t('inv.common.warehouse') } },
+  { key: 'bizDate', get label() { return t('inv.common.bizDate') } },
+  { key: 'docStatus', get label() { return t('inv.common.status') } },
+  { key: 'totalQty', get label() { return t('inv.common.totalQty') } },
+  { key: 'totalAmount', get label() { return t('inv.init.totalAmountCol') } },
+  { key: 'remark', get label() { return t('inv.common.remark') } },
 ]
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
@@ -144,16 +146,16 @@ interface RowActionItem {
 function getRowActions(row: InvInitDoc): { inline: RowActionItem[]; more: RowActionItem[] } {
   const candidates: RowActionItem[] = []
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('inv:init:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('inv.common.edit'), type: 'primary' })
   }
   if ((row.docStatus === 'draft' || row.docStatus === 'pending') && hasPerm('inv:init:audit')) {
-    candidates.push({ key: 'audit', label: '审核过账', type: 'success' })
+    candidates.push({ key: 'audit', label: t('inv.common.auditPost'), type: 'success' })
   }
   if (row.docStatus === 'approved' && hasPerm('inv:init:unaudit')) {
-    candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
+    candidates.push({ key: 'unaudit', label: t('inv.common.unaudit'), type: 'warning' })
   }
   if (row.docStatus === 'draft' && hasPerm('inv:init:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('inv.common.delete'), type: 'danger', danger: true, divided: true })
   }
   if (candidates.length <= 2) {
     return { inline: candidates, more: [] }
@@ -170,8 +172,8 @@ function triggerRowAction(row: InvInitDoc, key: RowActionKey) {
 
 const actionColWidth = useActionColWidth(list, (row) => {
   const { inline, more } = getRowActions(row)
-  const labels: ActionLabelInput[] = ['查看', ...inline.map((a) => a.label)]
-  if (more.length) labels.push({ label: '更多', hasDropdown: true })
+  const labels: ActionLabelInput[] = [t('inv.common.view'), ...inline.map((a) => a.label)]
+  if (more.length) labels.push({ label: t('inv.common.more'), hasDropdown: true })
   return labels
 })
 </script>
@@ -190,12 +192,12 @@ const actionColWidth = useActionColWidth(list, (row) => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="仓库">
+        <el-form-item :label="t('inv.common.warehouse')">
           <el-select
             v-model="query.warehouseId"
             clearable
             filterable
-            placeholder="全部仓库"
+            :placeholder="t('inv.common.allWarehouses')"
             style="width: 170px"
           >
             <el-option
@@ -206,17 +208,17 @@ const actionColWidth = useActionColWidth(list, (row) => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="单据编号">
+        <el-form-item :label="t('inv.common.billNo')">
           <el-input
             v-model="query.billNo"
             clearable
-            placeholder="单号关键字"
+            :placeholder="t('inv.common.billNoKeyword')"
             style="width: 160px"
             @keyup.enter="search"
           />
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.docStatus" clearable placeholder="全部状态" style="width: 120px">
+        <el-form-item :label="t('inv.common.status')">
+          <el-select v-model="query.docStatus" clearable :placeholder="t('inv.common.allStatuses')" style="width: 120px">
             <el-option
               v-for="opt in DOC_STATUS_OPTIONS"
               :key="opt.value"
@@ -226,57 +228,57 @@ const actionColWidth = useActionColWidth(list, (row) => {
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('inv.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('inv.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
       <el-button v-perm="'inv:init:add'" type="primary" :icon="Plus" @click="openCreate">
-        新增期初库存单
+        {{ t('inv.init.createBtn') }}
       </el-button>
       <el-button v-perm="'inv:init:import'" :icon="Upload" @click="importVisible = true">
-        Excel 批量导入
+        {{ t('inv.init.importBtn') }}
       </el-button>
     </template>
 
     <el-table v-loading="loading" :data="list" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="单据编号" width="170" fixed="left" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('inv.common.billNo')" width="170" fixed="left" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="primary" @click="openView(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('warehouse')" label="仓库" min-width="150" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
           {{ row.whName || whMap.get(row.warehouseId) || row.warehouseId }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('bizDate')" label="业务日期" width="115" align="center">
+      <el-table-column v-if="isListColVisible('bizDate')" :label="t('inv.common.bizDate')" width="115" align="center">
         <template #default="{ row }">{{ formatDate(row.billDate || row.bizDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" :label="t('inv.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
             {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" label="总数量" width="105" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" :label="t('inv.common.totalQty')" width="105" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatQty(row.totalQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" label="期初总金额(未税成本)" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" :label="t('inv.init.totalAmountCol')" width="125" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.totalAmount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('remark')" prop="remark" label="备注" min-width="160" show-overflow-tooltip />
-      <el-table-column label="操作" :width="actionColWidth" fixed="right" align="center">
+      <el-table-column v-if="isListColVisible('remark')" prop="remark" :label="t('inv.common.remark')" min-width="160" show-overflow-tooltip />
+      <el-table-column :label="t('inv.common.actions')" :width="actionColWidth" fixed="right" align="center">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openView(row)">查看</el-button>
+            <el-button link type="primary" @click="openView(row)">{{ t('inv.common.view') }}</el-button>
             <el-button
               v-for="act in getRowActions(row).inline"
               :key="act.key"
@@ -292,7 +294,7 @@ const actionColWidth = useActionColWidth(list, (row) => {
               @command="(cmd: RowActionKey) => triggerRowAction(row, cmd)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('inv.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>
@@ -317,7 +319,7 @@ const actionColWidth = useActionColWidth(list, (row) => {
       <ImpExpDialog
         v-model="importVisible"
         provider-key="inv.init"
-        title="期初库存单导入"
+        :title="t('inv.init.importTitle')"
         @imported="load"
       />
     </template>

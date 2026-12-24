@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { hasPerm } from '@/kernel/directives/perm'
 import { formatDate } from '@/utils/time'
-import { listTodoTasks, type TaskItem } from '../api'
+import { listTodoTasks, type TaskItem } from '@/modules/workflow/api'
 import InstanceDetailDrawer from './InstanceDetailDrawer.vue'
 
 defineProps<{

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
@@ -28,8 +29,9 @@ import {
   type PurReturn,
   type PurSupplierOption,
   type PurWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 
+const { t } = useI18n()
 const router = useRouter()
 const { canViewPurPrice } = useFieldPerm()
 
@@ -39,15 +41,17 @@ const warehouses = ref<PurWarehouseOption[]>([])
 function formatDocWarehouses(row: { warehouseName?: string; warehouseNames?: string[] }): { text: string; tip: string } {
   const names = (row.warehouseNames || []).filter(Boolean)
   if (names.length > 1) {
-    return { text: `${names[0]} 等 ${names.length} 仓`, tip: names.join('、') }
+    return { text: t('pur.return.multiWarehouseText', { first: names[0], count: names.length }), tip: names.join(', ') }
   }
   const single = names[0] || row.warehouseName || '-'
   return { text: single, tip: single }
 }
 
-const RETURN_STATUS_OPTIONS = buildUnifiedStatusOptions(
-  { done: '已审核' },
-  ['draft', 'pending', 'rejected', 'done', 'voided'],
+const RETURN_STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions(
+    { done: t('pur.return.statusDone') },
+    ['draft', 'pending', 'rejected', 'done', 'voided'],
+  ),
 )
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } = useTable<PurReturn>(
@@ -94,23 +98,23 @@ function openDetail(row: PurReturn, mode: 'edit' | 'view') {
 }
 
 async function handleAudit(row: PurReturn) {
-  await ElMessageBox.confirm(`确认审核采购退料单「${row.billNo}」？审核将立即扣减库存并反写入库单与订单。`, '审核出库确认')
+  await ElMessageBox.confirm(t('pur.return.auditConfirm', { billNo: row.billNo }), t('pur.return.actPostAudit'))
   await auditReturn(row.id)
-  ElMessage.success('审核出库成功')
+  ElMessage.success(t('pur.return.auditSuccess'))
   refresh()
 }
 
 async function handleUnaudit(row: PurReturn) {
-  await ElMessageBox.confirm(`确认反审核采购退料单「${row.billNo}」？将自动冲销出库流水。`, '反审核确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.return.unauditConfirm', { billNo: row.billNo }), t('pur.common.messages.unauditConfirmTitle'), { type: 'warning' })
   await unauditReturn(row.id)
-  ElMessage.success('已反审核冲销')
+  ElMessage.success(t('pur.return.unauditSuccess'))
   refresh()
 }
 
 async function handleDelete(row: PurReturn) {
-  await ElMessageBox.confirm(`确认删除退料单草稿「${row.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.return.deleteConfirm', { billNo: row.billNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deleteReturn(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   refresh()
 }
 
@@ -121,20 +125,20 @@ function openTrace(row: PurReturn) {
   traceVisible.value = true
 }
 
-const allListColumns: ColumnDef[] = [
-  { key: 'billNo', label: '退料单号', locked: true },
-  { key: 'billDate', label: '退料日期' },
-  { key: 'supplierName', label: '供应商' },
-  { key: 'warehouseName', label: '退料仓库' },
-  { key: 'totalQty', label: '退料总量' },
-  { key: 'baseAmountWithTax', label: '退料含税额(本位币)' },
-  { key: 'isQualityIssue', label: '质量退货' },
-  { key: 'returnReason', label: '退料原因' },
-  { key: 'docStatus', label: '状态' },
-]
+const allListColumns = computed<ColumnDef[]>(() => [
+  { key: 'billNo', label: t('pur.return.colBillNo'), locked: true },
+  { key: 'billDate', label: t('pur.return.colBillDate') },
+  { key: 'supplierName', label: t('pur.common.fields.supplier') },
+  { key: 'warehouseName', label: t('pur.return.colWarehouse') },
+  { key: 'totalQty', label: t('pur.return.colTotalQty') },
+  { key: 'baseAmountWithTax', label: t('pur.return.colBaseAmountWithTax') },
+  { key: 'isQualityIssue', label: t('pur.return.colIsQualityIssue') },
+  { key: 'returnReason', label: t('pur.return.colReturnReason') },
+  { key: 'docStatus', label: t('pur.common.fields.status') },
+])
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
-  allListColumns.filter((c) => {
+  allListColumns.value.filter((c) => {
     if (c.key === 'baseAmountWithTax' && !canViewPurPrice.value) return false
     return true
   }),
@@ -144,7 +148,7 @@ const {
   visibleKeys: listVisibleKeys,
   isVisible: isListColVisible,
   resetColumns: resetListColumns,
-} = useColumnConfig('pur.return.list', allListColumns)
+} = useColumnConfig('pur.return.list', allListColumns.value)
 
 type RowActionKey = 'edit' | 'audit' | 'unaudit' | 'trace' | 'delete'
 
@@ -163,17 +167,17 @@ function getRowActionLayout(row: PurReturn): {
 } {
   const candidates: RowActionItem[] = []
   if (row.docStatus === 'draft' && hasPerm('pur:return:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('pur.common.actions.edit'), type: 'primary' })
   }
   if (row.docStatus === 'draft' && hasPerm('pur:return:audit')) {
-    candidates.push({ key: 'audit', label: '审核过账', type: 'success' })
+    candidates.push({ key: 'audit', label: t('pur.return.actPostAudit'), type: 'success' })
   }
   if (row.docStatus === 'approved' && hasPerm('pur:return:unaudit')) {
-    candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
+    candidates.push({ key: 'unaudit', label: t('pur.common.actions.unaudit'), type: 'warning' })
   }
-  candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
+  candidates.push({ key: 'trace', label: t('pur.return.actTrace'), type: 'primary' })
   if (row.docStatus === 'draft' && hasPerm('pur:return:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('pur.common.actions.delete'), type: 'danger', danger: true, divided: true })
   }
 
   const primaryOrder: RowActionKey[] = ['edit', 'audit', 'unaudit']
@@ -239,46 +243,46 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="退料单号">
-          <el-input v-model="query.billNo" placeholder="PRT..." clearable style="width: 170px" @keyup.enter="search" />
+        <el-form-item :label="t('pur.return.colBillNo')">
+          <el-input v-model="query.billNo" :placeholder="t('pur.return.billNoPlaceholder')" clearable style="width: 170px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="供应商">
-          <el-select v-model="query.supplierId" placeholder="全部" clearable filterable style="width: 180px">
+        <el-form-item :label="t('pur.common.fields.supplier')">
+          <el-select v-model="query.supplierId" :placeholder="t('pur.return.allPlaceholder')" clearable filterable style="width: 180px">
             <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="仓库">
-          <el-select v-model="query.warehouseId" placeholder="全部" clearable filterable style="width: 150px">
+        <el-form-item :label="t('pur.common.fields.warehouse')">
+          <el-select v-model="query.warehouseId" :placeholder="t('pur.return.allPlaceholder')" clearable filterable style="width: 150px">
             <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" placeholder="全部" clearable style="width: 120px">
+        <el-form-item :label="t('pur.common.fields.status')">
+          <el-select v-model="query.status" :placeholder="t('pur.return.allPlaceholder')" clearable style="width: 120px">
             <el-option v-for="o in RETURN_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('pur.common.actions.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('pur.common.actions.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'pur:return:add'" type="primary" :icon="Plus" @click="openCreate">新建采购退料</el-button>
+      <el-button v-perm="'pur:return:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('pur.return.createBtn') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="退料单号" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.return.colBillNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" label="退料日期" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" :label="t('pur.return.colBillDate')" width="110">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" label="供应商" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('warehouseName')" label="退料仓库" min-width="140">
+      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('warehouseName')" :label="t('pur.return.colWarehouse')" min-width="140">
         <template #default="{ row }">
           <el-tooltip
             v-if="(row.warehouseNames?.length || 0) > 1"
@@ -290,30 +294,30 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
           <span v-else>{{ formatDocWarehouses(row).text }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" label="退料总量" width="100" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" :label="t('pur.return.colTotalQty')" width="100" align="right">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('baseAmountWithTax')" label="退料含税额(本位币)" width="145" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('baseAmountWithTax')" :label="t('pur.return.colBaseAmountWithTax')" width="145" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.baseAmountWithTax) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('isQualityIssue')" label="质量退货" width="90" align="center">
+      <el-table-column v-if="isListColVisible('isQualityIssue')" :label="t('pur.return.colIsQualityIssue')" width="90" align="center">
         <template #default="{ row }">
-          <el-tag v-if="row.isQualityIssue" type="danger" size="small">质量问题</el-tag>
-          <el-tag v-else type="info" size="small">普通退料</el-tag>
+          <el-tag v-if="row.isQualityIssue" type="danger" size="small">{{ t('pur.return.qualityIssueTag') }}</el-tag>
+          <el-tag v-else type="info" size="small">{{ t('pur.return.normalReturnTag') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('returnReason')" prop="returnReason" label="退料原因" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('returnReason')" prop="returnReason" :label="t('pur.return.colReturnReason')" min-width="150" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('docStatus')" :label="t('pur.common.fields.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('pur.common.fields.operation')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row, 'view')">详情</el-button>
+            <el-button link type="primary" @click="openDetail(row, 'view')">{{ t('erpKit.actions.detail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -336,7 +340,7 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
               @command="handleMoreCommand(row, $event)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('pur.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>

@@ -7,7 +7,7 @@ import { ListPageLayout, useColumnConfig } from '@/erp-kit'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useTable } from '@/kernel/composables/useTable'
 import { formatDateTime } from '@/utils/time'
-import { listMyCC, markCCRead, type WfCC } from '../api'
+import { listMyCC, markCCRead, type WfCC } from '@/modules/workflow/api'
 import InstanceDetailDrawer from '../components/InstanceDetailDrawer.vue'
 
 const { t } = useI18n()

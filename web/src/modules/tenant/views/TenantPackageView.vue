@@ -17,7 +17,7 @@ import {
   listSystemMenus,
   updatePackage,
   type SysTenantPackage,
-} from '../api'
+} from '@/modules/tenant/api'
 
 const { t } = useI18n()
 const statusDict = useDict('sys_common_status')

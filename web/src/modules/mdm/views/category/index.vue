@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { ImpExpDialog, ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
@@ -11,7 +12,9 @@ import {
   unwrapList,
   updateCategory,
   type MdmCategory,
-} from '../../api'
+} from '@/modules/mdm/api'
+
+const { t } = useI18n()
 
 const loading = ref(false)
 const keyword = ref('')
@@ -113,11 +116,11 @@ function openEdit(row: MdmCategory) {
 
 async function save() {
   if (!form.catCode.trim() || !form.catName.trim()) {
-    ElMessage.warning('请填写分类编码与分类名称')
+    ElMessage.warning(t('mdm.category.requiredMsg'))
     return
   }
   if (isEdit.value && form.parentId === form.id) {
-    ElMessage.warning('上级分类不能选择自身')
+    ElMessage.warning(t('mdm.category.selfParentMsg'))
     return
   }
   saving.value = true
@@ -131,10 +134,10 @@ async function save() {
     }
     if (isEdit.value) {
       await updateCategory(form.id, payload)
-      ElMessage.success('分类已更新')
+      ElMessage.success(t('mdm.category.updated'))
     } else {
       await createCategory(payload)
-      ElMessage.success('分类已创建')
+      ElMessage.success(t('mdm.category.created'))
     }
     dialogVisible.value = false
     await load()
@@ -144,11 +147,11 @@ async function save() {
 }
 
 async function handleDelete(row: MdmCategory) {
-  await ElMessageBox.confirm(`确认删除分类「${row.catName}」？`, '删除确认', {
+  await ElMessageBox.confirm(t('mdm.category.deleteConfirm', { name: row.catName }), t('mdm.common.deleteConfirmTitle'), {
     type: 'warning',
   })
   await deleteCategory(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mdm.common.deleted'))
   await load()
 }
 
@@ -156,17 +159,17 @@ async function handleExport() {
   exporting.value = true
   try {
     const res = await exportProvider('mdm.category', { keyword: keyword.value || undefined })
-    if (res.async) ElMessage.info('导出任务已提交，完成后可在「附件管理」下载')
+    if (res.async) ElMessage.info(t('mdm.common.exportSubmitted'))
   } finally {
     exporting.value = false
   }
 }
 
 const listColumnDefs: ColumnDef[] = [
-  { key: 'catCode', label: '分类编码', locked: true },
-  { key: 'catName', label: '分类名称' },
-  { key: 'sort', label: '排序' },
-  { key: 'remark', label: '备注' },
+  { key: 'catCode', get label() { return t('mdm.category.code') }, locked: true },
+  { key: 'catName', get label() { return t('mdm.category.name') } },
+  { key: 'sort', get label() { return t('mdm.category.sort') } },
+  { key: 'remark', get label() { return t('mdm.common.remark') } },
 ]
 
 const {
@@ -192,28 +195,28 @@ onMounted(load)
   >
     <template #search>
       <el-form :inline="true" @submit.prevent="load">
-        <el-form-item label="关键词">
+        <el-form-item :label="t('mdm.common.keyword')">
           <el-input
             v-model="keyword"
-            placeholder="分类编码 / 名称"
+            :placeholder="t('mdm.category.keywordPlaceholder')"
             clearable
             style="width: 220px"
             @keyup.enter="load"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="load">查询</el-button>
-          <el-button :icon="Refresh" @click="resetSearch">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="load">{{ t('mdm.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="resetSearch">{{ t('mdm.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
       <el-button v-perm="'mdm:category:add'" type="primary" :icon="Plus" @click="openCreate(null)">
-        新增分类
+        {{ t('mdm.category.add') }}
       </el-button>
       <el-button v-perm="'mdm:category:import'" :icon="Upload" @click="importVisible = true">
-        导入
+        {{ t('mdm.common.import') }}
       </el-button>
       <el-button
         v-perm="'mdm:category:export'"
@@ -221,7 +224,7 @@ onMounted(load)
         :loading="exporting"
         @click="handleExport"
       >
-        导出
+        {{ t('mdm.common.export') }}
       </el-button>
     </template>
 
@@ -235,33 +238,33 @@ onMounted(load)
       stripe
       :tree-props="{ children: 'children' }"
     >
-      <el-table-column v-if="isListColVisible('catCode')" prop="catCode" label="分类编码" width="200" />
+      <el-table-column v-if="isListColVisible('catCode')" prop="catCode" :label="t('mdm.category.code')" width="200" />
       <el-table-column
         v-if="isListColVisible('catName')"
         prop="catName"
-        label="分类名称"
+        :label="t('mdm.category.name')"
         min-width="220"
         show-overflow-tooltip
       />
-      <el-table-column v-if="isListColVisible('sort')" prop="sort" label="排序" width="90" align="center" />
+      <el-table-column v-if="isListColVisible('sort')" prop="sort" :label="t('mdm.category.sort')" width="90" align="center" />
       <el-table-column
         v-if="isListColVisible('remark')"
         prop="remark"
-        label="备注"
+        :label="t('mdm.common.remark')"
         min-width="200"
         show-overflow-tooltip
       />
-      <el-table-column label="操作" width="180" fixed="right">
+      <el-table-column :label="t('mdm.common.actions')" width="180" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button v-perm="'mdm:category:add'" link type="primary" @click="openCreate(row.id)">
-              新增下级
+              {{ t('mdm.category.addChild') }}
             </el-button>
             <el-button v-perm="'mdm:category:edit'" link type="primary" @click="openEdit(row)">
-              编辑
+              {{ t('mdm.common.edit') }}
             </el-button>
             <el-button v-perm="'mdm:category:remove'" link type="danger" @click="handleDelete(row)">
-              删除
+              {{ t('mdm.common.delete') }}
             </el-button>
           </div>
         </template>
@@ -269,42 +272,42 @@ onMounted(load)
     </el-table>
 
     <template #extra>
-      <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑物料分类' : '新增物料分类'" width="500px">
+      <el-dialog v-model="dialogVisible" :title="isEdit ? t('mdm.category.editTitle') : t('mdm.category.createTitle')" width="500px">
       <el-form label-width="90px" size="small">
-        <el-form-item label="上级分类">
+        <el-form-item :label="t('mdm.category.parent')">
           <el-tree-select
             v-model="form.parentId"
             :data="treeData"
             :props="{ value: 'id', label: 'catName', children: 'children' }"
             check-strictly
             clearable
-            placeholder="顶级分类（留空）"
+            :placeholder="t('mdm.category.parentPlaceholder')"
             style="width: 100%"
           />
         </el-form-item>
-        <el-form-item label="分类编码" required>
-          <el-input v-model="form.catCode" :disabled="isEdit" placeholder="如 CAT-RAW" />
+        <el-form-item :label="t('mdm.category.code')" required>
+          <el-input v-model="form.catCode" :disabled="isEdit" :placeholder="t('mdm.category.codePlaceholder')" />
         </el-form-item>
-        <el-form-item label="分类名称" required>
-          <el-input v-model="form.catName" placeholder="如 原材料" />
+        <el-form-item :label="t('mdm.category.name')" required>
+          <el-input v-model="form.catName" :placeholder="t('mdm.category.namePlaceholder')" />
         </el-form-item>
-        <el-form-item label="排序">
+        <el-form-item :label="t('mdm.category.sort')">
           <el-input-number v-model="form.sort" :min="0" :max="9999" />
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('mdm.common.remark')">
           <el-input v-model="form.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        <el-button @click="dialogVisible = false">{{ t('mdm.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="save">{{ t('mdm.common.save') }}</el-button>
       </template>
     </el-dialog>
 
       <ImpExpDialog
         v-model="importVisible"
         provider-key="mdm.category"
-        title="导入物料分类"
+        :title="t('mdm.category.importTitle')"
         @imported="load"
       />
     </template>

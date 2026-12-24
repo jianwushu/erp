@@ -154,6 +154,7 @@ type ItemOption struct {
 	LeadTimeDays     int              `json:"leadTimeDays"`
 	DefaultTaxRateID *uuid.UUID       `json:"defaultTaxRateId,omitempty"`
 	DefaultWhID      *uuid.UUID       `json:"defaultWhId,omitempty"`
+	CoverFileID      *uuid.UUID       `json:"coverFileId,omitempty"`
 	RefPurPrice      *decimal.Decimal `json:"refPurPrice" mask:"erp:field:pur_price"`
 	RefSalPrice      *decimal.Decimal `json:"refSalPrice" mask:"erp:field:sal_price"`
 }

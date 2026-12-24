@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Check, Refresh, Search } from '@element-plus/icons-vue'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { getSystemOptions, type RoleOption } from '@/modules/system/api/options'
+import { getSystemOptions, type RoleOption } from '@/modules/system/api'
 import {
   getMdmOptions,
   getRoleWarehouse,
   saveRoleWarehouse,
   WH_TYPE_OPTIONS,
   type MdmWarehouse,
-} from '../../api'
+} from '@/modules/mdm/api'
+
+const { t } = useI18n()
 
 const loadingRoles = ref(false)
 const loadingConfig = ref(false)
@@ -69,7 +72,7 @@ async function handleSave() {
       allWarehouse: allWarehouse.value,
       warehouseIds: allWarehouse.value ? [] : checkedWarehouseIds.value,
     })
-    ElMessage.success(`角色「${selectedRole.value.name}」仓库权限已保存`)
+    ElMessage.success(t('mdm.whPerm.savedMsg', { name: selectedRole.value.name }))
   } finally {
     saving.value = false
   }
@@ -86,8 +89,8 @@ const filteredRoles = computed(() => {
 })
 
 const listColumnDefs: ColumnDef[] = [
-  { key: 'name', label: '角色名称', locked: true },
-  { key: 'code', label: '角色编码' },
+  { key: 'name', get label() { return t('mdm.whPerm.roleName') }, locked: true },
+  { key: 'code', get label() { return t('mdm.whPerm.roleCode') } },
 ]
 
 const {
@@ -113,18 +116,18 @@ onMounted(init)
   >
     <template #search>
       <el-form :inline="true" @submit.prevent="init">
-        <el-form-item label="角色">
+        <el-form-item :label="t('mdm.whPerm.role')">
           <el-input
             v-model="roleKeyword"
-            placeholder="角色名称 / 编码"
+            :placeholder="t('mdm.whPerm.rolePlaceholder')"
             clearable
             style="width: 220px"
             @keyup.enter="init"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="init">查询</el-button>
-          <el-button :icon="Refresh" @click="resetRoleSearch">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="init">{{ t('mdm.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="resetRoleSearch">{{ t('mdm.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
@@ -138,10 +141,10 @@ onMounted(init)
         :loading="saving"
         @click="handleSave"
       >
-        保存权限
+        {{ t('mdm.whPerm.savePerm') }}
       </el-button>
       <span v-if="selectedRole" class="ml-2 text-xs text-gray-500">
-        当前角色：{{ selectedRole.name }} ({{ selectedRole.code }})
+        {{ t('mdm.whPerm.currentRole', { name: selectedRole.name, code: selectedRole.code }) }}
       </span>
     </template>
 
@@ -161,14 +164,14 @@ onMounted(init)
           <el-table-column
             v-if="isListColVisible('name')"
             prop="name"
-            label="角色名称"
+            :label="t('mdm.whPerm.roleName')"
             min-width="130"
             show-overflow-tooltip
           />
           <el-table-column
             v-if="isListColVisible('code')"
             prop="code"
-            label="角色编码"
+            :label="t('mdm.whPerm.roleCode')"
             min-width="110"
             show-overflow-tooltip
           />
@@ -178,17 +181,17 @@ onMounted(init)
       <!-- 右侧：仓库权限配置 -->
       <div class="flex h-full min-h-0 flex-col overflow-y-auto rounded border border-gray-200 p-4 lg:col-span-8">
         <div class="mb-3 border-b border-gray-100 pb-2 text-sm font-medium text-gray-800">
-          仓库数据权限（L4）
+          {{ t('mdm.whPerm.panelTitle') }}
         </div>
 
-        <el-empty v-if="!selectedRole" description="请选择左侧角色" :image-size="60" />
+        <el-empty v-if="!selectedRole" :description="t('mdm.whPerm.selectRoleHint')" :image-size="60" />
 
         <div v-else v-loading="loadingConfig" class="space-y-4">
           <div class="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 p-3">
             <div>
-              <div class="text-sm font-medium text-gray-800">允许访问全部仓库</div>
+              <div class="text-sm font-medium text-gray-800">{{ t('mdm.whPerm.allowAllTitle') }}</div>
               <div class="mt-0.5 text-xs text-gray-500">
-                开启后该角色可访问所有现有及未来新增的仓库，无需逐个勾选。
+                {{ t('mdm.whPerm.allowAllDesc') }}
               </div>
             </div>
             <el-switch v-model="allWarehouse" />
@@ -197,15 +200,15 @@ onMounted(init)
           <div :class="{ 'opacity-50 pointer-events-none': allWarehouse }">
             <div class="mb-2 flex items-center justify-between">
               <span class="text-sm font-medium text-gray-700">
-                指定可访问仓库（已选 {{ checkedWarehouseIds.length }} / {{ warehouses.length }}）
+                {{ t('mdm.whPerm.specifiedTitle', { checked: checkedWarehouseIds.length, total: warehouses.length }) }}
               </span>
               <div class="flex items-center gap-2">
-                <el-button link type="primary" @click="selectAllWarehouses">全选</el-button>
-                <el-button link type="info" @click="clearSelection">清空</el-button>
+                <el-button link type="primary" @click="selectAllWarehouses">{{ t('mdm.common.selectAll') }}</el-button>
+                <el-button link type="info" @click="clearSelection">{{ t('mdm.common.clear') }}</el-button>
               </div>
             </div>
 
-            <el-empty v-if="warehouses.length === 0" description="暂无仓库档案" :image-size="60" />
+            <el-empty v-if="warehouses.length === 0" :description="t('mdm.whPerm.emptyWh')" :image-size="60" />
 
             <el-checkbox-group
               v-else

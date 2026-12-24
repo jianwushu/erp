@@ -8,9 +8,9 @@ import { useDict } from '@/kernel/composables/useDict'
 import { resolveDictLabel } from '@/kernel/i18n'
 import type { MenuNode } from '@/kernel/stores/auth'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { createRole, deleteRole, listRoles, updateRole, type SysRole } from '../../api/role'
-import type { SysDept } from '../../api/dept'
-import { getSystemOptions } from '../../api/options'
+import { createRole, deleteRole, listRoles, updateRole, type SysRole } from '@/modules/system/api'
+import type { SysDept } from '@/modules/system/api'
+import { getSystemOptions } from '@/modules/system/api'
 
 const { t } = useI18n()
 const dataScopeDict = useDict('sys_data_scope')

@@ -3,6 +3,7 @@
  * 其他入库单表单主体（新建 / 编辑 / 查看共用，专属页面 edit/index.vue 使用）。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
   calcDocPricing,
@@ -35,7 +36,7 @@ import {
   type InvOtherInDoc,
   type InvOtherInLine,
   type InvWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/inv/api'
 
 const props = withDefaults(
   defineProps<{
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   (e: 'dirtyChange', dirty: boolean): void
 }>()
 
+const { t } = useI18n()
 const { canViewInvCost } = useFieldPerm()
 
 const loading = ref(false)
@@ -129,23 +131,23 @@ function validateTracking(lines: InvOtherInLine[]): string | null {
     const serialCnt = line.serialPoolId ? Number(line.serialCount || 0) : toSerialList(line.serialNos).length
     const batchNo = String(line.batchNo || '').trim()
     if (mode === 'batch' && !batchNo) {
-      return `第 ${i + 1} 行物料为批次管理，请填写批次号`
+      return t('inv.common.errBatchRequired', { row: i + 1 })
     }
     if (batchNo) {
       const bKey = `${line.itemId}::${batchNo}`
       const prevRow = seenBatch.get(bKey)
       if (prevRow != null) {
-        return `第 ${i + 1} 行与第 ${prevRow} 行物料批次号「${batchNo}」重复，请修改`
+        return t('inv.common.errBatchDuplicate', { row: i + 1, prevRow, batchNo })
       }
       seenBatch.set(bKey, i + 1)
     }
     if (mode === 'serial') {
-      if (!serialCnt) return `第 ${i + 1} 行物料为序列号管理，请录入序列号`
+      if (!serialCnt) return t('inv.common.errSerialRequired', { row: i + 1 })
       if (!Number.isInteger(qty) || serialCnt !== qty) {
-        return `第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`
+        return t('inv.common.errSerialQtyMismatch', { row: i + 1, serialCnt, qty })
       }
     } else if (serialCnt && serialCnt !== qty) {
-      return `第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`
+      return t('inv.common.errSerialQtyMismatch', { row: i + 1, serialCnt, qty })
     }
   }
   return null
@@ -314,12 +316,12 @@ async function loadOptions() {
 async function handleSave(): Promise<boolean> {
   if (props.readonly) return false
   if (!form.warehouseId) {
-    ElMessage.warning('请选择入库仓库')
+    ElMessage.warning(t('inv.common.errSelectInWarehouse'))
     return false
   }
   const validItems = form.items.filter((l) => l.itemId && toNumber(l.qty) > 0)
   if (!validItems.length) {
-    ElMessage.warning('请至少录入一条有效明细')
+    ElMessage.warning(t('inv.common.errMinOneValidLine'))
     return false
   }
   const trackErr = validateTracking(validItems)
@@ -330,7 +332,7 @@ async function handleSave(): Promise<boolean> {
   if (formLocEnabled.value) {
     const missingIdx = validItems.findIndex((l) => !normalizeLocationId(l.locationId))
     if (missingIdx >= 0) {
-      ElMessage.warning(`第 ${missingIdx + 1} 行：当前仓库已启用库位管理，请选择入库库位`)
+      ElMessage.warning(t('inv.common.errInLocationRequired', { row: missingIdx + 1 }))
       return false
     }
   }
@@ -358,10 +360,10 @@ async function handleSave(): Promise<boolean> {
     let res: InvOtherInDoc
     if (props.docId) {
       res = await updateOtherInDoc(props.docId, payload)
-      ElMessage.success('其他入库单已更新')
+      ElMessage.success(t('inv.otherIn.updated'))
     } else {
       res = await createOtherInDoc(payload)
-      ElMessage.success('其他入库单已创建')
+      ElMessage.success(t('inv.otherIn.created'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -434,8 +436,8 @@ defineExpose({ handleSave, isDirty, reload, saving })
 <template>
   <div v-loading="loading" class="space-y-3">
     <DocHeaderCard :audit-doc="currentDetail">
-      <DocKvField label="入库仓库" required :readonly="readonly" :value="warehouseViewLabel">
-        <el-select v-model="form.warehouseId" filterable placeholder="选择仓库" class="w-full" @change="handleFormWhChange">
+      <DocKvField :label="t('inv.otherIn.inWarehouse')" required :readonly="readonly" :value="warehouseViewLabel">
+        <el-select v-model="form.warehouseId" filterable :placeholder="t('inv.common.selectWarehouse')" class="w-full" @change="handleFormWhChange">
           <el-option
             v-for="w in warehouses"
             :key="w.id"
@@ -444,7 +446,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
           />
         </el-select>
       </DocKvField>
-      <DocKvField label="入库原因" required :readonly="readonly" :value="reasonViewLabel">
+      <DocKvField :label="t('inv.otherIn.reason')" required :readonly="readonly" :value="reasonViewLabel">
         <el-select v-model="form.reasonCode" class="w-full">
           <el-option
             v-for="opt in OTHER_IN_REASON_OPTIONS"
@@ -454,7 +456,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
           />
         </el-select>
       </DocKvField>
-      <DocKvField label="业务日期" required :readonly="readonly" mono :value="form.bizDate">
+      <DocKvField :label="t('inv.common.bizDate')" required :readonly="readonly" mono :value="form.bizDate">
         <el-date-picker
           v-model="form.bizDate"
           type="date"
@@ -462,8 +464,8 @@ defineExpose({ handleSave, isDirty, reload, saving })
           class="!w-full"
         />
       </DocKvField>
-      <DocKvField label="整单备注" :readonly="readonly" :value="form.remark">
-        <el-input v-model="form.remark" placeholder="可选备注" />
+      <DocKvField :label="t('inv.common.headerRemark')" :readonly="readonly" :value="form.remark">
+        <el-input v-model="form.remark" :placeholder="t('inv.common.optionalRemark')" />
       </DocKvField>
     </DocHeaderCard>
 
@@ -473,7 +475,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
       :bill-id="currentDetail?.id"
       :bill-no="currentDetail?.billNo"
       :readonly="readonly"
-      items-label="入库明细"
+      :items-label="t('inv.otherIn.itemsLabel')"
       :items-count="form.items.length"
       :show-trace="false"
     >
@@ -483,21 +485,21 @@ defineExpose({ handleSave, isDirty, reload, saving })
         </div>
         <div class="ml-auto flex items-center gap-2">
           <el-button v-if="!readonly" size="small" class="!border-dashed" @click="form.items.push(emptyLine())">
-            + 新增明细行
+            {{ t('inv.common.addLine') }}
           </el-button>
         </div>
       </template>
 
       <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
-        <el-table-column label="物料" min-width="210" fixed="left">
+        <el-table-column :label="t('inv.common.item')" min-width="210" fixed="left">
           <template #default="{ row }">
             <span v-if="readonly" class="font-medium text-gray-900">{{ itemLabelOf(row.itemId) }}</span>
             <el-select
               v-else
               v-model="row.itemId"
               filterable
-              placeholder="选择物料"
+              :placeholder="t('inv.common.selectItem')"
               size="small"
               class="w-full"
             >
@@ -510,7 +512,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column v-if="formLocEnabled || readonly" label="库位" width="170">
+        <el-table-column v-if="formLocEnabled || readonly" :label="t('inv.common.location')" width="170">
           <template #default="{ row }">
             <span v-if="readonly">{{ formatLocation(row.locationId) }}</span>
             <el-select
@@ -518,7 +520,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
               v-model="row.locationId"
               filterable
               clearable
-              placeholder="选择库位"
+              :placeholder="t('inv.common.selectLocation')"
               size="small"
               class="w-full"
             >
@@ -531,7 +533,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="批次号" width="180">
+        <el-table-column :label="t('inv.common.batchNo')" width="180">
           <template #default="{ row, $index }">
             <BatchSerialInput
               field="batch"
@@ -547,7 +549,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             />
           </template>
         </el-table-column>
-        <el-table-column label="序列号" min-width="200">
+        <el-table-column :label="t('inv.common.serialNo')" min-width="200">
           <template #default="{ row, $index }">
             <BatchSerialInput
               field="serial"
@@ -567,73 +569,73 @@ defineExpose({ handleSave, isDirty, reload, saving })
             />
           </template>
         </el-table-column>
-        <el-table-column label="数量" width="105" align="right">
+        <el-table-column :label="t('inv.common.qty')" width="105" align="right">
           <template #default="{ row }">
             <span v-if="readonly" class="tabular-nums font-semibold">{{ row.qty }}</span>
             <el-input v-else v-model="row.qty" size="small" />
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="未税成本单价" width="115" align="right">
+        <el-table-column v-if="canViewInvCost" :label="t('inv.common.unitCostExclTax')" width="115" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!readonly && !form.taxIncluded" v-model="row.unitCost" size="small" />
             <span v-else class="tabular-nums text-gray-600">{{ formatMoney(localPricing.lines[$index]?.price ?? row.unitCost) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="税率(%)" width="85" align="right">
+        <el-table-column :label="t('inv.common.taxRate')" width="85" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.taxRate" size="small" />
             <span v-else class="tabular-nums">{{ row.taxRate ?? 0 }}%</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="含税成本单价" width="115" align="right">
+        <el-table-column v-if="canViewInvCost" :label="t('inv.common.unitCostInclTax')" width="115" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!readonly && form.taxIncluded" v-model="row.unitCostWithTax" size="small" />
             <span v-else class="tabular-nums text-gray-600">{{ formatMoney(localPricing.lines[$index]?.priceWithTax ?? row.unitCostWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="未税成本金额" width="115" align="right">
+        <el-table-column v-if="canViewInvCost" :label="t('inv.common.amountExclTax')" width="115" align="right">
           <template #default="{ $index }">
             <span class="tabular-nums font-medium">{{ formatMoney(localPricing.lines[$index]?.amount) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="税额" width="95" align="right">
+        <el-table-column v-if="canViewInvCost" :label="t('inv.common.taxAmount')" width="95" align="right">
           <template #default="{ $index }">
             <span class="tabular-nums text-gray-500">{{ formatMoney(localPricing.lines[$index]?.taxAmount) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="含税成本金额" width="115" align="right">
+        <el-table-column v-if="canViewInvCost" :label="t('inv.common.amountInclTax')" width="115" align="right">
           <template #default="{ $index }">
             <span class="tabular-nums text-blue-600">{{ formatMoney(localPricing.lines[$index]?.amountWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="备注" min-width="110">
+        <el-table-column :label="t('inv.common.remark')" min-width="110">
           <template #default="{ row }">
             <span v-if="readonly">{{ row.remark || '—' }}</span>
-            <el-input v-else v-model="row.remark" size="small" placeholder="备注" />
+            <el-input v-else v-model="row.remark" size="small" :placeholder="t('inv.common.remark')" />
           </template>
         </el-table-column>
-        <el-table-column v-if="!readonly" label="操作" width="60" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('inv.common.actions')" width="60" align="center" fixed="right">
           <template #default="{ $index }">
             <el-button link type="danger" size="small" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)">
-              删
+              {{ t('inv.common.deleteShort') }}
             </el-button>
           </template>
         </el-table-column>
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> 行明细 · 入库总量 <strong class="erp-num font-semibold text-slate-900">{{ totalQty }}</strong></span>
+        <span>{{ t('inv.common.footerTotalPrefix') }} <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> {{ t('inv.common.footerLinesUnit') }} · {{ t('inv.otherIn.footerTotalLabel') }} <strong class="erp-num font-semibold text-slate-900">{{ totalQty }}</strong></span>
       </template>
 
       <template v-if="canViewInvCost" #footer-right>
         <span class="erp-summary-item">
-          未税成本合计<strong>¥{{ formatMoney(localPricing.amount) }}</strong>
+          {{ t('inv.common.totalAmountExclTax') }}<strong>¥{{ formatMoney(localPricing.amount) }}</strong>
         </span>
         <span class="erp-summary-item">
-          税额合计<strong>¥{{ formatMoney(localPricing.taxAmount) }}</strong>
+          {{ t('inv.common.totalTaxAmount') }}<strong>¥{{ formatMoney(localPricing.taxAmount) }}</strong>
         </span>
         <span class="erp-summary-item is-total">
-          含税成本合计<strong>¥{{ formatMoney(localPricing.amountWithTax) }}</strong>
+          {{ t('inv.common.totalAmountInclTax') }}<strong>¥{{ formatMoney(localPricing.amountWithTax) }}</strong>
         </span>
       </template>
     </DocBodyCard>

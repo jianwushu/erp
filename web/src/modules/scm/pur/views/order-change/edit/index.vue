@@ -4,14 +4,16 @@
  * 风格 A+：顶栏未保存指示、源单胶囊、主/更多操作分层。
  */
 import { computed, inject, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { DocFormPage, type DocFormPageSourceRef } from '@/erp-kit'
 import OrderChangeForm from '../form.vue'
-import { deleteOrderChange, type PurOrderChange } from '../../../api'
+import { deleteOrderChange, type PurOrderChange } from '@/modules/scm/pur/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
@@ -31,7 +33,8 @@ let leavingAfterSave = false
 function checkPerm(): boolean {
   const perm = mode.value === 'create' ? 'pur:order_change:add' : 'pur:order_change:list'
   if (hasPerm(perm)) return true
-  ElMessage.warning(`当前角色无采购订单变更${mode.value === 'create' ? '新增' : '查看'}权限`)
+  const action = mode.value === 'create' ? t('pur.common.actions.add') : t('pur.common.actions.view')
+  ElMessage.warning(t('pur.common.messages.noPerm', { doc: t('pur.orderChange.docName'), action }))
   return false
 }
 
@@ -52,7 +55,7 @@ const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   const no = doc.value?.orderBillNo
   if (!no) return null
   return {
-    label: '原采购订单',
+    label: t('pur.orderChange.sourcePoLabel'),
     billNo: no,
     onClick: () => router.push({ path: '/pur/order', query: { billNo: no } }),
   }
@@ -105,9 +108,9 @@ async function handleSubmit() {
 
 async function handleDelete() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认删除采购订单变更单草稿「${doc.value.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.orderChange.deleteConfirmEdit', { billNo: doc.value.billNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deleteOrderChange(doc.value.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   leaveToList()
 }
 
@@ -119,10 +122,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前采购订单变更有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('pur.common.messages.leaveConfirmText', { doc: t('pur.orderChange.docName') }), t('pur.common.messages.leaveConfirmTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('pur.common.actions.leave'),
+      cancelButtonText: t('pur.common.actions.stayOnPage'),
     })
     return true
   } catch {
@@ -134,36 +137,36 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="采购订单变更单"
+    :title="t('pur.orderChange.docName')"
     :mode="mode"
     :loading="loading"
     :dirty="dirty"
     :bill-no="doc?.billNo || ''"
     :doc-status="doc?.docStatus || ''"
-    :change-label="doc ? `第 ${doc.changeSeq} 次变更` : ''"
+    :change-label="doc ? t('pur.orderChange.changeLabelBadge', { seq: doc.changeSeq }) : ''"
     change-tag-type="warning"
     :source-ref="sourceRef"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button text size="small" @click="handleBack">取消</el-button>
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存草稿</el-button>
+        <el-button text size="small" @click="handleBack">{{ t('pur.common.actions.cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('pur.common.actions.saveDraft') }}</el-button>
       </template>
       <template v-else-if="doc">
         <el-dropdown v-if="canDelete" trigger="click" @command="(c: string) => c === 'delete' && handleDelete()">
           <el-button size="small">
-            <span>更多</span>
+            <span>{{ t('pur.common.actions.more') }}</span>
             <el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="delete" class="!text-red-600">删除单据</el-dropdown-item>
+              <el-dropdown-item command="delete" class="!text-red-600">{{ t('pur.common.actions.deleteDoc') }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
         <el-button v-if="canSubmit" size="small" type="primary" :loading="saving" @click="handleSubmit">
-          提交审批
+          {{ t('pur.common.actions.submit') }}
         </el-button>
       </template>
     </template>

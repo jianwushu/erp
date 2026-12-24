@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -26,10 +27,21 @@ import {
   listShipments,
   type SalCustomerOption,
   type SalShipment,
-} from '../../api'
+} from '@/modules/scm/sal/api'
 
+const { t } = useI18n()
 const router = useRouter()
-const STATUS_OPTIONS = buildUnifiedStatusOptions({ approved: '待发运', in_progress: '在途', done: '已签收', voided: '已取消' }, ['approved', 'in_progress', 'done', 'voided'])
+const STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions(
+    {
+      approved: t('sal.shipment.statusPending'),
+      in_progress: t('sal.shipment.statusShipped'),
+      done: t('sal.shipment.statusDelivered'),
+      voided: t('sal.shipment.statusCancelled'),
+    },
+    ['approved', 'in_progress', 'done', 'voided'],
+  ),
+)
 const customers = ref<SalCustomerOption[]>([])
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } =
@@ -53,23 +65,23 @@ function goEdit(row: SalShipment) {
 }
 
 async function handleDispatch(row: SalShipment) {
-  await ElMessageBox.confirm(`确认发运单「${row.shipmentNo}」标记发货在途？`, '发运确认')
+  await ElMessageBox.confirm(t('sal.shipment.dispatchConfirm', { shipmentNo: row.shipmentNo }), t('sal.shipment.dispatchConfirmTitle'))
   await dispatchShipment(row.id)
-  ElMessage.success('已标记发运在途')
+  ElMessage.success(t('sal.shipment.dispatchedMsg'))
   refresh()
 }
 
 async function handleDeliver(row: SalShipment) {
-  const { value } = await ElMessageBox.prompt('请输入签收回执备注（可选）', '确认签收', { inputValue: '客户已正常签收' })
+  const { value } = await ElMessageBox.prompt(t('sal.shipment.deliverPromptMsg'), t('sal.shipment.actionConfirmDeliver'), { inputValue: t('sal.shipment.deliverDefaultNote') })
   await deliverShipment(row.id, value || '')
-  ElMessage.success('已签收')
+  ElMessage.success(t('sal.shipment.deliveredMsg'))
   refresh()
 }
 
 async function handleDelete(row: SalShipment) {
-  await ElMessageBox.confirm(`确认删除发运记录「${row.shipmentNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('sal.shipment.deleteConfirm', { shipmentNo: row.shipmentNo }), t('sal.common.confirmDeleteTitle'), { type: 'warning' })
   await deleteShipment(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('sal.common.deletedMsg'))
   refresh()
 }
 
@@ -83,14 +95,14 @@ function openTrace(row: SalShipment) {
 const { canViewSalPrice } = useFieldPerm()
 
 const listColumnDefs: ColumnDef[] = [
-  { key: 'shipmentNo', label: '发运单号', locked: true },
-  { key: 'customerName', label: '客户' },
-  { key: 'outboundNos', label: '关联出库单' },
-  { key: 'carrier', label: '承运商' },
-  { key: 'trackingNo', label: '运单号' },
-  { key: 'freightAmount', label: '运费(含税)', perm: ERP_FIELD_PERMS.SAL_PRICE },
-  { key: 'shipStatus', label: '物流状态' },
-  { key: 'shipDate', label: '发运/签收日' },
+  { key: 'shipmentNo', get label() { return t('sal.shipment.colShipmentNo') }, locked: true },
+  { key: 'customerName', get label() { return t('sal.common.customer') } },
+  { key: 'outboundNos', get label() { return t('sal.shipment.colOutboundNos') } },
+  { key: 'carrier', get label() { return t('sal.shipment.colCarrier') } },
+  { key: 'trackingNo', get label() { return t('sal.shipment.colTrackingNo') } },
+  { key: 'freightAmount', get label() { return t('sal.shipment.colFreight') }, perm: ERP_FIELD_PERMS.SAL_PRICE },
+  { key: 'shipStatus', get label() { return t('sal.shipment.colShipStatus') } },
+  { key: 'shipDate', get label() { return t('sal.shipment.colShipDate') } },
 ]
 
 const {
@@ -116,17 +128,17 @@ function getRowActionLayout(row: SalShipment): {
 } {
   const candidates: RowActionItem[] = []
   if (row.shipStatus !== 'delivered' && hasPerm('sal:shipment:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('sal.common.edit'), type: 'primary' })
   }
   if (row.shipStatus === 'pending' && hasPerm('sal:shipment:deliver')) {
-    candidates.push({ key: 'dispatch', label: '发货', type: 'primary' })
+    candidates.push({ key: 'dispatch', label: t('sal.shipment.actionDispatch'), type: 'primary' })
   }
   if (row.shipStatus === 'shipped' && hasPerm('sal:shipment:deliver')) {
-    candidates.push({ key: 'deliver', label: '签收', type: 'success' })
+    candidates.push({ key: 'deliver', label: t('sal.shipment.actionDeliver'), type: 'success' })
   }
-  candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
+  candidates.push({ key: 'trace', label: t('sal.common.trace'), type: 'primary' })
   if (row.shipStatus === 'pending' && hasPerm('sal:shipment:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('sal.common.delete'), type: 'danger', danger: true, divided: true })
   }
 
   const primaryOrder: RowActionKey[] = ['dispatch', 'deliver', 'edit']
@@ -207,57 +219,57 @@ onActivated(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="关键词">
-          <el-input v-model="query.keyword" placeholder="发运单/运单号/承运商" clearable style="width: 200px" @keyup.enter="search" />
+        <el-form-item :label="t('sal.shipment.keyword')">
+          <el-input v-model="query.keyword" :placeholder="t('sal.shipment.keywordPlaceholder')" clearable style="width: 200px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="客户">
-          <el-select v-model="query.customerId" clearable filterable placeholder="全部客户" style="width: 170px">
+        <el-form-item :label="t('sal.common.customer')">
+          <el-select v-model="query.customerId" clearable filterable :placeholder="t('sal.common.allCustomers')" style="width: 170px">
             <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" clearable placeholder="全部" style="width: 120px">
+        <el-form-item :label="t('sal.common.status')">
+          <el-select v-model="query.status" clearable :placeholder="t('sal.common.all')" style="width: 120px">
             <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('sal.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('sal.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'sal:shipment:add'" type="primary" :icon="Plus" @click="openCreate">新增发运</el-button>
+      <el-button v-perm="'sal:shipment:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('sal.shipment.createBtn') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('shipmentNo')" prop="shipmentNo" label="发运单号" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('shipmentNo')" prop="shipmentNo" :label="t('sal.shipment.colShipmentNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.shipmentNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" label="客户" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('outboundNos')" prop="outboundNos" label="关联出库单" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('carrier')" prop="carrier" label="承运商" min-width="110" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('trackingNo')" prop="trackingNo" label="运单号" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="canViewSalPrice && isListColVisible('freightAmount')" label="运费(含税)" width="100" align="right">
+      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="150" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('outboundNos')" prop="outboundNos" :label="t('sal.shipment.colOutboundNos')" min-width="180" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('carrier')" prop="carrier" :label="t('sal.shipment.colCarrier')" min-width="110" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('trackingNo')" prop="trackingNo" :label="t('sal.shipment.colTrackingNo')" min-width="140" show-overflow-tooltip />
+      <el-table-column v-if="canViewSalPrice && isListColVisible('freightAmount')" :label="t('sal.shipment.colFreight')" width="100" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.freightAmount) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('shipStatus')" label="状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('shipStatus')" :label="t('sal.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('shipDate')" label="发运/签收日" width="115">
+      <el-table-column v-if="isListColVisible('shipDate')" :label="t('sal.shipment.colShipDate')" width="115">
         <template #default="{ row }">{{ formatDate(row.deliveredAt || row.shippedAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('sal.common.action')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button link type="primary" @click="openDetail(row)">{{ t('sal.common.detail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -280,7 +292,7 @@ onActivated(() => {
               @command="handleMoreCommand(row, $event)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('sal.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>

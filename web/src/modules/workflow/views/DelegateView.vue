@@ -16,7 +16,7 @@ import {
   type BizObjectOption,
   type UserOption,
   type WfDelegate,
-} from '../api'
+} from '@/modules/workflow/api'
 
 const { t } = useI18n()
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable(listDelegates, {

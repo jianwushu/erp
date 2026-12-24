@@ -8,6 +8,7 @@
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -22,10 +23,11 @@ import {
   pushReturnFromPick,
   unauditMfgPick,
   type MfgPickView,
-} from '../../../api'
+} from '@/modules/scm/mfg/api'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
@@ -45,8 +47,13 @@ let leavingAfterSave = false
 function checkPerm(): boolean {
   const perm = mode.value === 'create' ? 'mfg:pick:add' : mode.value === 'edit' ? 'mfg:pick:edit' : 'mfg:pick:list'
   if (hasPerm(perm)) return true
-  const label = mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '查看'
-  ElMessage.warning(`当前角色无生产领料单${label}权限`)
+  const action =
+    mode.value === 'create'
+      ? t('mfg.common.messages.permAction.create')
+      : mode.value === 'edit'
+        ? t('mfg.common.messages.permAction.edit')
+        : t('mfg.common.messages.permAction.view')
+  ElMessage.warning(t('mfg.common.messages.noPerm', { doc: t('mfg.pick.title'), action }))
   return false
 }
 
@@ -65,7 +72,7 @@ watch(
 
 const execMeta = computed(() => {
   if (!currentDoc.value) return { label: '', tagType: 'info' as const }
-  if (currentDoc.value.isOverPick) return { label: '超领', tagType: 'danger' as const }
+  if (currentDoc.value.isOverPick) return { label: t('mfg.common.pickType.over'), tagType: 'danger' as const }
   const m = metaOf(PICK_TYPE_OPTIONS, currentDoc.value.pickType)
   return { label: m.label, tagType: m.tagType || ('info' as const) }
 })
@@ -74,7 +81,7 @@ const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   const d = currentDoc.value
   if (!d?.orderBillNo) return null
   return {
-    label: '生产订单',
+    label: t('mfg.common.fields.order'),
     billNo: d.orderBillNo,
     onClick: () => {
       if (d.orderId) {
@@ -139,10 +146,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('mfg.common.confirm.discardEditMsg'), t('mfg.common.confirm.discardTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('mfg.common.confirm.discardConfirmBtn'),
+        cancelButtonText: t('mfg.common.confirm.continueEditBtn'),
       })
     } catch {
       return
@@ -176,30 +183,30 @@ function handleSwitchToEdit() {
 async function handleAudit() {
   if (!currentDoc.value) return
   await ElMessageBox.confirm(
-    `确认审核生产领料单「${currentDoc.value.billNo}」？审核将立即按发料仓扣减库存、核销工单预扣并累加材料成本。`,
-    '审核过账确认',
+    t('mfg.pick.confirm.audit', { billNo: currentDoc.value.billNo }),
+    t('mfg.common.confirm.auditPostTitle'),
   )
   await auditMfgPick(currentDoc.value.id)
-  ElMessage.success('领料过账成功，已核销预扣并累加材料成本')
+  ElMessage.success(t('mfg.pick.messages.audited'))
   await formRef.value?.reload()
 }
 
 async function handleUnaudit() {
   if (!currentDoc.value) return
   await ElMessageBox.confirm(
-    `确认反审核生产领料单「${currentDoc.value.billNo}」？将自动红字冲销库存流水与材料成本。`,
-    '反审核确认',
+    t('mfg.pick.confirm.unaudit', { billNo: currentDoc.value.billNo }),
+    t('mfg.common.confirm.unauditTitle'),
     { type: 'warning' },
   )
   await unauditMfgPick(currentDoc.value.id)
-  ElMessage.success('已反审核冲销')
+  ElMessage.success(t('mfg.common.messages.unauditedReversal'))
   await formRef.value?.reload()
 }
 
 async function handlePushReturn() {
   if (!currentDoc.value) return
   const res = await pushReturnFromPick(currentDoc.value.id)
-  ElMessage.success(`已生成生产退料单草稿：${res.billNo}`)
+  ElMessage.success(t('mfg.pick.messages.pushReturnSuccess', { billNo: res.billNo }))
   await formRef.value?.reload()
   router.push({ path: '/mfg/return/edit', query: { id: res.id } })
 }
@@ -207,16 +214,20 @@ async function handlePushReturn() {
 async function handlePushReceipt() {
   if (!currentDoc.value) return
   const res = await pushReceiptFromPick(currentDoc.value.id)
-  ElMessage.success(`已生成完工入库单草稿：${res.billNo}`)
+  ElMessage.success(t('mfg.pick.messages.pushReceiptSuccess', { billNo: res.billNo }))
   await formRef.value?.reload()
   router.push({ path: '/mfg/receipt/edit', query: { id: res.id } })
 }
 
 async function handleDelete() {
   if (!currentDoc.value) return
-  await ElMessageBox.confirm(`确认删除生产领料单草稿「${currentDoc.value.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(
+    t('mfg.pick.confirm.delete', { billNo: currentDoc.value.billNo }),
+    t('mfg.common.confirm.deleteTitle'),
+    { type: 'warning' },
+  )
   await deleteMfgPick(currentDoc.value.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mfg.common.messages.deleted'))
   leaveToList()
 }
 
@@ -248,10 +259,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前生产领料单有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('mfg.pick.confirm.leave'), t('mfg.common.confirm.leaveTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('mfg.common.confirm.leaveBtn'),
+      cancelButtonText: t('mfg.common.confirm.stayBtn'),
     })
     return true
   } catch {
@@ -263,7 +274,7 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="生产领料单"
+    :title="t('mfg.pick.title')"
     :mode="mode"
     :loading="loading"
     :bill-no="currentDoc?.billNo || ''"
@@ -275,30 +286,30 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button size="small" @click="handleCancelEdit">取消</el-button>
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
+        <el-button size="small" @click="handleCancelEdit">{{ t('mfg.common.actions.cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('mfg.common.actions.save') }}</el-button>
       </template>
       <template v-else>
-        <el-button v-if="canEdit && hasPerm('mfg:pick:edit')" size="small" @click="handleSwitchToEdit">编辑</el-button>
-        <el-button v-if="viewPrimaryAction === 'audit'" size="small" type="primary" @click="handleAudit">审核过账</el-button>
+        <el-button v-if="canEdit && hasPerm('mfg:pick:edit')" size="small" @click="handleSwitchToEdit">{{ t('mfg.common.actions.edit') }}</el-button>
+        <el-button v-if="viewPrimaryAction === 'audit'" size="small" type="primary" @click="handleAudit">{{ t('mfg.common.actions.auditPost') }}</el-button>
         <el-button v-else-if="viewPrimaryAction === 'pushReceipt'" size="small" type="primary" @click="handlePushReceipt">
-          下推入库
+          {{ t('mfg.pick.actions.pushReceipt') }}
         </el-button>
         <el-button v-else-if="viewPrimaryAction === 'pushReturn'" size="small" type="primary" @click="handlePushReturn">
-          下推退料
+          {{ t('mfg.pick.actions.pushReturn') }}
         </el-button>
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
           <el-button size="small">
-            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+            {{ t('mfg.common.actions.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-if="canPushReturn && viewPrimaryAction !== 'pushReturn'" command="pushReturn">
-                下推退料
+                {{ t('mfg.pick.actions.pushReturn') }}
               </el-dropdown-item>
-              <el-dropdown-item v-if="canUnaudit" command="unaudit">反审核</el-dropdown-item>
+              <el-dropdown-item v-if="canUnaudit" command="unaudit">{{ t('mfg.common.actions.unaudit') }}</el-dropdown-item>
               <el-dropdown-item v-if="canDelete" command="delete" divided class="!text-red-600">
-                删除草稿
+                {{ t('mfg.common.actions.deleteDraft') }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>

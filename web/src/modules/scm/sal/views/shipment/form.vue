@@ -5,6 +5,7 @@ import { hasPerm } from '@/kernel/directives/perm'
  * 通过 defineExpose 暴露 handleSave/isDirty/saving；保存成功后 emit('saved', shipment) 由页面返回列表。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
   DocHeaderCard,
@@ -24,7 +25,7 @@ import {
   type SalCustomerOption,
   type SalOutbound,
   type SalShipment,
-} from '../../api'
+} from '@/modules/scm/sal/api'
 
 const props = withDefaults(
   defineProps<{
@@ -43,6 +44,7 @@ const emit = defineEmits<{
   (e: 'dirtyChange', dirty: boolean): void
 }>()
 
+const { t } = useI18n()
 const { canViewPartnerContact } = useFieldPerm()
 
 const loading = ref(false)
@@ -165,7 +167,7 @@ watch(
 
 async function save(): Promise<SalShipment | null> {
   if (!form.customerId) {
-    ElMessage.warning('请选择客户')
+    ElMessage.warning(t('sal.common.selectCustomerWarning'))
     return null
   }
   saving.value = true
@@ -184,10 +186,10 @@ async function save(): Promise<SalShipment | null> {
     let res: SalShipment
     if (!props.orderId) {
       res = await createShipment(payload)
-      ElMessage.success('发运记录创建成功')
+      ElMessage.success(t('sal.shipment.createdMsg'))
     } else {
       res = await updateShipment(props.orderId, payload)
-      ElMessage.success('发运记录已更新')
+      ElMessage.success(t('sal.shipment.updatedMsg'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -236,56 +238,56 @@ defineExpose({ handleSave, isDirty, reload, saving })
 <template>
   <div v-loading="loading" class="space-y-3">
     <DocHeaderCard>
-      <DocKvField label="客户" required :readonly="readonly" :value="customerViewLabel">
+      <DocKvField :label="t('sal.common.customer')" required :readonly="readonly" :value="customerViewLabel">
         <el-select v-model="form.customerId" filterable style="width: 100%">
           <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
         </el-select>
       </DocKvField>
-      <DocKvField label="物流状态" readonly :value="currentDetail ? statusMeta.label : '保存后为待发运'">
+      <DocKvField :label="t('sal.shipment.colShipStatus')" readonly :value="currentDetail ? statusMeta.label : t('sal.shipment.pendingAfterSave')">
         <template #view>
           <el-tag v-if="currentDetail" :type="statusMeta.tagType" size="small">
             {{ statusMeta.label }}
           </el-tag>
-          <span v-else class="text-xs text-gray-400">保存后为待发运</span>
+          <span v-else class="text-xs text-gray-400">{{ t('sal.shipment.pendingAfterSave') }}</span>
         </template>
       </DocKvField>
       <DocKvField
-        label="关联出库单"
+        :label="t('sal.shipment.colOutboundNos')"
         :span="2"
         :readonly="readonly"
-        :value="selectedOutbounds.map((ob) => ob.billNo).join('、') || currentDetail?.outboundNos"
+        :value="selectedOutbounds.map((ob) => ob.billNo).join(', ') || currentDetail?.outboundNos"
       >
-        <el-select v-model="form.outboundIds" multiple filterable placeholder="选择已审核销售出库单（支持分批发货）" style="width: 100%">
+        <el-select v-model="form.outboundIds" multiple filterable :placeholder="t('sal.shipment.selectOutboundsPlaceholder')" style="width: 100%">
           <el-option v-for="ob in outbounds" :key="ob.id" :label="`${ob.billNo} (${ob.customerName || ''})`" :value="ob.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="承运商" :readonly="readonly" :value="form.carrier">
-        <el-input v-model="form.carrier" placeholder="如：顺丰 / 德邦 / 自提" />
+      <DocKvField :label="t('sal.outbound.carrier')" :readonly="readonly" :value="form.carrier">
+        <el-input v-model="form.carrier" :placeholder="t('sal.outbound.carrierPlaceholder')" />
       </DocKvField>
-      <DocKvField label="运单号" :readonly="readonly" mono :value="form.trackingNo">
-        <el-input v-model="form.trackingNo" placeholder="物流单号" />
+      <DocKvField :label="t('sal.outbound.trackingNo')" :readonly="readonly" mono :value="form.trackingNo">
+        <el-input v-model="form.trackingNo" :placeholder="t('sal.outbound.trackingNoPlaceholder')" />
       </DocKvField>
-      <DocKvField label="收货人" :readonly="readonly" :value="form.receiverName">
+      <DocKvField :label="t('sal.outbound.receiverName')" :readonly="readonly" :value="form.receiverName">
         <el-input v-model="form.receiverName" />
       </DocKvField>
-      <DocKvField v-if="!readonly || canViewPartnerContact" label="联系电话" :readonly="readonly" mono :value="form.receiverPhone">
+      <DocKvField v-if="!readonly || canViewPartnerContact" :label="t('sal.outbound.receiverPhone')" :readonly="readonly" mono :value="form.receiverPhone">
         <el-input v-model="form.receiverPhone" />
       </DocKvField>
 
-      <DocKvField label="运费(含税)" :readonly="readonly" num :value="`¥${formatMoney(form.freightAmount)}`">
+      <DocKvField :label="t('sal.shipment.colFreight')" :readonly="readonly" num :value="`¥${formatMoney(form.freightAmount)}`">
         <el-input v-model="form.freightAmount" />
       </DocKvField>
-      <DocKvField label="收货地址" :readonly="readonly" :span="3" :value="form.shippingAddress">
+      <DocKvField :label="t('sal.outbound.shippingAddress')" :readonly="readonly" :span="3" :value="form.shippingAddress">
         <el-input v-model="form.shippingAddress" />
       </DocKvField>
       <template v-if="readonly && currentDetail">
-        <DocKvField label="发货时间" readonly mono :value="formatDate(currentDetail.shippedAt)" />
-        <DocKvField label="签收时间" readonly mono :value="formatDate(currentDetail.deliveredAt)" />
-        <DocKvField label="签收回执" readonly :span="2" :value="currentDetail.receiptNote" />
+        <DocKvField :label="t('sal.shipment.shippedAt')" readonly mono :value="formatDate(currentDetail.shippedAt)" />
+        <DocKvField :label="t('sal.shipment.deliveredAt')" readonly mono :value="formatDate(currentDetail.deliveredAt)" />
+        <DocKvField :label="t('sal.shipment.receiptNote')" readonly :span="2" :value="currentDetail.receiptNote" />
       </template>
-      <DocKvField label="备注" :span="4" :readonly="readonly" :value="form.remark">
-        <el-input v-model="form.remark" placeholder="备注说明" />
+      <DocKvField :label="t('sal.common.remark')" :span="4" :readonly="readonly" :value="form.remark">
+        <el-input v-model="form.remark" :placeholder="t('sal.common.remarkPlaceholder')" />
       </DocKvField>
     </DocHeaderCard>
 
@@ -295,17 +297,17 @@ defineExpose({ handleSave, isDirty, reload, saving })
       :bill-id="currentDetail?.id"
       :bill-no="currentDetail?.shipmentNo"
       :readonly="readonly"
-      items-label="关联出库单"
+      :items-label="t('sal.shipment.colOutboundNos')"
       :items-count="selectedOutbounds.length"
     >
       <el-table v-if="selectedOutbounds.length" :data="selectedOutbounds" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
-        <el-table-column prop="billNo" label="出库单号" min-width="170" />
-        <el-table-column prop="customerName" label="客户" min-width="150" show-overflow-tooltip />
-        <el-table-column label="含税金额" width="130" align="right">
+        <el-table-column prop="billNo" :label="t('sal.outbound.colBillNo')" min-width="170" />
+        <el-table-column prop="customerName" :label="t('sal.common.customer')" min-width="150" show-overflow-tooltip />
+        <el-table-column :label="t('sal.common.amountWithTax')" width="130" align="right">
           <template #default="{ row }">¥{{ formatMoney(row.totalAmountWithTax) }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="110" align="center">
+        <el-table-column :label="t('sal.common.status')" width="110" align="center">
           <template #default="{ row }">
             <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
               {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
@@ -313,10 +315,10 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
       </el-table>
-      <el-empty v-else description="暂未关联出库单" :image-size="60" />
+      <el-empty v-else :description="t('sal.shipment.noOutboundsEmpty')" :image-size="60" />
 
       <template #footer-left>
-        <span>共关联 <strong class="font-semibold text-slate-900">{{ selectedOutbounds.length }}</strong> 张出库单</span>
+        <span>{{ t('sal.shipment.footerLinkedPrefix') }} <strong class="font-semibold text-slate-900">{{ selectedOutbounds.length }}</strong> {{ t('sal.shipment.footerLinkedSuffix') }}</span>
       </template>
     </DocBodyCard>
   </div>

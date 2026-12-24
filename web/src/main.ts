@@ -9,7 +9,7 @@ import App from './App.vue'
 import { router } from './kernel/router'
 import { registerPermDirective } from './kernel/directives/perm'
 import { activateModules } from './kernel/module'
-import { i18n, initI18nCapabilities } from './kernel/i18n'
+import { i18n, initI18nCapabilities, registerModuleLocales } from './kernel/i18n'
 import { useAuthStore } from './kernel/stores/auth'
 import { overrides } from './overrides'
 
@@ -35,6 +35,7 @@ async function bootstrap() {
     activateModules(app, ['core'], {}, overrides.views)
   }
 
+  registerModuleLocales('erpKit', import.meta.glob('./erp-kit/locales/*.ts') as any)
   await initI18nCapabilities(i18nCfg)
 
   app.use(router)

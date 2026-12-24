@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import type { MenuNode } from '@/kernel/stores/auth'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { createMenu, deleteMenu, listMenus, updateMenu } from '../../api/menu'
+import { createMenu, deleteMenu, listMenus, updateMenu } from '@/modules/system/api'
 
 const { t } = useI18n()
 const loading = ref(false)

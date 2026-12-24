@@ -6,6 +6,7 @@
  */
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -20,8 +21,9 @@ import {
   deliverShipment,
   dispatchShipment,
   type SalShipment,
-} from '../../../api'
+} from '@/modules/scm/sal/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
@@ -48,8 +50,8 @@ function checkPerm(): boolean {
         ? 'sal:shipment:list'
         : 'sal:shipment:edit'
   if (hasPerm(perm)) return true
-  const actionLabel = mode.value === 'create' ? '新增' : mode.value === 'view' ? '查看' : '编辑'
-  ElMessage.warning(`当前角色无销售发运${actionLabel}权限`)
+  const actionLabel = mode.value === 'create' ? t('sal.common.permCreate') : mode.value === 'view' ? t('sal.common.permView') : t('sal.common.permEdit')
+  ElMessage.warning(t('sal.shipment.noPermMsg', { action: actionLabel }))
   return false
 }
 
@@ -110,10 +112,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('sal.common.discardEditMsg'), t('sal.common.discardTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('sal.common.discardConfirm'),
+        cancelButtonText: t('sal.common.continueEdit'),
       })
     } catch {
       return
@@ -141,25 +143,25 @@ async function handleSave() {
 
 async function handleDispatch() {
   if (!shipment.value) return
-  await ElMessageBox.confirm(`确认发货发运单「${shipment.value.shipmentNo}」？`, '发货确认')
+  await ElMessageBox.confirm(t('sal.shipment.dispatchEditConfirm', { shipmentNo: shipment.value.shipmentNo }), t('sal.shipment.dispatchEditConfirmTitle'))
   await dispatchShipment(shipment.value.id)
-  ElMessage.success('已标记为在途')
+  ElMessage.success(t('sal.shipment.dispatchedEditMsg'))
   await formRef.value?.reload()
 }
 
 async function handleDeliver() {
   if (!shipment.value) return
-  const { value: note } = await ElMessageBox.prompt('请输入签收回执备注（选填）：', '确认签收')
+  const { value: note } = await ElMessageBox.prompt(t('sal.shipment.deliverEditPromptMsg'), t('sal.shipment.actionConfirmDeliver'))
   await deliverShipment(shipment.value.id, note || '')
-  ElMessage.success('已确认签收')
+  ElMessage.success(t('sal.shipment.deliveredEditMsg'))
   await formRef.value?.reload()
 }
 
 async function handleDelete() {
   if (!shipment.value) return
-  await ElMessageBox.confirm(`确认删除待发运记录「${shipment.value.shipmentNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('sal.shipment.deleteEditConfirm', { shipmentNo: shipment.value.shipmentNo }), t('sal.common.confirmDeleteTitle'), { type: 'warning' })
   await deleteShipment(shipment.value.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('sal.common.deletedMsg'))
   leaveToList()
 }
 
@@ -177,10 +179,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前发运记录有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('sal.shipment.leaveConfirm'), t('sal.common.leaveTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('sal.common.leaveConfirm'),
+      cancelButtonText: t('sal.common.stayOnPage'),
     })
     return true
   } catch {
@@ -192,7 +194,7 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="销售发运"
+    :title="t('sal.shipment.title')"
     :mode="mode"
     :loading="loading"
     :bill-no="shipment?.shipmentNo || ''"
@@ -202,23 +204,23 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode === 'view'">
-        <el-button v-if="canEditInView" size="small" @click="switchToEdit">编辑</el-button>
-        <el-button v-if="canDispatchInView" size="small" type="primary" @click="handleDispatch">确认发货</el-button>
-        <el-button v-else-if="canDeliverInView" size="small" type="primary" @click="handleDeliver">确认签收</el-button>
+        <el-button v-if="canEditInView" size="small" @click="switchToEdit">{{ t('sal.common.edit') }}</el-button>
+        <el-button v-if="canDispatchInView" size="small" type="primary" @click="handleDispatch">{{ t('sal.shipment.actionConfirmDispatch') }}</el-button>
+        <el-button v-else-if="canDeliverInView" size="small" type="primary" @click="handleDeliver">{{ t('sal.shipment.actionConfirmDeliver') }}</el-button>
         <el-dropdown v-if="canDeleteInView" trigger="click" @command="(cmd: string) => cmd === 'delete' && handleDelete()">
           <el-button size="small">
-            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+            {{ t('sal.common.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="delete" class="!text-red-600">删除记录</el-dropdown-item>
+              <el-dropdown-item command="delete" class="!text-red-600">{{ t('sal.shipment.actionDeleteRecord') }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
       </template>
       <template v-else>
-        <el-button size="small" @click="handleCancelEdit">取消</el-button>
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
+        <el-button size="small" @click="handleCancelEdit">{{ t('sal.common.cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('sal.common.save') }}</el-button>
       </template>
     </template>
 

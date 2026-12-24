@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useFieldPerm, type ErpFieldPermRequirement } from '../../composables/useFieldPerm'
 
 const props = withDefaults(
@@ -15,13 +16,18 @@ const props = withDefaults(
   }>(),
   {
     disabled: false,
-    label: '计价口径',
-    activeText: '含税录入',
-    inactiveText: '未税录入',
+    label: '',
+    activeText: '',
+    inactiveText: '',
     showHint: false,
     perm: undefined,
   },
 )
+
+const { t } = useI18n()
+const resolvedLabel = computed(() => props.label || t('erpKit.taxSwitch.label'))
+const resolvedActiveText = computed(() => props.activeText || t('erpKit.taxSwitch.activeText'))
+const resolvedInactiveText = computed(() => props.inactiveText || t('erpKit.taxSwitch.inactiveText'))
 
 const { hasFieldPerm } = useFieldPerm()
 const canView = computed(() => hasFieldPerm(props.perm))
@@ -43,17 +49,17 @@ function onSwitchChange(val: string | number | boolean) {
 
 <template>
   <div v-if="canView" class="inline-flex items-center gap-2 text-xs">
-    <span v-if="label" class="text-slate-500">{{ label }}：</span>
+    <span v-if="resolvedLabel" class="text-slate-500">{{ resolvedLabel }}:</span>
     <el-switch
       :model-value="modelValue"
       :disabled="disabled"
       size="small"
-      :active-text="activeText"
-      :inactive-text="inactiveText"
+      :active-text="resolvedActiveText"
+      :inactive-text="resolvedInactiveText"
       @change="onSwitchChange"
     />
     <span v-if="showHint" class="text-slate-400">
-      （{{ modelValue ? '填含税单价，自动反算未税' : '填未税单价，自动反算含税' }}）
+      ({{ modelValue ? t('erpKit.taxSwitch.hintIncluded') : t('erpKit.taxSwitch.hintExcluded') }})
     </span>
   </div>
 </template>

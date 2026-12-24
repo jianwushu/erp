@@ -4,6 +4,7 @@
  * 风格 A+：顶栏未保存指示、源单胶囊、主/次/更多三段式动作。
  */
 import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
@@ -28,8 +29,9 @@ import {
   unauditReceive,
   type PurReceive,
   type PurWarehouseOption,
-} from '../../../api'
+} from '@/modules/scm/pur/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
@@ -55,8 +57,8 @@ let leavingAfterSave = false
 function checkPerm(): boolean {
   const perm = mode.value === 'create' ? 'pur:receive:add' : mode.value === 'edit' ? 'pur:receive:edit' : 'pur:receive:list'
   if (hasPerm(perm)) return true
-  const label = mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '查看'
-  ElMessage.warning(`当前角色无采购收料单${label}权限`)
+  const action = mode.value === 'create' ? t('pur.common.actions.add') : mode.value === 'edit' ? t('pur.common.actions.edit') : t('pur.common.actions.view')
+  ElMessage.warning(t('pur.common.messages.noPerm', { doc: t('pur.receive.docName'), action }))
   return false
 }
 
@@ -88,12 +90,12 @@ const statusMeta = computed(() => {
 const badges = computed<DocFormPageBadge[]>(() => {
   const arr: DocFormPageBadge[] = []
   if (doc.value?.purchaseMode === 'sporadic') {
-    arr.push({ label: '零散采购', type: 'warning' })
+    arr.push({ label: t('pur.receive.badgeSporadic'), type: 'warning' })
   }
   if (doc.value?.onTimeDelivery === true) {
-    arr.push({ label: '准时交货', type: 'success' })
+    arr.push({ label: t('pur.receive.badgeOnTime'), type: 'success' })
   } else if (doc.value?.onTimeDelivery === false) {
-    arr.push({ label: '逾期交货', type: 'danger' })
+    arr.push({ label: t('pur.receive.badgeLate'), type: 'danger' })
   }
   return arr
 })
@@ -102,7 +104,7 @@ const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   const poNo = doc.value?.orderBillNo
   if (!poNo) return null
   return {
-    label: '采购订单',
+    label: t('pur.receive.sourcePoLabel'),
     billNo: poNo,
     sourceLabel: metaOf(SOURCE_CHANNEL_OPTIONS, doc.value?.sourceChannel || 'push').label,
     onClick: () => router.push({ path: '/pur/order', query: { billNo: poNo } }),
@@ -140,10 +142,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('pur.common.messages.discardConfirmText'), t('pur.common.messages.discardConfirmTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('pur.common.actions.discardChanges'),
+        cancelButtonText: t('pur.common.actions.continueEditing'),
       })
     } catch {
       return
@@ -177,29 +179,29 @@ async function handleAudit() {
   if (!doc.value) return
   const nonStockOnly = Number(doc.value.stockQty || 0) <= 0
   const msg = nonStockOnly
-    ? `确认审核采购收料单「${doc.value.billNo}」？本单全为非入库物料，审核后直接完结（不产生库存流水）。`
-    : `确认审核采购收料单「${doc.value.billNo}」？审核后将核销采购订单，需入库物料可下推生成采购入库单。`
-  await ElMessageBox.confirm(msg, '审核确认')
+    ? t('pur.receive.auditConfirmNonStock', { billNo: doc.value.billNo })
+    : t('pur.receive.auditConfirmStock', { billNo: doc.value.billNo })
+  await ElMessageBox.confirm(msg, t('pur.receive.actAudit'))
   await auditReceive(doc.value.id)
-  ElMessage.success('审核成功')
+  ElMessage.success(t('pur.receive.auditSuccess'))
   await formRef.value?.reload()
 }
 
 async function handleUnaudit() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认反审核采购收料单「${doc.value.billNo}」？将回退采购订单核销进度。`, '反审核确认', {
+  await ElMessageBox.confirm(t('pur.receive.unauditConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.unauditConfirmTitle'), {
     type: 'warning',
   })
   await unauditReceive(doc.value.id)
-  ElMessage.success('已反审核')
+  ElMessage.success(t('pur.common.messages.unauditSuccess'))
   await formRef.value?.reload()
 }
 
 async function handleDelete() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认删除采购收料单草稿「${doc.value.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.receive.deleteConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deleteReceive(doc.value.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   leaveToList()
 }
 
@@ -216,7 +218,7 @@ function openPushReceipt() {
   if (!doc.value) return
   pushForm.billDate = todayStr()
   pushForm.warehouseId = doc.value.warehouseId || pickDefaultWarehouse(warehouses.value)?.id || ''
-  pushForm.remark = `由采购收料单 ${doc.value.billNo} 下推入库`
+  pushForm.remark = t('pur.receive.pushReceiptRemark', { billNo: doc.value.billNo })
   pushDialogVisible.value = true
 }
 
@@ -229,7 +231,7 @@ async function confirmPushReceipt() {
       warehouseId: pushForm.warehouseId || undefined,
       remark: pushForm.remark,
     })
-    ElMessage.success(`已生成采购入库单草稿：${grn.billNo}`)
+    ElMessage.success(t('pur.receive.pushedReceiptSuccess', { billNo: grn.billNo }))
     pushDialogVisible.value = false
     await formRef.value?.reload()
     router.push({ path: '/pur/receipt/edit', query: { id: grn.id } })
@@ -251,10 +253,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前采购收料单有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('pur.common.messages.leaveConfirmText', { doc: t('pur.receive.docName') }), t('pur.common.messages.leaveConfirmTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('pur.common.actions.leave'),
+      cancelButtonText: t('pur.common.actions.stayOnPage'),
     })
     return true
   } catch {
@@ -266,7 +268,7 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    :title="initialPurchaseMode === 'sporadic' && !docId ? '零散采购（收料单）' : '采购收料单'"
+    :title="initialPurchaseMode === 'sporadic' && !docId ? t('pur.receive.sporadicTitle') : t('pur.receive.docName')"
     :mode="mode"
     :loading="loading"
     :dirty="dirty"
@@ -278,29 +280,29 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button text size="small" @click="handleCancelEdit">取消</el-button>
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存草稿</el-button>
+        <el-button text size="small" @click="handleCancelEdit">{{ t('pur.common.actions.cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('pur.common.actions.saveDraft') }}</el-button>
       </template>
 
       <template v-else-if="doc">
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
           <el-button size="small">
-            <span>更多</span>
+            <span>{{ t('pur.common.actions.more') }}</span>
             <el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canUnaudit" command="unaudit">反审核</el-dropdown-item>
+              <el-dropdown-item v-if="canUnaudit" command="unaudit">{{ t('pur.common.actions.unaudit') }}</el-dropdown-item>
               <el-dropdown-item v-if="canDelete" command="delete" :divided="canUnaudit" class="!text-red-600">
-                删除单据
+                {{ t('pur.common.actions.deleteDoc') }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
 
-        <el-button v-if="canEdit" size="small" @click="handleSwitchEdit">编辑</el-button>
-        <el-button v-if="canAudit" size="small" type="primary" @click="handleAudit">审核</el-button>
-        <el-button v-else-if="canPushToReceipt" size="small" type="primary" @click="openPushReceipt">下推入库</el-button>
+        <el-button v-if="canEdit" size="small" @click="handleSwitchEdit">{{ t('pur.common.actions.edit') }}</el-button>
+        <el-button v-if="canAudit" size="small" type="primary" @click="handleAudit">{{ t('pur.receive.actAudit') }}</el-button>
+        <el-button v-else-if="canPushToReceipt" size="small" type="primary" @click="openPushReceipt">{{ t('pur.receive.actPushReceipt') }}</el-button>
       </template>
     </template>
 
@@ -314,26 +316,26 @@ onBeforeRouteLeave(async () => {
       @dirty-change="(v) => (dirty = v)"
     />
 
-    <el-dialog v-model="pushDialogVisible" title="下推生成采购入库单" width="460px" destroy-on-close>
+    <el-dialog v-model="pushDialogVisible" :title="t('pur.receive.pushDialogTitle')" width="460px" destroy-on-close>
       <el-form :model="pushForm" label-width="90px">
-        <el-form-item label="采购收料单">
+        <el-form-item :label="t('pur.receive.sourceReceiveLabel')">
           <el-input :model-value="doc?.billNo" disabled />
         </el-form-item>
-        <el-form-item label="入库仓库">
-          <el-select v-model="pushForm.warehouseId" filterable placeholder="按行仓库或指定仓库" style="width: 100%">
+        <el-form-item :label="t('pur.receive.warehouseLabel')">
+          <el-select v-model="pushForm.warehouseId" filterable :placeholder="t('pur.receive.warehouseLineOrSpecPlaceholder')" style="width: 100%">
             <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="入库日期">
+        <el-form-item :label="t('pur.receive.receiptDateLabel')">
           <el-date-picker v-model="pushForm.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('pur.common.fields.remark')">
           <el-input v-model="pushForm.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="pushDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="pushingReceipt" @click="confirmPushReceipt">生成入库单</el-button>
+        <el-button @click="pushDialogVisible = false">{{ t('pur.common.actions.cancel') }}</el-button>
+        <el-button type="primary" :loading="pushingReceipt" @click="confirmPushReceipt">{{ t('pur.receive.generateBtn') }}</el-button>
       </template>
     </el-dialog>
   </DocFormPage>

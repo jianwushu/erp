@@ -6,6 +6,7 @@ import { hasPerm } from '@/kernel/directives/perm'
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
   calcDocPricing,
@@ -31,7 +32,7 @@ import {
   type SalOrder,
   type SalOrderChange,
   listSalOrgOptions,
-} from '../../api'
+} from '@/modules/scm/sal/api'
 
 const props = withDefaults(
   defineProps<{
@@ -52,6 +53,7 @@ const emit = defineEmits<{
   (e: 'dirtyChange', dirty: boolean): void
 }>()
 
+const { t } = useI18n()
 const router = useRouter()
 const { canViewSalPrice } = useFieldPerm()
 
@@ -116,20 +118,20 @@ const {
 } = useColumnConfig(
   'sal_order_change_form_lines',
   [
-    { key: 'item', label: '物料编码/名称', group: '核心字段', locked: true },
-    { key: 'changeType', label: '变更类型', group: '核心字段', defaultVisible: true },
-    { key: 'oldQty', label: '原数量', group: '数量与交期', defaultVisible: true },
-    { key: 'newQty', label: '变更后数量', group: '数量与交期', defaultVisible: true },
-    { key: 'executedQty', label: '已执行量', group: '数量与交期', defaultVisible: true },
-    { key: 'oldPriceWithTax', label: '原含税单价', group: '价格', defaultVisible: true },
-    { key: 'newPriceWithTax', label: '新含税单价', group: '价格', defaultVisible: true },
-    { key: 'newExpectedDate', label: '新交期', group: '数量与交期', defaultVisible: true },
-    { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+    { key: 'item', get label() { return t('sal.common.itemCodeName') }, get group() { return t('sal.common.colGroup.core') }, locked: true },
+    { key: 'changeType', get label() { return t('sal.orderChange.colChangeType') }, get group() { return t('sal.common.colGroup.core') }, defaultVisible: true },
+    { key: 'oldQty', get label() { return t('sal.orderChange.colOldQty') }, get group() { return t('sal.common.colGroup.qtyDelivery') }, defaultVisible: true },
+    { key: 'newQty', get label() { return t('sal.orderChange.colNewQty') }, get group() { return t('sal.common.colGroup.qtyDelivery') }, defaultVisible: true },
+    { key: 'executedQty', get label() { return t('sal.orderChange.colExecutedQty') }, get group() { return t('sal.common.colGroup.qtyDelivery') }, defaultVisible: true },
+    { key: 'oldPriceWithTax', get label() { return t('sal.orderChange.colOldPriceWithTax') }, get group() { return t('sal.common.colGroup.price') }, defaultVisible: true },
+    { key: 'newPriceWithTax', get label() { return t('sal.orderChange.colNewPriceWithTax') }, get group() { return t('sal.common.colGroup.price') }, defaultVisible: true },
+    { key: 'newExpectedDate', get label() { return t('sal.orderChange.colNewExpectedDate') }, get group() { return t('sal.common.colGroup.qtyDelivery') }, defaultVisible: true },
+    { key: 'remark', get label() { return t('sal.common.lineRemark') }, get group() { return t('sal.common.colGroup.other') }, defaultVisible: false },
   ],
   [
-    { key: 'all', label: '全部', keys: '*' },
-    { key: 'compact', label: '精简', keys: ['item', 'changeType', 'oldQty', 'newQty', 'newPriceWithTax'] },
-    { key: 'qty', label: '数量交期', keys: ['item', 'changeType', 'oldQty', 'newQty', 'executedQty', 'newExpectedDate'] },
+    { key: 'all', get label() { return t('sal.common.preset.all') }, keys: '*' },
+    { key: 'compact', get label() { return t('sal.common.preset.compact') }, keys: ['item', 'changeType', 'oldQty', 'newQty', 'newPriceWithTax'] },
+    { key: 'qty', get label() { return t('sal.common.preset.qtyDelivery') }, keys: ['item', 'changeType', 'oldQty', 'newQty', 'executedQty', 'newExpectedDate'] },
   ],
 )
 
@@ -153,12 +155,12 @@ const createPricing = computed(() => {
 
 const createTotals = computed<DocTotalItem[]>(() => {
   const arr: DocTotalItem[] = [
-    { label: '变更行数', value: form.items.length },
-    { label: '原总数量', value: formatQty(selectedOrder.value?.totalQty) },
+    { label: t('sal.orderChange.changeLineCount'), value: form.items.length },
+    { label: t('sal.orderChange.oldTotalQty'), value: formatQty(selectedOrder.value?.totalQty) },
   ]
   if (canViewSalPrice.value && createPricing.value) {
     arr.push(
-      { label: '变更后含税总额', value: `¥${formatMoney(createPricing.value.amountWithTax)}`, highlight: true },
+      { label: t('sal.orderChange.newTotalAmountWithTax'), value: `¥${formatMoney(createPricing.value.amountWithTax)}`, highlight: true },
     )
   }
   return arr
@@ -276,23 +278,23 @@ function onNewLineItemChange(line: ChangeFormLine) {
   }
 }
 
-function changeTypeLabel(t?: string): string {
-  if (t === 'add') return '新增'
-  if (t === 'cancel') return '取消'
-  return '变更'
+function changeTypeLabel(tpe?: string): string {
+  if (tpe === 'add') return t('sal.order.changeTypeAdd')
+  if (tpe === 'cancel') return t('sal.order.changeTypeCancel')
+  return t('sal.order.changeTypeModify')
 }
 
 async function save(): Promise<SalOrderChange | null> {
   if (!form.orderId) {
-    ElMessage.warning('请选择需要变更的销售订单')
+    ElMessage.warning(t('sal.orderChange.orderRequiredWarning'))
     return null
   }
   if (!form.changeReason.trim()) {
-    ElMessage.warning('请填写变更原因')
+    ElMessage.warning(t('sal.orderChange.reasonRequiredWarning'))
     return null
   }
   if (!form.items.length) {
-    ElMessage.warning('请至少保留一条变更明细')
+    ElMessage.warning(t('sal.orderChange.itemsRequiredWarning'))
     return null
   }
   saving.value = true
@@ -316,7 +318,7 @@ async function save(): Promise<SalOrderChange | null> {
         remark: l.remark,
       })),
     })
-    ElMessage.success(`销售订单变更单已创建：${created.billNo}`)
+    ElMessage.success(t('sal.orderChange.createdMsg', { billNo: created.billNo }))
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
     return created
@@ -387,8 +389,8 @@ defineExpose({ handleSave, isDirty, reload, saving })
   <div v-loading="loading" class="space-y-3">
     <DocHeaderCard :audit-doc="currentDetail">
       <template v-if="readonly && currentDetail">
-        <DocKvField label="变更单号" readonly mono :value="currentDetail.billNo" />
-        <DocKvField label="原销售订单" readonly mono :value="currentDetail.orderBillNo">
+        <DocKvField :label="t('sal.orderChange.colBillNo')" readonly mono :value="currentDetail.billNo" />
+        <DocKvField :label="t('sal.orderChange.colOrderBillNo')" readonly mono :value="currentDetail.orderBillNo">
           <template #view>
             <el-link
               type="primary"
@@ -398,41 +400,41 @@ defineExpose({ handleSave, isDirty, reload, saving })
             </el-link>
           </template>
         </DocKvField>
-        <DocKvField label="客户" readonly :value="currentDetail.customerName" />
-        <DocKvField label="变更次序" readonly :value="`第 ${currentDetail.changeSeq} 次`" />
-        <DocKvField label="变更日期" readonly mono :value="formatDate(currentDetail.billDate)" />
+        <DocKvField :label="t('sal.common.customer')" readonly :value="currentDetail.customerName" />
+        <DocKvField :label="t('sal.orderChange.colChangeSeq')" readonly :value="t('sal.common.changeSeqValue', { seq: currentDetail.changeSeq })" />
+        <DocKvField :label="t('sal.orderChange.changeDate')" readonly mono :value="formatDate(currentDetail.billDate)" />
         <DocKvField
-          label="数量变化"
+          :label="t('sal.orderChange.colQtyChange')"
           readonly
           mono
           :value="`${formatQty(currentDetail.oldTotalQty)} → ${formatQty(currentDetail.newTotalQty)}`"
         />
         <DocKvField
           v-if="canViewSalPrice"
-          label="含税总额变化"
+          :label="t('sal.orderChange.colAmountChange')"
           readonly
           mono
           :value="`¥${formatMoney(currentDetail.oldAmountWithTax)} → ¥${formatMoney(currentDetail.newAmountWithTax)}`"
         />
-        <DocKvField label="变更原因" readonly :span="canViewSalPrice ? 2 : 3" :value="currentDetail.changeReason" />
-        <DocKvField label="变更备注" readonly :span="2" :value="currentDetail.remark" />
+        <DocKvField :label="t('sal.orderChange.colChangeReason')" readonly :span="canViewSalPrice ? 2 : 3" :value="currentDetail.changeReason" />
+        <DocKvField :label="t('sal.orderChange.changeRemark')" readonly :span="2" :value="currentDetail.remark" />
       </template>
       <template v-else>
-        <DocKvField label="原销售订单" required>
-          <el-select v-model="form.orderId" filterable placeholder="选择已审核未关闭的销售订单" style="width: 100%" @change="onSelectOrder">
+        <DocKvField :label="t('sal.orderChange.colOrderBillNo')" required>
+          <el-select v-model="form.orderId" filterable :placeholder="t('sal.orderChange.selectOrderPlaceholder')" style="width: 100%" @change="onSelectOrder">
             <el-option v-for="o in approvedOrders" :key="o.id" :label="`${o.billNo} (${o.customerName || ''})`" :value="o.id" />
           </el-select>
         </DocKvField>
-        <DocKvField label="变更日期">
+        <DocKvField :label="t('sal.orderChange.changeDate')">
           <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </DocKvField>
-        <DocKvField label="客户" readonly locked :value="selectedOrder?.customerName" />
-        <DocKvField label="原含税总额" readonly locked mono :value="selectedOrder ? `¥${formatMoney(selectedOrder.totalAmountWithTax)}` : '—'" />
-        <DocKvField label="变更原因" required :span="2">
-          <el-input v-model="form.changeReason" placeholder="如：客户追加数量 / 调整交期" />
+        <DocKvField :label="t('sal.common.customer')" readonly locked :value="selectedOrder?.customerName" />
+        <DocKvField :label="t('sal.orderChange.oldTotalAmountWithTax')" readonly locked mono :value="selectedOrder ? `¥${formatMoney(selectedOrder.totalAmountWithTax)}` : '—'" />
+        <DocKvField :label="t('sal.orderChange.colChangeReason')" required :span="2">
+          <el-input v-model="form.changeReason" :placeholder="t('sal.orderChange.changeReasonPlaceholder')" />
         </DocKvField>
-        <DocKvField label="变更备注" :span="2">
-          <el-input v-model="form.remark" placeholder="备注说明" />
+        <DocKvField :label="t('sal.orderChange.changeRemark')" :span="2">
+          <el-input v-model="form.remark" :placeholder="t('sal.common.remarkPlaceholder')" />
         </DocKvField>
       </template>
     </DocHeaderCard>
@@ -443,15 +445,12 @@ defineExpose({ handleSave, isDirty, reload, saving })
       :bill-id="currentDetail?.id"
       :bill-no="currentDetail?.billNo"
       :readonly="readonly"
-      items-label="变更明细"
+      :items-label="t('sal.orderChange.itemsLabel')"
       :items-count="readonly ? (currentDetail?.items?.length || 0) : form.items.length"
     >
       <template #toolbar>
-        <div class="flex flex-wrap items-center gap-2">
-          <span v-if="!readonly" class="text-xs text-slate-400">变更单审核后即生效且不支持反审核</span>
-        </div>
         <div class="ml-auto flex items-center gap-2">
-          <el-button v-if="!readonly" size="small" class="!border-dashed" @click="addNewLine">+ 新增明细行</el-button>
+          <el-button v-if="!readonly" size="small" class="!border-dashed" @click="addNewLine">{{ t('sal.common.addLine') }}</el-button>
           <DocColumnSelector
             v-model="lineVisibleKeys"
             compact
@@ -466,57 +465,57 @@ defineExpose({ handleSave, isDirty, reload, saving })
 
       <el-table v-if="readonly && currentDetail" :data="currentDetail.items || []" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column prop="lineNo" label="#" width="46" fixed="left" align="center" />
-        <el-table-column label="类型" width="80" align="center">
+        <el-table-column :label="t('sal.orderChange.colTypeShort')" width="80" align="center">
           <template #default="{ row }">
             <el-tag :type="row.changeType === 'add' ? 'success' : 'warning'" size="small">{{ changeTypeLabel(row.changeType) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="物料" min-width="180">
+        <el-table-column :label="t('sal.common.item')" min-width="180">
           <template #default="{ row }">{{ row.itemCode }} {{ row.itemName }}</template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('oldQty')" label="原数量" width="95" align="right">
+        <el-table-column v-if="isColVisible('oldQty')" :label="t('sal.orderChange.colOldQty')" width="95" align="right">
           <template #default="{ row }"><span class="tabular-nums text-gray-500">{{ row.changeType === 'add' ? '—' : formatQty(row.oldQty) }}</span></template>
         </el-table-column>
-        <el-table-column label="新数量" width="95" align="right">
+        <el-table-column :label="t('sal.orderChange.colNewQtyShort')" width="95" align="right">
           <template #default="{ row }"><span class="tabular-nums font-semibold">{{ formatQty(row.newQty) }}</span></template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('executedQty')" label="已执行量" width="90" align="right">
+        <el-table-column v-if="isColVisible('executedQty')" :label="t('sal.orderChange.colExecutedQty')" width="90" align="right">
           <template #default="{ row }">{{ formatQty(row.executedQty) }}</template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice && isColVisible('oldPriceWithTax')" label="原含税单价" width="115" align="right">
+        <el-table-column v-if="canViewSalPrice && isColVisible('oldPriceWithTax')" :label="t('sal.orderChange.colOldPriceWithTax')" width="115" align="right">
           <template #default="{ row }">{{ row.changeType === 'add' ? '—' : formatPrice(row.oldPriceWithTax) }}</template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice && isColVisible('newPriceWithTax')" label="新含税单价" width="115" align="right">
+        <el-table-column v-if="canViewSalPrice && isColVisible('newPriceWithTax')" :label="t('sal.orderChange.colNewPriceWithTax')" width="115" align="right">
           <template #default="{ row }">{{ formatPrice(row.newPriceWithTax) }}</template>
         </el-table-column>
-        <el-table-column label="税率变化" width="105" align="right">
+        <el-table-column :label="t('sal.orderChange.colTaxRateChange')" width="105" align="right">
           <template #default="{ row }">{{ row.oldTaxRate }}% → {{ row.newTaxRate }}%</template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('newExpectedDate')" label="交期变化" width="175" align="center">
+        <el-table-column v-if="isColVisible('newExpectedDate')" :label="t('sal.orderChange.colDateChange')" width="175" align="center">
           <template #default="{ row }">{{ row.oldExpectedDate || '—' }} → {{ row.newExpectedDate || '—' }}</template>
         </el-table-column>
-        <el-table-column label="终止变化" width="110" align="center">
-          <template #default="{ row }">{{ row.oldClosed ? '终止' : '正常' }} → {{ row.newClosed ? '终止' : '正常' }}</template>
+        <el-table-column :label="t('sal.orderChange.colCloseChange')" width="110" align="center">
+          <template #default="{ row }">{{ row.oldClosed ? t('sal.orderChange.statusClosed') : t('sal.orderChange.statusNormal') }} → {{ row.newClosed ? t('sal.orderChange.statusClosed') : t('sal.orderChange.statusNormal') }}</template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('remark')" prop="remark" label="行备注" min-width="110" />
+        <el-table-column v-if="isColVisible('remark')" prop="remark" :label="t('sal.common.lineRemark')" min-width="110" />
       </el-table>
 
       <el-table v-else :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
-        <el-table-column label="变更类型" width="90" align="center">
+        <el-table-column :label="t('sal.orderChange.colChangeType')" width="90" align="center">
           <template #default="{ row }">
             <el-tag :type="row.changeType === 'add' ? 'success' : 'warning'" size="small">
               {{ changeTypeLabel(row.changeType) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="物料" min-width="200">
+        <el-table-column :label="t('sal.common.item')" min-width="200">
           <template #default="{ row }">
             <el-select
               v-if="row.changeType === 'add'"
               v-model="row.itemId"
               filterable
-              placeholder="选择新增物料"
+              :placeholder="t('sal.orderChange.selectNewItemPlaceholder')"
               size="small"
               style="width: 100%"
               @change="onNewLineItemChange(row)"
@@ -526,67 +525,67 @@ defineExpose({ handleSave, isDirty, reload, saving })
             <span v-else>{{ row.itemLabel }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('oldQty')" label="原数量" width="95" align="right">
+        <el-table-column v-if="isColVisible('oldQty')" :label="t('sal.orderChange.colOldQty')" width="95" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-gray-500">{{ row.changeType === 'add' ? '—' : formatQty(row.oldQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="变更后数量" width="110" align="right">
+        <el-table-column :label="t('sal.orderChange.colNewQty')" width="110" align="right">
           <template #default="{ row }">
             <el-input v-model="row.newQty" size="small" />
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('executedQty')" label="已执行量" width="90" align="right">
+        <el-table-column v-if="isColVisible('executedQty')" :label="t('sal.orderChange.colExecutedQty')" width="90" align="right">
           <template #default="{ row }">
             <span class="tabular-nums">{{ formatQty(row.executedQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice && isColVisible('oldPriceWithTax')" label="原含税单价" width="115" align="right">
+        <el-table-column v-if="canViewSalPrice && isColVisible('oldPriceWithTax')" :label="t('sal.orderChange.colOldPriceWithTax')" width="115" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-gray-500">{{ row.changeType === 'add' ? '—' : formatPrice(row.oldPriceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice" label="新未税单价" width="115" align="right">
+        <el-table-column v-if="canViewSalPrice" :label="t('sal.orderChange.colNewPrice')" width="115" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="selectedOrder && !selectedOrder.taxIncluded" v-model="row.newPrice" size="small" />
             <span v-else class="tabular-nums text-gray-600">{{ formatPrice(createPricing?.lines[$index]?.price ?? row.newPrice) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice && isColVisible('newPriceWithTax')" label="新含税单价" width="120" align="right">
+        <el-table-column v-if="canViewSalPrice && isColVisible('newPriceWithTax')" :label="t('sal.orderChange.colNewPriceWithTax')" width="120" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!selectedOrder || selectedOrder.taxIncluded" v-model="row.newPriceWithTax" size="small" />
             <span v-else class="tabular-nums text-gray-600">{{ formatPrice(createPricing?.lines[$index]?.priceWithTax ?? row.newPriceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="新税率%" width="90" align="right">
+        <el-table-column :label="t('sal.orderChange.colNewTaxRate')" width="90" align="right">
           <template #default="{ row }">
             <el-input v-model="row.newTaxRate" size="small" />
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('newExpectedDate')" label="新交期" width="135">
+        <el-table-column v-if="isColVisible('newExpectedDate')" :label="t('sal.orderChange.colNewExpectedDate')" width="135">
           <template #default="{ row }">
             <el-date-picker v-model="row.newExpectedDate" type="date" value-format="YYYY-MM-DD" size="small" style="width: 100%" />
           </template>
         </el-table-column>
-        <el-table-column label="行终止" width="80" align="center">
+        <el-table-column :label="t('sal.orderChange.colLineClose')" width="80" align="center">
           <template #default="{ row }">
             <el-switch v-model="row.newClosed" size="small" />
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="120">
+        <el-table-column v-if="isColVisible('remark')" :label="t('sal.common.lineRemark')" min-width="120">
           <template #default="{ row }">
             <el-input v-model="row.remark" size="small" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="55" align="center" fixed="right">
+        <el-table-column :label="t('sal.common.action')" width="55" align="center" fixed="right">
           <template #default="{ $index }">
-            <el-button link type="danger" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)">删</el-button>
+            <el-button link type="danger" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)">{{ t('sal.common.delShort') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ readonly ? (currentDetail?.items?.length || 0) : form.items.length }}</strong> 行明细</span>
+        <span>{{ t('sal.common.footerLinesPrefix') }} <strong class="font-semibold text-slate-900">{{ readonly ? (currentDetail?.items?.length || 0) : form.items.length }}</strong> {{ t('sal.common.footerLinesSuffix') }}</span>
       </template>
 
       <template v-if="!readonly" #footer-right>

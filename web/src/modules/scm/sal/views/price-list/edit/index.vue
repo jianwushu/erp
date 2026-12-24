@@ -6,6 +6,7 @@
  */
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -20,8 +21,9 @@ import {
   deletePriceList,
   submitPriceList,
   type SalPriceList,
-} from '../../../api'
+} from '@/modules/scm/sal/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
@@ -48,8 +50,8 @@ function checkPerm(): boolean {
         ? 'sal:price_list:list'
         : 'sal:price_list:edit'
   if (hasPerm(perm)) return true
-  const actionLabel = mode.value === 'create' ? '新增' : mode.value === 'view' ? '查看' : '编辑'
-  ElMessage.warning(`当前角色无销售价目表${actionLabel}权限`)
+  const actionLabel = mode.value === 'create' ? t('sal.common.permCreate') : mode.value === 'view' ? t('sal.common.permView') : t('sal.common.permEdit')
+  ElMessage.warning(t('sal.priceList.noPermMsg', { action: actionLabel }))
   return false
 }
 
@@ -71,18 +73,18 @@ watch(
   },
 )
 
-const STATUS_LABEL_OVERRIDES: Record<string, string> = {
-  approved: '已生效',
-  closed: '已截止',
-}
+const STATUS_LABEL_OVERRIDES = computed<Record<string, string>>(() => ({
+  approved: t('sal.priceList.statusEffective'),
+  closed: t('sal.priceList.statusClosed'),
+}))
 
 const statusMeta = computed(() => {
   const d = detail.value
   if (!d) return { label: '', tagType: 'info' as DocFormPageStatusType }
   const key = d.status || (d.closed ? 'closed' : d.docStatus)
   const m = unifiedStatusMeta(key, d.statusLabel, d.statusTag)
-  if (!d.statusLabel && STATUS_LABEL_OVERRIDES[key]) {
-    return { label: STATUS_LABEL_OVERRIDES[key], tagType: m.tagType }
+  if (!d.statusLabel && STATUS_LABEL_OVERRIDES.value[key]) {
+    return { label: STATUS_LABEL_OVERRIDES.value[key], tagType: m.tagType }
   }
   return { label: m.label, tagType: m.tagType }
 })
@@ -133,10 +135,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('sal.common.discardEditMsg'), t('sal.common.discardTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('sal.common.discardConfirm'),
+        cancelButtonText: t('sal.common.continueEdit'),
       })
     } catch {
       return
@@ -175,9 +177,9 @@ async function handleSubmit() {
 
 async function handleViewSubmit() {
   if (!detail.value) return
-  await ElMessageBox.confirm(`确认提交销售价目表「${detail.value.billNo}」审批？`, '提交审批')
+  await ElMessageBox.confirm(t('sal.priceList.submitConfirm', { billNo: detail.value.billNo }), t('sal.common.confirmSubmitTitle'))
   const res = await submitPriceList(detail.value.id)
-  ElMessage.success(res.docStatus === 'pending' ? '已提交审批，等待审批人处理' : '无审批流，已直接生效')
+  ElMessage.success(res.docStatus === 'pending' ? t('sal.common.submittedWaitMsg') : t('sal.common.effectiveDirectMsg'))
   await formRef.value?.reload()
 }
 
@@ -190,16 +192,16 @@ async function handleMoreCommand(cmd: string) {
   if (!detail.value) return
   switch (cmd) {
     case 'close': {
-      const { value: reason } = await ElMessageBox.prompt(`请输入截止价目表「${detail.value.billNo}」的原因（选填）：`, '截止价目表')
+      const { value: reason } = await ElMessageBox.prompt(t('sal.priceList.closeEditPromptMsg', { billNo: detail.value.billNo }), t('sal.priceList.closeEditPromptTitle'))
       await closePriceList(detail.value.id, reason || '')
-      ElMessage.success('价目表已截止')
+      ElMessage.success(t('sal.priceList.closedMsg'))
       await formRef.value?.reload()
       break
     }
     case 'delete':
-      await ElMessageBox.confirm(`确认删除草稿价目表「${detail.value.billNo}」？`, '删除确认', { type: 'warning' })
+      await ElMessageBox.confirm(t('sal.priceList.deleteEditConfirm', { billNo: detail.value.billNo }), t('sal.common.confirmDeleteTitle'), { type: 'warning' })
       await deletePriceList(detail.value.id)
-      ElMessage.success('已删除')
+      ElMessage.success(t('sal.common.deletedMsg'))
       leaveToList()
       break
   }
@@ -219,10 +221,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前销售价目表有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('sal.priceList.leaveConfirm'), t('sal.common.leaveTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('sal.common.leaveConfirm'),
+      cancelButtonText: t('sal.common.stayOnPage'),
     })
     return true
   } catch {
@@ -234,7 +236,7 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="销售价目表"
+    :title="t('sal.priceList.title')"
     :mode="mode"
     :loading="loading"
     :bill-no="detail?.billNo || ''"
@@ -245,28 +247,28 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode === 'view'">
-        <el-button v-if="canEditInView" size="small" @click="switchToEdit">编辑</el-button>
-        <el-button v-if="canSubmitInView" size="small" type="primary" @click="handleViewSubmit">提交审批</el-button>
-        <el-button v-else-if="canChangeInView" size="small" type="primary" @click="goPriceChange">调价变更</el-button>
+        <el-button v-if="canEditInView" size="small" @click="switchToEdit">{{ t('sal.common.edit') }}</el-button>
+        <el-button v-if="canSubmitInView" size="small" type="primary" @click="handleViewSubmit">{{ t('sal.common.submitApproval') }}</el-button>
+        <el-button v-else-if="canChangeInView" size="small" type="primary" @click="goPriceChange">{{ t('sal.priceList.actionChange') }}</el-button>
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
           <el-button size="small">
-            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+            {{ t('sal.common.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canCloseInView" command="close">截止生效</el-dropdown-item>
+              <el-dropdown-item v-if="canCloseInView" command="close">{{ t('sal.priceList.actionCloseEffective') }}</el-dropdown-item>
               <el-dropdown-item v-if="canDeleteInView" command="delete" divided class="!text-red-600">
-                删除草稿
+                {{ t('sal.common.deleteDraft') }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
       </template>
       <template v-else>
-        <el-button size="small" @click="handleCancelEdit">取消</el-button>
-        <el-button v-if="canSave" size="small" :loading="saving" @click="handleSave">保存草稿</el-button>
+        <el-button size="small" @click="handleCancelEdit">{{ t('sal.common.cancel') }}</el-button>
+        <el-button v-if="canSave" size="small" :loading="saving" @click="handleSave">{{ t('sal.common.saveDraft') }}</el-button>
         <el-button v-if="canSubmitInEdit" size="small" type="primary" :loading="saving" @click="handleSubmit">
-          提交审批
+          {{ t('sal.common.submitApproval') }}
         </el-button>
       </template>
     </template>

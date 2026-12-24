@@ -315,3 +315,17 @@ func (h *Handler) CloneBom(c *gin.Context) {
 	}
 	httpx.OK(c, res)
 }
+
+func (h *Handler) MoveBomItem(c *gin.Context) {
+	var req service.MoveBomItemReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.Fail(c, httpx.BadRequest("请求参数格式错误"))
+		return
+	}
+	res, err := h.svc.MoveBomItem(c.Request.Context(), req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}

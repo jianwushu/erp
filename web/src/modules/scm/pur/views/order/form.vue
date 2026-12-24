@@ -5,6 +5,7 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CopyDocument, Delete, Plus } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -56,7 +57,7 @@ import {
   type PurSupplierOption,
   type PurTaxRateOption,
   type PurWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 
 type LineFilterKey = 'all' | 'pending' | 'done' | 'changed'
 
@@ -104,6 +105,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const { t } = useI18n()
 const authStore = useAuthStore()
 const { canViewPurPrice } = useFieldPerm()
 
@@ -167,20 +169,20 @@ const {
   isVisible: isColVisible,
   resetColumns: resetLineColumns,
 } = useColumnConfig('pur_order_lines_v2', [
-  { key: 'item', label: '物料', group: '核心字段', locked: true },
-  { key: 'unit', label: '单位', group: '核心字段', locked: true },
-  { key: 'changeStatus', label: '变更状态', group: '执行与交付', locked: true },
-  { key: 'warehouse', label: '收货仓库', group: '执行与交付', defaultVisible: true },
-  { key: 'qty', label: '订单数量', group: '核心字段', locked: true },
-  { key: 'price', label: '未税单价', group: '价税财务', locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'priceWithTax', label: '含税单价', group: '价税财务', locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'taxRate', label: '税率', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'discountRate', label: '折扣', group: '价税财务', defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'priceSource', label: '价格来源', group: '价税财务', defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'amountWithTax', label: '含税金额', group: '价税财务', locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'executedQty', label: '收货进度', group: '执行与交付', locked: true },
-  { key: 'expectedDate', label: '预计交期', group: '执行与交付', locked: true },
-  { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+  { key: 'item', get label() { return t('pur.common.fields.item') }, get group() { return t('pur.requisition.colGroupCore') }, locked: true },
+  { key: 'unit', get label() { return t('pur.common.fields.unit') }, get group() { return t('pur.requisition.colGroupCore') }, locked: true },
+  { key: 'changeStatus', get label() { return t('pur.requisition.colChangeStatus') }, get group() { return t('pur.order.colGroupDelivery') }, locked: true },
+  { key: 'warehouse', get label() { return t('pur.order.colWarehouseFull') }, get group() { return t('pur.order.colGroupDelivery') }, defaultVisible: true },
+  { key: 'qty', get label() { return t('pur.order.colOrderQty') }, get group() { return t('pur.requisition.colGroupCore') }, locked: true },
+  { key: 'price', get label() { return t('pur.common.fields.price') }, get group() { return t('pur.requisition.colGroupFinance') }, locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'priceWithTax', get label() { return t('pur.common.fields.priceWithTax') }, get group() { return t('pur.requisition.colGroupFinance') }, locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'taxRate', get label() { return t('pur.priceList.colTaxRate') }, get group() { return t('pur.requisition.colGroupFinance') }, defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'discountRate', get label() { return t('pur.order.colDiscountRate') }, get group() { return t('pur.requisition.colGroupFinance') }, defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'priceSource', get label() { return t('pur.analytics.priceSource') }, get group() { return t('pur.requisition.colGroupFinance') }, defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'amountWithTax', get label() { return t('pur.common.fields.amountWithTax') }, get group() { return t('pur.requisition.colGroupFinance') }, locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'executedQty', get label() { return t('pur.order.colReceiveProgress') }, get group() { return t('pur.order.colGroupDelivery') }, locked: true },
+  { key: 'expectedDate', get label() { return t('pur.requisition.expectedDateLabel') }, get group() { return t('pur.order.colGroupDelivery') }, locked: true },
+  { key: 'remark', get label() { return t('pur.priceChange.colLineRemark') }, get group() { return t('pur.requisition.colGroupOther') }, defaultVisible: false },
 ])
 
 // ==================== 表单状态 ====================
@@ -221,7 +223,7 @@ watch(
 
 const dateError = computed(() => {
   if (!form.billDate || !form.expectedDate) return ''
-  if (form.expectedDate < form.billDate) return '预计交期不能早于订单日期'
+  if (form.expectedDate < form.billDate) return t('pur.order.dateErrorBeforeBill')
   return ''
 })
 
@@ -485,16 +487,16 @@ const filterChips = computed(() => {
   if (lineStats.value.total <= 1) return []
   const subs: Array<{ key: LineFilterKey; label: string; count: number; dotClass?: string }> = []
   if (lineStats.value.pending > 0) {
-    subs.push({ key: 'pending', label: '待收', count: lineStats.value.pending, dotClass: 'is-teal' })
+    subs.push({ key: 'pending', label: t('pur.order.chipPending'), count: lineStats.value.pending, dotClass: 'is-teal' })
   }
   if (lineStats.value.done > 0) {
-    subs.push({ key: 'done', label: '已收完', count: lineStats.value.done, dotClass: 'is-green' })
+    subs.push({ key: 'done', label: t('pur.order.chipDone'), count: lineStats.value.done, dotClass: 'is-green' })
   }
   if (lineStats.value.changed > 0) {
-    subs.push({ key: 'changed', label: '已变更', count: lineStats.value.changed, dotClass: 'is-amber' })
+    subs.push({ key: 'changed', label: t('pur.requisition.chipChanged'), count: lineStats.value.changed, dotClass: 'is-amber' })
   }
   if (subs.length < 2) return []
-  return [{ key: 'all' as LineFilterKey, label: '全部', count: lineStats.value.total }, ...subs]
+  return [{ key: 'all' as LineFilterKey, label: t('pur.requisition.chipAll'), count: lineStats.value.total }, ...subs]
 })
 
 watch(filterChips, (chips) => {
@@ -574,7 +576,7 @@ function applyDefaultWhToAllLines() {
     row.warehouseId = form.warehouseId
     count++
   }
-  ElMessage.success(`已将默认收货仓应用到 ${count} 行需入库明细`)
+  ElMessage.success(t('pur.order.appliedWhToLines', { count }))
 }
 
 function onCurrencyChange(code: string) {
@@ -691,7 +693,7 @@ function copyLine(row: FormLine) {
     srcLineId: null,
     closed: false,
   })
-  ElMessage.success(`已复制第 ${idx + 1} 行，收货进度已重置`)
+  ElMessage.success(t('pur.order.lineCopiedMsg', { row: idx + 1 }))
 }
 
 function removeLine(row: FormLine) {
@@ -713,11 +715,11 @@ function viewChangeBill(chg: PurOrderChange) {
   router.push({ path: '/pur/order-change/edit', query: { id: chg.id, mode: 'view' } })
 }
 
-function changeTypeLabel(t?: string): string {
-  if (t === 'add') return '新增'
-  if (t === 'cancel') return '取消'
-  if (t === 'modify') return '变更'
-  return '原始'
+function changeTypeLabel(type?: string): string {
+  if (type === 'add') return t('pur.requisition.changeTypeAdd')
+  if (type === 'cancel') return t('pur.requisition.changeTypeCancel')
+  if (type === 'modify') return t('pur.requisition.changeTypeModify')
+  return t('pur.requisition.changeTypeOriginal')
 }
 
 function changeBadgeClass(t?: string): string {
@@ -741,19 +743,19 @@ function openLineChange(line: FormLine) {
 const extraTabs = computed<DocBodyTabDef[]>(() => [
   {
     name: 'changes',
-    label: '变更记录',
+    label: t('pur.order.tabChanges'),
     count: orderChanges.value.length,
     visible: Boolean(currentOrder.value),
   },
   {
     name: 'shipments',
-    label: '发运与签收',
+    label: t('pur.order.tabShipments'),
     count: linkedShipments.value.length,
     visible: Boolean(currentOrder.value),
   },
   {
     name: 'variance',
-    label: '执行偏差',
+    label: t('pur.order.tabVariance'),
     count: null,
     visible: Boolean(currentOrder.value && canViewPurPrice.value),
   },
@@ -796,12 +798,12 @@ async function save(): Promise<PurOrder | null> {
     return null
   }
   if (!form.supplierId) {
-    ElMessage.warning('请选择供应商')
+    ElMessage.warning(t('pur.requisition.selectSupplierRequired'))
     return null
   }
   const validLines = form.items.filter((l) => l.itemId && Number(l.qty) > 0)
   if (!validLines.length) {
-    ElMessage.warning('请至少录入一条有效采购明细')
+    ElMessage.warning(t('pur.order.itemsRequired'))
     return null
   }
   saving.value = true
@@ -839,10 +841,10 @@ async function save(): Promise<PurOrder | null> {
     let res: PurOrder
     if (!props.docId) {
       res = await createOrder(payload)
-      ElMessage.success('采购订单创建成功')
+      ElMessage.success(t('pur.order.createdSuccess'))
     } else {
       res = await updateOrder(props.docId, payload)
-      ElMessage.success('采购订单已更新')
+      ElMessage.success(t('pur.order.updatedSuccess'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -865,23 +867,23 @@ async function handleSubmit(): Promise<boolean> {
     return false
   }
   if (!form.supplierId) {
-    ElMessage.warning('请选择供应商')
+    ElMessage.warning(t('pur.requisition.selectSupplierRequired'))
     return false
   }
   const validLines = form.items.filter((l) => l.itemId && Number(l.qty) > 0)
   if (!validLines.length) {
-    ElMessage.warning('请至少录入一条有效采购明细')
+    ElMessage.warning(t('pur.order.itemsRequired'))
     return false
   }
-  const targetNo = currentOrder.value?.billNo || '新采购订单'
+  const targetNo = currentOrder.value?.billNo || t('pur.order.newDocFallback')
   await ElMessageBox.confirm(
-    `确认提交采购订单「${targetNo}」审批？提交后将按审批流规则流转给对应审批人。`,
-    '提交审批',
+    t('pur.order.submitConfirm', { billNo: targetNo }),
+    t('pur.common.messages.submitConfirmTitle'),
   )
   const res = props.readonly ? currentOrder.value : await save()
   if (!res) return false
   const submitRes = await submitOrder(res.id)
-  ElMessage.success(submitRes.docStatus === 'pending' ? '已提交审批，等待审批人处理' : '无审批流，已直接审核通过')
+  ElMessage.success(t(submitRes.docStatus === 'pending' ? 'pur.common.messages.submitPending' : 'pur.common.messages.submitAutoApproved'))
   emit('saved', res)
   return true
 }
@@ -905,17 +907,17 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
       :close-reason="currentOrder?.closeReason"
       :audit-doc="currentOrder"
       :show-progress="Boolean(currentOrder)"
-      progress-label="整单收货进度"
+      :progress-label="t('pur.order.headerProgressLabel')"
       :progress-current="lineStats.totalReceived"
       :progress-total="lineStats.totalOrdered"
-      progress-done-text="全部收货完成"
+      :progress-done-text="t('pur.order.headerProgressDone')"
     >
-      <DocKvField label="供应商" :span="2" required :readonly="readonly" :value="supplierDisplay">
+      <DocKvField :label="t('pur.common.fields.supplier')" :span="2" required :readonly="readonly" :value="supplierDisplay">
         <el-select
           v-model="form.supplierId"
           filterable
           size="small"
-          placeholder="选择供应商"
+          :placeholder="t('pur.priceList.selectSupplierPlaceholder')"
           style="width: 100%"
           @change="onSupplierChange"
         >
@@ -928,7 +930,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
         </el-select>
       </DocKvField>
 
-      <DocKvField label="订单日期" num :readonly="readonly" :value="form.billDate">
+      <DocKvField :label="t('pur.order.colBillDate')" num :readonly="readonly" :value="form.billDate">
         <el-date-picker
           v-model="form.billDate"
           type="date"
@@ -939,8 +941,8 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
       </DocKvField>
 
       <DocKvField
-        label="预计交期"
-        hint="订单默认交期，明细行未单独指定时使用"
+        :label="t('pur.requisition.expectedDateLabel')"
+        :hint="t('pur.order.expectedDateHint')"
         num
         :readonly="readonly"
         :value="form.expectedDate"
@@ -955,14 +957,14 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
         />
       </DocKvField>
 
-      <DocKvField label="默认收货仓" :readonly="readonly" :value="warehouseDisplay">
+      <DocKvField :label="t('pur.order.defaultWarehouseLabel')" :readonly="readonly" :value="warehouseDisplay">
         <div class="flex w-full items-center gap-2">
           <el-select
             v-model="form.warehouseId"
             filterable
             clearable
             size="small"
-            placeholder="选择仓库"
+            :placeholder="t('pur.order.selectWarehousePlaceholder')"
             class="min-w-0 flex-1"
             @change="handleFormWhChange"
           >
@@ -973,65 +975,65 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
             link
             type="primary"
             size="small"
-            title="将默认收货仓应用到全部需入库明细行"
+            :title="t('pur.order.applyWhAllTitle')"
             @click="applyDefaultWhToAllLines"
           >
-            应用全行
+            {{ t('pur.order.applyWhAllBtn') }}
           </el-button>
         </div>
       </DocKvField>
 
-      <DocKvField label="采购员" :readonly="readonly" :value="buyerDisplay">
+      <DocKvField :label="t('pur.common.fields.buyer')" :readonly="readonly" :value="buyerDisplay">
         <el-select
           v-model="form.buyerId"
           filterable
           clearable
           size="small"
-          placeholder="默认当前采购员"
+          :placeholder="t('pur.order.buyerPlaceholder')"
           style="width: 100%"
         >
           <el-option
             v-for="u in orgUsers"
             :key="u.id"
-            :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
+            :label="`${u.nickname || u.username}${u.deptName ? ' (' + u.deptName + ')' : ''}`"
             :value="u.id"
           />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="需求部门" :readonly="readonly" :value="requesterDeptDisplay">
+      <DocKvField :label="t('pur.requisition.colDeptName')" :readonly="readonly" :value="requesterDeptDisplay">
         <el-select
           v-model="form.requesterDeptId"
           filterable
           clearable
           size="small"
-          placeholder="选择需求部门"
+          :placeholder="t('pur.requisition.selectDeptPlaceholder')"
           style="width: 100%"
         >
           <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="需求人" :readonly="readonly" :value="requesterDisplay">
+      <DocKvField :label="t('pur.requisition.colApplicantName')" :readonly="readonly" :value="requesterDisplay">
         <el-select
           v-model="form.requesterId"
           filterable
           clearable
           size="small"
-          placeholder="选择需求人"
+          :placeholder="t('pur.requisition.selectApplicantPlaceholder')"
           style="width: 100%"
           @change="onRequesterChange"
         >
           <el-option
             v-for="u in orgUsers"
             :key="u.id"
-            :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
+            :label="`${u.nickname || u.username}${u.deptName ? ' (' + u.deptName + ')' : ''}`"
             :value="u.id"
           />
         </el-select>
       </DocKvField>
 
-      <DocKvField v-if="canViewPurPrice" label="币种 / 汇率" :readonly="readonly" :value="currencyDisplay">
+      <DocKvField v-if="canViewPurPrice" :label="t('pur.order.currencyAndRateLabel')" :readonly="readonly" :value="currencyDisplay">
         <template #view>
           <span>{{ currencyDisplay }}</span>
           <span class="erp-num ml-1.5 font-normal text-slate-500">· {{ Number(form.exchangeRate || 1).toFixed(4) }}</span>
@@ -1049,7 +1051,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
               :label="`${c.currencyCode} ${c.currencyName}`"
               :value="c.currencyCode"
             />
-            <el-option v-if="!currencies.length" label="CNY 人民币" value="CNY" />
+            <el-option v-if="!currencies.length" :label="t('pur.order.defaultCurrencyCny')" value="CNY" />
           </el-select>
           <el-input v-model="form.exchangeRate" size="small" class="!w-24 shrink-0" />
         </div>
@@ -1057,18 +1059,18 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
 
       <DocKvField
         v-if="canViewPurPrice"
-        label="运费 / 杂费"
+        :label="t('pur.order.extraFeeLabel')"
         num
         :readonly="readonly"
         :value="`${currencySymbol}${formatMoney(form.extraFee || 0)}`"
       >
-        <el-input v-model="form.extraFee" size="small" placeholder="含税杂费">
+        <el-input v-model="form.extraFee" size="small" :placeholder="t('pur.order.extraFeePlaceholder')">
           <template #prefix>{{ currencySymbol }}</template>
         </el-input>
       </DocKvField>
 
       <DocKvField
-        label="整单备注"
+        :label="t('pur.order.headerRemarkLabel')"
         :span="canViewPurPrice ? 2 : 4"
         multiline
         :readonly="readonly"
@@ -1079,7 +1081,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           type="textarea"
           size="small"
           :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="订单备注、交付要求或特殊约定"
+          :placeholder="t('pur.order.headerRemarkPlaceholder')"
         />
       </DocKvField>
     </DocHeaderCard>
@@ -1087,7 +1089,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
     <!-- ==================== 卡 2：明细与关联页签卡片 ==================== -->
     <DocBodyCard
       v-model="activeTab"
-      items-label="订单明细"
+      :items-label="t('pur.order.itemsCardTitle')"
       :items-count="form.items.length"
       :extra-tabs="extraTabs"
       bill-type="pur_order"
@@ -1118,7 +1120,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
             :disabled="readonly"
             @change="(_, prev) => syncPricesOnTaxModeChange(form.items, prev, undefined, form.exchangeRate)"
           />
-          <span v-if="canViewPurPrice" class="text-xs text-slate-400">· 币种 {{ form.currencyCode }}</span>
+          <span v-if="canViewPurPrice" class="text-xs text-slate-400">{{ t('pur.order.currencyBadge', { code: form.currencyCode }) }}</span>
         </div>
 
         <div class="ml-auto flex items-center gap-2">
@@ -1129,13 +1131,13 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
             :icon="Plus"
             @click="addLine"
           >
-            新增明细行
+            {{ t('pur.requisition.addDetailLineBtn') }}
           </el-button>
           <DocColumnSelector
             v-model="lineVisibleKeys"
             :columns="lineColumns"
             compact
-            locked-note="未税单价、含税单价、变更状态、订单数量、含税金额、收货进度、预计交期始终显示；偏好保存在本机。"
+            :locked-note="t('pur.order.lockedColsNote')"
             @reset="resetLineColumns"
           />
         </div>
@@ -1155,14 +1157,14 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column label="物料" min-width="240" fixed="left">
+        <el-table-column :label="t('pur.common.fields.item')" min-width="240" fixed="left">
           <template #default="{ row }">
             <el-select
               v-if="!readonly && !row.srcLineId"
               v-model="getRealLine(row).itemId"
               filterable
               size="small"
-              placeholder="选择物料"
+              :placeholder="t('pur.priceList.selectItemPlaceholder')"
               class="erp-cell-select w-full"
               @change="(val: string) => { row.itemId = val; onItemChange(row) }"
             >
@@ -1190,20 +1192,20 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column label="单位" width="56" align="center">
+        <el-table-column :label="t('pur.common.fields.unit')" width="56" align="center">
           <template #default="{ row }">
             <span class="text-slate-500">{{ row.unitName || itemMap.get(row.itemId)?.baseUnitName || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="readonly" label="变更状态" width="96" align="center">
+        <el-table-column v-if="readonly" :label="t('pur.requisition.colChangeStatus')" width="96" align="center">
           <template #default="{ row }">
             <button
               v-if="isLineChanged(row)"
               type="button"
               class="erp-status-badge cursor-pointer"
               :class="changeBadgeClass(row.changeStatus)"
-              title="点击查看行变更历史"
+              :title="t('pur.requisition.viewLineChangeTitle')"
               @click="openLineChange(row)"
             >
               <i class="dot" />{{ changeTypeLabel(row.changeStatus) }}
@@ -1212,22 +1214,22 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('warehouse')" label="收货仓库" width="128">
+        <el-table-column v-if="isColVisible('warehouse')" :label="t('pur.order.colWarehouseFull')" width="128">
           <template #default="{ row }">
             <template v-if="readonly">
-              <span v-if="isNonStockItem(row.itemId)" class="erp-status-badge is-nonstock" title="非入库物料，通过采购收料单确认">
-                非入库
+              <span v-if="isNonStockItem(row.itemId)" class="erp-status-badge is-nonstock" :title="t('pur.order.nonStockTagTitle')">
+                {{ t('pur.order.nonStockTag') }}
               </span>
               <span v-else class="text-slate-800">{{ warehouseNameOf(row.warehouseId) }}</span>
             </template>
             <template v-else>
-              <span v-if="isNonStockItem(row.itemId)" class="text-xs text-slate-400">非入库 · 无需选仓</span>
+              <span v-if="isNonStockItem(row.itemId)" class="text-xs text-slate-400">{{ t('pur.order.nonStockNoWh') }}</span>
               <el-select
                 v-else
                 v-model="getRealLine(row).warehouseId"
                 filterable
                 clearable
-                placeholder="默认/指定"
+                :placeholder="t('pur.order.defaultOrSpecifiedPlaceholder')"
                 size="small"
                 class="erp-cell-select w-full"
               >
@@ -1237,7 +1239,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column label="订单数量" width="100" align="right">
+        <el-table-column :label="t('pur.order.colOrderQty')" width="100" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonly"
@@ -1250,7 +1252,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="未税单价" width="112" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.price')" width="112" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!form.taxIncluded && !readonly"
@@ -1265,7 +1267,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="含税单价" width="112" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.priceWithTax')" width="112" align="right">
           <template #default="{ row }">
             <el-input
               v-if="form.taxIncluded && !readonly"
@@ -1280,7 +1282,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" label="税率" width="76" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" :label="t('pur.priceList.colTaxRate')" width="76" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonly"
@@ -1292,7 +1294,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('discountRate')" label="折扣" width="74" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('discountRate')" :label="t('pur.order.colDiscountRate')" width="74" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonly"
@@ -1304,7 +1306,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('priceSource')" label="价格来源" width="106" align="center">
+        <el-table-column v-if="canViewPurPrice && isColVisible('priceSource')" :label="t('pur.analytics.priceSource')" width="106" align="center">
           <template #default="{ row }">
             <el-tag :type="metaOf(PRICE_SOURCE_OPTIONS, row.priceSource || 'manual').tagType" size="small" effect="plain">
               {{ metaOf(PRICE_SOURCE_OPTIONS, row.priceSource || 'manual').label }}
@@ -1312,7 +1314,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="含税金额" width="124" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.amountWithTax')" width="124" align="right">
           <template #default="{ row }">
             <strong class="erp-num font-semibold text-slate-900">
               {{ formatMoney(localPricing?.lines[findOrigIndex(row)]?.amountWithTax) }}
@@ -1320,19 +1322,19 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column v-if="readonly || Boolean(currentOrder)" label="收货进度" width="168">
+        <el-table-column v-if="readonly || Boolean(currentOrder)" :label="t('pur.order.colReceiveProgress')" width="168">
           <template #default="{ row }">
             <DocProgressCell
               :current="row.executedQty"
               :total="row.qty"
-              done-text="已收完"
-              remain-prefix="待收"
-              :tooltip="`已收 ${formatQty(row.executedQty)} · 待收 ${formatQty(Math.max(0, toNumber(row.qty) - toNumber(row.executedQty)))}`"
+              :done-text="t('pur.order.chipDone')"
+              :remain-prefix="t('pur.order.chipPending')"
+              :tooltip="t('pur.order.progressTooltip', { received: formatQty(row.executedQty), remain: formatQty(Math.max(0, toNumber(row.qty) - toNumber(row.executedQty))) })"
             />
           </template>
         </el-table-column>
 
-        <el-table-column label="预计交期" width="128">
+        <el-table-column :label="t('pur.requisition.expectedDateLabel')" width="128">
           <template #default="{ row }">
             <el-date-picker
               v-if="!readonly"
@@ -1347,7 +1349,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
               <span class="erp-num">{{ row.expectedDate || '—' }}</span>
               <el-tooltip
                 v-if="daysEarly(row.expectedDate) > 0"
-                :content="`比订单预计交期 ${form.expectedDate} 提前 ${daysEarly(row.expectedDate)} 天`"
+                :content="t('pur.order.earlyDaysTooltip', { date: form.expectedDate, days: daysEarly(row.expectedDate) })"
                 placement="top"
               >
                 <i class="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-600" />
@@ -1356,20 +1358,20 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="120">
+        <el-table-column v-if="isColVisible('remark')" :label="t('pur.priceChange.colLineRemark')" min-width="120">
           <template #default="{ row }">
             <el-input
               v-if="!readonly"
               v-model="getRealLine(row).remark"
               size="small"
-              placeholder="备注"
+              :placeholder="t('pur.common.fields.remark')"
               class="erp-cell-input"
             />
             <span v-else class="text-slate-600">{{ row.remark || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="!readonly" label="操作" width="76" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('pur.common.fields.operation')" width="76" align="center" fixed="right">
           <template #default="{ row }">
             <div class="inline-flex items-center gap-0.5">
               <el-button
@@ -1377,7 +1379,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
                 link
                 size="small"
                 :icon="CopyDocument"
-                title="复制该行"
+                :title="t('pur.requisition.copyRowTitle')"
                 class="!text-slate-500 hover:!text-slate-900"
                 @click="copyLine(row)"
               />
@@ -1385,7 +1387,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
                 link
                 size="small"
                 :icon="Delete"
-                title="删除该行"
+                :title="t('pur.requisition.deleteRowTitle')"
                 :disabled="form.items.length <= 1"
                 class="!text-slate-500 hover:!text-red-600"
                 @click="removeLine(row)"
@@ -1396,32 +1398,32 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ lineStats.total }}</strong> 行明细</span>
+        <span>{{ t('pur.requisition.footerTotalPrefix') }} <strong class="font-semibold text-slate-900">{{ lineStats.total }}</strong> {{ t('pur.requisition.footerTotalSuffix') }}</span>
         <template v-if="lineFilter !== 'all'">
           <span class="text-slate-300">·</span>
-          <span>当前显示 {{ filteredItems.length }} 行，金额为整单合计</span>
+          <span>{{ t('pur.requisition.footerFilteredNote', { count: filteredItems.length }) }}</span>
         </template>
       </template>
 
       <template v-if="canViewPurPrice && localPricing" #footer-right>
         <span class="erp-summary-item">
-          未税金额<strong>{{ currencySymbol }}{{ formatMoney(localPricing.amount) }}</strong>
+          {{ t('pur.common.fields.amount') }}<strong>{{ currencySymbol }}{{ formatMoney(localPricing.amount) }}</strong>
         </span>
         <span class="erp-summary-item">
-          税额<strong>{{ currencySymbol }}{{ formatMoney(localPricing.taxAmount) }}</strong>
+          {{ t('pur.common.fields.taxAmount') }}<strong>{{ currencySymbol }}{{ formatMoney(localPricing.taxAmount) }}</strong>
         </span>
         <span class="erp-summary-item">
-          运费/杂费<strong>{{ currencySymbol }}{{ formatMoney(form.extraFee || 0) }}</strong>
+          {{ t('pur.order.extraFeeShort') }}<strong>{{ currencySymbol }}{{ formatMoney(form.extraFee || 0) }}</strong>
         </span>
         <span class="erp-summary-item is-total">
-          含税总额<strong>{{ currencySymbol }}{{ formatMoney(totalInclWithFee) }}</strong>
+          {{ t('pur.quote.colTotalAmountWithTax') }}<strong>{{ currencySymbol }}{{ formatMoney(totalInclWithFee) }}</strong>
         </span>
       </template>
 
       <!-- ==================== 扩展页签：变更记录 ==================== -->
       <template #tab-changes>
         <div class="mb-3 flex items-center justify-between text-xs text-slate-500">
-          <span>共关联 {{ orderChanges.length }} 张采购订单变更单</span>
+          <span>{{ t('pur.order.changesSummary', { count: orderChanges.length }) }}</span>
           <el-button
             v-if="currentOrder && canContinueOrder(currentOrder) && hasPerm('pur:order_change:add')"
             size="small"
@@ -1429,43 +1431,43 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
             :icon="Plus"
             @click="goOrderChange(currentOrder)"
           >
-            发起新变更
+            {{ t('pur.order.launchNewChangeBtn') }}
           </el-button>
         </div>
-        <el-empty v-if="!orderChanges.length" description="本订单暂无变更记录" :image-size="60" />
+        <el-empty v-if="!orderChanges.length" :description="t('pur.order.noChangesEmpty')" :image-size="60" />
         <div v-else class="overflow-hidden rounded-[10px] border border-slate-200">
           <el-table :data="orderChanges" size="small" class="erp-bill-table">
-            <el-table-column label="次序" width="76" align="center">
+            <el-table-column :label="t('pur.order.colChangeSeq')" width="76" align="center">
               <template #default="{ row }">
-                <span class="text-slate-500">第 {{ row.changeSeq }} 次</span>
+                <span class="text-slate-500">{{ t('pur.order.changeSeqText', { seq: row.changeSeq }) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="变更单号" width="170">
+            <el-table-column :label="t('pur.priceChange.colBillNo')" width="170">
               <template #default="{ row }">
                 <el-link type="primary" class="font-mono text-xs" @click="viewChangeBill(row)">
                   {{ row.billNo }}
                 </el-link>
               </template>
             </el-table-column>
-            <el-table-column label="变更日期" width="110">
+            <el-table-column :label="t('pur.priceChange.colBillDate')" width="110">
               <template #default="{ row }">
                 <span class="erp-num">{{ formatDate(row.billDate) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="数量变化" width="150" align="right">
+            <el-table-column :label="t('pur.order.colQtyChange')" width="150" align="right">
               <template #default="{ row }">
                 <span class="erp-num">{{ formatQty(row.oldTotalQty) }} → {{ formatQty(row.newTotalQty) }}</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="canViewPurPrice" label="货品含税金额变化" width="210" align="right">
+            <el-table-column v-if="canViewPurPrice" :label="t('pur.order.colGoodsAmountChange')" width="210" align="right">
               <template #default="{ row }">
                 <span class="erp-num">
                   {{ currencySymbol }}{{ formatMoney(row.oldAmountWithTax) }} → {{ currencySymbol }}{{ formatMoney(row.newAmountWithTax) }}
                 </span>
               </template>
             </el-table-column>
-            <el-table-column prop="changeReason" label="变更原因" min-width="160" show-overflow-tooltip />
-            <el-table-column label="状态" width="96" align="center">
+            <el-table-column prop="changeReason" :label="t('pur.priceChange.changeReasonLabel')" min-width="160" show-overflow-tooltip />
+            <el-table-column :label="t('pur.common.fields.status')" width="96" align="center">
               <template #default="{ row }">
                 <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
                   {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
@@ -1479,7 +1481,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
       <!-- ==================== 扩展页签：发运与签收 ==================== -->
       <template #tab-shipments>
         <div class="mb-3 flex items-center justify-between text-xs text-slate-500">
-          <span>关联采购发运与到货签收记录（{{ linkedShipments.length }} 条）</span>
+          <span>{{ t('pur.order.shipmentsSummary', { count: linkedShipments.length }) }}</span>
           <el-button
             v-if="currentOrder && currentOrder.docStatus === 'approved' && !currentOrder.closed && hasPerm('pur:shipment:add')"
             size="small"
@@ -1487,13 +1489,13 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
             :icon="Plus"
             @click="router.push({ path: '/logistics/pur-shipment/edit', query: { supplierId: currentOrder.supplierId, orderId: currentOrder.id } })"
           >
-            下推发运
+            {{ t('pur.order.actPushShipment') }}
           </el-button>
         </div>
-        <el-empty v-if="!linkedShipments.length" description="暂无采购发运记录" :image-size="60" />
+        <el-empty v-if="!linkedShipments.length" :description="t('pur.order.noShipmentsEmpty')" :image-size="60" />
         <div v-else class="overflow-hidden rounded-[10px] border border-slate-200">
           <el-table :data="linkedShipments" size="small" class="erp-bill-table">
-            <el-table-column label="发运单号" width="170">
+            <el-table-column :label="t('pur.order.colShipmentNo')" width="170">
               <template #default="{ row }">
                 <el-link
                   type="primary"
@@ -1504,27 +1506,27 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
                 </el-link>
               </template>
             </el-table-column>
-            <el-table-column label="承运商" min-width="120" show-overflow-tooltip>
+            <el-table-column :label="t('pur.order.colCarrier')" min-width="120" show-overflow-tooltip>
               <template #default="{ row }">{{ row.carrier || '—' }}</template>
             </el-table-column>
-            <el-table-column label="物流单号" min-width="160" show-overflow-tooltip>
+            <el-table-column :label="t('pur.order.colTrackingNo')" min-width="160" show-overflow-tooltip>
               <template #default="{ row }">
                 <span class="font-mono text-xs text-slate-500">{{ row.trackingNo || '—' }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="预计到货日" width="120">
+            <el-table-column :label="t('pur.order.colExpectedArrival')" width="120">
               <template #default="{ row }">
                 <span class="erp-num">{{ row.expectedArrivalAt ? formatDate(row.expectedArrivalAt) : '—' }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="状态" width="96" align="center">
+            <el-table-column :label="t('pur.common.fields.status')" width="96" align="center">
               <template #default="{ row }">
                 <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
                   {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="备注" min-width="140" show-overflow-tooltip>
+            <el-table-column :label="t('pur.common.fields.remark')" min-width="140" show-overflow-tooltip>
               <template #default="{ row }">{{ row.remark || '—' }}</template>
             </el-table-column>
           </el-table>
@@ -1535,40 +1537,40 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
       <template v-if="currentOrder && canViewPurPrice" #tab-variance>
         <div class="erp-kpi-grid">
           <div class="erp-kpi-card">
-            <div class="text-xs text-slate-500">提交固化预计花费（含税）</div>
+            <div class="text-xs text-slate-500">{{ t('pur.order.kpiEstSpendTitle') }}</div>
             <div class="erp-num text-xl font-bold text-slate-900">
               {{ currencySymbol }}{{ formatMoney(currentOrder.estAmountWithTax) }}
             </div>
-            <div class="text-[11px] text-slate-500">订单含税总额，含运费/杂费</div>
+            <div class="text-[11px] text-slate-500">{{ t('pur.order.kpiEstSpendDesc') }}</div>
           </div>
           <div class="erp-kpi-card">
-            <div class="text-xs text-slate-500">已入库金额（含税）</div>
+            <div class="text-xs text-slate-500">{{ t('pur.order.kpiReceiptTitle') }}</div>
             <div class="erp-num text-xl font-bold text-blue-600">
               {{ currencySymbol }}{{ formatMoney(currentOrder.actualReceiptAmountWithTax) }}
             </div>
-            <div class="text-[11px] text-slate-500">占预计花费 {{ variancePct }}%</div>
+            <div class="text-[11px] text-slate-500">{{ t('pur.order.kpiReceiptPctDesc', { pct: variancePct }) }}</div>
           </div>
           <div class="erp-kpi-card">
-            <div class="text-xs text-slate-500">已退料金额（含税）</div>
+            <div class="text-xs text-slate-500">{{ t('pur.order.kpiReturnTitle') }}</div>
             <div class="erp-num text-xl font-bold text-amber-700">
               {{ currencySymbol }}{{ formatMoney(currentOrder.actualReturnAmountWithTax) }}
             </div>
-            <div class="text-[11px] text-slate-500">取自已审核采购退料单</div>
+            <div class="text-[11px] text-slate-500">{{ t('pur.order.kpiReturnDesc') }}</div>
           </div>
           <div class="erp-kpi-card">
-            <div class="text-xs text-slate-500">实际净花费（含税）</div>
+            <div class="text-xs text-slate-500">{{ t('pur.order.kpiNetSpendTitle') }}</div>
             <div class="erp-num text-xl font-bold text-emerald-700">
               {{ currencySymbol }}{{ formatMoney(currentOrder.actualNetSpendWithTax) }}
             </div>
-            <div class="text-[11px] text-slate-500">已入库金额 − 已退料金额</div>
+            <div class="text-[11px] text-slate-500">{{ t('pur.order.kpiNetSpendDesc') }}</div>
           </div>
         </div>
         <div class="mt-3 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-500">
-          已入库金额按已入库数量折算，不含运费/杂费；实际净花费 = 已入库金额 − 已退料金额。
+          {{ t('pur.order.varianceNoteBase') }}
           <span v-if="lineStats.pending > 0">
-            仍有 {{ lineStats.pending }} 行待收，最终花费以全部收货后的入库与退料金额为准。
+            {{ t('pur.order.varianceNotePending', { count: lineStats.pending }) }}
           </span>
-          <span v-else>全部明细行已收货完成。</span>
+          <span v-else>{{ t('pur.order.varianceNoteDone') }}</span>
         </div>
       </template>
     </DocBodyCard>

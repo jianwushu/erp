@@ -5,6 +5,7 @@ import { hasPerm } from '@/kernel/directives/perm'
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
   calcDocPricing,
@@ -48,7 +49,7 @@ import {
   type SalOutbound,
   type SalShipment,
   type SalWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/sal/api'
 
 const props = withDefaults(
   defineProps<{
@@ -67,6 +68,7 @@ const emit = defineEmits<{
   (e: 'dirtyChange', dirty: boolean): void
 }>()
 
+const { t } = useI18n()
 const router = useRouter()
 const { canViewSalPrice, canViewInvCost, canViewMargin } = useFieldPerm()
 
@@ -133,24 +135,24 @@ const {
 } = useColumnConfig(
   'sal_outbound_form_lines',
   [
-    { key: 'item', label: '物料编码/名称', group: '核心字段', locked: true },
-    { key: 'qty', label: '出库数量', group: '核心字段', locked: true },
-    { key: 'returnedQty', label: '已退货', group: '执行与交付', defaultVisible: true },
-    { key: 'batchNo', label: '批次号', group: '执行与交付', defaultVisible: true },
-    { key: 'serialNos', label: '序列号', group: '执行与交付', defaultVisible: true },
-    { key: 'price', label: '未税单价', group: '价税财务', defaultVisible: true },
-    { key: 'priceWithTax', label: '含税单价', group: '价税财务', defaultVisible: true },
-    { key: 'taxRate', label: '税率(%)', group: '价税财务', defaultVisible: true },
-    { key: 'amount', label: '未税金额', group: '价税财务', defaultVisible: false },
-    { key: 'amountWithTax', label: '含税金额', group: '价税财务', defaultVisible: true },
-    { key: 'costAmount', label: '结转成本(未税)', group: '成本毛利', defaultVisible: true },
-    { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+    { key: 'item', get label() { return t('sal.common.itemCodeName') }, get group() { return t('sal.common.colGroup.core') }, locked: true },
+    { key: 'qty', get label() { return t('sal.outbound.outboundQty') }, get group() { return t('sal.common.colGroup.core') }, locked: true },
+    { key: 'returnedQty', get label() { return t('sal.outbound.returnedQty') }, get group() { return t('sal.common.colGroup.execution') }, defaultVisible: true },
+    { key: 'batchNo', get label() { return t('sal.common.batchNo') }, get group() { return t('sal.common.colGroup.execution') }, defaultVisible: true },
+    { key: 'serialNos', get label() { return t('sal.common.serialNos') }, get group() { return t('sal.common.colGroup.execution') }, defaultVisible: true },
+    { key: 'price', get label() { return t('sal.common.price') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true },
+    { key: 'priceWithTax', get label() { return t('sal.common.priceWithTax') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true },
+    { key: 'taxRate', get label() { return t('sal.common.taxRatePct') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true },
+    { key: 'amount', get label() { return t('sal.common.amount') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false },
+    { key: 'amountWithTax', get label() { return t('sal.common.amountWithTax') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true },
+    { key: 'costAmount', get label() { return t('sal.outbound.colCostAmount') }, get group() { return t('sal.common.colGroup.costMargin') }, defaultVisible: true },
+    { key: 'remark', get label() { return t('sal.common.lineRemark') }, get group() { return t('sal.common.colGroup.other') }, defaultVisible: false },
   ],
   [
-    { key: 'all', label: '全部', keys: '*' },
-    { key: 'compact', label: '精简', keys: ['item', 'qty', 'priceWithTax', 'amountWithTax'] },
-    { key: 'finance', label: '价税财务', keys: ['item', 'qty', 'price', 'priceWithTax', 'taxRate', 'amount', 'amountWithTax'] },
-    { key: 'cost', label: '成本毛利', keys: ['item', 'qty', 'priceWithTax', 'amountWithTax', 'costAmount'] },
+    { key: 'all', get label() { return t('sal.common.preset.all') }, keys: '*' },
+    { key: 'compact', get label() { return t('sal.common.preset.compact') }, keys: ['item', 'qty', 'priceWithTax', 'amountWithTax'] },
+    { key: 'finance', get label() { return t('sal.common.preset.finance') }, keys: ['item', 'qty', 'price', 'priceWithTax', 'taxRate', 'amount', 'amountWithTax'] },
+    { key: 'cost', get label() { return t('sal.common.preset.costMargin') }, keys: ['item', 'qty', 'priceWithTax', 'amountWithTax', 'costAmount'] },
   ],
 )
 
@@ -338,10 +340,10 @@ const localPricing = computed(() => {
 })
 
 const extraTabs = computed<DocBodyTabDef[]>(() => [
-  { name: 'cost', label: '成本与毛利', visible: Boolean(currentDetail.value && canViewMargin.value) },
+  { name: 'cost', label: t('sal.outbound.tabCost'), visible: Boolean(currentDetail.value && canViewMargin.value) },
   {
     name: 'shipments',
-    label: '发运与签收',
+    label: t('sal.outbound.tabShipments'),
     count: linkedShipments.value.length || undefined,
     visible: Boolean(currentDetail.value),
   },
@@ -359,7 +361,7 @@ const warehouseViewLabel = computed(() => {
 })
 
 const sourceChannelLabel = computed(() => {
-  if (!currentDetail.value) return '人工录入'
+  if (!currentDetail.value) return t('sal.common.sourceChannelMap.manual')
   return metaOf(SOURCE_CHANNEL_OPTIONS, currentDetail.value.sourceChannel || 'manual').label
 })
 
@@ -369,9 +371,9 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
   const arr: DocTotalItem[] = []
   if (canViewSalPrice.value && localPricing.value) {
     arr.push(
-      { label: '未税金额', value: `¥${formatMoney(localPricing.value.amount)}` },
-      { label: '税额', value: `¥${formatMoney(localPricing.value.taxAmount)}`, muted: true },
-      { label: '价税合计', value: `¥${formatMoney(localPricing.value.amountWithTax)}`, highlight: true },
+      { label: t('sal.common.amount'), value: `¥${formatMoney(localPricing.value.amount)}` },
+      { label: t('sal.common.taxAmount'), value: `¥${formatMoney(localPricing.value.taxAmount)}`, muted: true },
+      { label: t('sal.common.grandTotal'), value: `¥${formatMoney(localPricing.value.amountWithTax)}`, highlight: true },
     )
   }
   return arr
@@ -379,12 +381,12 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
 
 async function save(): Promise<SalOutbound | null> {
   if (!form.customerId || !form.warehouseId) {
-    ElMessage.warning('请选择客户与发货仓库')
+    ElMessage.warning(t('sal.outbound.customerWhRequiredWarning'))
     return null
   }
   const validLines = form.items.filter((l) => l.itemId && Number(l.qty) > 0)
   if (!validLines.length) {
-    ElMessage.warning('请至少录入一条有效出库明细')
+    ElMessage.warning(t('sal.outbound.itemsRequiredWarning'))
     return null
   }
   for (let i = 0; i < validLines.length; i += 1) {
@@ -392,21 +394,21 @@ async function save(): Promise<SalOutbound | null> {
     const mode = itemTrackMode(line.itemId)
     const qty = Number(line.qty)
     if (mode === 'batch' && !String(line.batchNo || '').trim()) {
-      ElMessage.warning(`第 ${i + 1} 行物料为批次管理，请填写批次号`)
+      ElMessage.warning(t('sal.common.batchRequiredMsg', { line: i + 1 }))
       return null
     }
     const serialCnt = line.serialPoolId ? (line.serialCount || 0) : line.serialNos.length
     if (mode === 'serial') {
       if (!serialCnt) {
-        ElMessage.warning(`第 ${i + 1} 行物料为序列号管理，请录入序列号`)
+        ElMessage.warning(t('sal.common.serialRequiredMsg', { line: i + 1 }))
         return null
       }
       if (serialCnt !== qty) {
-        ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`)
+        ElMessage.warning(t('sal.common.serialQtyMismatchMsg', { line: i + 1, count: serialCnt, qty }))
         return null
       }
     } else if (serialCnt && serialCnt !== qty) {
-      ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`)
+      ElMessage.warning(t('sal.common.serialQtyMismatchMsg', { line: i + 1, count: serialCnt, qty }))
       return null
     }
   }
@@ -441,10 +443,10 @@ async function save(): Promise<SalOutbound | null> {
     let res: SalOutbound
     if (!props.orderId) {
       res = await createOutbound(payload)
-      ElMessage.success('销售出库单创建成功')
+      ElMessage.success(t('sal.outbound.createdMsg'))
     } else {
       res = await updateOutbound(props.orderId, payload)
-      ElMessage.success('销售出库单已更新')
+      ElMessage.success(t('sal.outbound.updatedMsg'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -537,7 +539,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
   <div v-loading="loading" class="space-y-3">
     <DocHeaderCard :audit-doc="currentDetail">
       <DocKvField
-        label="客户"
+        :label="t('sal.common.customer')"
         required
         :readonly="readonly"
         :locked="!readonly && (Boolean(currentDetail?.orderId) || form.items.some((l) => Boolean(l.soId || l.soItemId)))"
@@ -547,29 +549,29 @@ defineExpose({ handleSave, isDirty, reload, saving })
           v-model="form.customerId"
           filterable
           :disabled="Boolean(currentDetail?.orderId) || form.items.some((l) => Boolean(l.soId || l.soItemId))"
-          placeholder="选择客户"
+          :placeholder="t('sal.common.selectCustomer')"
           style="width: 100%"
         >
           <el-option v-for="c in customers" :key="c.id" :label="`${c.customerCode} ${c.customerName}`" :value="c.id" />
         </el-select>
       </DocKvField>
-      <DocKvField label="发货仓库" required :readonly="readonly" :value="warehouseViewLabel">
-        <el-select v-model="form.warehouseId" filterable placeholder="选择仓库" style="width: 100%" @change="handleFormWhChange">
+      <DocKvField :label="t('sal.outbound.colWarehouse')" required :readonly="readonly" :value="warehouseViewLabel">
+        <el-select v-model="form.warehouseId" filterable :placeholder="t('sal.common.selectWarehouse')" style="width: 100%" @change="handleFormWhChange">
           <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
         </el-select>
       </DocKvField>
-      <DocKvField label="出库日期" :readonly="readonly" mono :value="form.billDate">
+      <DocKvField :label="t('sal.outbound.colBillDate')" :readonly="readonly" mono :value="form.billDate">
         <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
-      <DocKvField label="币种 / 汇率" :readonly="readonly" mono :value="`${form.currencyCode} · 汇率 ${form.exchangeRate}`">
+      <DocKvField :label="t('sal.common.currencyAndRate')" :readonly="readonly" mono :value="t('sal.common.currencyRateDisplay', { code: form.currencyCode, rate: form.exchangeRate })">
         <div class="flex w-full items-center gap-1.5">
-          <el-input v-model="form.currencyCode" class="min-w-0 flex-1" placeholder="币种" />
-          <el-input v-model="form.exchangeRate" class="!w-20 shrink-0" placeholder="汇率" />
+          <el-input v-model="form.currencyCode" class="min-w-0 flex-1" :placeholder="t('sal.common.currency')" />
+          <el-input v-model="form.exchangeRate" class="!w-20 shrink-0" :placeholder="t('sal.common.exchangeRate')" />
         </div>
       </DocKvField>
-      <DocKvField label="单据来源" readonly locked :value="sourceChannelLabel" />
-      <DocKvField label="整单备注" :span="3" :readonly="readonly" :value="form.remark">
-        <el-input v-model="form.remark" placeholder="备注说明" />
+      <DocKvField :label="t('sal.common.sourceChannel')" readonly locked :value="sourceChannelLabel" />
+      <DocKvField :label="t('sal.common.headerRemark')" :span="3" :readonly="readonly" :value="form.remark">
+        <el-input v-model="form.remark" :placeholder="t('sal.common.remarkPlaceholder')" />
       </DocKvField>
     </DocHeaderCard>
 
@@ -579,7 +581,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
       :bill-id="currentDetail?.id"
       :bill-no="currentDetail?.billNo"
       :readonly="readonly"
-      items-label="出库明细"
+      :items-label="t('sal.outbound.itemsLabel')"
       :items-count="form.items.length"
       :extra-tabs="extraTabs"
     >
@@ -590,7 +592,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             :disabled="readonly"
             @change="(_, prev) => syncPricesOnTaxModeChange(form.items, prev, undefined, form.exchangeRate)"
           />
-          <span v-if="!readonly" class="text-xs text-slate-400">审核即过账：扣减库存并核销销售订单锁库</span>
+          <span v-if="!readonly" class="text-xs text-slate-400">{{ t('sal.outbound.toolbarHint') }}</span>
         </div>
         <div class="ml-auto flex items-center gap-2">
           <el-button
@@ -599,7 +601,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             class="!border-dashed"
             @click="form.items.push(emptyLine())"
           >
-            + 新增明细行
+            {{ t('sal.common.addLine') }}
           </el-button>
           <DocColumnSelector
             v-model="lineVisibleKeys"
@@ -615,7 +617,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
 
       <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
-        <el-table-column label="物料" min-width="210" fixed="left">
+        <el-table-column :label="t('sal.common.item')" min-width="210" fixed="left">
           <template #default="{ row }">
             <span v-if="readonly" class="text-sm font-medium text-gray-900">{{ itemLabelOf(row.itemId) }}</span>
             <el-select
@@ -623,8 +625,8 @@ defineExpose({ handleSave, isDirty, reload, saving })
               v-model="row.itemId"
               filterable
               :disabled="Boolean(row.soItemId)"
-              :title="row.soItemId ? '关联销售订单行，禁止更换物料' : undefined"
-              placeholder="选择物料"
+              :title="row.soItemId ? t('sal.outbound.linkedOrderItemTitle') : undefined"
+              :placeholder="t('sal.common.selectItem')"
               style="width: 100%"
               @change="onItemChange(row)"
             >
@@ -632,7 +634,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column v-if="formLocEnabled || readonly" label="库位" width="165">
+        <el-table-column v-if="formLocEnabled || readonly" :label="t('sal.common.location')" width="165">
           <template #default="{ row }">
             <span v-if="readonly">{{ formatLocation(row.locationId) }}</span>
             <el-select
@@ -640,7 +642,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
               v-model="row.locationId"
               filterable
               clearable
-              placeholder="自动匹配或指定"
+              :placeholder="t('sal.common.autoOrSelectLocation')"
               size="small"
               style="width: 100%"
             >
@@ -653,18 +655,18 @@ defineExpose({ handleSave, isDirty, reload, saving })
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="出库数量" width="100" align="right">
+        <el-table-column :label="t('sal.outbound.outboundQty')" width="100" align="right">
           <template #default="{ row }">
             <span v-if="readonly" class="tabular-nums font-semibold">{{ formatQty(row.qty) }}</span>
             <el-input v-else v-model="row.qty" size="small" />
           </template>
         </el-table-column>
-        <el-table-column v-if="readonly && currentDetail && isColVisible('returnedQty')" label="已退货" width="90" align="right">
+        <el-table-column v-if="readonly && currentDetail && isColVisible('returnedQty')" :label="t('sal.outbound.returnedQty')" width="90" align="right">
           <template #default="{ $index }">
             <span class="tabular-nums">{{ formatQty(currentDetail?.items?.[$index]?.returnedQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('batchNo')" label="批次号" width="180">
+        <el-table-column v-if="isColVisible('batchNo')" :label="t('sal.common.batchNo')" width="180">
           <template #default="{ row }">
             <BatchSerialInput
               field="batch"
@@ -678,7 +680,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             />
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="240">
+        <el-table-column v-if="isColVisible('serialNos')" :label="t('sal.common.serialNos')" min-width="240">
           <template #default="{ row, $index }">
             <BatchSerialInput
               field="serial"
@@ -698,56 +700,56 @@ defineExpose({ handleSave, isDirty, reload, saving })
             />
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice && isColVisible('price')" label="未税单价" width="115" align="right">
+        <el-table-column v-if="canViewSalPrice && isColVisible('price')" :label="t('sal.common.price')" width="115" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!readonly && !form.taxIncluded" v-model="row.price" size="small" />
             <span v-else class="tabular-nums">{{ formatPrice(localPricing?.lines[$index]?.price ?? row.price) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice && isColVisible('priceWithTax')" label="含税单价" width="115" align="right">
+        <el-table-column v-if="canViewSalPrice && isColVisible('priceWithTax')" :label="t('sal.common.priceWithTax')" width="115" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!readonly && form.taxIncluded" v-model="row.priceWithTax" size="small" />
             <span v-else class="tabular-nums">{{ formatPrice(localPricing?.lines[$index]?.priceWithTax ?? row.priceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('taxRate')" label="税率%" width="80" align="right">
+        <el-table-column v-if="isColVisible('taxRate')" :label="t('sal.common.taxRateShort')" width="80" align="right">
           <template #default="{ row }">
             <span v-if="readonly" class="tabular-nums">{{ row.taxRate }}%</span>
             <el-input v-else v-model="row.taxRate" size="small" />
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice && isColVisible('amount')" label="未税金额" width="110" align="right">
+        <el-table-column v-if="canViewSalPrice && isColVisible('amount')" :label="t('sal.common.amount')" width="110" align="right">
           <template #default="{ $index }"><span class="tabular-nums">{{ formatMoney(localPricing?.lines[$index]?.amount) }}</span></template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice" label="税额" width="95" align="right">
+        <el-table-column v-if="canViewSalPrice" :label="t('sal.common.taxAmount')" width="95" align="right">
           <template #default="{ $index }"><span class="tabular-nums text-gray-500">{{ formatMoney(localPricing?.lines[$index]?.taxAmount) }}</span></template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice && isColVisible('amountWithTax')" label="含税金额" width="115" align="right">
+        <el-table-column v-if="canViewSalPrice && isColVisible('amountWithTax')" :label="t('sal.common.amountWithTax')" width="115" align="right">
           <template #default="{ $index }"><span class="font-medium tabular-nums">{{ formatMoney(localPricing?.lines[$index]?.amountWithTax) }}</span></template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost && isColVisible('costAmount')" label="结转成本(未税)" width="125" align="right">
+        <el-table-column v-if="canViewInvCost && isColVisible('costAmount')" :label="t('sal.outbound.colCostAmount')" width="125" align="right">
           <template #default="{ $index }">
             <span v-if="readonly || currentDetail?.docStatus === 'approved'" class="tabular-nums text-amber-700">
               {{ formatMoney(currentDetail?.items?.[$index]?.costAmount ?? 0) }}
             </span>
-            <span v-else class="text-xs text-gray-400">审核后结转</span>
+            <span v-else class="text-xs text-gray-400">{{ t('sal.outbound.costPendingAudit') }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="130">
+        <el-table-column v-if="isColVisible('remark')" :label="t('sal.common.lineRemark')" min-width="130">
           <template #default="{ row }">
             <span v-if="readonly">{{ row.remark || '—' }}</span>
-            <el-input v-else v-model="row.remark" size="small" placeholder="备注" />
+            <el-input v-else v-model="row.remark" size="small" :placeholder="t('sal.common.remark')" />
           </template>
         </el-table-column>
-        <el-table-column v-if="!readonly" label="操作" width="55" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('sal.common.action')" width="55" align="center" fixed="right">
           <template #default="{ $index }">
-            <el-button link type="danger" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)">删</el-button>
+            <el-button link type="danger" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)">{{ t('sal.common.delShort') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> 行明细 · 出库总数量 <strong class="erp-num font-semibold text-slate-900">{{ formatQty(totalQty) }}</strong></span>
+        <span>{{ t('sal.common.footerLinesPrefix') }} <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> {{ t('sal.common.footerLinesSuffix') }} {{ t('sal.outbound.footerTotalQty') }} <strong class="erp-num font-semibold text-slate-900">{{ formatQty(totalQty) }}</strong></span>
       </template>
 
       <template #footer-right>
@@ -764,19 +766,19 @@ defineExpose({ handleSave, isDirty, reload, saving })
       <template #tab-cost>
         <div v-if="currentDetail" class="erp-kpi-grid">
           <div class="erp-kpi-card">
-            <div class="erp-kpi-card__label">出库含税收入</div>
+            <div class="erp-kpi-card__label">{{ t('sal.outbound.kpiOutRevenue') }}</div>
             <div class="erp-kpi-card__value tabular-nums">¥{{ formatMoney(currentDetail.totalAmountWithTax) }}</div>
           </div>
           <div class="erp-kpi-card">
-            <div class="erp-kpi-card__label">结转成本(未税)</div>
+            <div class="erp-kpi-card__label">{{ t('sal.outbound.colCostAmount') }}</div>
             <div class="erp-kpi-card__value tabular-nums text-amber-700">¥{{ formatMoney(currentDetail.totalCostAmount) }}</div>
           </div>
           <div class="erp-kpi-card">
-            <div class="erp-kpi-card__label">实际毛利(未税)</div>
+            <div class="erp-kpi-card__label">{{ t('sal.outbound.colActualProfit') }}</div>
             <div class="erp-kpi-card__value tabular-nums text-emerald-700">¥{{ formatMoney(currentDetail.actualProfit) }}</div>
           </div>
           <div class="erp-kpi-card">
-            <div class="erp-kpi-card__label">实际毛利率 / 准时交付</div>
+            <div class="erp-kpi-card__label">{{ t('sal.outbound.kpiActualMarginOnTime') }}</div>
             <div class="erp-kpi-card__value tabular-nums">
               {{ Number(currentDetail.actualMarginRate || 0).toFixed(2) }}%
               <el-tag
@@ -785,7 +787,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
                 :type="currentDetail.onTimeDelivery ? 'success' : 'danger'"
                 class="ml-1"
               >
-                {{ currentDetail.onTimeDelivery ? '准时' : '逾期' }}
+                {{ currentDetail.onTimeDelivery ? t('sal.outbound.onTime') : t('sal.outbound.overdue') }}
               </el-tag>
             </div>
           </div>
@@ -795,27 +797,27 @@ defineExpose({ handleSave, isDirty, reload, saving })
       <template #tab-shipments>
         <template v-if="currentDetail">
           <div class="mb-2 flex items-center justify-between">
-            <span class="text-xs text-gray-500">关联发运与物流签收记录（支持分批发货，共 {{ linkedShipments.length }} 条）</span>
+            <span class="text-xs text-gray-500">{{ t('sal.outbound.shipmentsHint', { count: linkedShipments.length }) }}</span>
           </div>
-          <el-empty v-if="!linkedShipments.length" description="暂无发运记录" :image-size="60" />
+          <el-empty v-if="!linkedShipments.length" :description="t('sal.outbound.noShipmentsEmpty')" :image-size="60" />
           <div v-else class="overflow-hidden rounded-[10px] border border-slate-200">
             <el-table :data="linkedShipments" class="erp-bill-table" size="small">
-              <el-table-column prop="shipmentNo" label="发运单号" width="160">
+              <el-table-column prop="shipmentNo" :label="t('sal.shipment.colShipmentNo')" width="160">
                 <template #default="{ row }">
                   <el-link type="primary" class="font-mono text-xs" @click="viewShipment(row)">{{ row.shipmentNo }}</el-link>
                 </template>
               </el-table-column>
-              <el-table-column prop="carrier" label="承运商" width="120" />
-              <el-table-column prop="trackingNo" label="运单号" width="160" />
-              <el-table-column label="物流状态" width="100" align="center">
+              <el-table-column prop="carrier" :label="t('sal.shipment.colCarrier')" width="120" />
+              <el-table-column prop="trackingNo" :label="t('sal.shipment.colTrackingNo')" width="160" />
+              <el-table-column :label="t('sal.shipment.colShipStatus')" width="100" align="center">
                 <template #default="{ row }">
                   <el-tag :type="metaOf(SHIP_STATUS_OPTIONS, row.shipStatus).type" size="small">
                     {{ metaOf(SHIP_STATUS_OPTIONS, row.shipStatus).label }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="receiverName" label="收货人" width="100" />
-              <el-table-column prop="receiptNote" label="签收回执" min-width="140" show-overflow-tooltip />
+              <el-table-column prop="receiverName" :label="t('sal.outbound.receiverName')" width="100" />
+              <el-table-column prop="receiptNote" :label="t('sal.shipment.receiptNote')" min-width="140" show-overflow-tooltip />
             </el-table>
           </div>
         </template>

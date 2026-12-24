@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode, NodeConfig, WorkflowGraph } from '../api'
+import type { GraphEdge, GraphNode, NodeConfig, WorkflowGraph } from '@/modules/workflow/api'
 
 export const NODE_WIDTH = 168
 export const NODE_HEIGHT = 64

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowLeft, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -39,11 +40,12 @@ import {
   type MdmUnit,
   type MdmWarehouse,
   getMdmOptions,
-} from '../../api'
+} from '@/modules/mdm/api'
 import BomCompareDrawer from './BomCompareDrawer.vue'
 import BomEditorDrawer from './BomEditorDrawer.vue'
 import BomMindMap from './BomMindMap.vue'
 
+const { t } = useI18n()
 const { canViewInvCost } = useFieldPerm()
 
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable<
@@ -71,11 +73,13 @@ const lightboxVisible = ref(false)
 const lightboxTitle = ref('')
 const lightboxUrl = ref('')
 
-// 编辑时切换为脑图工作台（默认列表展示，不显示顶部切换标签页）
+// 聚焦单 BOM / 新建树形工作台状态
 const mindMapMode = ref(false)
+const mindMapCreateMode = ref(false)
 const mindMapParentItemId = ref('')
+const mindMapFocusBomId = ref<string | null>(null)
 const mindMapParentLabel = ref('')
-const mindMapHistory = ref<Array<{ itemId: string; label: string }>>([])
+const mindMapHistory = ref<Array<{ itemId: string; bomId: string | null; label: string }>>([])
 const mindMapRef = ref<InstanceType<typeof BomMindMap> | null>(null)
 
 // 对比勾选状态
@@ -138,7 +142,7 @@ async function openLightbox(fileId: string, title: string) {
     lightboxUrl.value = await fetchFileObjectUrl(fileId, 'content')
     lightboxVisible.value = true
   } catch {
-    ElMessage.error('图片预览失败')
+    ElMessage.error(t('mdm.bom.imagePreviewFailed'))
   }
 }
 
@@ -168,11 +172,11 @@ function handleTableSelectionChange(rows: MdmBom[]) {
 
 function openCompare() {
   if (selectedCompareIds.value.length < 2) {
-    ElMessage.warning('请至少勾选 2 个 BOM 进行并排对比')
+    ElMessage.warning(t('mdm.bom.compareMinWarn'))
     return
   }
   if (selectedCompareIds.value.length > 4) {
-    ElMessage.warning('单次最多对比 4 个 BOM')
+    ElMessage.warning(t('mdm.bom.compareMaxWarn'))
     return
   }
   compareVisible.value = true
@@ -187,21 +191,28 @@ function openCompareWithIds(ids: string[]) {
 
 function enterMindMapForRow(row: MdmBom) {
   mindMapHistory.value = []
+  mindMapCreateMode.value = false
   mindMapParentItemId.value = row.parentItemId
+  mindMapFocusBomId.value = row.id
   mindMapParentLabel.value = [row.parentItemCode, row.parentItemName].filter(Boolean).join(' - ')
   mindMapMode.value = true
 }
 
 function handleNavigateMindMapItem(payload: { itemId: string; itemLabel?: string; bomId?: string }) {
-  if (!payload.itemId || payload.itemId === mindMapParentItemId.value) return
+  if (!payload.itemId || (payload.itemId === mindMapParentItemId.value && payload.bomId === mindMapFocusBomId.value)) {
+    return
+  }
   if (mindMapParentItemId.value) {
     mindMapHistory.value.push({
       itemId: mindMapParentItemId.value,
+      bomId: mindMapFocusBomId.value,
       label: mindMapParentLabel.value || mindMapParentItemId.value,
     })
   }
   const it = items.value.find((x) => x.id === payload.itemId)
+  mindMapCreateMode.value = false
   mindMapParentItemId.value = payload.itemId
+  mindMapFocusBomId.value = payload.bomId || null
   mindMapParentLabel.value = payload.itemLabel || (it ? `${it.itemCode} - ${it.itemName}` : '')
 }
 
@@ -211,22 +222,39 @@ function backToPrevMindMap(index?: number) {
   const target = mindMapHistory.value[targetIdx]
   if (!target) return
   mindMapHistory.value = mindMapHistory.value.slice(0, targetIdx)
+  mindMapCreateMode.value = false
   mindMapParentItemId.value = target.itemId
+  mindMapFocusBomId.value = target.bomId
   mindMapParentLabel.value = target.label
 }
 
 function backToList() {
   mindMapHistory.value = []
+  mindMapCreateMode.value = false
+  mindMapFocusBomId.value = null
   mindMapMode.value = false
   load()
 }
 
-// ==================== 新建 / 完整属性编辑 ====================
+// ==================== 新建（树形工作台） / 完整属性抽屉 ====================
 
 function openCreate(parentId?: string) {
-  editingBomId.value = null
-  presetParentItemId.value = parentId || (mindMapMode.value ? mindMapParentItemId.value : null)
-  editorVisible.value = true
+  mindMapHistory.value = []
+  mindMapCreateMode.value = true
+  mindMapFocusBomId.value = null
+  presetParentItemId.value = parentId || null
+  mindMapParentItemId.value = parentId || ''
+  mindMapParentLabel.value = ''
+  mindMapMode.value = true
+}
+
+async function handleWorkspaceCreated(saved: MdmBom) {
+  await load()
+  mindMapCreateMode.value = false
+  mindMapParentItemId.value = saved.parentItemId
+  mindMapFocusBomId.value = saved.id
+  const it = items.value.find((x) => x.id === saved.parentItemId)
+  mindMapParentLabel.value = it ? `${it.itemCode} - ${it.itemName}` : saved.bomName
 }
 
 function openFullEditorDrawer(bomId: string) {
@@ -251,49 +279,49 @@ async function handleEditorSaved(saved: MdmBom) {
 
 async function handleSubmit(row: MdmBom) {
   await submitBom(row.id)
-  ElMessage.success('已提交审核')
+  ElMessage.success(t('mdm.bom.submitted'))
   await load()
 }
 
 async function handleAudit(row: MdmBom) {
-  await ElMessageBox.confirm(`确认审核通过 BOM「${row.bomName} (${row.version})」？`, '审核确认', {
+  await ElMessageBox.confirm(t('mdm.bom.auditConfirm', { name: row.bomName, version: row.version }), t('mdm.bom.auditConfirmTitle'), {
     type: 'warning',
   })
   await auditBom(row.id)
-  ElMessage.success('审核通过')
+  ElMessage.success(t('mdm.bom.audited'))
   await load()
 }
 
 async function handleUnaudit(row: MdmBom) {
-  await ElMessageBox.confirm(`确认反审核 BOM「${row.bomName} (${row.version})」？`, '反审核确认', {
+  await ElMessageBox.confirm(t('mdm.bom.unauditConfirm', { name: row.bomName, version: row.version }), t('mdm.bom.unauditConfirmTitle'), {
     type: 'warning',
   })
   await unauditBom(row.id)
-  ElMessage.success('已反审核回草稿')
+  ElMessage.success(t('mdm.bom.unaudited'))
   await load()
 }
 
 async function handleVoid(row: MdmBom) {
-  await ElMessageBox.confirm(`确认作废 BOM「${row.bomName} (${row.version})」？`, '作废确认', {
+  await ElMessageBox.confirm(t('mdm.bom.voidConfirm', { name: row.bomName, version: row.version }), t('mdm.bom.voidConfirmTitle'), {
     type: 'warning',
   })
   await voidBom(row.id)
-  ElMessage.success('已作废')
+  ElMessage.success(t('mdm.bom.voided'))
   await load()
 }
 
 async function handleSetDefault(row: MdmBom) {
   await setDefaultBom(row.id)
-  ElMessage.success('已设为该成品的默认 BOM')
+  ElMessage.success(t('mdm.bom.setDefaultSuccess'))
   await load()
 }
 
 async function handleDelete(row: MdmBom) {
-  await ElMessageBox.confirm(`确认删除 BOM「${row.bomName} (${row.version})」？`, '删除确认', {
+  await ElMessageBox.confirm(t('mdm.bom.deleteConfirm', { name: row.bomName, version: row.version }), t('mdm.common.deleteConfirmTitle'), {
     type: 'warning',
   })
   await deleteBom(row.id)
-  ElMessage.success('删除成功')
+  ElMessage.success(t('mdm.bom.deleteSuccess'))
   await load()
 }
 
@@ -390,14 +418,14 @@ const explodeTotalAmount = computed(() =>
 )
 
 const allListColumnDefs: ColumnDef[] = [
-  { key: 'cover', label: '封面图' },
-  { key: 'bomCode', label: 'BOM 编码', locked: true },
-  { key: 'bomName', label: 'BOM 名称 / 版本' },
-  { key: 'parentItem', label: '所属成品 / 母件' },
-  { key: 'bomType', label: '类型' },
-  { key: 'docStatus', label: '状态' },
-  { key: 'counts', label: '子件 / 图纸' },
-  { key: 'estCost', label: '预计材料成本' },
+  { key: 'cover', get label() { return t('mdm.bom.cover') } },
+  { key: 'bomCode', get label() { return t('mdm.bom.bomCode') }, locked: true },
+  { key: 'bomName', get label() { return t('mdm.bom.bomNameVersion') } },
+  { key: 'parentItem', get label() { return t('mdm.bom.parentItemFull') } },
+  { key: 'bomType', get label() { return t('mdm.bom.typeShort') } },
+  { key: 'docStatus', get label() { return t('mdm.common.status') } },
+  { key: 'counts', get label() { return t('mdm.bom.countsCol') } },
+  { key: 'estCost', get label() { return t('mdm.bom.estCostCol') } },
 ]
 
 const listColumns = computed(() =>
@@ -418,21 +446,21 @@ function handleRowMoreCommand(row: MdmBom, cmd: string) {
 }
 
 const actionColWidth = useActionColWidth(list, (row) => {
-  const labels: ActionLabelInput[] = ['展开']
+  const labels: ActionLabelInput[] = [t('mdm.bom.explode')]
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('mdm:bom:edit')) {
-    labels.push('编辑')
+    labels.push(t('mdm.common.edit'))
   }
   if (row.docStatus === 'pending' && hasPerm('mdm:bom:audit')) {
-    labels.push('直审')
+    labels.push(t('mdm.bom.directAudit'))
   }
   if (row.docStatus === 'approved' && hasPerm('mdm:bom:unaudit')) {
-    labels.push('反审核')
+    labels.push(t('mdm.bom.unaudit'))
   }
   if (row.docStatus === 'approved' && !row.isDefault && hasPerm('mdm:bom:edit')) {
-    labels.push('设为默认')
+    labels.push(t('mdm.bom.setDefault'))
   }
   if (row.docStatus === 'draft' || row.docStatus === 'rejected') {
-    labels.push({ label: '更多', hasDropdown: true })
+    labels.push({ label: t('mdm.common.more'), hasDropdown: true })
   }
   return labels
 })
@@ -449,11 +477,11 @@ onMounted(async () => {
 </script>
 
 <template>
-  <!-- 脑图编辑视图（从列表点击编辑/脑图进入，支持左右/上下布局、全屏与节点直编） -->
-  <div v-if="mindMapMode" class="flex h-full flex-col gap-2.5 p-3">
-    <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
+  <!-- 单 BOM 聚焦 / 树形新建工作台 -->
+  <div v-if="mindMapMode" class="flex h-full flex-col gap-2 p-3">
+    <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-1.5">
       <div class="flex flex-wrap items-center gap-2">
-        <el-button :icon="ArrowLeft" size="small" @click="backToList">返回 BOM 列表</el-button>
+        <el-button :icon="ArrowLeft" size="small" @click="backToList">{{ t('mdm.bom.backToList') }}</el-button>
         <el-button
           v-if="mindMapHistory.length > 0"
           :icon="ArrowLeft"
@@ -462,10 +490,10 @@ onMounted(async () => {
           plain
           @click="backToPrevMindMap()"
         >
-          返回上级结构
+          {{ t('mdm.bom.backToPrev') }}
         </el-button>
         <div class="flex flex-wrap items-center gap-1 text-sm font-semibold text-gray-800">
-          <span>BOM 结构维护</span>
+          <span>{{ mindMapCreateMode ? t('mdm.bom.createTreeTitle') : t('mdm.bom.bomStruct') }}</span>
           <template v-for="(h, idx) in mindMapHistory" :key="`${h.itemId}-${idx}`">
             <span class="text-gray-300">/</span>
             <button
@@ -476,46 +504,27 @@ onMounted(async () => {
               {{ h.label }}
             </button>
           </template>
-          <span v-if="mindMapParentLabel" class="font-normal text-indigo-600">
+          <span v-if="!mindMapCreateMode && mindMapParentLabel" class="font-normal text-gray-500">
             {{ mindMapHistory.length > 0 ? '/' : '·' }} {{ mindMapParentLabel }}
           </span>
         </div>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="text-xs text-gray-400">切换成品：</span>
-        <el-select
-          v-model="mindMapParentItemId"
-          filterable
-          size="small"
-          style="width: 260px"
-          @change="
-            (id: string) => {
-              mindMapHistory = []
-              const it = items.find((x) => x.id === id)
-              mindMapParentLabel = it ? `${it.itemCode} - ${it.itemName}` : ''
-            }
-          "
-        >
-          <el-option
-            v-for="it in items"
-            :key="it.id"
-            :label="`${it.itemCode} - ${it.itemName}`"
-            :value="it.id"
-          />
-        </el-select>
       </div>
     </div>
 
     <div class="min-h-0 flex-1">
       <BomMindMap
         ref="mindMapRef"
+        :mode="mindMapCreateMode ? 'create' : 'view'"
         :item-id="mindMapParentItemId"
+        :focus-bom-id="mindMapFocusBomId"
+        :preset-parent-item-id="presetParentItemId"
         :items="items"
         :units="units"
+        :warehouses="warehouses"
         height="100%"
-        @create-bom="(pid) => openCreate(pid)"
+        @created="handleWorkspaceCreated"
         @edit-bom="(bid) => openFullEditorDrawer(bid)"
-        @compare-boms="openCompareWithIds"
+        @switch-bom="(bid) => (mindMapFocusBomId = bid)"
         @navigate-item="handleNavigateMindMapItem"
         @changed="load"
       />
@@ -548,19 +557,19 @@ onMounted(async () => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="关键词">
+        <el-form-item :label="t('mdm.common.keyword')">
           <el-input
             v-model="query.keyword"
-            placeholder="编码 / 名称 / 版本 / 成品"
+            :placeholder="t('mdm.bom.keywordPlaceholder')"
             clearable
             style="width: 210px"
             @keyup.enter="search"
           />
         </el-form-item>
-        <el-form-item label="成品">
+        <el-form-item :label="t('mdm.bom.parentItem')">
           <el-select
             v-model="query.parentItemId"
-            placeholder="全部"
+            :placeholder="t('mdm.common.all')"
             filterable
             clearable
             style="width: 200px"
@@ -574,41 +583,41 @@ onMounted(async () => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="BOM 类型">
-          <el-select v-model="query.bomType" placeholder="全部" clearable style="width: 125px" @change="search">
+        <el-form-item :label="t('mdm.bom.bomType')">
+          <el-select v-model="query.bomType" :placeholder="t('mdm.common.all')" clearable style="width: 125px" @change="search">
             <el-option v-for="o in BOM_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
-        <el-form-item label="单据状态">
-          <el-select v-model="query.docStatus" placeholder="全部" clearable style="width: 115px" @change="search">
+        <el-form-item :label="t('mdm.bom.docStatus')">
+          <el-select v-model="query.docStatus" :placeholder="t('mdm.common.all')" clearable style="width: 115px" @change="search">
             <el-option v-for="o in BOM_DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('mdm.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('mdm.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
       <el-button v-perm="'mdm:bom:add'" type="primary" :icon="Plus" @click="openCreate()">
-        新增 BOM
+        {{ t('mdm.bom.add') }}
       </el-button>
       <el-button v-perm="'mdm:bom:import'" :icon="Upload" @click="importVisible = true">
-        导入
+        {{ t('mdm.common.import') }}
       </el-button>
       <el-button v-perm="'mdm:bom:export'" :icon="Download" :loading="exporting" @click="handleExport">
-        导出
+        {{ t('mdm.common.export') }}
       </el-button>
-      <el-button @click="openWhereUsed()">BOM 反查</el-button>
+      <el-button @click="openWhereUsed()">{{ t('mdm.bom.whereUsed') }}</el-button>
       <el-button
         type="warning"
         plain
         :disabled="selectedCompareIds.length < 2"
         @click="openCompare"
       >
-        并排矩阵对比 ({{ selectedCompareIds.length }})
+        {{ t('mdm.bom.compareBtn', { count: selectedCompareIds.length }) }}
       </el-button>
     </template>
 
@@ -621,7 +630,7 @@ onMounted(async () => {
       @selection-change="handleTableSelectionChange"
     >
       <el-table-column type="selection" width="44" fixed="left" />
-      <el-table-column v-if="isListColVisible('cover')" label="封面图" width="76" align="center">
+      <el-table-column v-if="isListColVisible('cover')" :label="t('mdm.bom.cover')" width="76" align="center">
         <template #default="{ row }">
           <div
             class="mx-auto flex h-11 w-11 cursor-pointer items-center justify-center overflow-hidden rounded border border-gray-100 bg-gray-50"
@@ -633,20 +642,20 @@ onMounted(async () => {
               :alt="row.bomName"
               class="h-full w-full object-cover"
             />
-            <span v-else class="text-[10px] text-gray-400">无图</span>
+            <span v-else class="text-[10px] text-gray-400">{{ t('mdm.bom.noImage') }}</span>
           </div>
         </template>
       </el-table-column>
       <el-table-column
         v-if="isListColVisible('bomCode')"
         prop="bomCode"
-        label="BOM 编码"
+        :label="t('mdm.bom.bomCode')"
         width="150"
         fixed="left"
       />
       <el-table-column
         v-if="isListColVisible('bomName')"
-        label="BOM 名称 / 版本"
+        :label="t('mdm.bom.bomNameVersion')"
         min-width="190"
         show-overflow-tooltip
       >
@@ -654,13 +663,13 @@ onMounted(async () => {
           <div class="flex items-center gap-1.5">
             <span class="truncate font-medium text-gray-800">{{ row.bomName }}</span>
             <el-tag size="small" effect="plain">{{ row.version }}</el-tag>
-            <el-tag v-if="row.isDefault" size="small" type="success" effect="dark">默认</el-tag>
+            <el-tag v-if="row.isDefault" size="small" type="success" effect="dark">{{ t('mdm.common.default') }}</el-tag>
           </div>
         </template>
       </el-table-column>
       <el-table-column
         v-if="isListColVisible('parentItem')"
-        label="所属成品 / 母件"
+        :label="t('mdm.bom.parentItemFull')"
         min-width="210"
         show-overflow-tooltip
       >
@@ -671,43 +680,43 @@ onMounted(async () => {
               <div class="truncate text-xs text-gray-400">{{ row.parentItemCode }}</div>
             </div>
             <el-button link type="primary" @click="enterMindMapForRow(row)">
-              BOM 结构
+              {{ t('mdm.bom.bomStruct') }}
             </el-button>
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('bomType')" label="类型" width="115" align="center">
+      <el-table-column v-if="isListColVisible('bomType')" :label="t('mdm.bom.typeShort')" width="115" align="center">
         <template #default="{ row }">
           <el-tag size="small" :type="bomTypeTag(row.bomType)">{{ labelOf(BOM_TYPE_OPTIONS, row.bomType) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="90" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" :label="t('mdm.common.status')" width="90" align="center">
         <template #default="{ row }">
           <el-tag size="small" :type="docStatusTag(row.docStatus)">
             {{ labelOf(BOM_DOC_STATUS_OPTIONS, row.docStatus) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('counts')" label="子件 / 图纸" width="110" align="center">
-        <template #default="{ row }">{{ row.itemCount }} 项 / {{ row.imageCount }} 图</template>
+      <el-table-column v-if="isListColVisible('counts')" :label="t('mdm.bom.countsCol')" width="110" align="center">
+        <template #default="{ row }">{{ t('mdm.bom.countsFormat', { items: row.itemCount, images: row.imageCount }) }}</template>
       </el-table-column>
       <el-table-column
         v-if="canViewInvCost && isListColVisible('estCost')"
-        label="预计材料成本(未税/含税)"
+        :label="t('mdm.bom.estCostHeader')"
         width="185"
         align="right"
       >
         <template #default="{ row }">
           <div class="text-xs">
-            <div class="text-blue-600">未税 ¥{{ fmtMoney(row.estCostExclTax) }}</div>
-            <div class="text-orange-600">含税 ¥{{ fmtMoney(row.estCostInclTax) }}</div>
+            <div class="text-blue-600">{{ t('mdm.bom.exclTaxCost', { amount: fmtMoney(row.estCostExclTax) }) }}</div>
+            <div class="text-orange-600">{{ t('mdm.bom.inclTaxCost', { amount: fmtMoney(row.estCostInclTax) }) }}</div>
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('mdm.common.actions')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openExplode(row)">展开</el-button>
+            <el-button link type="primary" @click="openExplode(row)">{{ t('mdm.bom.explode') }}</el-button>
             <el-button
               v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
               v-perm="'mdm:bom:edit'"
@@ -715,7 +724,7 @@ onMounted(async () => {
               type="primary"
               @click="enterMindMapForRow(row)"
             >
-              编辑
+              {{ t('mdm.common.edit') }}
             </el-button>
             <el-button
               v-if="row.docStatus === 'pending'"
@@ -724,7 +733,7 @@ onMounted(async () => {
               type="success"
               @click="handleAudit(row)"
             >
-              直审
+              {{ t('mdm.bom.directAudit') }}
             </el-button>
             <el-button
               v-if="row.docStatus === 'approved'"
@@ -733,7 +742,7 @@ onMounted(async () => {
               type="warning"
               @click="handleUnaudit(row)"
             >
-              反审核
+              {{ t('mdm.bom.unaudit') }}
             </el-button>
             <el-button
               v-if="row.docStatus === 'approved' && !row.isDefault"
@@ -742,7 +751,7 @@ onMounted(async () => {
               type="success"
               @click="handleSetDefault(row)"
             >
-              设为默认
+              {{ t('mdm.bom.setDefault') }}
             </el-button>
             <el-dropdown
               v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
@@ -750,26 +759,26 @@ onMounted(async () => {
               @command="(cmd: string) => handleRowMoreCommand(row, cmd)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('mdm.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item v-perm="'mdm:bom:edit'" command="submit">提交审批</el-dropdown-item>
+                  <el-dropdown-item v-perm="'mdm:bom:edit'" command="submit">{{ t('mdm.bom.submitApproval') }}</el-dropdown-item>
                   <el-dropdown-item
                     v-if="row.docStatus === 'draft'"
                     v-perm="'mdm:bom:audit'"
                     command="audit"
                   >
-                    直审
+                    {{ t('mdm.bom.directAudit') }}
                   </el-dropdown-item>
-                  <el-dropdown-item v-perm="'mdm:bom:edit'" command="void">作废</el-dropdown-item>
+                  <el-dropdown-item v-perm="'mdm:bom:edit'" command="void">{{ t('mdm.bom.void') }}</el-dropdown-item>
                   <el-dropdown-item
                     v-perm="'mdm:bom:remove'"
                     command="delete"
                     divided
                     style="color: var(--el-color-danger)"
                   >
-                    删除
+                    {{ t('mdm.common.delete') }}
                   </el-dropdown-item>
                 </el-dropdown-menu>
               </template>
@@ -794,58 +803,58 @@ onMounted(async () => {
       <!-- BOM 展开弹窗 -->
       <el-dialog
         v-model="explodeVisible"
-        :title="explodeTarget ? `BOM 展开 — ${explodeTarget.bomName} (${explodeTarget.version})` : 'BOM 展开'"
+        :title="explodeTarget ? t('mdm.bom.explodeTitleWithTarget', { name: explodeTarget.bomName, version: explodeTarget.version }) : t('mdm.bom.explodeTitle')"
         width="980px"
         top="6vh"
       >
         <div class="mb-3 flex flex-wrap items-center gap-4">
           <div class="flex items-center gap-2 text-sm">
-            <span>计划产量：</span>
+            <span>{{ t('mdm.bom.plannedQty') }}</span>
             <el-input-number v-model="explodeParams.qty" :min="0.0001" :step="1" size="small" />
           </div>
-          <el-checkbox v-model="explodeParams.multiLevel">多层展平（至采购件/原材料）</el-checkbox>
-          <el-checkbox v-model="explodeParams.mergeSame">按物料合并净需求</el-checkbox>
-          <el-checkbox v-model="explodeParams.includeScrap">计入损耗率</el-checkbox>
-          <el-button type="primary" size="small" :loading="explodeLoading" @click="runExplode">重新计算</el-button>
+          <el-checkbox v-model="explodeParams.multiLevel">{{ t('mdm.bom.multiLevel') }}</el-checkbox>
+          <el-checkbox v-model="explodeParams.mergeSame">{{ t('mdm.bom.mergeSame') }}</el-checkbox>
+          <el-checkbox v-model="explodeParams.includeScrap">{{ t('mdm.bom.includeScrap') }}</el-checkbox>
+          <el-button type="primary" size="small" :loading="explodeLoading" @click="runExplode">{{ t('mdm.bom.recalculate') }}</el-button>
         </div>
 
         <el-table v-loading="explodeLoading" :data="explodeLines" border stripe max-height="460" size="small">
-          <el-table-column prop="level" label="层级" width="60" align="center" />
-          <el-table-column prop="itemCode" label="子件编码" width="130" />
-          <el-table-column prop="itemName" label="子件名称" min-width="160" />
-          <el-table-column prop="spec" label="规格" min-width="120" />
-          <el-table-column prop="unitName" label="单位" width="65" align="center" />
-          <el-table-column label="基础用量" width="100" align="right">
+          <el-table-column prop="level" :label="t('mdm.bom.level')" width="60" align="center" />
+          <el-table-column prop="itemCode" :label="t('mdm.bom.childCode')" width="130" />
+          <el-table-column prop="itemName" :label="t('mdm.bom.childName')" min-width="160" />
+          <el-table-column prop="spec" :label="t('mdm.item.spec')" min-width="120" />
+          <el-table-column prop="unitName" :label="t('mdm.item.unitShort')" width="65" align="center" />
+          <el-table-column :label="t('mdm.bom.baseQty')" width="100" align="right">
             <template #default="{ row }">{{ fmtNum(row.baseQty) }}</template>
           </el-table-column>
-          <el-table-column label="损耗(%)" width="80" align="right">
+          <el-table-column :label="t('mdm.bom.scrapRateShort')" width="80" align="right">
             <template #default="{ row }">{{ fmtNum(row.scrapRate) }}%</template>
           </el-table-column>
-          <el-table-column label="含损耗净需求" width="115" align="right">
+          <el-table-column :label="t('mdm.bom.netQtyWithScrap')" width="115" align="right">
             <template #default="{ row }">
               <strong class="text-blue-600">{{ fmtNum(row.netQty) }}</strong>
             </template>
           </el-table-column>
-          <el-table-column v-if="canViewInvCost" label="参考单价" width="95" align="right">
+          <el-table-column v-if="canViewInvCost" :label="t('mdm.bom.refUnitCost')" width="95" align="right">
             <template #default="{ row }">¥{{ fmtMoney(row.refCost) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewInvCost" label="预计金额" width="110" align="right">
+          <el-table-column v-if="canViewInvCost" :label="t('mdm.bom.estAmount')" width="110" align="right">
             <template #default="{ row }">¥{{ fmtMoney(row.refAmount) }}</template>
           </el-table-column>
         </el-table>
 
         <div v-if="canViewInvCost" class="mt-3 text-right text-sm">
-          预计材料合计金额：<strong class="text-base text-orange-600">¥{{ fmtMoney(explodeTotalAmount) }}</strong>
+          {{ t('mdm.bom.explodeTotalAmount') }}<strong class="text-base text-orange-600">¥{{ fmtMoney(explodeTotalAmount) }}</strong>
         </div>
       </el-dialog>
 
       <!-- BOM 反查（Where-Used）弹窗 -->
-      <el-dialog v-model="whereUsedVisible" title="BOM 反查（Where-Used）" width="880px" top="6vh">
+      <el-dialog v-model="whereUsedVisible" :title="t('mdm.bom.whereUsedTitle')" width="880px" top="6vh">
         <div class="mb-3 flex items-center gap-3">
           <el-select
             v-model="whereUsedItemId"
             filterable
-            placeholder="选择任意原材料 / 半成品查询其被哪些上级 BOM 引用"
+            :placeholder="t('mdm.bom.whereUsedPlaceholder')"
             style="width: 360px"
             @change="runWhereUsed"
           >
@@ -856,34 +865,34 @@ onMounted(async () => {
               :value="it.id"
             />
           </el-select>
-          <el-button type="primary" :loading="whereUsedLoading" @click="runWhereUsed">反查</el-button>
+          <el-button type="primary" :loading="whereUsedLoading" @click="runWhereUsed">{{ t('mdm.bom.whereUsedBtn') }}</el-button>
         </div>
 
         <el-table v-loading="whereUsedLoading" :data="whereUsedList" border stripe max-height="420" size="small">
-          <el-table-column prop="bomCode" label="上级 BOM 编码" width="150" />
-          <el-table-column label="BOM 名称 / 版本" min-width="180">
+          <el-table-column prop="bomCode" :label="t('mdm.bom.parentBomCode')" width="150" />
+          <el-table-column :label="t('mdm.bom.bomNameVersion')" min-width="180">
             <template #default="{ row }">
               <span>{{ row.bomName }}</span>
               <el-tag size="small" class="ml-1">{{ row.version }}</el-tag>
-              <el-tag v-if="row.isDefault" size="small" type="success" class="ml-1">默认</el-tag>
+              <el-tag v-if="row.isDefault" size="small" type="success" class="ml-1">{{ t('mdm.common.default') }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="上级成品" min-width="180">
+          <el-table-column :label="t('mdm.bom.parentFinishedItem')" min-width="180">
             <template #default="{ row }">{{ row.parentItemCode }} - {{ row.parentItemName }}</template>
           </el-table-column>
-          <el-table-column label="状态" width="85" align="center">
+          <el-table-column :label="t('mdm.common.status')" width="85" align="center">
             <template #default="{ row }">
               <el-tag size="small" :type="docStatusTag(row.docStatus)">
                 {{ labelOf(BOM_DOC_STATUS_OPTIONS, row.docStatus) }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="单耗 / 损耗" width="130" align="right">
+          <el-table-column :label="t('mdm.bom.qtyAndScrap')" width="130" align="right">
             <template #default="{ row }">
               {{ fmtNum(row.qty) }} {{ row.unitName }} ({{ fmtNum(row.scrapRate) }}%)
             </template>
           </el-table-column>
-          <el-table-column prop="positionNo" label="位号" width="90" />
+          <el-table-column prop="positionNo" :label="t('mdm.bom.positionNo')" width="90" />
         </el-table>
       </el-dialog>
 
@@ -891,7 +900,7 @@ onMounted(async () => {
       <BomCompareDrawer v-model="compareVisible" :bom-ids="selectedCompareIds" />
 
       <!-- 导入弹窗 -->
-      <ImpExpDialog v-model="importVisible" provider-key="mdm.bom" title="导入 BOM 物料清单" @imported="load" />
+      <ImpExpDialog v-model="importVisible" provider-key="mdm.bom" :title="t('mdm.bom.importTitle')" @imported="load" />
 
       <!-- 封面图高清灯箱 -->
       <el-dialog v-model="lightboxVisible" :title="lightboxTitle" width="800px" top="5vh">

@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { ListPageLayout, useColumnConfig } from '@/erp-kit'
-import { listParams, upsertParam, type BillParam } from '../api'
+import { listParams, upsertParam, type BillParam } from '@/modules/bill/api'
+
+const { t } = useI18n()
 
 const loading = ref(false)
 const activeModule = ref('all')
@@ -10,11 +13,11 @@ const rows = ref<BillParam[]>([])
 const savingKey = ref('')
 
 const { columns, visibleKeys, isVisible, resetColumns } = useColumnConfig('bill.param.list', [
-  { key: 'paramKey', label: '参数键', locked: true },
-  { key: 'module', label: '模块' },
-  { key: 'name', label: '参数名称' },
-  { key: 'paramValue', label: '参数值' },
-  { key: 'remark', label: '说明' },
+  { key: 'paramKey', get label() { return t('bill.param.paramKey') }, locked: true },
+  { key: 'module', get label() { return t('bill.param.module') } },
+  { key: 'name', get label() { return t('bill.param.paramName') } },
+  { key: 'paramValue', get label() { return t('bill.param.paramValue') } },
+  { key: 'remark', get label() { return t('bill.param.description') } },
 ])
 
 const modules = computed(() => {
@@ -44,7 +47,7 @@ async function saveRow(row: BillParam) {
       paramValue: row.paramValue,
       remark: row.remark,
     })
-    ElMessage.success(`参数 ${row.paramKey} 已保存`)
+    ElMessage.success(t('bill.param.savedMsg', { key: row.paramKey }))
     await load()
   } finally {
     savingKey.value = ''
@@ -65,22 +68,22 @@ onMounted(load)
     <template #toolbar>
       <el-radio-group v-model="activeModule">
         <el-radio-button v-for="m in modules" :key="m" :value="m">
-          {{ m === 'all' ? '全部模块' : m.toUpperCase() }}
+          {{ m === 'all' ? t('bill.param.allModules') : m.toUpperCase() }}
         </el-radio-button>
       </el-radio-group>
     </template>
 
     <el-table v-loading="loading" :data="filtered" border stripe height="100%">
-      <el-table-column v-if="isVisible('module')" prop="module" label="模块" width="100" align="center" />
-      <el-table-column prop="paramKey" label="参数键" min-width="220" show-overflow-tooltip />
+      <el-table-column v-if="isVisible('module')" prop="module" :label="t('bill.param.module')" width="100" align="center" />
+      <el-table-column prop="paramKey" :label="t('bill.param.paramKey')" min-width="220" show-overflow-tooltip />
       <el-table-column
         v-if="isVisible('name')"
         prop="name"
-        label="参数名称"
+        :label="t('bill.param.paramName')"
         min-width="170"
         show-overflow-tooltip
       />
-      <el-table-column v-if="isVisible('paramValue')" label="参数值" width="220">
+      <el-table-column v-if="isVisible('paramValue')" :label="t('bill.param.paramValue')" width="220">
         <template #default="{ row }">
           <el-switch
             v-if="row.valueType === 'bool'"
@@ -101,11 +104,11 @@ onMounted(load)
       <el-table-column
         v-if="isVisible('remark')"
         prop="remark"
-        label="说明"
+        :label="t('bill.param.description')"
         min-width="220"
         show-overflow-tooltip
       />
-      <el-table-column label="操作" width="90" fixed="right" align="center">
+      <el-table-column :label="t('bill.common.actions')" width="90" fixed="right" align="center">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button
@@ -115,7 +118,7 @@ onMounted(load)
               :loading="savingKey === row.paramKey"
               @click="saveRow(row)"
             >
-              保存
+              {{ t('bill.common.save') }}
             </el-button>
           </div>
         </template>

@@ -4,6 +4,7 @@
  * 风格 A+：顶栏未保存指示、源单胶囊、主/次/更多三段式动作。
  */
 import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
@@ -25,8 +26,9 @@ import {
   todayStr,
   unauditReceipt,
   type PurReceipt,
-} from '../../../api'
+} from '@/modules/scm/pur/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
@@ -48,8 +50,8 @@ let leavingAfterSave = false
 function checkPerm(): boolean {
   const perm = mode.value === 'create' ? 'pur:receipt:add' : mode.value === 'edit' ? 'pur:receipt:edit' : 'pur:receipt:list'
   if (hasPerm(perm)) return true
-  const label = mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '查看'
-  ElMessage.warning(`当前角色无采购入库单${label}权限`)
+  const action = mode.value === 'create' ? t('pur.common.actions.add') : mode.value === 'edit' ? t('pur.common.actions.edit') : t('pur.common.actions.view')
+  ElMessage.warning(t('pur.common.messages.noPerm', { doc: t('pur.receipt.docName'), action }))
   return false
 }
 
@@ -70,25 +72,22 @@ onMounted(() => {
   void listPurOrgOptions().catch(() => null)
 })
 
-const RECEIPT_RETURN_STATUS_META: Record<string, { label: string; tagType: DocFormPageStatusType }> = {
-  partial: { label: '退料：部分退料', tagType: 'teal' },
-  done: { label: '退料：已退料', tagType: 'success' },
-}
-
 const execStatusMeta = computed(() => {
   if (!doc.value) return { label: '', tagType: 'info' as DocFormPageStatusType }
-  return RECEIPT_RETURN_STATUS_META[doc.value.execStatus || ''] || { label: '', tagType: 'info' as DocFormPageStatusType }
+  if (doc.value.execStatus === 'partial') return { label: t('pur.receipt.subStatusPartial'), tagType: 'teal' as DocFormPageStatusType }
+  if (doc.value.execStatus === 'done') return { label: t('pur.receipt.subStatusDone'), tagType: 'success' as DocFormPageStatusType }
+  return { label: '', tagType: 'info' as DocFormPageStatusType }
 })
 
 const badges = computed<DocFormPageBadge[]>(() => {
   const arr: DocFormPageBadge[] = []
   if (doc.value?.purchaseMode === 'sporadic') {
-    arr.push({ label: '零散采购', type: 'warning' })
+    arr.push({ label: t('pur.receipt.badgeSporadic'), type: 'warning' })
   }
   if (doc.value?.onTimeDelivery === true) {
-    arr.push({ label: '准时交货', type: 'success' })
+    arr.push({ label: t('pur.receipt.badgeOnTime'), type: 'success' })
   } else if (doc.value?.onTimeDelivery === false) {
-    arr.push({ label: '逾期交货', type: 'danger' })
+    arr.push({ label: t('pur.receipt.badgeLate'), type: 'danger' })
   }
   return arr
 })
@@ -98,7 +97,7 @@ const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   if (!d) return null
   if (d.receiveBillNo) {
     return {
-      label: '采购收料单',
+      label: t('pur.receipt.sourceReceiveLabel'),
       billNo: d.receiveBillNo,
       sourceLabel: metaOf(SOURCE_CHANNEL_OPTIONS, d.sourceChannel || 'push').label,
       onClick: () => router.push({ path: '/pur/receive', query: { billNo: d.receiveBillNo } }),
@@ -106,7 +105,7 @@ const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   }
   if (d.orderBillNo) {
     return {
-      label: '采购订单',
+      label: t('pur.receipt.sourcePoLabel'),
       billNo: d.orderBillNo,
       sourceLabel: metaOf(SOURCE_CHANNEL_OPTIONS, d.sourceChannel || 'push').label,
       onClick: () => router.push({ path: '/pur/order', query: { billNo: d.orderBillNo } }),
@@ -159,10 +158,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('pur.common.messages.discardConfirmText'), t('pur.common.messages.discardConfirmTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('pur.common.actions.discardChanges'),
+        cancelButtonText: t('pur.common.actions.continueEditing'),
       })
     } catch {
       return
@@ -195,29 +194,29 @@ function handleSwitchEdit() {
 async function handleAudit() {
   if (!doc.value) return
   await ElMessageBox.confirm(
-    `确认审核采购入库单「${doc.value.billNo}」？审核将立即过账增加库存并反写采购订单。`,
-    '审核过账确认',
+    t('pur.receipt.auditConfirm', { billNo: doc.value.billNo }),
+    t('pur.receipt.actPostAudit'),
   )
   await auditReceipt(doc.value.id)
-  ElMessage.success('审核过账成功')
+  ElMessage.success(t('pur.receipt.auditSuccess'))
   await formRef.value?.reload()
 }
 
 async function handleUnaudit() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认反审核采购入库单「${doc.value.billNo}」？将自动红字冲销库存流水。`, '反审核确认', {
+  await ElMessageBox.confirm(t('pur.receipt.unauditConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.unauditConfirmTitle'), {
     type: 'warning',
   })
   await unauditReceipt(doc.value.id)
-  ElMessage.success('已反审核冲销')
+  ElMessage.success(t('pur.receipt.unauditSuccess'))
   await formRef.value?.reload()
 }
 
 async function handleDelete() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认删除采购入库单草稿「${doc.value.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.receipt.deleteConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deleteReceipt(doc.value.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   leaveToList()
 }
 
@@ -247,7 +246,7 @@ async function confirmPushReturn() {
       returnReason: retForm.returnReason,
       isQualityIssue: retForm.isQualityIssue,
     })
-    ElMessage.success(`已生成采购退料单草稿：${prt.billNo}`)
+    ElMessage.success(t('pur.receipt.pushedReturnSuccess', { billNo: prt.billNo }))
     retDialogVisible.value = false
     await formRef.value?.reload()
     router.push({ path: '/pur/return/edit', query: { id: prt.id } })
@@ -269,10 +268,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前采购入库单有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('pur.common.messages.leaveConfirmText', { doc: t('pur.receipt.docName') }), t('pur.common.messages.leaveConfirmTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('pur.common.actions.leave'),
+      cancelButtonText: t('pur.common.actions.stayOnPage'),
     })
     return true
   } catch {
@@ -284,7 +283,7 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="采购入库单"
+    :title="t('pur.receipt.docName')"
     :mode="mode"
     :loading="loading"
     :dirty="dirty"
@@ -297,29 +296,29 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button text size="small" @click="handleCancelEdit">取消</el-button>
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存草稿</el-button>
+        <el-button text size="small" @click="handleCancelEdit">{{ t('pur.common.actions.cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('pur.common.actions.saveDraft') }}</el-button>
       </template>
 
       <template v-else-if="doc">
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
           <el-button size="small">
-            <span>更多</span>
+            <span>{{ t('pur.common.actions.more') }}</span>
             <el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canUnaudit" command="unaudit">反审核</el-dropdown-item>
+              <el-dropdown-item v-if="canUnaudit" command="unaudit">{{ t('pur.common.actions.unaudit') }}</el-dropdown-item>
               <el-dropdown-item v-if="canDelete" command="delete" :divided="canUnaudit" class="!text-red-600">
-                删除单据
+                {{ t('pur.common.actions.deleteDoc') }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
 
-        <el-button v-if="canEdit" size="small" @click="handleSwitchEdit">编辑</el-button>
-        <el-button v-if="canAudit" size="small" type="primary" @click="handleAudit">审核过账</el-button>
-        <el-button v-else-if="canPushReturn" size="small" type="primary" @click="openPushReturn">下推退料</el-button>
+        <el-button v-if="canEdit" size="small" @click="handleSwitchEdit">{{ t('pur.common.actions.edit') }}</el-button>
+        <el-button v-if="canAudit" size="small" type="primary" @click="handleAudit">{{ t('pur.receipt.actPostAudit') }}</el-button>
+        <el-button v-else-if="canPushReturn" size="small" type="primary" @click="openPushReturn">{{ t('pur.receipt.actPushReturn') }}</el-button>
       </template>
     </template>
 
@@ -332,24 +331,24 @@ onBeforeRouteLeave(async () => {
       @dirty-change="(v) => (dirty = v)"
     />
 
-    <el-dialog v-model="retDialogVisible" title="下推采购退料单" width="460px" destroy-on-close>
+    <el-dialog v-model="retDialogVisible" :title="t('pur.receipt.pushReturnDialogTitle')" width="460px" destroy-on-close>
       <el-form :model="retForm" label-width="95px">
-        <el-form-item label="原入库单">
+        <el-form-item :label="t('pur.receipt.sourceReceiptLabel')">
           <el-input :model-value="doc?.billNo" disabled />
         </el-form-item>
-        <el-form-item label="退料日期">
+        <el-form-item :label="t('pur.receipt.returnDateLabel')">
           <el-date-picker v-model="retForm.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
-        <el-form-item label="质量问题退货">
-          <el-switch v-model="retForm.isQualityIssue" active-text="是" inactive-text="否" />
+        <el-form-item :label="t('pur.receipt.isQualityIssueLabel')">
+          <el-switch v-model="retForm.isQualityIssue" :active-text="t('pur.receipt.yesText')" :inactive-text="t('pur.receipt.noText')" />
         </el-form-item>
-        <el-form-item label="退料原因">
-          <el-input v-model="retForm.returnReason" type="textarea" :rows="2" placeholder="可选，如：来料不良 / 多发退回" />
+        <el-form-item :label="t('pur.receipt.returnReasonLabel')">
+          <el-input v-model="retForm.returnReason" type="textarea" :rows="2" :placeholder="t('pur.receipt.returnReasonPlaceholder')" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="retDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="pushingRet" @click="confirmPushReturn">生成退料单</el-button>
+        <el-button @click="retDialogVisible = false">{{ t('pur.common.actions.cancel') }}</el-button>
+        <el-button type="primary" :loading="pushingRet" @click="confirmPushReturn">{{ t('pur.receipt.generateReturnBtn') }}</el-button>
       </template>
     </el-dialog>
   </DocFormPage>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
 import { ListPageLayout, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
@@ -25,8 +26,9 @@ import {
   type InvWarehouseOption,
   type StockDetailResp,
   type StockView,
-} from '../../api'
+} from '@/modules/scm/inv/api'
 
+const { t } = useI18n()
 const { canViewInvCost } = useFieldPerm()
 
 const route = useRoute()
@@ -145,21 +147,21 @@ onMounted(async () => {
 })
 
 const allListColumns: ColumnDef[] = [
-  { key: 'warehouse', label: '仓库', locked: true },
-  { key: 'location', label: '库位' },
-  { key: 'item', label: '物料', locked: true },
-  { key: 'unitName', label: '单位' },
-  { key: 'batchNo', label: '批次' },
-  { key: 'stockStatus', label: '状态' },
-  { key: 'onHandQty', label: '现存' },
-  { key: 'reservedQty', label: '预留' },
-  { key: 'availableQty', label: '可用' },
-  { key: 'inTransitQty', label: '在途' },
-  { key: 'avgCost', label: '移动均价(未税成本)' },
-  { key: 'stockAmount', label: '库存金额(未税成本)' },
-  { key: 'avgCostWithTax', label: '含税移动均价', defaultVisible: false },
-  { key: 'stockTaxAmount', label: '库存税额', defaultVisible: false },
-  { key: 'stockAmountWithTax', label: '含税库存金额', defaultVisible: false },
+  { key: 'warehouse', get label() { return t('inv.common.warehouse') }, locked: true },
+  { key: 'location', get label() { return t('inv.common.location') } },
+  { key: 'item', get label() { return t('inv.common.item') }, locked: true },
+  { key: 'unitName', get label() { return t('inv.common.unit') } },
+  { key: 'batchNo', get label() { return t('inv.common.batch') } },
+  { key: 'stockStatus', get label() { return t('inv.common.status') } },
+  { key: 'onHandQty', get label() { return t('inv.stock.onHand') } },
+  { key: 'reservedQty', get label() { return t('inv.stock.reserved') } },
+  { key: 'availableQty', get label() { return t('inv.stock.available') } },
+  { key: 'inTransitQty', get label() { return t('inv.stock.inTransit') } },
+  { key: 'avgCost', get label() { return t('inv.stock.avgCostExclTax') } },
+  { key: 'stockAmount', get label() { return t('inv.stock.stockAmountExclTax') } },
+  { key: 'avgCostWithTax', get label() { return t('inv.stock.avgCostInclTax') }, defaultVisible: false },
+  { key: 'stockTaxAmount', get label() { return t('inv.stock.stockTaxAmount') }, defaultVisible: false },
+  { key: 'stockAmountWithTax', get label() { return t('inv.stock.stockAmountInclTax') }, defaultVisible: false },
 ]
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
@@ -198,24 +200,24 @@ const {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="仓库">
+        <el-form-item :label="t('inv.common.warehouse')">
           <el-select
             v-model="query.warehouseId"
             clearable
             filterable
-            placeholder="全部仓库"
+            :placeholder="t('inv.common.allWarehouses')"
             style="width: 180px"
             @change="handleFilterWhChange"
           >
             <el-option v-for="w in warehouses" :key="w.id" :label="`${w.whCode} ${w.whName}`" :value="w.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="库位">
+        <el-form-item :label="t('inv.common.location')">
           <el-select
             v-model="query.locationId"
             clearable
             filterable
-            placeholder="全部库位"
+            :placeholder="t('inv.common.allLocations')"
             style="width: 180px"
           >
             <el-option
@@ -226,40 +228,40 @@ const {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="物料">
-          <el-select v-model="query.itemId" clearable filterable placeholder="全部物料" style="width: 220px">
+        <el-form-item :label="t('inv.common.item')">
+          <el-select v-model="query.itemId" clearable filterable :placeholder="t('inv.common.allItems')" style="width: 220px">
             <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="库存状态">
-          <el-select v-model="query.stockStatus" clearable placeholder="全部状态" style="width: 130px">
+        <el-form-item :label="t('inv.stock.stockStatus')">
+          <el-select v-model="query.stockStatus" clearable :placeholder="t('inv.common.allStatuses')" style="width: 130px">
             <el-option v-for="opt in STOCK_STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-checkbox v-model="query.onlyNonZero" @change="search">仅看有库存</el-checkbox>
+          <el-checkbox v-model="query.onlyNonZero" @change="search">{{ t('inv.stock.onlyNonZero') }}</el-checkbox>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('inv.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('inv.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
       <div class="text-sm font-medium text-slate-600">
-        实时库存台账（点击「明细」可查看分仓/分批次分布、预留占用与近期出入库流水）
+        {{ t('inv.stock.toolbarHint') }}
       </div>
     </template>
 
     <el-table v-loading="loading" :data="list" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('warehouse')" label="仓库" min-width="140" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">
           <div class="font-medium">{{ row.whName || row.warehouseId }}</div>
           <div v-if="row.whCode" class="text-xs text-gray-400">{{ row.whCode }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('location')" label="库位" min-width="140" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('location')" :label="t('inv.common.location')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">
           <template v-if="row.locCode || row.locName">
             <div class="font-medium">{{ row.locName || row.locCode }}</div>
@@ -268,7 +270,7 @@ const {
           <span v-else class="text-gray-400">{{ formatLocation(row.locationId) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('item')" label="物料" min-width="210" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('item')" :label="t('inv.common.item')" min-width="210" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="primary" @click="openStockDetail(row)">
             {{ row.itemName || row.itemId }}
@@ -278,80 +280,80 @@ const {
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('unitName')" prop="unitName" label="单位" width="70" align="center">
+      <el-table-column v-if="isListColVisible('unitName')" prop="unitName" :label="t('inv.common.unit')" width="70" align="center">
         <template #default="{ row }">{{ row.unitName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('batchNo')" label="批次" min-width="125" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('batchNo')" :label="t('inv.common.batch')" min-width="125" show-overflow-tooltip>
         <template #default="{ row }">{{ row.batchNo || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('stockStatus')" label="状态" width="90" align="center">
+      <el-table-column v-if="isListColVisible('stockStatus')" :label="t('inv.common.status')" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(STOCK_STATUS_OPTIONS, row.stockStatus).tagType" size="small">
             {{ metaOf(STOCK_STATUS_OPTIONS, row.stockStatus).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('onHandQty')" label="现存" width="95" align="right">
+      <el-table-column v-if="isListColVisible('onHandQty')" :label="t('inv.stock.onHand')" width="95" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatQty(row.onHandQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('reservedQty')" label="预留" width="90" align="right">
+      <el-table-column v-if="isListColVisible('reservedQty')" :label="t('inv.stock.reserved')" width="90" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-amber-600">{{ formatQty(row.reservedQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('availableQty')" label="可用" width="95" align="right">
+      <el-table-column v-if="isListColVisible('availableQty')" :label="t('inv.stock.available')" width="95" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-semibold" :class="toNumber(row.availableQty) < 0 ? 'text-red-600' : 'text-emerald-700'">
             {{ formatQty(row.availableQty) }}
           </span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('inTransitQty')" label="在途" width="85" align="right">
+      <el-table-column v-if="isListColVisible('inTransitQty')" :label="t('inv.stock.inTransit')" width="85" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-gray-600">{{ formatQty(row.inTransitQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('avgCost')" label="移动均价(未税成本)" width="145" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('avgCost')" :label="t('inv.stock.avgCostExclTax')" width="145" align="right">
         <template #header>
-          <el-tooltip content="存货核算成本默认不含进项税（受业务参数 pur.tax.deductible 控制）" placement="top">
-            <span class="cursor-help border-b border-dashed border-gray-400">移动均价(未税成本)</span>
+          <el-tooltip :content="t('inv.stock.avgCostTip')" placement="top">
+            <span class="cursor-help border-b border-dashed border-gray-400">{{ t('inv.stock.avgCostExclTax') }}</span>
           </el-tooltip>
         </template>
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.avgCost) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('stockAmount')" label="库存金额(未税成本)" width="150" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('stockAmount')" :label="t('inv.stock.stockAmountExclTax')" width="150" align="right">
         <template #header>
-          <el-tooltip content="按存货核算成本计算，默认不含进项税（受业务参数 pur.tax.deductible 控制）" placement="top">
-            <span class="cursor-help border-b border-dashed border-gray-400">库存金额(未税成本)</span>
+          <el-tooltip :content="t('inv.stock.stockAmountTip')" placement="top">
+            <span class="cursor-help border-b border-dashed border-gray-400">{{ t('inv.stock.stockAmountExclTax') }}</span>
           </el-tooltip>
         </template>
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.stockAmount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('avgCostWithTax')" label="含税移动均价" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('avgCostWithTax')" :label="t('inv.stock.avgCostInclTax')" width="125" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.avgCostWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('stockTaxAmount')" label="库存税额" width="110" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('stockTaxAmount')" :label="t('inv.stock.stockTaxAmount')" width="110" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-gray-500">{{ formatMoney(row.stockTaxAmount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('stockAmountWithTax')" label="含税库存金额" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('stockAmountWithTax')" :label="t('inv.stock.stockAmountInclTax')" width="125" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.stockAmountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="90" fixed="right" align="center">
+      <el-table-column :label="t('inv.common.actions')" width="90" fixed="right" align="center">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openStockDetail(row)">明细</el-button>
+            <el-button link type="primary" @click="openStockDetail(row)">{{ t('inv.common.detail') }}</el-button>
           </div>
         </template>
       </el-table-column>
@@ -362,62 +364,62 @@ const {
     <!-- 物料实时库存多维明细抽屉 -->
     <el-drawer
       v-model="detailVisible"
-      :title="`库存多维明细 · ${stockDetail?.itemCode || detailTarget?.itemCode || ''} ${stockDetail?.itemName || detailTarget?.itemName || ''}`"
+      :title="t('inv.stock.drawerTitle', { code: stockDetail?.itemCode || detailTarget?.itemCode || '', name: stockDetail?.itemName || detailTarget?.itemName || '' })"
       size="78%"
       destroy-on-close
     >
       <div v-loading="detailLoading" class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3 rounded bg-gray-50 p-3">
           <div class="flex flex-wrap items-center gap-6 text-sm">
-            <div><span class="text-gray-500">现存合计：</span><b class="tabular-nums">{{ formatQty(stockDetail?.totalOnHand) }}</b></div>
-            <div><span class="text-gray-500">预留合计：</span><b class="tabular-nums text-amber-600">{{ formatQty(stockDetail?.totalReserved) }}</b></div>
-            <div><span class="text-gray-500">可用合计：</span><b class="tabular-nums text-emerald-700">{{ formatQty(stockDetail?.totalAvailable) }}</b></div>
-            <div><span class="text-gray-500">在途合计：</span><b class="tabular-nums text-blue-600">{{ formatQty(stockDetail?.totalInTransit) }}</b></div>
+            <div><span class="text-gray-500">{{ t('inv.stock.totalOnHand') }}</span><b class="tabular-nums">{{ formatQty(stockDetail?.totalOnHand) }}</b></div>
+            <div><span class="text-gray-500">{{ t('inv.stock.totalReserved') }}</span><b class="tabular-nums text-amber-600">{{ formatQty(stockDetail?.totalReserved) }}</b></div>
+            <div><span class="text-gray-500">{{ t('inv.stock.totalAvailable') }}</span><b class="tabular-nums text-emerald-700">{{ formatQty(stockDetail?.totalAvailable) }}</b></div>
+            <div><span class="text-gray-500">{{ t('inv.stock.totalInTransit') }}</span><b class="tabular-nums text-blue-600">{{ formatQty(stockDetail?.totalInTransit) }}</b></div>
           </div>
-          <el-checkbox v-model="detailAllWh" @change="fetchStockDetail">查看全部仓库分布</el-checkbox>
+          <el-checkbox v-model="detailAllWh" @change="fetchStockDetail">{{ t('inv.stock.allWarehousesDist') }}</el-checkbox>
         </div>
 
         <el-tabs v-model="detailTab">
-          <el-tab-pane :label="`库存分布 (${stockDetail?.stocks?.length || 0})`" name="stocks">
-            <el-table :data="stockDetail?.stocks || []" border stripe size="small" empty-text="暂无库存记录">
-              <el-table-column prop="whName" label="仓库" min-width="130" />
-              <el-table-column label="库位" min-width="130" show-overflow-tooltip>
+          <el-tab-pane :label="t('inv.stock.tabStocks', { count: stockDetail?.stocks?.length || 0 })" name="stocks">
+            <el-table :data="stockDetail?.stocks || []" border stripe size="small" :empty-text="t('inv.stock.emptyStocks')">
+              <el-table-column prop="whName" :label="t('inv.common.warehouse')" min-width="130" />
+              <el-table-column :label="t('inv.common.location')" min-width="130" show-overflow-tooltip>
                 <template #default="{ row }">{{ formatLocation(row.locationId, row.locCode, row.locName) }}</template>
               </el-table-column>
-              <el-table-column label="批次号" width="130">
+              <el-table-column :label="t('inv.common.batchNo')" width="130">
                 <template #default="{ row }">{{ row.batchNo || '-' }}</template>
               </el-table-column>
-              <el-table-column label="效期" width="105" align="center">
+              <el-table-column :label="t('inv.stock.expiryDate')" width="105" align="center">
                 <template #default="{ row }">{{ formatDate(row.expiryDate) }}</template>
               </el-table-column>
-              <el-table-column label="状态" width="85" align="center">
+              <el-table-column :label="t('inv.common.status')" width="85" align="center">
                 <template #default="{ row }">
                   <el-tag :type="metaOf(STOCK_STATUS_OPTIONS, row.stockStatus).tagType" size="small">
                     {{ metaOf(STOCK_STATUS_OPTIONS, row.stockStatus).label }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="现存" width="90" align="right"><template #default="{ row }">{{ formatQty(row.onHandQty) }}</template></el-table-column>
-              <el-table-column label="预留" width="90" align="right"><template #default="{ row }">{{ formatQty(row.reservedQty) }}</template></el-table-column>
-              <el-table-column label="可用" width="90" align="right"><template #default="{ row }">{{ formatQty(row.availableQty) }}</template></el-table-column>
-              <el-table-column v-if="canViewInvCost" label="移动均价(未税成本)" width="140" align="right"><template #default="{ row }">{{ formatMoney(row.avgCost) }}</template></el-table-column>
-              <el-table-column v-if="canViewInvCost" label="库存金额(未税成本)" width="145" align="right"><template #default="{ row }">{{ formatMoney(row.stockAmount) }}</template></el-table-column>
-              <el-table-column v-if="canViewInvCost" label="库存税额" width="105" align="right"><template #default="{ row }">{{ formatMoney(row.stockTaxAmount) }}</template></el-table-column>
-              <el-table-column v-if="canViewInvCost" label="含税库存金额" width="120" align="right"><template #default="{ row }">{{ formatMoney(row.stockAmountWithTax) }}</template></el-table-column>
+              <el-table-column :label="t('inv.stock.onHand')" width="90" align="right"><template #default="{ row }">{{ formatQty(row.onHandQty) }}</template></el-table-column>
+              <el-table-column :label="t('inv.stock.reserved')" width="90" align="right"><template #default="{ row }">{{ formatQty(row.reservedQty) }}</template></el-table-column>
+              <el-table-column :label="t('inv.stock.available')" width="90" align="right"><template #default="{ row }">{{ formatQty(row.availableQty) }}</template></el-table-column>
+              <el-table-column v-if="canViewInvCost" :label="t('inv.stock.avgCostExclTax')" width="140" align="right"><template #default="{ row }">{{ formatMoney(row.avgCost) }}</template></el-table-column>
+              <el-table-column v-if="canViewInvCost" :label="t('inv.stock.stockAmountExclTax')" width="145" align="right"><template #default="{ row }">{{ formatMoney(row.stockAmount) }}</template></el-table-column>
+              <el-table-column v-if="canViewInvCost" :label="t('inv.stock.stockTaxAmount')" width="105" align="right"><template #default="{ row }">{{ formatMoney(row.stockTaxAmount) }}</template></el-table-column>
+              <el-table-column v-if="canViewInvCost" :label="t('inv.stock.stockAmountInclTax')" width="120" align="right"><template #default="{ row }">{{ formatMoney(row.stockAmountWithTax) }}</template></el-table-column>
             </el-table>
           </el-tab-pane>
 
-          <el-tab-pane :label="`预留占用 (${stockDetail?.reserves?.length || 0})`" name="reserves">
-            <el-table :data="stockDetail?.reserves || []" border stripe size="small" empty-text="暂无生效中预留占用">
-              <el-table-column label="来源单据类型" width="120">
+          <el-tab-pane :label="t('inv.stock.tabReserves', { count: stockDetail?.reserves?.length || 0 })" name="reserves">
+            <el-table :data="stockDetail?.reserves || []" border stripe size="small" :empty-text="t('inv.stock.emptyReserves')">
+              <el-table-column :label="t('inv.stock.sourceBillType')" width="120">
                 <template #default="{ row }">{{ metaOf(BILL_TYPE_OPTIONS, row.billType).label }}</template>
               </el-table-column>
-              <el-table-column prop="billNo" label="来源单号" min-width="150" />
-              <el-table-column prop="reserveType" label="预留类型" width="90" align="center" />
-              <el-table-column label="预留总量" width="95" align="right"><template #default="{ row }">{{ formatQty(row.qty) }}</template></el-table-column>
-              <el-table-column label="已核销" width="90" align="right"><template #default="{ row }">{{ formatQty(row.consumedQty) }}</template></el-table-column>
-              <el-table-column label="已释放" width="90" align="right"><template #default="{ row }">{{ formatQty(row.releasedQty) }}</template></el-table-column>
-              <el-table-column label="状态" width="85" align="center">
+              <el-table-column prop="billNo" :label="t('inv.stock.sourceBillNo')" min-width="150" />
+              <el-table-column prop="reserveType" :label="t('inv.stock.reserveType')" width="90" align="center" />
+              <el-table-column :label="t('inv.stock.reserveQty')" width="95" align="right"><template #default="{ row }">{{ formatQty(row.qty) }}</template></el-table-column>
+              <el-table-column :label="t('inv.stock.consumedQty')" width="90" align="right"><template #default="{ row }">{{ formatQty(row.consumedQty) }}</template></el-table-column>
+              <el-table-column :label="t('inv.stock.releasedQty')" width="90" align="right"><template #default="{ row }">{{ formatQty(row.releasedQty) }}</template></el-table-column>
+              <el-table-column :label="t('inv.common.status')" width="85" align="center">
                 <template #default="{ row }">
                   <el-tag :type="row.status === 'active' ? 'warning' : 'info'" size="small">{{ row.status }}</el-tag>
                 </template>
@@ -425,43 +427,43 @@ const {
             </el-table>
           </el-tab-pane>
 
-          <el-tab-pane :label="`近期出入库流水 (${stockDetail?.ledgers?.length || 0})`" name="ledgers">
-            <el-table :data="stockDetail?.ledgers || []" border stripe size="small" empty-text="暂无库存流水">
-              <el-table-column label="过账时间" width="155">
+          <el-tab-pane :label="t('inv.stock.tabLedgers', { count: stockDetail?.ledgers?.length || 0 })" name="ledgers">
+            <el-table :data="stockDetail?.ledgers || []" border stripe size="small" :empty-text="t('inv.stock.emptyLedgers')">
+              <el-table-column :label="t('inv.stock.postedAt')" width="155">
                 <template #default="{ row }">{{ formatDateTime(row.postedAt) }}</template>
               </el-table-column>
-              <el-table-column prop="whName" label="仓库" width="120" show-overflow-tooltip />
-              <el-table-column label="库位" width="130" show-overflow-tooltip>
+              <el-table-column prop="whName" :label="t('inv.common.warehouse')" width="120" show-overflow-tooltip />
+              <el-table-column :label="t('inv.common.location')" width="130" show-overflow-tooltip>
                 <template #default="{ row }">{{ formatLocation(row.locationId, row.locCode, row.locName) }}</template>
               </el-table-column>
-              <el-table-column label="单据类型" width="115">
+              <el-table-column :label="t('inv.common.billType')" width="115">
                 <template #default="{ row }">{{ metaOf(BILL_TYPE_OPTIONS, row.billType).label }}</template>
               </el-table-column>
-              <el-table-column prop="billNo" label="单据号" min-width="145" />
-              <el-table-column label="方向" width="70" align="center">
+              <el-table-column prop="billNo" :label="t('inv.stock.billNoCol')" min-width="145" />
+              <el-table-column :label="t('inv.stock.direction')" width="70" align="center">
                 <template #default="{ row }">
                   <el-tag :type="row.direction === 'in' ? 'success' : 'warning'" size="small">
-                    {{ row.direction === 'in' ? '入库' : '出库' }}
+                    {{ row.direction === 'in' ? t('inv.stock.dirIn') : t('inv.stock.dirOut') }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="数量" width="90" align="right">
+              <el-table-column :label="t('inv.common.qty')" width="90" align="right">
                 <template #default="{ row }">
                   <span :class="row.direction === 'in' ? 'text-emerald-700' : 'text-amber-600'">
                     {{ row.direction === 'in' ? '+' : '-' }}{{ formatQty(row.qty) }}
                   </span>
                 </template>
               </el-table-column>
-              <el-table-column label="变动前 → 后" width="135" align="right">
+              <el-table-column :label="t('inv.stock.beforeAfterQty')" width="135" align="right">
                 <template #default="{ row }">{{ formatQty(row.beforeQty) }} → {{ formatQty(row.afterQty) }}</template>
               </el-table-column>
-              <el-table-column v-if="canViewInvCost" label="变动金额(未税成本)" width="140" align="right">
+              <el-table-column v-if="canViewInvCost" :label="t('inv.stock.changeAmountExclTax')" width="140" align="right">
                 <template #default="{ row }">{{ formatMoney(row.amount) }}</template>
               </el-table-column>
-              <el-table-column v-if="canViewInvCost" label="税额" width="95" align="right">
+              <el-table-column v-if="canViewInvCost" :label="t('inv.common.taxAmount')" width="95" align="right">
                 <template #default="{ row }">{{ formatMoney(row.taxAmount) }}</template>
               </el-table-column>
-              <el-table-column v-if="canViewInvCost" label="变动含税金额" width="120" align="right">
+              <el-table-column v-if="canViewInvCost" :label="t('inv.stock.changeAmountInclTax')" width="120" align="right">
                 <template #default="{ row }">{{ formatMoney(row.amountWithTax) }}</template>
               </el-table-column>
             </el-table>

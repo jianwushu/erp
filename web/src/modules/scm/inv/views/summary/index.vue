@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { ListPageLayout, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
 import {
@@ -10,8 +11,9 @@ import {
   toNumber,
   type InvSummaryRow,
   type InvWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/inv/api'
 
+const { t } = useI18n()
 const { canViewInvCost } = useFieldPerm()
 
 const now = new Date()
@@ -79,13 +81,13 @@ function handleReset() {
 }
 
 const listColumnDefs: ColumnDef[] = [
-  { key: 'warehouse', label: '仓库', locked: true },
-  { key: 'item', label: '物料', locked: true },
-  { key: 'unitName', label: '单位' },
-  { key: 'begin', label: '期初' },
-  { key: 'in', label: '本期入库' },
-  { key: 'out', label: '本期出库' },
-  { key: 'end', label: '期末结存' },
+  { key: 'warehouse', get label() { return t('inv.common.warehouse') }, locked: true },
+  { key: 'item', get label() { return t('inv.common.item') }, locked: true },
+  { key: 'unitName', get label() { return t('inv.common.unit') } },
+  { key: 'begin', get label() { return t('inv.summary.begin') } },
+  { key: 'in', get label() { return t('inv.summary.periodIn') } },
+  { key: 'out', get label() { return t('inv.summary.periodOut') } },
+  { key: 'end', get label() { return t('inv.summary.ending') } },
 ]
 
 const {
@@ -111,22 +113,22 @@ onMounted(async () => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="loadSummary">
-        <el-form-item label="会计年度">
+        <el-form-item :label="t('inv.summary.fiscalYear')">
           <el-select v-model="query.year" style="width: 110px">
-            <el-option v-for="y in yearOptions" :key="y" :label="`${y} 年`" :value="y" />
+            <el-option v-for="y in yearOptions" :key="y" :label="t('inv.summary.yearLabel', { year: y })" :value="y" />
           </el-select>
         </el-form-item>
-        <el-form-item label="月份">
+        <el-form-item :label="t('inv.summary.month')">
           <el-select v-model="query.month" style="width: 100px">
-            <el-option v-for="m in 12" :key="m" :label="`${m} 月`" :value="m" />
+            <el-option v-for="m in 12" :key="m" :label="t('inv.summary.monthLabel', { month: m })" :value="m" />
           </el-select>
         </el-form-item>
-        <el-form-item label="仓库">
+        <el-form-item :label="t('inv.common.warehouse')">
           <el-select
             v-model="query.warehouseId"
             clearable
             filterable
-            placeholder="全部仓库"
+            :placeholder="t('inv.common.allWarehouses')"
             style="width: 180px"
           >
             <el-option
@@ -138,8 +140,8 @@ onMounted(async () => {
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" :loading="loading" @click="loadSummary">查询</el-button>
-          <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+          <el-button type="primary" :icon="Search" :loading="loading" @click="loadSummary">{{ t('inv.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="handleReset">{{ t('inv.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
@@ -147,47 +149,47 @@ onMounted(async () => {
     <template #header>
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div class="rounded border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-          <div class="text-xs text-slate-500">期初结存合计</div>
+          <div class="text-xs text-slate-500">{{ t('inv.summary.beginTotal') }}</div>
           <div class="mt-1 text-lg font-bold tabular-nums text-slate-800">{{ formatQty(totals.beginQty) }}</div>
           <div v-if="canViewInvCost" class="mt-0.5 text-xs text-slate-500 tabular-nums">
-            未税成本金额：¥ {{ formatMoney(totals.beginAmount) }}
+            {{ t('inv.summary.costAmountPrefix', { amount: formatMoney(totals.beginAmount) }) }}
           </div>
         </div>
         <div class="rounded border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-          <div class="text-xs text-slate-500">本期入库合计</div>
+          <div class="text-xs text-slate-500">{{ t('inv.summary.inTotal') }}</div>
           <div class="mt-1 text-lg font-bold tabular-nums text-emerald-700">
             +{{ formatQty(totals.inQty) }}
           </div>
           <div v-if="canViewInvCost" class="mt-0.5 text-xs text-slate-500 tabular-nums">
-            未税成本金额：¥ {{ formatMoney(totals.inAmount) }}
+            {{ t('inv.summary.costAmountPrefix', { amount: formatMoney(totals.inAmount) }) }}
           </div>
         </div>
         <div class="rounded border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-          <div class="text-xs text-slate-500">本期出库合计</div>
+          <div class="text-xs text-slate-500">{{ t('inv.summary.outTotal') }}</div>
           <div class="mt-1 text-lg font-bold tabular-nums text-amber-600">
             -{{ formatQty(totals.outQty) }}
           </div>
           <div v-if="canViewInvCost" class="mt-0.5 text-xs text-slate-500 tabular-nums">
-            未税成本金额：¥ {{ formatMoney(totals.outAmount) }}
+            {{ t('inv.summary.costAmountPrefix', { amount: formatMoney(totals.outAmount) }) }}
           </div>
         </div>
         <div class="rounded border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-          <div class="text-xs text-slate-500">期末结存合计</div>
+          <div class="text-xs text-slate-500">{{ t('inv.summary.endTotal') }}</div>
           <div class="mt-1 text-lg font-bold tabular-nums text-blue-700">
             {{ formatQty(totals.endQty) }}
           </div>
           <div v-if="canViewInvCost" class="mt-0.5 text-xs text-slate-500 tabular-nums">
-            未税成本金额：¥ {{ formatMoney(totals.endAmount) }}
+            {{ t('inv.summary.costAmountPrefix', { amount: formatMoney(totals.endAmount) }) }}
           </div>
         </div>
       </div>
     </template>
 
-    <el-table v-loading="loading" :data="rows" height="100%" border stripe empty-text="当期暂无收发存记录">
-      <el-table-column v-if="isListColVisible('warehouse')" label="仓库" min-width="140" show-overflow-tooltip>
+    <el-table v-loading="loading" :data="rows" height="100%" border stripe :empty-text="t('inv.summary.emptyText')">
+      <el-table-column v-if="isListColVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">{{ row.whName || row.warehouseId }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('item')" label="物料" min-width="200" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('item')" :label="t('inv.common.item')" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">
           <div class="font-medium">{{ row.itemName || row.itemId }}</div>
           <div class="text-xs text-gray-400">
@@ -195,58 +197,58 @@ onMounted(async () => {
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('unitName')" prop="unitName" label="单位" width="65" align="center">
+      <el-table-column v-if="isListColVisible('unitName')" prop="unitName" :label="t('inv.common.unit')" width="65" align="center">
         <template #default="{ row }">{{ row.unitName || '-' }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isListColVisible('begin')" label="期初" align="center">
-        <el-table-column label="数量" width="95" align="right">
+      <el-table-column v-if="isListColVisible('begin')" :label="t('inv.summary.begin')" align="center">
+        <el-table-column :label="t('inv.common.qty')" width="95" align="right">
           <template #default="{ row }">
             <span class="tabular-nums">{{ formatQty(row.beginQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="未税成本金额" width="120" align="right">
+        <el-table-column v-if="canViewInvCost" :label="t('inv.common.amountExclTax')" width="120" align="right">
           <template #default="{ row }">
             <span class="tabular-nums">{{ formatMoney(row.beginAmount) }}</span>
           </template>
         </el-table-column>
       </el-table-column>
 
-      <el-table-column v-if="isListColVisible('in')" label="本期入库" align="center">
-        <el-table-column label="数量" width="95" align="right">
+      <el-table-column v-if="isListColVisible('in')" :label="t('inv.summary.periodIn')" align="center">
+        <el-table-column :label="t('inv.common.qty')" width="95" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-emerald-700">{{ formatQty(row.inQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="未税成本金额" width="120" align="right">
+        <el-table-column v-if="canViewInvCost" :label="t('inv.common.amountExclTax')" width="120" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-emerald-700">{{ formatMoney(row.inAmount) }}</span>
           </template>
         </el-table-column>
       </el-table-column>
 
-      <el-table-column v-if="isListColVisible('out')" label="本期出库" align="center">
-        <el-table-column label="数量" width="95" align="right">
+      <el-table-column v-if="isListColVisible('out')" :label="t('inv.summary.periodOut')" align="center">
+        <el-table-column :label="t('inv.common.qty')" width="95" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-amber-600">{{ formatQty(row.outQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="未税成本金额" width="120" align="right">
+        <el-table-column v-if="canViewInvCost" :label="t('inv.common.amountExclTax')" width="120" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-amber-600">{{ formatMoney(row.outAmount) }}</span>
           </template>
         </el-table-column>
       </el-table-column>
 
-      <el-table-column v-if="isListColVisible('end')" label="期末结存" align="center">
-        <el-table-column label="数量" width="95" align="right">
+      <el-table-column v-if="isListColVisible('end')" :label="t('inv.summary.ending')" align="center">
+        <el-table-column :label="t('inv.common.qty')" width="95" align="right">
           <template #default="{ row }">
             <span class="tabular-nums font-semibold text-blue-700">
               {{ formatQty(row.endQty) }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" label="未税成本金额" width="125" align="right">
+        <el-table-column v-if="canViewInvCost" :label="t('inv.common.amountExclTax')" width="125" align="right">
           <template #default="{ row }">
             <span class="tabular-nums font-semibold text-blue-700">
               {{ formatMoney(row.endAmount) }}

@@ -5,7 +5,7 @@ import { Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { createDept, deleteDept, listDepts, updateDept, type SysDept } from '../../api/dept'
+import { createDept, deleteDept, listDepts, updateDept, type SysDept } from '@/modules/system/api'
 
 const { t } = useI18n()
 const loading = ref(false)

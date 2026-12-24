@@ -3,6 +3,7 @@
  * 采购申请单表单主体（新建 / 编辑 / 查看共用，风格 A+ 双卡布局）。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CopyDocument, Delete, Plus } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/kernel/stores/auth'
@@ -41,7 +42,7 @@ import {
   type PurRequisitionItem,
   type PurSupplierOption,
   type PurTaxRateOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 
 interface EditableReqLine
   extends Omit<PurRequisitionItem, 'qty' | 'taxRate' | 'estPriceWithTax'> {
@@ -74,6 +75,7 @@ const emit = defineEmits<{
 }>()
 
 const authStore = useAuthStore()
+const { t } = useI18n()
 const { canViewPurEstPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -124,17 +126,17 @@ const {
   isVisible: isColVisible,
   resetColumns: resetLineColumns,
 } = useColumnConfig('pur_requisition_lines_v2', [
-  { key: 'item', label: '物料', group: '核心字段', locked: true },
-  { key: 'unit', label: '单位', group: '核心字段', locked: true },
-  { key: 'changeStatus', label: '变更状态', group: '执行与流转', locked: true },
-  { key: 'qty', label: '需求数量', group: '核心字段', locked: true },
-  { key: 'estPriceWithTax', label: '预估含税单价', group: '价税财务', locked: true, perm: ERP_FIELD_PERMS.PUR_EST_PRICE },
-  { key: 'taxRate', label: '税率', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_EST_PRICE },
-  { key: 'estAmountWithTax', label: '预估含税金额', group: '价税财务', locked: true, perm: ERP_FIELD_PERMS.PUR_EST_PRICE },
-  { key: 'progress', label: '转单进度', group: '执行与流转', locked: true },
-  { key: 'requiredDate', label: '需求日期', group: '执行与流转', defaultVisible: true },
-  { key: 'suggestSupplier', label: '意向供应商', group: '执行与流转', defaultVisible: true },
-  { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+  { key: 'item', get label() { return t('pur.common.fields.item') }, get group() { return t('pur.requisition.colGroupCore') }, locked: true },
+  { key: 'unit', get label() { return t('pur.common.fields.unit') }, get group() { return t('pur.requisition.colGroupCore') }, locked: true },
+  { key: 'changeStatus', get label() { return t('pur.requisition.colChangeStatus') }, get group() { return t('pur.requisition.colGroupExec') }, locked: true },
+  { key: 'qty', get label() { return t('pur.requisition.colQty') }, get group() { return t('pur.requisition.colGroupCore') }, locked: true },
+  { key: 'estPriceWithTax', get label() { return t('pur.requisition.colEstPriceWithTax') }, get group() { return t('pur.requisition.colGroupFinance') }, locked: true, perm: ERP_FIELD_PERMS.PUR_EST_PRICE },
+  { key: 'taxRate', get label() { return t('pur.priceList.colTaxRate') }, get group() { return t('pur.requisition.colGroupFinance') }, defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_EST_PRICE },
+  { key: 'estAmountWithTax', get label() { return t('pur.requisition.colEstAmountWithTax') }, get group() { return t('pur.requisition.colGroupFinance') }, locked: true, perm: ERP_FIELD_PERMS.PUR_EST_PRICE },
+  { key: 'progress', get label() { return t('pur.requisition.colProgress') }, get group() { return t('pur.requisition.colGroupExec') }, locked: true },
+  { key: 'requiredDate', get label() { return t('pur.requisition.colRequiredDate') }, get group() { return t('pur.requisition.colGroupExec') }, defaultVisible: true },
+  { key: 'suggestSupplier', get label() { return t('pur.requisition.colSuggestSupplier') }, get group() { return t('pur.requisition.colGroupExec') }, defaultVisible: true },
+  { key: 'remark', get label() { return t('pur.priceChange.colLineRemark') }, get group() { return t('pur.requisition.colGroupOther') }, defaultVisible: false },
 ])
 
 const form = reactive({
@@ -168,7 +170,7 @@ watch(
 
 const dateError = computed(() => {
   if (!form.bizDate || !form.requiredDate) return ''
-  if (form.requiredDate < form.bizDate) return '默认需求日期不能早于申请日期'
+  if (form.requiredDate < form.bizDate) return t('pur.requisition.dateErrorBeforeBiz')
   return ''
 })
 
@@ -242,16 +244,16 @@ const lineStats = computed(() => {
 const filterChips = computed(() => {
   if (lineStats.value.total <= 1) return []
   const list: Array<{ key: LineFilterKey; label: string; count: number; dotClass?: string }> = [
-    { key: 'all', label: '全部', count: lineStats.value.total },
+    { key: 'all', label: t('pur.requisition.chipAll'), count: lineStats.value.total },
   ]
   if (lineStats.value.pending > 0) {
-    list.push({ key: 'pending', label: '待转', count: lineStats.value.pending, dotClass: 'is-teal' })
+    list.push({ key: 'pending', label: t('pur.requisition.chipPending'), count: lineStats.value.pending, dotClass: 'is-teal' })
   }
   if (lineStats.value.done > 0) {
-    list.push({ key: 'done', label: '已转完', count: lineStats.value.done, dotClass: 'is-green' })
+    list.push({ key: 'done', label: t('pur.requisition.chipDone'), count: lineStats.value.done, dotClass: 'is-green' })
   }
   if (lineStats.value.changed > 0) {
-    list.push({ key: 'changed', label: '已变更', count: lineStats.value.changed, dotClass: 'is-amber' })
+    list.push({ key: 'changed', label: t('pur.requisition.chipChanged'), count: lineStats.value.changed, dotClass: 'is-amber' })
   }
   return list
 })
@@ -323,7 +325,7 @@ function lineProgressTip(line: EditableReqLine): string {
   const linked = formatQty(line.linkedQty)
   const ordered = formatQty(line.executedQty)
   const remain = formatQty(lineRemainQty(line, Boolean(currentDetail.value?.closed)))
-  return `已转单 ${linked} · 已审订单 ${ordered} · 可下推 ${remain}`
+  return t('pur.requisition.lineProgressTip', { linked, ordered, remain })
 }
 
 function onItemChange(row: EditableReqLine) {
@@ -357,7 +359,7 @@ function copyLine(row: EditableReqLine) {
     changeCount: 0,
     closed: false,
   })
-  ElMessage.success(`已复制第 ${idx + 1} 行，转单进度已重置`)
+  ElMessage.success(t('pur.requisition.lineCopiedMsg', { row: idx + 1 }))
 }
 
 function removeLine(row: EditableReqLine) {
@@ -366,11 +368,11 @@ function removeLine(row: EditableReqLine) {
   form.items.splice(idx, 1)
 }
 
-function changeTypeLabel(t?: string): string {
-  if (t === 'add') return '新增'
-  if (t === 'cancel') return '取消'
-  if (t === 'modify') return '变更'
-  return '原始'
+function changeTypeLabel(type?: string): string {
+  if (type === 'add') return t('pur.requisition.changeTypeAdd')
+  if (type === 'cancel') return t('pur.requisition.changeTypeCancel')
+  if (type === 'modify') return t('pur.requisition.changeTypeModify')
+  return t('pur.requisition.changeTypeOriginal')
 }
 
 function changeBadgeClass(t?: string): string {
@@ -482,7 +484,7 @@ async function save(): Promise<PurRequisition | null> {
   }
   const validItems = form.items.filter((l) => l.itemId && toNumber(l.qty) > 0)
   if (!validItems.length) {
-    ElMessage.warning('请至少录入一条有效的物料与需求数量')
+    ElMessage.warning(t('pur.requisition.itemsRequired'))
     return null
   }
   saving.value = true
@@ -509,10 +511,10 @@ async function save(): Promise<PurRequisition | null> {
     let saved: PurRequisition
     if (props.docId) {
       saved = await updateRequisition(props.docId, payload)
-      ElMessage.success('采购申请单已更新')
+      ElMessage.success(t('pur.requisition.updatedSuccess'))
     } else {
       saved = await createRequisition(payload)
-      ElMessage.success('采购申请单已创建')
+      ElMessage.success(t('pur.requisition.createdSuccess'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -536,19 +538,19 @@ async function handleSubmit(): Promise<boolean> {
   }
   const validItems = form.items.filter((l) => l.itemId && toNumber(l.qty) > 0)
   if (!validItems.length) {
-    ElMessage.warning('请至少录入一条有效的物料与需求数量')
+    ElMessage.warning(t('pur.requisition.itemsRequired'))
     return false
   }
-  const targetNo = currentDetail.value?.billNo || '新申请单'
+  const targetNo = currentDetail.value?.billNo || t('pur.requisition.newDocFallback')
   await ElMessageBox.confirm(
-    `确认提交采购申请单「${targetNo}」审批？提交后将按审批流规则流转给对应审批人。`,
-    '提交审批',
+    t('pur.requisition.submitConfirm', { billNo: targetNo }),
+    t('pur.common.messages.submitConfirmTitle'),
     { type: 'warning' },
   )
   const saved = await save()
   if (!saved) return false
   const res = await submitRequisition(saved.id)
-  ElMessage.success(res.docStatus === 'pending' ? '已提交审批，等待审批人处理' : '无审批流，已直接审核通过')
+  ElMessage.success(t(res.docStatus === 'pending' ? 'pur.common.messages.submitPending' : 'pur.common.messages.submitAutoApproved'))
   emit('saved', saved)
   return true
 }
@@ -597,44 +599,44 @@ defineExpose({
       :close-reason="currentDetail?.closeReason"
       :audit-doc="currentDetail"
       :show-progress="Boolean(currentDetail)"
-      progress-label="整单转单进度"
+      :progress-label="t('pur.requisition.headerProgressLabel')"
       :progress-current="Number(currentDetail?.linkedQty || 0)"
       :progress-total="Number(currentDetail?.totalQty || 0)"
-      progress-done-text="全部转单完成"
+      :progress-done-text="t('pur.requisition.headerProgressDone')"
     >
-      <DocKvField label="需求人" required :readonly="readonly" :value="applicantDisplay">
+      <DocKvField :label="t('pur.requisition.colApplicantName')" required :readonly="readonly" :value="applicantDisplay">
         <el-select
           v-model="form.applicantId"
           filterable
           clearable
           size="small"
-          placeholder="选择需求人"
+          :placeholder="t('pur.requisition.selectApplicantPlaceholder')"
           style="width: 100%"
           @change="onApplicantChange"
         >
           <el-option
             v-for="u in orgUsers"
             :key="u.id"
-            :label="`${u.nickname || u.username}${u.deptName ? '（' + u.deptName + '）' : ''}`"
+            :label="`${u.nickname || u.username}${u.deptName ? ' (' + u.deptName + ')' : ''}`"
             :value="u.id"
           />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="需求部门" required :readonly="readonly" :value="deptDisplay">
+      <DocKvField :label="t('pur.requisition.colDeptName')" required :readonly="readonly" :value="deptDisplay">
         <el-select
           v-model="form.deptId"
           filterable
           clearable
           size="small"
-          placeholder="选择需求部门"
+          :placeholder="t('pur.requisition.selectDeptPlaceholder')"
           style="width: 100%"
         >
           <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="申请日期" required num :readonly="readonly" :value="form.bizDate">
+      <DocKvField :label="t('pur.requisition.colBillDate')" required num :readonly="readonly" :value="form.bizDate">
         <el-date-picker
           v-model="form.bizDate"
           type="date"
@@ -645,8 +647,8 @@ defineExpose({
       </DocKvField>
 
       <DocKvField
-        label="默认需求日期"
-        hint="明细行未单独指定时使用该日期"
+        :label="t('pur.requisition.defaultRequiredDate')"
+        :hint="t('pur.requisition.defaultRequiredDateHint')"
         num
         :readonly="readonly"
         :value="form.requiredDate"
@@ -662,14 +664,14 @@ defineExpose({
       </DocKvField>
 
       <DocKvField
-        label="单据来源"
+        :label="t('pur.requisition.docSourceLabel')"
         :readonly="readonly"
         locked
         :value="sourceChannelLabel"
       />
 
       <DocKvField
-        label="用途 / 备注"
+        :label="t('pur.requisition.purposeRemarkLabel')"
         :span="3"
         multiline
         :readonly="readonly"
@@ -680,7 +682,7 @@ defineExpose({
           type="textarea"
           size="small"
           :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="采购用途、项目号或紧急程度说明"
+          :placeholder="t('pur.requisition.purposeRemarkPlaceholder')"
         />
       </DocKvField>
     </DocHeaderCard>
@@ -688,7 +690,7 @@ defineExpose({
     <!-- ==================== 卡 2：明细与关联页签卡片 ==================== -->
     <DocBodyCard
       v-model="activeTab"
-      items-label="请购明细"
+      :items-label="t('pur.requisition.itemsCardTitle')"
       :items-count="form.items.length"
       bill-type="pur_requisition"
       :bill-id="currentDetail?.id || ''"
@@ -713,13 +715,13 @@ defineExpose({
 
         <div class="ml-auto flex items-center gap-2">
           <el-button v-if="!readonly" size="small" class="!border-dashed" :icon="Plus" @click="addLine">
-            新增明细行
+            {{ t('pur.requisition.addDetailLineBtn') }}
           </el-button>
           <DocColumnSelector
             v-model="lineVisibleKeys"
             :columns="lineColumns"
             compact
-            locked-note="变更状态、需求数量、单价、金额、转单进度始终显示；偏好保存在本机。"
+            :locked-note="t('pur.requisition.lockedColsNote')"
             @reset="resetLineColumns"
           />
         </div>
@@ -739,14 +741,14 @@ defineExpose({
           </template>
         </el-table-column>
 
-        <el-table-column label="物料" min-width="240" fixed="left">
+        <el-table-column :label="t('pur.common.fields.item')" min-width="240" fixed="left">
           <template #default="{ row }">
             <el-select
               v-if="!readonly"
               v-model="getRealLine(row).itemId"
               filterable
               size="small"
-              placeholder="选择物料"
+              :placeholder="t('pur.priceList.selectItemPlaceholder')"
               class="erp-cell-select w-full"
               @change="(val: string) => { row.itemId = val; onItemChange(row) }"
             >
@@ -774,20 +776,20 @@ defineExpose({
           </template>
         </el-table-column>
 
-        <el-table-column label="单位" width="56" align="center">
+        <el-table-column :label="t('pur.common.fields.unit')" width="56" align="center">
           <template #default="{ row }">
             <span class="text-slate-500">{{ row.unitName || itemMap.get(row.itemId)?.baseUnitName || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="readonly" label="变更状态" width="96" align="center">
+        <el-table-column v-if="readonly" :label="t('pur.requisition.colChangeStatus')" width="96" align="center">
           <template #default="{ row }">
             <button
               v-if="isLineChanged(row)"
               type="button"
               class="erp-status-badge cursor-pointer"
               :class="changeBadgeClass(row.changeStatus)"
-              title="点击查看行变更历史"
+              :title="t('pur.requisition.viewLineChangeTitle')"
               @click="openLineChange(row)"
             >
               <i class="dot" />{{ changeTypeLabel(row.changeStatus) }}
@@ -796,7 +798,7 @@ defineExpose({
           </template>
         </el-table-column>
 
-        <el-table-column label="需求数量" width="104" align="right">
+        <el-table-column :label="t('pur.requisition.colQty')" width="104" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonly"
@@ -810,7 +812,7 @@ defineExpose({
 
         <el-table-column
           v-if="canViewPurEstPrice"
-          label="预估含税单价"
+          :label="t('pur.requisition.colEstPriceWithTax')"
           width="116"
           align="right"
         >
@@ -827,7 +829,7 @@ defineExpose({
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurEstPrice && isColVisible('taxRate')" label="税率" width="76" align="right">
+        <el-table-column v-if="canViewPurEstPrice && isColVisible('taxRate')" :label="t('pur.priceList.colTaxRate')" width="76" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonly"
@@ -841,7 +843,7 @@ defineExpose({
 
         <el-table-column
           v-if="canViewPurEstPrice"
-          label="预估含税金额"
+          :label="t('pur.requisition.colEstAmountWithTax')"
           width="128"
           align="right"
         >
@@ -852,19 +854,19 @@ defineExpose({
           </template>
         </el-table-column>
 
-        <el-table-column v-if="readonly || Boolean(currentDetail)" label="转单进度" width="172">
+        <el-table-column v-if="readonly || Boolean(currentDetail)" :label="t('pur.requisition.colProgress')" width="172">
           <template #default="{ row }">
             <DocProgressCell
               :current="row.linkedQty"
               :total="row.qty"
-              done-text="已转完"
-              remain-prefix="待转"
+              :done-text="t('pur.requisition.progressDoneText')"
+              :remain-prefix="t('pur.requisition.progressRemainPrefix')"
               :tooltip="lineProgressTip(row)"
             />
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('requiredDate')" label="需求日期" width="132">
+        <el-table-column v-if="isColVisible('requiredDate')" :label="t('pur.requisition.colRequiredDate')" width="132">
           <template #default="{ row }">
             <el-date-picker
               v-if="!readonly"
@@ -879,7 +881,7 @@ defineExpose({
               <span class="erp-num">{{ formatDate(row.requiredDate) }}</span>
               <el-tooltip
                 v-if="daysEarly(row.requiredDate) > 0"
-                :content="`比默认需求日期 ${form.requiredDate} 提前 ${daysEarly(row.requiredDate)} 天`"
+                :content="t('pur.requisition.earlyDaysTooltip', { date: form.requiredDate, days: daysEarly(row.requiredDate) })"
                 placement="top"
               >
                 <i class="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-600" />
@@ -888,14 +890,14 @@ defineExpose({
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('suggestSupplier')" label="意向供应商" min-width="150">
+        <el-table-column v-if="isColVisible('suggestSupplier')" :label="t('pur.requisition.colSuggestSupplier')" min-width="150">
           <template #default="{ row }">
             <el-select
               v-if="!readonly"
               v-model="getRealLine(row).suggestSupplierId"
               clearable
               filterable
-              placeholder="未指定"
+              :placeholder="t('pur.requisition.unspecifiedPlaceholder')"
               size="small"
               class="erp-cell-select w-full"
             >
@@ -916,27 +918,27 @@ defineExpose({
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="120">
+        <el-table-column v-if="isColVisible('remark')" :label="t('pur.priceChange.colLineRemark')" min-width="120">
           <template #default="{ row }">
             <el-input
               v-if="!readonly"
               v-model="getRealLine(row).remark"
               size="small"
-              placeholder="备注"
+              :placeholder="t('pur.common.fields.remark')"
               class="erp-cell-input"
             />
             <span v-else class="text-slate-600">{{ row.remark || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="!readonly" label="操作" width="76" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('pur.common.fields.operation')" width="76" align="center" fixed="right">
           <template #default="{ row }">
             <div class="inline-flex items-center gap-0.5">
               <el-button
                 link
                 size="small"
                 :icon="CopyDocument"
-                title="复制该行"
+                :title="t('pur.requisition.copyRowTitle')"
                 class="!text-slate-500 hover:!text-slate-900"
                 @click="copyLine(row)"
               />
@@ -944,7 +946,7 @@ defineExpose({
                 link
                 size="small"
                 :icon="Delete"
-                title="删除该行"
+                :title="t('pur.requisition.deleteRowTitle')"
                 :disabled="form.items.length <= 1"
                 class="!text-slate-500 hover:!text-red-600"
                 @click="removeLine(row)"
@@ -955,22 +957,22 @@ defineExpose({
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ lineStats.total }}</strong> 行明细</span>
+        <span>{{ t('pur.requisition.footerTotalPrefix') }} <strong class="font-semibold text-slate-900">{{ lineStats.total }}</strong> {{ t('pur.requisition.footerTotalSuffix') }}</span>
         <template v-if="lineFilter !== 'all'">
           <span class="text-slate-300">·</span>
-          <span>当前显示 {{ filteredItems.length }} 行，金额为整单合计</span>
+          <span>{{ t('pur.requisition.footerFilteredNote', { count: filteredItems.length }) }}</span>
         </template>
       </template>
 
       <template v-if="canViewPurEstPrice && localPricing" #footer-right>
         <span class="erp-summary-item">
-          未税金额<strong>¥{{ formatMoney(localPricing.amount) }}</strong>
+          {{ t('pur.common.fields.amount') }}<strong>¥{{ formatMoney(localPricing.amount) }}</strong>
         </span>
         <span class="erp-summary-item">
-          税额<strong>¥{{ formatMoney(localPricing.taxAmount) }}</strong>
+          {{ t('pur.common.fields.taxAmount') }}<strong>¥{{ formatMoney(localPricing.taxAmount) }}</strong>
         </span>
         <span class="erp-summary-item is-total">
-          预估含税金额<strong>¥{{ formatMoney(localPricing.amountWithTax) }}</strong>
+          {{ t('pur.requisition.colEstAmountWithTax') }}<strong>¥{{ formatMoney(localPricing.amountWithTax) }}</strong>
         </span>
       </template>
     </DocBodyCard>

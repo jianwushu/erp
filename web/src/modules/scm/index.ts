@@ -17,6 +17,8 @@ export default defineModule({
   backend: 'scm',
   views: Object.assign({}, ...domains.map((d) => d.views)),
   setup() {
+    // 注册 SCM 公共组件语言包
+    registerModuleLocales('scm', import.meta.glob('./locales/*.ts') as any)
     // 保留各子域既有语言命名空间（inv.* / pur.* / sal.* / mfg.*），确保菜单 i18n_key 无需变更
     for (const d of domains) {
       registerModuleLocales(d.name, d.locales)

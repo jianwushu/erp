@@ -16,7 +16,7 @@ import {
   type ReturnableNode,
   type TaskItem,
   type UserOption,
-} from '../api'
+} from '@/modules/workflow/api'
 import InstanceDetailDrawer from '../components/InstanceDetailDrawer.vue'
 
 const { t } = useI18n()

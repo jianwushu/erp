@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -15,7 +16,7 @@ import {
   rejectQuote,
   type PurQuote,
   type PurSupplierOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 import {
   DocTraceDrawer,
   ListPageLayout,
@@ -29,6 +30,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const { canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -37,14 +39,16 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 
-const QUOTE_UNIFIED_STATUS_OPTIONS = buildUnifiedStatusOptions(
-  {
-    approved: '已确认',
-    done: '已中标',
-    rejected: '已退回',
-    closed: '已过期',
-  },
-  ['draft', 'approved', 'done', 'rejected', 'closed'],
+const QUOTE_UNIFIED_STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions(
+    {
+      approved: t('pur.quote.statusApproved'),
+      done: t('pur.quote.statusDone'),
+      rejected: t('pur.quote.statusRejected'),
+      closed: t('pur.quote.statusClosed'),
+    },
+    ['draft', 'approved', 'done', 'rejected', 'closed'],
+  ),
 )
 
 const query = reactive({
@@ -109,32 +113,32 @@ function openDetailById(id: string, edit = false) {
 async function handlePushOrderFromQuote(row: PurQuote) {
   if (!row.rfqId) return
   await ElMessageBox.confirm(
-    `确认将中标询价单 ${row.rfqBillNo || ''} 下推生成采购订单草稿？`,
-    '下推采购订单',
-    { confirmButtonText: '确认下推', cancelButtonText: '取消' },
+    t('pur.quote.pushOrderConfirm', { billNo: row.rfqBillNo || '' }),
+    t('pur.rfq.pushOrderTitle'),
+    { confirmButtonText: t('pur.rfq.confirmPushBtn'), cancelButtonText: t('pur.common.actions.cancel') },
   )
   const res = await pushRFQToOrder(row.rfqId)
-  ElMessage.success(`已生成采购订单：${res.createdBillNos.join('、')}`)
+  ElMessage.success(t('pur.quote.pushedOrdersSuccess', { billNos: res.createdBillNos.join(', ') }))
 }
 
 async function handleConfirm(row: PurQuote) {
-  await ElMessageBox.confirm(`确认供应商报价单 ${row.billNo}？确认后将参与询价单比价定标。`, '确认报价')
+  await ElMessageBox.confirm(t('pur.quote.confirmQuotePrompt', { billNo: row.billNo }), t('pur.quickQuote.confirmQuote'))
   await confirmQuote(row.id)
-  ElMessage.success('报价单已确认')
+  ElMessage.success(t('pur.quote.confirmedSuccess'))
   await load()
 }
 
 async function handleReject(row: PurQuote) {
-  const { value } = await ElMessageBox.prompt('请输入退回原因（可选）', `退回报价单 ${row.billNo}`)
+  const { value } = await ElMessageBox.prompt(t('pur.quickQuote.rejectPrompt'), t('pur.quickQuote.rejectTitle', { billNo: row.billNo }))
   await rejectQuote(row.id, value || '')
-  ElMessage.success('报价单已退回')
+  ElMessage.success(t('pur.quote.rejectedSuccess'))
   await load()
 }
 
 async function handleDelete(row: PurQuote) {
-  await ElMessageBox.confirm(`确认删除报价单 ${row.billNo}？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.quote.deleteConfirm', { billNo: row.billNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deleteQuote(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   await load()
 }
 
@@ -145,14 +149,14 @@ function openTrace(row: PurQuote) {
 }
 
 const listColumnDefs: ColumnDef[] = [
-  { key: 'billNo', label: '报价单号', locked: true },
-  { key: 'rfqBillNo', label: '关联询价单' },
-  { key: 'supplier', label: '供应商' },
-  { key: 'quoteDate', label: '报价日期' },
-  { key: 'validRange', label: '报价有效期' },
-  { key: 'totalAmountWithTax', label: '含税总额' },
-  { key: 'quoteStatus', label: '报价状态' },
-  { key: 'itemCount', label: '行数' },
+  { key: 'billNo', get label() { return t('pur.compare.colQuoteBillNo') }, locked: true },
+  { key: 'rfqBillNo', get label() { return t('pur.quote.colRfqBillNo') } },
+  { key: 'supplier', get label() { return t('pur.common.fields.supplier') } },
+  { key: 'quoteDate', get label() { return t('pur.quickQuote.quoteDate') } },
+  { key: 'validRange', get label() { return t('pur.quote.colValidRange') } },
+  { key: 'totalAmountWithTax', get label() { return t('pur.quote.colTotalAmountWithTax') } },
+  { key: 'quoteStatus', get label() { return t('pur.rfq.colQuoteStatus') } },
+  { key: 'itemCount', get label() { return t('pur.priceList.colItemCount') } },
 ]
 
 const {
@@ -174,14 +178,14 @@ interface RowActionItem {
 function getRowActionLayout(row: PurQuote) {
   const candidates: RowActionItem[] = []
   const editable = row.quoteStatus === 'draft' || row.quoteStatus === 'rejected'
-  if (editable && hasPerm('pur:quote:edit')) candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
-  if (editable && hasPerm('pur:quote:confirm')) candidates.push({ key: 'confirm', label: '确认报价', type: 'success' })
-  if (row.quoteStatus === 'confirmed' && hasPerm('pur:quote:confirm')) candidates.push({ key: 'reject', label: '退回', type: 'warning' })
+  if (editable && hasPerm('pur:quote:edit')) candidates.push({ key: 'edit', label: t('pur.common.actions.edit'), type: 'primary' })
+  if (editable && hasPerm('pur:quote:confirm')) candidates.push({ key: 'confirm', label: t('pur.quickQuote.confirmQuote'), type: 'success' })
+  if (row.quoteStatus === 'confirmed' && hasPerm('pur:quote:confirm')) candidates.push({ key: 'reject', label: t('pur.quote.actReject'), type: 'warning' })
   if (row.quoteStatus === 'awarded' && row.rfqId && hasPerm('pur:order:add')) {
-    candidates.push({ key: 'pushOrder', label: '下推订单', type: 'success' })
+    candidates.push({ key: 'pushOrder', label: t('pur.requisition.actPushOrder'), type: 'success' })
   }
-  candidates.push({ key: 'trace', label: '单据追溯', type: 'info' })
-  if (editable && hasPerm('pur:quote:remove')) candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+  candidates.push({ key: 'trace', label: t('pur.priceList.actTrace'), type: 'info' })
+  if (editable && hasPerm('pur:quote:remove')) candidates.push({ key: 'delete', label: t('pur.common.actions.delete'), type: 'danger', danger: true, divided: true })
 
   const primaryOrder: RowActionKey[] = ['confirm', 'pushOrder', 'edit']
   const idx = candidates.findIndex((c) => primaryOrder.includes(c.key))
@@ -262,70 +266,70 @@ onActivated(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="load">
-        <el-form-item label="单号">
-          <el-input v-model="query.billNo" clearable placeholder="报价单号 / 询价单号" style="width: 195px" @keyup.enter="load" @clear="load" />
+        <el-form-item :label="t('pur.priceChange.billNoFilterLabel')">
+          <el-input v-model="query.billNo" clearable :placeholder="t('pur.quote.billNoPlaceholder')" style="width: 195px" @keyup.enter="load" @clear="load" />
         </el-form-item>
-        <el-form-item label="供应商">
-          <el-select v-model="query.supplierId" filterable clearable placeholder="全部供应商" style="width: 200px" @change="load">
+        <el-form-item :label="t('pur.common.fields.supplier')">
+          <el-select v-model="query.supplierId" filterable clearable :placeholder="t('pur.priceList.allSuppliersPlaceholder')" style="width: 200px" @change="load">
             <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" clearable placeholder="全部" style="width: 115px" @change="load">
+        <el-form-item :label="t('pur.common.fields.status')">
+          <el-select v-model="query.status" clearable :placeholder="t('pur.priceList.allPlaceholder')" style="width: 115px" @change="load">
             <el-option v-for="o in QUOTE_UNIFIED_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="load">查询</el-button>
-          <el-button :icon="Refresh" @click="resetQuery">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="load">{{ t('pur.common.actions.search') }}</el-button>
+          <el-button :icon="Refresh" @click="resetQuery">{{ t('pur.common.actions.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'pur:quote:add'" type="primary" :icon="Plus" @click="openCreate()">新增供应商报价</el-button>
+      <el-button v-perm="'pur:quote:add'" type="primary" :icon="Plus" @click="openCreate()">{{ t('pur.quote.createBtn') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="报价单号" width="180" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.compare.colQuoteBillNo')" width="180" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" underline="never" @click="openDetailById(row.id)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('rfqBillNo')" label="关联询价单" width="165">
+      <el-table-column v-if="isListColVisible('rfqBillNo')" :label="t('pur.quote.colRfqBillNo')" width="165">
         <template #default="{ row }">
           <el-link v-if="row.rfqId" type="primary" underline="never" @click="router.push({ path: '/pur/rfq/edit', query: { id: row.rfqId, mode: 'view' } })">
-            {{ row.rfqBillNo || '查看询价单' }}
+            {{ row.rfqBillNo || t('pur.quote.viewRfqLink') }}
           </el-link>
-          <span v-else class="text-gray-400">主动报价</span>
+          <span v-else class="text-gray-400">{{ t('pur.quote.unsolicitedQuote') }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplier')" label="供应商" min-width="190" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('supplier')" :label="t('pur.common.fields.supplier')" min-width="190" show-overflow-tooltip>
         <template #default="{ row }">{{ row.supplierCode }} {{ row.supplierName }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('quoteDate')" label="报价日期" width="110" align="center">
+      <el-table-column v-if="isListColVisible('quoteDate')" :label="t('pur.quickQuote.quoteDate')" width="110" align="center">
         <template #default="{ row }">{{ formatDate(row.quoteDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('validRange')" label="有效期" min-width="180" align="center">
-        <template #default="{ row }">{{ formatDate(row.validFrom) }} ~ {{ row.validTo ? formatDate(row.validTo) : '长期' }}</template>
+      <el-table-column v-if="isListColVisible('validRange')" :label="t('pur.priceList.colEffectiveRange')" min-width="180" align="center">
+        <template #default="{ row }">{{ formatDate(row.validFrom) }} ~ {{ row.validTo ? formatDate(row.validTo) : t('pur.priceList.longTerm') }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('totalAmountWithTax')" label="含税总额" width="130" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('totalAmountWithTax')" :label="t('pur.quote.colTotalAmountWithTax')" width="130" align="right">
         <template #default="{ row }">
           <span class="font-mono font-medium">{{ row.currencyCode }} {{ formatPrice(row.totalAmountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('quoteStatus')" label="状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('quoteStatus')" :label="t('pur.common.fields.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" label="行数" width="65" align="center" />
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" :label="t('pur.priceList.colItemCount')" width="65" align="center" />
+      <el-table-column :label="t('pur.common.fields.operation')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetailById(row.id)">详情</el-button>
+            <el-button link type="primary" @click="openDetailById(row.id)">{{ t('pur.priceList.actDetail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -343,7 +347,7 @@ onActivated(() => {
               {{ rowActionsOf(row).inlineExtra!.label }}
             </el-button>
             <el-dropdown v-if="rowActionsOf(row).more.length" trigger="click" @command="triggerRowAction(row, $event)">
-              <el-button link type="primary">更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+              <el-button link type="primary">{{ t('pur.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item

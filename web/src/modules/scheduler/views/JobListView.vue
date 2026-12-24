@@ -7,7 +7,7 @@ import DictTag from '@/kernel/components/DictTag.vue'
 import { useTable } from '@/kernel/composables/useTable'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
-import { listJobs, runJob, updateJob, type JobDefinition } from '../api'
+import { listJobs, runJob, updateJob, type JobDefinition } from '@/modules/scheduler/api'
 
 const { t } = useI18n()
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable(

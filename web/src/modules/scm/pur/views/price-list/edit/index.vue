@@ -5,6 +5,7 @@
  */
 import { computed, inject, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -26,11 +27,12 @@ import {
   submitPriceList,
   todayStr,
   type PurPriceList,
-} from '../../../api'
+} from '@/modules/scm/pur/api'
 import PriceListForm from '../form.vue'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
@@ -63,8 +65,14 @@ function checkPerm(): boolean {
         ? 'pur:price_list:edit'
         : 'pur:price_list:list'
   if (hasPerm(perm)) return true
-  const label = mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '查看'
-  ElMessage.warning(`当前角色无采购价目表${label}权限`)
+  const action = t(
+    mode.value === 'create'
+      ? 'pur.common.actions.add'
+      : mode.value === 'edit'
+        ? 'pur.common.actions.edit'
+        : 'pur.common.actions.view',
+  )
+  ElMessage.warning(t('pur.common.messages.noPerm', { doc: t('pur.priceList.docName'), action }))
   return false
 }
 
@@ -103,7 +111,7 @@ const badges = computed<DocFormPageBadge[]>(() => {
     list.push({ label: pt.label, type: pt.tagType || 'info', effect: 'light' })
   }
   if (d.isDefault) {
-    list.push({ label: '默认价目表', type: 'warning', effect: 'light' })
+    list.push({ label: t('pur.priceList.defaultPriceListTag'), type: 'warning', effect: 'light' })
   }
   return list
 })
@@ -111,7 +119,7 @@ const badges = computed<DocFormPageBadge[]>(() => {
 const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   if (!doc.value?.replacedFromId || !doc.value?.replacedFromBillNo) return null
   return {
-    label: '旧价目表',
+    label: t('pur.priceList.oldPriceListLabel'),
     billNo: doc.value.replacedFromBillNo,
     onClick: () =>
       router.push({ path: '/pur/price-list/edit', query: { id: doc.value!.replacedFromId!, mode: 'view' } }),
@@ -150,10 +158,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('pur.common.messages.discardConfirmText'), t('pur.common.messages.discardConfirmTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('pur.common.actions.discardChanges'),
+        cancelButtonText: t('pur.common.actions.continueEditing'),
       })
     } catch {
       return
@@ -194,11 +202,11 @@ async function handleSubmitFromEdit() {
 
 async function handleSubmitFromView() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认提交价目表「${doc.value.billNo}」进入审批流程吗？`, '提交审批', {
+  await ElMessageBox.confirm(t('pur.priceList.submitConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.submitConfirmTitle'), {
     type: 'info',
   })
   await submitPriceList(doc.value.id)
-  ElMessage.success('已提交审批')
+  ElMessage.success(t('pur.priceList.submittedSuccess'))
   await formRef.value?.reload()
 }
 
@@ -215,12 +223,12 @@ async function handleExport() {
   if (!doc.value?.id) return
   exporting.value = true
   try {
-    const baseName = sanitizeFilename(doc.value.name?.trim() || doc.value.billNo || '采购价目表')
+    const baseName = sanitizeFilename(doc.value.name?.trim() || doc.value.billNo || t('pur.priceList.docName'))
     const res = await exportProvider('pur.price_list_item', { priceListId: doc.value.id }, false, `${baseName}.xlsx`)
     if (res.async) {
-      ElMessage.info('导出任务已提交，完成后可在「附件管理」下载')
+      ElMessage.info(t('pur.priceList.exportAsyncTip'))
     } else {
-      ElMessage.success('导出成功')
+      ElMessage.success(t('pur.priceList.exportSuccess'))
     }
   } finally {
     exporting.value = false
@@ -258,7 +266,7 @@ function openCloseDialog() {
 async function confirmClose() {
   if (!doc.value) return
   if (closeForm.mode === 'date' && !closeForm.effectiveTo) {
-    ElMessage.warning('请选择截止日期')
+    ElMessage.warning(t('pur.priceList.selectCloseDateRequired'))
     return
   }
   closing.value = true
@@ -268,7 +276,7 @@ async function confirmClose() {
       effectiveTo: closeForm.mode === 'date' ? `${closeForm.effectiveTo}T23:59:59Z` : null,
       reason: closeForm.reason.trim(),
     })
-    ElMessage.success(closeForm.mode === 'immediate' ? '已立即截止停用' : '已更新截止日期')
+    ElMessage.success(t(closeForm.mode === 'immediate' ? 'pur.priceList.closedImmediately' : 'pur.priceList.closeDateUpdated'))
     closeVisible.value = false
     await formRef.value?.reload()
   } finally {
@@ -278,11 +286,11 @@ async function confirmClose() {
 
 async function handleDelete() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认删除价目表「${doc.value.billNo}」？删除后不可恢复。`, '删除确认', {
+  await ElMessageBox.confirm(t('pur.priceList.deleteConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.deleteConfirmTitle'), {
     type: 'warning',
   })
   await deletePriceList(doc.value.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   leaveToList()
 }
 
@@ -301,10 +309,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前采购价目表有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('pur.common.messages.leaveConfirmText', { doc: t('pur.priceList.docName') }), t('pur.common.messages.leaveConfirmTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('pur.common.actions.leave'),
+      cancelButtonText: t('pur.common.actions.stayOnPage'),
     })
     return true
   } catch {
@@ -316,14 +324,14 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="采购价目表"
+    :title="t('pur.priceList.docName')"
     :mode="mode"
     :loading="loading"
     :dirty="dirty"
     :bill-no="doc?.billNo || ''"
     :doc-status="doc?.docStatus || ''"
     :sub-status="effMeta"
-    :change-label="doc?.changed ? `已调价 (${doc.lastChangeBillNo || ''})` : ''"
+    :change-label="doc?.changed ? t('pur.priceList.changedBadgeWithNo', { billNo: doc.lastChangeBillNo || '' }) : ''"
     change-tag-type="warning"
     :closed="Boolean(doc?.closed)"
     :badges="badges"
@@ -332,28 +340,28 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button text size="small" @click="handleCancelEdit">取消</el-button>
+        <el-button text size="small" @click="handleCancelEdit">{{ t('pur.common.actions.cancel') }}</el-button>
         <el-button size="small" :type="canSubmit ? 'default' : 'primary'" :loading="saving" @click="handleSave">
-          保存草稿
+          {{ t('pur.common.actions.saveDraft') }}
         </el-button>
         <el-button v-if="canSubmit" size="small" type="primary" :loading="saving" @click="handleSubmitFromEdit">
-          提交审批
+          {{ t('pur.common.actions.submit') }}
         </el-button>
       </template>
 
       <template v-else-if="doc">
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
           <el-button size="small" :loading="exporting">
-            <span>更多</span>
+            <span>{{ t('pur.common.actions.more') }}</span>
             <el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canExport" command="export">导出明细</el-dropdown-item>
-              <el-dropdown-item v-if="canReplace" command="replace">整表到期替换</el-dropdown-item>
-              <el-dropdown-item v-if="canClose" command="close" divided>手动截止</el-dropdown-item>
+              <el-dropdown-item v-if="canExport" command="export">{{ t('pur.priceList.actExportItems') }}</el-dropdown-item>
+              <el-dropdown-item v-if="canReplace" command="replace">{{ t('pur.priceList.actFullReplace') }}</el-dropdown-item>
+              <el-dropdown-item v-if="canClose" command="close" divided>{{ t('pur.priceList.actManualClose') }}</el-dropdown-item>
               <el-dropdown-item v-if="canDelete" command="delete" divided class="!text-red-600">
-                删除单据
+                {{ t('pur.common.actions.deleteDoc') }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -364,7 +372,7 @@ onBeforeRouteLeave(async () => {
           size="small"
           @click="handleSwitchToEdit"
         >
-          编辑
+          {{ t('pur.common.actions.edit') }}
         </el-button>
 
         <el-button
@@ -373,7 +381,7 @@ onBeforeRouteLeave(async () => {
           type="primary"
           @click="handleSubmitFromView"
         >
-          提交审批
+          {{ t('pur.common.actions.submit') }}
         </el-button>
         <el-button
           v-else-if="canLaunchChangeOrReplace && hasPerm('pur:price_change:add')"
@@ -381,7 +389,7 @@ onBeforeRouteLeave(async () => {
           type="primary"
           @click="goPriceChange"
         >
-          发起价目变更
+          {{ t('pur.priceList.actLaunchChange') }}
         </el-button>
       </template>
     </template>
@@ -397,18 +405,18 @@ onBeforeRouteLeave(async () => {
       @dirty-change="(v) => (dirty = v)"
     />
 
-    <el-dialog v-model="closeVisible" title="手动截止采购价目表" width="480px" destroy-on-close>
+    <el-dialog v-model="closeVisible" :title="t('pur.priceList.closeDialogTitle')" width="480px" destroy-on-close>
       <el-form :model="closeForm" label-width="95px">
-        <el-form-item label="目标价目表">
+        <el-form-item :label="t('pur.priceList.closeTargetLabel')">
           <el-input :model-value="`${doc?.billNo || ''} ${doc?.name || ''}`" disabled />
         </el-form-item>
-        <el-form-item label="截止方式" required>
+        <el-form-item :label="t('pur.priceList.closeModeLabel')" required>
           <el-radio-group v-model="closeForm.mode">
-            <el-radio value="immediate">立即停用（closed=true）</el-radio>
-            <el-radio value="date">设置失效日期（effectiveTo）</el-radio>
+            <el-radio value="immediate">{{ t('pur.priceList.closeModeImmediate') }}</el-radio>
+            <el-radio value="date">{{ t('pur.priceList.closeModeDate') }}</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item v-if="closeForm.mode === 'date'" label="失效日期" required>
+        <el-form-item v-if="closeForm.mode === 'date'" :label="t('pur.priceList.expireDateLabel')" required>
           <el-date-picker
             v-model="closeForm.effectiveTo"
             type="date"
@@ -416,18 +424,18 @@ onBeforeRouteLeave(async () => {
             style="width: 100%"
           />
         </el-form-item>
-        <el-form-item label="截止说明">
+        <el-form-item :label="t('pur.priceList.closeReasonLabel')">
           <el-input
             v-model="closeForm.reason"
             type="textarea"
             :rows="2"
-            placeholder="如：新期价目表 PPL-xxx 已启用 / 供应商调价替换"
+            :placeholder="t('pur.priceList.closeReasonPlaceholder')"
           />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="closeVisible = false">取消</el-button>
-        <el-button type="danger" :loading="closing" @click="confirmClose">确认截止</el-button>
+        <el-button @click="closeVisible = false">{{ t('pur.common.actions.cancel') }}</el-button>
+        <el-button type="danger" :loading="closing" @click="confirmClose">{{ t('pur.priceList.confirmCloseBtn') }}</el-button>
       </template>
     </el-dialog>
   </DocFormPage>

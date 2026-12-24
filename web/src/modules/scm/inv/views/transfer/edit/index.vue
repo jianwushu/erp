@@ -5,6 +5,7 @@
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -18,10 +19,11 @@ import {
   TRANSFER_EXEC_OPTIONS,
   unauditTransfer,
   type InvTransferDoc,
-} from '../../../api'
+} from '@/modules/scm/inv/api'
 
 const LIST_PATH = '/inv/transfer'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
@@ -77,8 +79,8 @@ const hasMoreActions = computed(() => canUnaudit.value || canDelete.value)
 function checkPerm(): boolean {
   const perm = mode.value === 'create' ? 'inv:transfer:add' : mode.value === 'view' ? 'inv:transfer:list' : 'inv:transfer:edit'
   if (hasPerm(perm)) return true
-  const actionLabel = mode.value === 'create' ? '新增' : mode.value === 'view' ? '查看' : '编辑'
-  ElMessage.warning(`当前角色无库存调拨单${actionLabel}权限`)
+  const actionLabel = mode.value === 'create' ? t('inv.common.create') : mode.value === 'view' ? t('inv.common.view') : t('inv.common.edit')
+  ElMessage.warning(t('inv.transfer.noPerm', { action: actionLabel }))
   return false
 }
 
@@ -123,14 +125,14 @@ function handleSwitchToEdit() {
 async function handleAudit() {
   if (!doc.value || actionBusy.value) return
   try {
-    await ElMessageBox.confirm(`确认审核过账库存调拨单「${doc.value.billNo}」？`, '审核确认', { type: 'warning' })
+    await ElMessageBox.confirm(t('inv.transfer.auditPostConfirmMsg', { billNo: doc.value.billNo }), t('inv.common.auditConfirmTitle'), { type: 'warning' })
   } catch {
     return
   }
   actionBusy.value = true
   try {
     await auditTransfer(doc.value.id)
-    ElMessage.success('审核过账成功')
+    ElMessage.success(t('inv.common.auditPostSuccess'))
     await formRef.value?.reload()
   } finally {
     actionBusy.value = false
@@ -140,14 +142,14 @@ async function handleAudit() {
 async function handleReceive() {
   if (!doc.value || actionBusy.value) return
   try {
-    await ElMessageBox.confirm(`确认接收调入库存调拨单「${doc.value.billNo}」？`, '调入确认', { type: 'warning' })
+    await ElMessageBox.confirm(t('inv.transfer.receiveEditConfirmMsg', { billNo: doc.value.billNo }), t('inv.transfer.receiveConfirmTitle'), { type: 'warning' })
   } catch {
     return
   }
   actionBusy.value = true
   try {
     await receiveTransfer(doc.value.id)
-    ElMessage.success('调入确认成功')
+    ElMessage.success(t('inv.transfer.receiveSuccess'))
     await formRef.value?.reload()
   } finally {
     actionBusy.value = false
@@ -158,14 +160,14 @@ async function handleMoreCommand(cmd: string) {
   if (!doc.value || actionBusy.value) return
   if (cmd === 'unaudit') {
     try {
-      await ElMessageBox.confirm(`确认反审核库存调拨单「${doc.value.billNo}」？`, '反审核确认', { type: 'warning' })
+      await ElMessageBox.confirm(t('inv.transfer.unauditEditConfirmMsg', { billNo: doc.value.billNo }), t('inv.common.unauditConfirmTitle'), { type: 'warning' })
     } catch {
       return
     }
     actionBusy.value = true
     try {
       await unauditTransfer(doc.value.id)
-      ElMessage.success('反审核成功')
+      ElMessage.success(t('inv.common.unauditSuccess'))
       await formRef.value?.reload()
     } finally {
       actionBusy.value = false
@@ -174,14 +176,14 @@ async function handleMoreCommand(cmd: string) {
   }
   if (cmd === 'delete') {
     try {
-      await ElMessageBox.confirm(`确认删除草稿库存调拨单「${doc.value.billNo}」？`, '删除确认', { type: 'warning' })
+      await ElMessageBox.confirm(t('inv.transfer.deleteDraftConfirmMsg', { billNo: doc.value.billNo }), t('inv.common.deleteConfirmTitle'), { type: 'warning' })
     } catch {
       return
     }
     actionBusy.value = true
     try {
       await deleteTransfer(doc.value.id)
-      ElMessage.success('删除成功')
+      ElMessage.success(t('inv.common.deleteSuccess'))
       leaveToList()
     } finally {
       actionBusy.value = false
@@ -197,10 +199,10 @@ onBeforeRouteLeave(async () => {
   if (leavingAfterSave || mode.value === 'view') return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前库存调拨单有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('inv.transfer.leaveConfirmMsg'), t('inv.common.leaveConfirmTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('inv.common.leaveConfirmBtn'),
+      cancelButtonText: t('inv.common.stayHereBtn'),
     })
     return true
   } catch {
@@ -212,7 +214,7 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="库存调拨单"
+    :title="t('inv.transfer.title')"
     :mode="mode"
     :loading="loading"
     :bill-no="doc?.billNo || ''"
@@ -223,19 +225,19 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button size="small" @click="handleBack">取消</el-button>
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
+        <el-button size="small" @click="handleBack">{{ t('inv.common.cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('inv.common.save') }}</el-button>
       </template>
       <template v-else>
-        <el-button v-if="canSwitchToEdit" size="small" @click="handleSwitchToEdit">编辑</el-button>
-        <el-button v-if="canAudit" size="small" type="primary" :loading="actionBusy" @click="handleAudit">审核过账</el-button>
-        <el-button v-if="canReceive" size="small" type="primary" :loading="actionBusy" @click="handleReceive">调入确认</el-button>
+        <el-button v-if="canSwitchToEdit" size="small" @click="handleSwitchToEdit">{{ t('inv.common.edit') }}</el-button>
+        <el-button v-if="canAudit" size="small" type="primary" :loading="actionBusy" @click="handleAudit">{{ t('inv.common.auditPost') }}</el-button>
+        <el-button v-if="canReceive" size="small" type="primary" :loading="actionBusy" @click="handleReceive">{{ t('inv.transfer.receiveAction') }}</el-button>
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small" :icon="MoreFilled">更多</el-button>
+          <el-button size="small" :icon="MoreFilled">{{ t('inv.common.more') }}</el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canUnaudit" command="unaudit">反审核</el-dropdown-item>
-              <el-dropdown-item v-if="canDelete" command="delete" divided>删除草稿</el-dropdown-item>
+              <el-dropdown-item v-if="canUnaudit" command="unaudit">{{ t('inv.common.unaudit') }}</el-dropdown-item>
+              <el-dropdown-item v-if="canDelete" command="delete" divided>{{ t('inv.common.deleteDraft') }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>

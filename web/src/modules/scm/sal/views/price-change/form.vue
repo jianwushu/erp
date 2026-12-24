@@ -5,6 +5,7 @@ import { hasPerm } from '@/kernel/directives/perm'
  * 支持通过 priceListId 预填目标销售价目表；通过 defineExpose 暴露 handleSave/handleSubmit/isDirty。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import {
@@ -28,7 +29,7 @@ import {
   type SalPriceChange,
   type SalPriceList,
   listSalOrgOptions,
-} from '../../api'
+} from '@/modules/scm/sal/api'
 
 const props = withDefaults(
   defineProps<{
@@ -49,6 +50,7 @@ const emit = defineEmits<{
   (e: 'dirtyChange', dirty: boolean): void
 }>()
 
+const { t } = useI18n()
 const { canViewSalPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -289,11 +291,11 @@ function buildPayload() {
 
 async function save(): Promise<SalPriceChange | null> {
   if (!form.priceListId) {
-    ElMessage.warning('请选择目标销售价目表')
+    ElMessage.warning(t('sal.priceChange.priceListRequiredWarning'))
     return null
   }
   if (!form.items.length) {
-    ElMessage.warning('至少保留一条变更明细')
+    ElMessage.warning(t('sal.priceChange.itemsRequiredWarning'))
     return null
   }
   saving.value = true
@@ -302,10 +304,10 @@ async function save(): Promise<SalPriceChange | null> {
     let res: SalPriceChange
     if (!props.orderId) {
       res = await createPriceChange(payload)
-      ElMessage.success('销售价目变更单已创建')
+      ElMessage.success(t('sal.priceChange.createdMsg'))
     } else {
       res = await updatePriceChange(props.orderId, payload)
-      ElMessage.success('销售价目变更单已更新')
+      ElMessage.success(t('sal.priceChange.updatedMsg'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -326,13 +328,13 @@ async function handleSave(): Promise<boolean> {
 async function handleSubmit(): Promise<boolean> {
   if (!currentDetail.value || saving.value) return false
   await ElMessageBox.confirm(
-    `确认提交销售价目变更单「${currentDetail.value.billNo}」审批？审批通过后将自动反写目标价目表，且不可反审核。`,
-    '提交审批确认',
+    t('sal.priceChange.submitConfirm', { billNo: currentDetail.value.billNo }),
+    t('sal.common.confirmSubmitApprovalTitle'),
   )
   saving.value = true
   try {
     await submitPriceChange(currentDetail.value.id)
-    ElMessage.success('已提交审批')
+    ElMessage.success(t('sal.common.submittedMsg'))
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
     return true
@@ -375,7 +377,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
   <div v-loading="loading" class="space-y-3">
     <DocHeaderCard :audit-doc="currentDetail">
       <DocKvField
-        label="目标价目表"
+        :label="t('sal.priceChange.colPriceListBillNo')"
         required
         :readonly="readonly"
         :locked="!readonly && Boolean(orderId)"
@@ -396,14 +398,14 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
           />
         </el-select>
       </DocKvField>
-      <DocKvField label="变更日期" required :readonly="readonly" mono :value="form.billDate">
+      <DocKvField :label="t('sal.priceChange.changeDate')" required :readonly="readonly" mono :value="form.billDate">
         <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
-      <DocKvField label="变更原因" :span="2" :readonly="readonly" :value="form.changeReason">
-        <el-input v-model="form.changeReason" placeholder="例如：季度调价/调整底价" />
+      <DocKvField :label="t('sal.priceChange.colChangeReason')" :span="2" :readonly="readonly" :value="form.changeReason">
+        <el-input v-model="form.changeReason" :placeholder="t('sal.priceChange.changeReasonPlaceholder')" />
       </DocKvField>
-      <DocKvField label="备注" :span="4" :readonly="readonly" :value="form.remark">
-        <el-input v-model="form.remark" placeholder="备注说明" />
+      <DocKvField :label="t('sal.common.remark')" :span="4" :readonly="readonly" :value="form.remark">
+        <el-input v-model="form.remark" :placeholder="t('sal.common.remarkPlaceholder')" />
       </DocKvField>
     </DocHeaderCard>
 
@@ -413,30 +415,27 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
       :bill-id="currentDetail?.id"
       :bill-no="currentDetail?.billNo"
       :readonly="readonly"
-      items-label="变更明细"
+      :items-label="t('sal.priceChange.itemsLabel')"
       :items-count="form.items.length"
     >
       <template #toolbar>
-        <div class="flex flex-wrap items-center gap-2">
-          <span v-if="!readonly" class="text-xs text-slate-400">审批通过后将自动反写目标销售价目表，且不可反审核</span>
-        </div>
         <div class="ml-auto flex items-center gap-2">
           <el-button v-if="!readonly" size="small" class="!border-dashed" :icon="Plus" @click="addNewItemLine">
-            新增物料行
+            {{ t('sal.priceChange.addItemLine') }}
           </el-button>
         </div>
       </template>
 
       <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
-        <el-table-column label="类型" width="85" align="center">
+        <el-table-column :label="t('sal.priceChange.colType')" width="85" align="center">
           <template #default="{ row }">
             <el-tag size="small" :type="row.changeType === 'add' ? 'success' : row.newClosed ? 'danger' : 'warning'">
-              {{ row.changeType === 'add' ? '新增' : row.newClosed ? '停用' : '调价' }}
+              {{ row.changeType === 'add' ? t('sal.priceChange.typeAdd') : row.newClosed ? t('sal.priceChange.typeDisable') : t('sal.priceChange.typeAdjust') }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="物料" min-width="180">
+        <el-table-column :label="t('sal.common.item')" min-width="180">
           <template #default="{ row }">
             <el-select
               v-if="!readonly && row.changeType === 'add'"
@@ -451,55 +450,55 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
             <span v-else class="font-medium text-gray-900">{{ row.itemCode }} {{ row.itemName }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="起订量" width="90" align="right">
+        <el-table-column :label="t('sal.priceList.minQty')" width="90" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.minQty" size="small" />
             <span v-else class="tabular-nums">{{ formatQty(row.minQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice" label="原含税价" width="105" align="right">
+        <el-table-column v-if="canViewSalPrice" :label="t('sal.priceChange.oldPriceWithTax')" width="105" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-gray-500">{{ row.changeType === 'add' ? '—' : formatPrice(row.oldPriceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice" label="新含税价" width="115" align="right">
+        <el-table-column v-if="canViewSalPrice" :label="t('sal.priceChange.newPriceWithTax')" width="115" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.newPriceWithTax" size="small" />
             <span v-else class="font-semibold tabular-nums">{{ formatPrice(row.newPriceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice" label="原底价(含税)" width="105" align="right">
+        <el-table-column v-if="canViewSalPrice" :label="t('sal.priceChange.oldFloorPriceWithTax')" width="105" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-gray-500">{{ row.changeType === 'add' ? '—' : formatPrice(row.oldFloorPriceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice" label="新底价(含税)" width="115" align="right">
+        <el-table-column v-if="canViewSalPrice" :label="t('sal.priceChange.newFloorPriceWithTax')" width="115" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.newFloorPriceWithTax" size="small" />
             <span v-else class="tabular-nums">{{ formatPrice(row.newFloorPriceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="税率(%)" width="85" align="right">
+        <el-table-column :label="t('sal.common.taxRatePct')" width="85" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.newTaxRate" size="small" />
             <span v-else class="tabular-nums">{{ row.newTaxRate }}%</span>
           </template>
         </el-table-column>
-        <el-table-column label="停用" width="70" align="center">
+        <el-table-column :label="t('sal.priceChange.colDisable')" width="70" align="center">
           <template #default="{ row }">
             <el-checkbox v-if="!readonly && row.changeType !== 'add'" v-model="row.newClosed" />
-            <span v-else>{{ row.newClosed ? '是' : '否' }}</span>
+            <span v-else>{{ row.newClosed ? t('sal.common.yes') : t('sal.common.no') }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="!readonly" label="操作" width="70" align="center">
+        <el-table-column v-if="!readonly" :label="t('sal.common.action')" width="70" align="center">
           <template #default="{ $index }">
-            <el-button link type="danger" size="small" @click="form.items.splice($index, 1)">移除</el-button>
+            <el-button link type="danger" size="small" @click="form.items.splice($index, 1)">{{ t('sal.common.remove') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> 行明细</span>
+        <span>{{ t('sal.common.footerLinesPrefix') }} <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> {{ t('sal.common.footerLinesSuffix') }}</span>
       </template>
     </DocBodyCard>
   </div>

@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Check, Delete, Link } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { ListPageLayout, useActionColWidth, useColumnConfig, type ActionLabelInput } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
-import { confirmAIDraft, listAIDrafts, voidAIDraft, type BillAIDraft } from '../api'
+import { confirmAIDraft, listAIDrafts, voidAIDraft, type BillAIDraft } from '@/modules/bill/api'
 
+const { t } = useI18n()
 const router = useRouter()
 
 const loading = ref(false)
@@ -23,37 +25,37 @@ const query = reactive({
 })
 
 const { columns, visibleKeys, isVisible, resetColumns } = useColumnConfig('bill.ai_drafts.list', [
-  { key: 'billNo', label: '单据编号', locked: true },
-  { key: 'billType', label: '单据类型' },
-  { key: 'title', label: '草稿摘要' },
-  { key: 'promptSummary', label: 'AI 对话意图' },
-  { key: 'toolName', label: '调用工具' },
-  { key: 'tokenName', label: 'PAT 令牌' },
-  { key: 'status', label: '状态' },
-  { key: 'createdAt', label: '生成时间' },
+  { key: 'billNo', get label() { return t('bill.aiDrafts.billNo') }, locked: true },
+  { key: 'billType', get label() { return t('bill.aiDrafts.billType') } },
+  { key: 'title', get label() { return t('bill.aiDrafts.title') } },
+  { key: 'promptSummary', get label() { return t('bill.aiDrafts.promptSummary') } },
+  { key: 'toolName', get label() { return t('bill.aiDrafts.toolName') } },
+  { key: 'tokenName', get label() { return t('bill.aiDrafts.tokenName') } },
+  { key: 'status', get label() { return t('bill.common.status') } },
+  { key: 'createdAt', get label() { return t('bill.aiDrafts.createdAt') } },
 ])
 
 const actionColWidth = useActionColWidth(rows, (row) => {
   const labels: ActionLabelInput[] = []
-  if (row.confirmUrl) labels.push({ label: '前往单据', iconWidth: 20 })
+  if (row.confirmUrl) labels.push({ label: t('bill.aiDrafts.goToBill'), iconWidth: 20 })
   if (row.status === 'pending' && hasPerm('bill:ai_draft:confirm')) {
-    labels.push({ label: '人工确认', iconWidth: 20 }, { label: '作废', iconWidth: 20 })
+    labels.push({ label: t('bill.aiDrafts.confirmAction'), iconWidth: 20 }, { label: t('bill.aiDrafts.voidAction'), iconWidth: 20 })
   }
   return labels
 })
 
-const billTypeLabels: Record<string, string> = {
-  pur_requisition: '采购申请单',
-  pur_order: '采购订单',
-  sal_order: '销售订单',
-  mfg_order: '生产订单',
-}
+const billTypeLabels = computed<Record<string, string>>(() => ({
+  pur_requisition: t('bill.aiDrafts.typePurRequisition'),
+  pur_order: t('bill.aiDrafts.typePurOrder'),
+  sal_order: t('bill.aiDrafts.typeSalOrder'),
+  mfg_order: t('bill.aiDrafts.typeMfgOrder'),
+}))
 
-const statusMap: Record<string, { label: string; type: 'warning' | 'success' | 'info' }> = {
-  pending: { label: '待人工确认', type: 'warning' },
-  confirmed: { label: '已人工确认', type: 'success' },
-  voided: { label: '已作废丢弃', type: 'info' },
-}
+const statusMap = computed<Record<string, { label: string; type: 'warning' | 'success' | 'info' }>>(() => ({
+  pending: { label: t('bill.aiDrafts.statusPending'), type: 'warning' },
+  confirmed: { label: t('bill.aiDrafts.statusConfirmed'), type: 'success' },
+  voided: { label: t('bill.aiDrafts.statusVoided'), type: 'info' },
+}))
 
 async function load() {
   loading.value = true
@@ -68,7 +70,7 @@ async function load() {
     rows.value = res.list || []
     total.value = res.total || 0
   } catch (e: any) {
-    ElMessage.error(e?.message || '加载 AI 草稿箱失败')
+    ElMessage.error(e?.message || t('bill.aiDrafts.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -90,20 +92,20 @@ function handleReset() {
 async function handleConfirm(row: BillAIDraft) {
   try {
     const { value } = await ElMessageBox.prompt(
-      `确认由 AI（${row.toolName}）生成的草稿单据 ${row.billNo}？确认后可前往业务页面提交审批。`,
-      '人工确认 AI 草稿',
+      t('bill.aiDrafts.confirmPromptMessage', { toolName: row.toolName, billNo: row.billNo }),
+      t('bill.aiDrafts.confirmPromptTitle'),
       {
-        inputPlaceholder: '可选填写核对意见',
-        confirmButtonText: '确认放行',
-        cancelButtonText: '取消',
+        inputPlaceholder: t('bill.aiDrafts.confirmInputPlaceholder'),
+        confirmButtonText: t('bill.aiDrafts.confirmBtnText'),
+        cancelButtonText: t('bill.common.cancel'),
       },
     )
     await confirmAIDraft(row.id, value || '')
-    ElMessage.success(`已确认 AI 草稿 ${row.billNo}`)
+    ElMessage.success(t('bill.aiDrafts.confirmSuccess', { billNo: row.billNo }))
     await load()
   } catch (e: any) {
     if (e !== 'cancel' && e !== 'close') {
-      ElMessage.error(e?.message || '确认失败')
+      ElMessage.error(e?.message || t('bill.aiDrafts.confirmFailed'))
     }
   }
 }
@@ -111,21 +113,21 @@ async function handleConfirm(row: BillAIDraft) {
 async function handleVoid(row: BillAIDraft) {
   try {
     const { value } = await ElMessageBox.prompt(
-      `确认作废/丢弃 AI 草稿 ${row.billNo}？`,
-      '作废 AI 草稿',
+      t('bill.aiDrafts.voidPromptMessage', { billNo: row.billNo }),
+      t('bill.aiDrafts.voidPromptTitle'),
       {
-        inputPlaceholder: '可选填写作废原因',
-        confirmButtonText: '确认作废',
-        cancelButtonText: '取消',
+        inputPlaceholder: t('bill.aiDrafts.voidInputPlaceholder'),
+        confirmButtonText: t('bill.aiDrafts.voidBtnText'),
+        cancelButtonText: t('bill.common.cancel'),
         type: 'warning',
       },
     )
     await voidAIDraft(row.id, value || '')
-    ElMessage.success(`已作废 AI 草稿 ${row.billNo}`)
+    ElMessage.success(t('bill.aiDrafts.voidSuccess', { billNo: row.billNo }))
     await load()
   } catch (e: any) {
     if (e !== 'cancel' && e !== 'close') {
-      ElMessage.error(e?.message || '作废失败')
+      ElMessage.error(e?.message || t('bill.aiDrafts.voidFailed'))
     }
   }
 }
@@ -147,10 +149,10 @@ onMounted(load)
   >
     <template #search>
       <el-form :inline="true" @submit.prevent="handleTabChange">
-        <el-form-item label="单据类型">
+        <el-form-item :label="t('bill.aiDrafts.billType')">
           <el-select
             v-model="query.billType"
-            placeholder="全部单据类型"
+            :placeholder="t('bill.aiDrafts.allBillTypes')"
             clearable
             style="width: 150px"
             @change="handleTabChange"
@@ -158,43 +160,34 @@ onMounted(load)
             <el-option v-for="(label, key) in billTypeLabels" :key="key" :label="label" :value="key" />
           </el-select>
         </el-form-item>
-        <el-form-item label="关键词">
+        <el-form-item :label="t('bill.common.keyword')">
           <el-input
             v-model="query.keyword"
-            placeholder="搜索单号/标题/意图摘要"
+            :placeholder="t('bill.aiDrafts.keywordPlaceholder')"
             clearable
             style="width: 240px"
             @clear="handleTabChange"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" native-type="submit">查询</el-button>
-          <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+          <el-button type="primary" :icon="Search" native-type="submit">{{ t('bill.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="handleReset">{{ t('bill.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
-    <template #header>
-      <el-alert
-        type="warning"
-        show-icon
-        :closable="false"
-        title="AI / MCP 安全护栏：外部 Agent 仅允许创建草稿单据，禁止直接提交审批或过账；必须由人工核对明细与右侧预估结果后在此确认放行。"
-      />
-    </template>
-
     <template #toolbar>
       <el-radio-group v-model="query.status" @change="handleTabChange">
-        <el-radio-button value="pending">待人工确认</el-radio-button>
-        <el-radio-button value="confirmed">已确认</el-radio-button>
-        <el-radio-button value="voided">已作废</el-radio-button>
-        <el-radio-button value="">全部</el-radio-button>
+        <el-radio-button value="pending">{{ t('bill.aiDrafts.tabPending') }}</el-radio-button>
+        <el-radio-button value="confirmed">{{ t('bill.aiDrafts.tabConfirmed') }}</el-radio-button>
+        <el-radio-button value="voided">{{ t('bill.aiDrafts.tabVoided') }}</el-radio-button>
+        <el-radio-button value="">{{ t('bill.common.all') }}</el-radio-button>
       </el-radio-group>
     </template>
 
     <el-table v-loading="loading" :data="rows" border stripe height="100%">
-      <el-table-column prop="billNo" label="单据编号" min-width="175" show-overflow-tooltip />
-      <el-table-column v-if="isVisible('billType')" label="单据类型" width="120">
+      <el-table-column prop="billNo" :label="t('bill.aiDrafts.billNo')" min-width="175" show-overflow-tooltip />
+      <el-table-column v-if="isVisible('billType')" :label="t('bill.aiDrafts.billType')" width="120">
         <template #default="{ row }">
           <el-tag size="small" effect="plain">{{ billTypeLabels[row.billType] || row.billType }}</el-tag>
         </template>
@@ -202,21 +195,21 @@ onMounted(load)
       <el-table-column
         v-if="isVisible('title')"
         prop="title"
-        label="草稿摘要"
+        :label="t('bill.aiDrafts.title')"
         min-width="200"
         show-overflow-tooltip
       />
       <el-table-column
         v-if="isVisible('promptSummary')"
         prop="promptSummary"
-        label="AI 对话意图"
+        :label="t('bill.aiDrafts.promptSummary')"
         min-width="180"
         show-overflow-tooltip
       />
       <el-table-column
         v-if="isVisible('toolName')"
         prop="toolName"
-        label="调用工具"
+        :label="t('bill.aiDrafts.toolName')"
         min-width="180"
         show-overflow-tooltip
       >
@@ -227,25 +220,25 @@ onMounted(load)
       <el-table-column
         v-if="isVisible('tokenName')"
         prop="tokenName"
-        label="PAT 令牌"
+        :label="t('bill.aiDrafts.tokenName')"
         width="120"
         show-overflow-tooltip
       />
-      <el-table-column v-if="isVisible('status')" label="状态" width="110" align="center">
+      <el-table-column v-if="isVisible('status')" :label="t('bill.common.status')" width="110" align="center">
         <template #default="{ row }">
           <el-tag size="small" :type="statusMap[row.status]?.type || 'info'">
             {{ statusMap[row.status]?.label || row.status }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isVisible('createdAt')" label="生成时间" width="165">
+      <el-table-column v-if="isVisible('createdAt')" :label="t('bill.aiDrafts.createdAt')" width="165">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('bill.common.actions')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button v-if="row.confirmUrl" link type="primary" :icon="Link" @click="router.push(row.confirmUrl)">
-              前往单据
+              {{ t('bill.aiDrafts.goToBill') }}
             </el-button>
             <el-button
               v-if="row.status === 'pending'"
@@ -255,7 +248,7 @@ onMounted(load)
               :icon="Check"
               @click="handleConfirm(row)"
             >
-              人工确认
+              {{ t('bill.aiDrafts.confirmAction') }}
             </el-button>
             <el-button
               v-if="row.status === 'pending'"
@@ -265,7 +258,7 @@ onMounted(load)
               :icon="Delete"
               @click="handleVoid(row)"
             >
-              作废
+              {{ t('bill.aiDrafts.voidAction') }}
             </el-button>
           </div>
         </template>

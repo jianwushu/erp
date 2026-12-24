@@ -1,4 +1,5 @@
 import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
+import { i18n } from '@/kernel/i18n'
 
 export interface ActionLabelItem {
   label: string
@@ -129,12 +130,11 @@ export function useRowActionColWidth<T>(
   getLayout: (row: T) => RowActionLayoutLike,
   options: RowActionLayoutWidthOptions = {},
 ): ComputedRef<number> {
-  const leadingLabels = options.leadingLabels ?? ['详情']
-  const moreLabel = options.moreLabel ?? '更多'
-
   return useActionColWidth(
     rows,
     (row) => {
+      const leadingLabels = options.leadingLabels ?? [String(i18n.global.t('erpKit.actions.detail'))]
+      const moreLabel = options.moreLabel ?? String(i18n.global.t('erpKit.actions.more'))
       const layout = getLayout(row)
       const labels: ActionLabelInput[] = [...leadingLabels]
       if (layout.primary?.label) labels.push(layout.primary.label)

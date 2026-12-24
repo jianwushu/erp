@@ -6,6 +6,7 @@
  */
 import { computed, inject, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -25,8 +26,9 @@ import {
   SOURCE_CHANNEL_OPTIONS,
   unauditOutbound,
   type SalOutbound,
-} from '../../../api'
+} from '@/modules/scm/sal/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
@@ -48,8 +50,8 @@ let leavingAfterSave = false
 function checkPerm(): boolean {
   const perm = mode.value === 'create' ? 'sal:outbound:add' : mode.value === 'edit' ? 'sal:outbound:edit' : 'sal:outbound:list'
   if (hasPerm(perm)) return true
-  const label = mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '查看'
-  ElMessage.warning(`当前角色无销售出库${label}权限`)
+  const label = mode.value === 'create' ? t('sal.common.permCreate') : mode.value === 'edit' ? t('sal.common.permEdit') : t('sal.common.permView')
+  ElMessage.warning(t('sal.outbound.noPermMsg', { action: label }))
   return false
 }
 
@@ -77,7 +79,7 @@ const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   const d = doc.value
   if (!d?.orderBillNo) return null
   return {
-    label: '销售订单',
+    label: t('sal.order.title'),
     billNo: d.orderBillNo,
     sourceLabel: metaOf(SOURCE_CHANNEL_OPTIONS, d.sourceChannel || 'push').label,
     onClick: () => {
@@ -136,10 +138,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('sal.common.discardEditMsg'), t('sal.common.discardTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('sal.common.discardConfirm'),
+        cancelButtonText: t('sal.common.continueEdit'),
       })
     } catch {
       return
@@ -172,9 +174,9 @@ function goEditMode() {
 
 async function handleAudit() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认审核过账销售出库单「${doc.value.billNo}」？将扣减库存并结转成本。`, '审核过账确认')
+  await ElMessageBox.confirm(t('sal.outbound.auditEditConfirm', { billNo: doc.value.billNo }), t('sal.common.confirmAuditPostTitle'))
   await auditOutbound(doc.value.id)
-  ElMessage.success('已审核过账')
+  ElMessage.success(t('sal.common.auditPostedMsg'))
   await formRef.value?.reload()
 }
 
@@ -198,7 +200,7 @@ function openQuickShipment() {
   shipForm.receiverPhone = ''
   shipForm.shippingAddress = ''
   shipForm.freightAmount = '0'
-  shipForm.remark = `关联出库单 ${doc.value.billNo}`
+  shipForm.remark = t('sal.outbound.shipRemarkTemplate', { billNo: doc.value.billNo })
   shipDialogVisible.value = true
 }
 
@@ -217,7 +219,7 @@ async function submitQuickShipment() {
       freightAmount: shipForm.freightAmount || '0',
       remark: shipForm.remark,
     })
-    ElMessage.success('发运单已创建并关联')
+    ElMessage.success(t('sal.outbound.shipCreatedMsg'))
     shipDialogVisible.value = false
     await formRef.value?.reload()
   } finally {
@@ -231,7 +233,7 @@ async function handlePushReturn() {
     returnType: 'good',
     warehouseId: doc.value.warehouseId,
   })
-  ElMessage.success(`已生成销售退货单 ${ret.billNo}`)
+  ElMessage.success(t('sal.outbound.pushReturnSuccessEdit', { billNo: ret.billNo }))
   router.push({ path: '/sal/return/edit', query: { id: ret.id } })
 }
 
@@ -242,15 +244,15 @@ async function handleMoreCommand(cmd: string) {
       await handlePushReturn()
       break
     case 'unaudit':
-      await ElMessageBox.confirm(`确认反审核销售出库单「${doc.value.billNo}」？将逆向冲回库存。`, '反审核确认')
+      await ElMessageBox.confirm(t('sal.outbound.unauditEditConfirm', { billNo: doc.value.billNo }), t('sal.common.confirmUnauditTitle'))
       await unauditOutbound(doc.value.id)
-      ElMessage.success('已反审核')
+      ElMessage.success(t('sal.common.unauditedMsg'))
       await formRef.value?.reload()
       break
     case 'delete':
-      await ElMessageBox.confirm(`确认删除草稿销售出库单「${doc.value.billNo}」？`, '删除确认', { type: 'warning' })
+      await ElMessageBox.confirm(t('sal.outbound.deleteConfirm', { billNo: doc.value.billNo }), t('sal.common.confirmDeleteTitle'), { type: 'warning' })
       await deleteOutbound(doc.value.id)
-      ElMessage.success('已删除')
+      ElMessage.success(t('sal.common.deletedMsg'))
       leaveToList()
       break
   }
@@ -270,10 +272,10 @@ onBeforeRouteLeave(async () => {
   if (leavingAfterSave || mode.value === 'view') return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前有未保存的修改，确定离开吗？', '离开确认', {
+    await ElMessageBox.confirm(t('sal.common.leaveMsg'), t('sal.common.leaveTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('sal.common.leaveConfirm'),
+      cancelButtonText: t('sal.common.stayOnPage'),
     })
     return true
   } catch {
@@ -285,7 +287,7 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="销售出库单"
+    :title="t('sal.outbound.title')"
     :mode="mode"
     :bill-no="doc?.billNo"
     :loading="loading"
@@ -296,28 +298,28 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode === 'view'">
-        <el-button v-if="canEditInView" size="small" @click="goEditMode">编辑</el-button>
-        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">审核过账</el-button>
-        <el-button v-else-if="canShipmentInView" size="small" type="primary" @click="openQuickShipment">创建发运</el-button>
-        <el-button v-else-if="canPushReturnInView" size="small" type="primary" @click="handlePushReturn">下推退货</el-button>
+        <el-button v-if="canEditInView" size="small" @click="goEditMode">{{ t('sal.common.edit') }}</el-button>
+        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">{{ t('sal.common.auditPost') }}</el-button>
+        <el-button v-else-if="canShipmentInView" size="small" type="primary" @click="openQuickShipment">{{ t('sal.outbound.actionCreateShipment') }}</el-button>
+        <el-button v-else-if="canPushReturnInView" size="small" type="primary" @click="handlePushReturn">{{ t('sal.outbound.actionPushReturn') }}</el-button>
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
           <el-button size="small">
-            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+            {{ t('sal.common.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="hasSecondaryPushReturn" command="pushReturn">下推退货</el-dropdown-item>
-              <el-dropdown-item v-if="canUnauditInView" command="unaudit">反审核</el-dropdown-item>
+              <el-dropdown-item v-if="hasSecondaryPushReturn" command="pushReturn">{{ t('sal.outbound.actionPushReturn') }}</el-dropdown-item>
+              <el-dropdown-item v-if="canUnauditInView" command="unaudit">{{ t('sal.common.unaudit') }}</el-dropdown-item>
               <el-dropdown-item v-if="canDeleteInView" command="delete" divided class="!text-red-600">
-                删除草稿
+                {{ t('sal.common.deleteDraft') }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
       </template>
       <template v-else>
-        <el-button size="small" @click="handleCancelEdit">取消</el-button>
-        <el-button v-if="canSave" size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
+        <el-button size="small" @click="handleCancelEdit">{{ t('sal.common.cancel') }}</el-button>
+        <el-button v-if="canSave" size="small" type="primary" :loading="saving" @click="handleSave">{{ t('sal.common.save') }}</el-button>
       </template>
     </template>
 
@@ -331,33 +333,33 @@ onBeforeRouteLeave(async () => {
       @dirty-change="dirty = $event"
     />
 
-    <el-dialog v-model="shipDialogVisible" title="创建发运单" width="520px">
+    <el-dialog v-model="shipDialogVisible" :title="t('sal.outbound.createShipTitle')" width="520px">
       <el-form :model="shipForm" label-width="84px" size="small">
-        <el-form-item label="承运商">
-          <el-input v-model="shipForm.carrier" placeholder="如：顺丰 / 德邦" />
+        <el-form-item :label="t('sal.outbound.carrier')">
+          <el-input v-model="shipForm.carrier" :placeholder="t('sal.outbound.carrierShortPlaceholder')" />
         </el-form-item>
-        <el-form-item label="运单号">
-          <el-input v-model="shipForm.trackingNo" placeholder="物流单号" />
+        <el-form-item :label="t('sal.outbound.trackingNo')">
+          <el-input v-model="shipForm.trackingNo" :placeholder="t('sal.outbound.trackingNoPlaceholder')" />
         </el-form-item>
-        <el-form-item label="收货人">
+        <el-form-item :label="t('sal.outbound.receiverName')">
           <el-input v-model="shipForm.receiverName" />
         </el-form-item>
-        <el-form-item label="联系电话">
+        <el-form-item :label="t('sal.outbound.receiverPhone')">
           <el-input v-model="shipForm.receiverPhone" />
         </el-form-item>
-        <el-form-item label="收货地址">
+        <el-form-item :label="t('sal.outbound.shippingAddress')">
           <el-input v-model="shipForm.shippingAddress" />
         </el-form-item>
-        <el-form-item label="运费">
+        <el-form-item :label="t('sal.outbound.freightAmount')">
           <el-input v-model="shipForm.freightAmount" />
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('sal.common.remark')">
           <el-input v-model="shipForm.remark" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button size="small" @click="shipDialogVisible = false">取消</el-button>
-        <el-button size="small" type="primary" :loading="shipSaving" @click="submitQuickShipment">确认创建</el-button>
+        <el-button size="small" @click="shipDialogVisible = false">{{ t('sal.common.cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="shipSaving" @click="submitQuickShipment">{{ t('sal.outbound.confirmCreateShipBtn') }}</el-button>
       </template>
     </el-dialog>
   </DocFormPage>

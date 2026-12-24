@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadFile } from 'element-plus'
 import {
@@ -18,6 +19,7 @@ import {
   View,
 } from '@element-plus/icons-vue'
 import { formatDate, formatDateTime, ListPageLayout, useColumnConfig } from '@/erp-kit'
+import { currentLocale } from '@/kernel/i18n'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
   addVoucherRef,
@@ -33,7 +35,7 @@ import {
   type BillTypeMeta,
   type BillVoucher,
   type BillVoucherRef,
-} from '../api'
+} from '@/modules/bill/api'
 import {
   downloadFileBlob,
   fetchFileBlob,
@@ -42,6 +44,7 @@ import {
   isImageMime,
 } from '@/modules/platform/api'
 
+const { t } = useI18n()
 const router = useRouter()
 // 外部凭证管理台账采用独立的台账级管理权限（高于单据内 bill:attachment:upload）
 const canVoucherEdit = computed(() => hasPerm('bill:voucher:edit'))
@@ -69,22 +72,22 @@ const BILL_TYPE_ROUTE_MAP: Record<string, string> = {
   mfg_receipt: '/mfg/receipt',
 }
 
-const CATEGORIES = [
-  { value: 'contract', label: '合同协议', tagType: 'primary' as const },
-  { value: 'invoice', label: '发票凭证', tagType: 'success' as const },
-  { value: 'delivery_note', label: '送货/物流回单', tagType: 'warning' as const },
-  { value: 'payment_voucher', label: '收付款回单', tagType: 'info' as const },
-  { value: 'quality_cert', label: '质检报告', tagType: 'primary' as const },
-  { value: 'ec_order', label: '电商订单', tagType: 'warning' as const },
-  { value: 'receipt_ticket', label: '实体小票', tagType: 'info' as const },
-  { value: 'other', label: '其他附件', tagType: 'info' as const },
-]
+const CATEGORIES = computed(() => [
+  { value: 'contract', label: t('bill.voucher.catContract'), tagType: 'primary' as const },
+  { value: 'invoice', label: t('bill.voucher.catInvoice'), tagType: 'success' as const },
+  { value: 'delivery_note', label: t('bill.voucher.catDeliveryNote'), tagType: 'warning' as const },
+  { value: 'payment_voucher', label: t('bill.voucher.catPaymentVoucher'), tagType: 'info' as const },
+  { value: 'quality_cert', label: t('bill.voucher.catQualityCert'), tagType: 'primary' as const },
+  { value: 'ec_order', label: t('bill.voucher.catEcOrder'), tagType: 'warning' as const },
+  { value: 'receipt_ticket', label: t('bill.voucher.catReceiptTicket'), tagType: 'info' as const },
+  { value: 'other', label: t('bill.voucher.catOther'), tagType: 'info' as const },
+])
 
-const STATUS_META: Record<string, { label: string; tagType: 'warning' | 'success' | 'info' }> = {
-  pending_file: { label: '待补传', tagType: 'warning' },
-  archived: { label: '已归档', tagType: 'success' },
-  voided: { label: '已作废', tagType: 'info' },
-}
+const STATUS_META = computed<Record<string, { label: string; tagType: 'warning' | 'success' | 'info' }>>(() => ({
+  pending_file: { label: t('bill.voucher.statusPendingFile'), tagType: 'warning' },
+  archived: { label: t('bill.voucher.statusArchived'), tagType: 'success' },
+  voided: { label: t('bill.voucher.statusVoided'), tagType: 'info' },
+}))
 
 const ACCEPT_EXTS = '.pdf,.ofd,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.docx,.csv'
 
@@ -107,23 +110,23 @@ const query = reactive({
 })
 
 const { columns, visibleKeys, isVisible, resetColumns } = useColumnConfig('bill.voucher.list', [
-  { key: 'category', label: '分类', locked: true },
-  { key: 'docNo', label: '合同/票据编号', locked: true },
-  { key: 'status', label: '归档状态' },
-  { key: 'file', label: '凭证文件' },
-  { key: 'refs', label: '关联单据' },
-  { key: 'docDate', label: '凭证日期' },
-  { key: 'amount', label: '凭证金额' },
-  { key: 'remark', label: '备注' },
-  { key: 'uploadedBy', label: '操作人 / 时间' },
+  { key: 'category', get label() { return t('bill.voucher.colCategory') }, locked: true },
+  { key: 'docNo', get label() { return t('bill.voucher.colDocNo') }, locked: true },
+  { key: 'status', get label() { return t('bill.voucher.colStatus') } },
+  { key: 'file', get label() { return t('bill.voucher.colFile') } },
+  { key: 'refs', get label() { return t('bill.voucher.colRefs') } },
+  { key: 'docDate', get label() { return t('bill.voucher.colDocDate') } },
+  { key: 'amount', get label() { return t('bill.voucher.colAmount') } },
+  { key: 'remark', get label() { return t('bill.common.remark') } },
+  { key: 'uploadedBy', get label() { return t('bill.voucher.colUploadedBy') } },
 ])
 
 function categoryMeta(cat: string) {
-  return CATEGORIES.find((c) => c.value === cat) || { value: cat, label: '其他附件', tagType: 'info' as const }
+  return CATEGORIES.value.find((c) => c.value === cat) || { value: cat, label: t('bill.voucher.catOther'), tagType: 'info' as const }
 }
 
 function statusMeta(st: string) {
-  return STATUS_META[st] || { label: st || '-', tagType: 'info' as const }
+  return STATUS_META.value[st] || { label: st || '-', tagType: 'info' as const }
 }
 
 function isPdfMime(mime?: string, name?: string) {
@@ -138,23 +141,40 @@ function formatAmount(val?: string | number | null) {
   if (val === undefined || val === null || val === '') return '-'
   const num = Number(val)
   if (!Number.isFinite(num)) return String(val)
-  return num.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return num.toLocaleString(currentLocale.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-async function copyText(text: string, label = '已复制') {
+async function copyText(text: string, label = t('bill.voucher.copied')) {
   if (!text) return
   try {
-    await navigator.clipboard.writeText(text)
-    ElMessage.success(`${label}：${text}`)
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.setAttribute('readonly', '')
+      ta.style.position = 'fixed'
+      ta.style.top = '-9999px'
+      ta.style.left = '-9999px'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.focus()
+      ta.select()
+      ta.setSelectionRange(0, text.length)
+      const ok = document.execCommand('copy')
+      document.body.removeChild(ta)
+      if (!ok) throw new Error('execCommand copy failed')
+    }
+    ElMessage.success(t('bill.voucher.copySuccess', { label, text }))
   } catch {
-    ElMessage.info(`编号：${text}`)
+    ElMessage.info(t('bill.voucher.copyFallback', { text }))
   }
 }
 
 function goToBill(refItem: BillVoucherRef) {
   const path = BILL_TYPE_ROUTE_MAP[refItem.billType]
   if (!path) {
-    ElMessage.info(`暂不支持直接跳转到 ${refItem.billTypeName}`)
+    ElMessage.info(t('bill.voucher.unsupportedJump', { billTypeName: refItem.billTypeName }))
     return
   }
   router.push({ path, query: refItem.billNo ? { billNo: refItem.billNo } : undefined })
@@ -239,7 +259,7 @@ async function onQuickFileSelected(e: Event) {
   quickUploadingRowId.value = target.id
   try {
     await uploadVoucherFile(target.id, file)
-    ElMessage.success('文件已上传并归档')
+    ElMessage.success(t('bill.voucher.fileUploadedArchived'))
     await load()
   } finally {
     quickUploadingRowId.value = ''
@@ -279,7 +299,7 @@ function handleCreateFileChange(uploadFile: UploadFile) {
 async function submitCreate() {
   const isAutoContract = createForm.category === 'contract' && createForm.codeMode === 'auto'
   if (!selectedFile.value && !isAutoContract && !createForm.docNo.trim()) {
-    ElMessage.warning('请上传凭证文件，或填写/自动生成编号后再登记')
+    ElMessage.warning(t('bill.voucher.msgFileOrDocNoRequired'))
     return
   }
   creating.value = true
@@ -294,9 +314,12 @@ async function submitCreate() {
       remark: createForm.remark.trim() || undefined,
     })
     if (isAutoContract && res?.docNo) {
-      await copyText(res.docNo, selectedFile.value ? '已生成合同号并归档' : '已生成合同号并复制')
+      await copyText(
+        res.docNo,
+        selectedFile.value ? t('bill.voucher.msgAutoContractArchived') : t('bill.voucher.msgAutoContractCopied'),
+      )
     } else {
-      ElMessage.success(selectedFile.value ? '凭证已上传归档' : '凭证已登记（待补传）')
+      ElMessage.success(selectedFile.value ? t('bill.voucher.msgUploadedArchived') : t('bill.voucher.msgRegisteredPending'))
     }
     createDialogVisible.value = false
     await load()
@@ -337,7 +360,7 @@ async function submitEdit() {
       amount: editForm.amount.trim() ? editForm.amount.trim() : null,
       remark: editForm.remark.trim(),
     })
-    ElMessage.success('已保存')
+    ElMessage.success(t('bill.common.saved'))
     editDialogVisible.value = false
     await load()
   } finally {
@@ -366,7 +389,7 @@ function openRefDialog(row: BillVoucher) {
 async function submitAddRef() {
   if (!activeVoucher.value) return
   if (!refForm.billId.trim()) {
-    ElMessage.warning('请填写要关联的单据 ID')
+    ElMessage.warning(t('bill.voucher.msgBillIdRequired'))
     return
   }
   refSaving.value = true
@@ -379,7 +402,7 @@ async function submitAddRef() {
     activeVoucher.value = updated
     refForm.billId = ''
     refForm.billNo = ''
-    ElMessage.success('已关联单据')
+    ElMessage.success(t('bill.voucher.msgRefAdded'))
     await load()
   } finally {
     refSaving.value = false
@@ -389,12 +412,16 @@ async function submitAddRef() {
 async function handleRemoveRef(refItem: BillVoucherRef) {
   if (!activeVoucher.value) return
   try {
-    await ElMessageBox.confirm(`确认解除与单据「${refItem.billNo || refItem.billId}」的关联？`, '解除关联', {
-      type: 'warning',
-    })
+    await ElMessageBox.confirm(
+      t('bill.voucher.msgRemoveRefConfirm', { billNo: refItem.billNo || refItem.billId }),
+      t('bill.voucher.msgRemoveRefTitle'),
+      {
+        type: 'warning',
+      },
+    )
     await removeVoucherRef(activeVoucher.value.id, refItem.id)
     activeVoucher.value.refs = activeVoucher.value.refs.filter((r) => r.id !== refItem.id)
-    ElMessage.success('已解除关联')
+    ElMessage.success(t('bill.voucher.msgRefRemoved'))
     await load()
   } catch {
     // 取消
@@ -436,7 +463,7 @@ async function handlePreview(row: BillVoucher) {
       await handleDownload(row)
     }
   } catch {
-    ElMessage.error('预览加载失败，请尝试下载查看')
+    ElMessage.error(t('bill.voucher.msgPreviewFailed'))
   }
 }
 
@@ -445,24 +472,24 @@ async function handleDownload(row: BillVoucher) {
   try {
     await downloadFileBlob(row.fileId, row.fileName)
   } catch {
-    ElMessage.error('下载失败')
+    ElMessage.error(t('bill.voucher.msgDownloadFailed'))
   }
 }
 
 async function handleVoid(row: BillVoucher) {
   try {
     const { value } = await ElMessageBox.prompt(
-      `确认作废「${row.docNo || row.fileName || '该记录'}」？作废后保留留痕，合同序号不会回收。`,
-      '作废票据/合同',
+      t('bill.voucher.msgVoidConfirm', { name: row.docNo || row.fileName || t('bill.voucher.defaultRecordName') }),
+      t('bill.voucher.msgVoidTitle'),
       {
-        inputPlaceholder: '可选填写作废原因',
-        confirmButtonText: '确认作废',
-        cancelButtonText: '取消',
+        inputPlaceholder: t('bill.voucher.voidReasonPlaceholder'),
+        confirmButtonText: t('bill.voucher.voidConfirmBtn'),
+        cancelButtonText: t('bill.common.cancel'),
         type: 'warning',
       },
     )
     await voidVoucher(row.id, value || '')
-    ElMessage.success('已作废')
+    ElMessage.success(t('bill.common.voided'))
     await load()
   } catch {
     // 取消
@@ -471,11 +498,15 @@ async function handleVoid(row: BillVoucher) {
 
 async function handleDelete(row: BillVoucher) {
   try {
-    await ElMessageBox.confirm(`确认删除「${row.docNo || row.fileName || '该记录'}」？删除操作将记入单据日志。`, '确认删除', {
-      type: 'warning',
-    })
+    await ElMessageBox.confirm(
+      t('bill.voucher.msgDeleteConfirm', { name: row.docNo || row.fileName || t('bill.voucher.defaultRecordName') }),
+      t('bill.voucher.msgDeleteTitle'),
+      {
+        type: 'warning',
+      },
+    )
     await deleteVoucher(row.id)
-    ElMessage.success('已删除')
+    ElMessage.success(t('bill.common.deleted'))
     await load()
   } catch {
     // 取消
@@ -490,13 +521,17 @@ async function handleBatchDelete() {
   if (!selectedRows.value.length) return
   try {
     await ElMessageBox.confirm(
-      `确认批量删除已勾选的 ${selectedRows.value.length} 条票据/合同记录？删除后将同步解绑关联单据并记入操作日志。`,
-      '确认批量删除',
-      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+      t('bill.voucher.msgBatchDeleteConfirm', { count: selectedRows.value.length }),
+      t('bill.voucher.msgBatchDeleteTitle'),
+      {
+        type: 'warning',
+        confirmButtonText: t('bill.voucher.batchDeleteConfirmBtn'),
+        cancelButtonText: t('bill.common.cancel'),
+      },
     )
     batchDeleting.value = true
     const res = await batchDeleteVouchers(selectedRows.value.map((r) => r.id))
-    ElMessage.success(`已删除 ${res?.deletedCount ?? selectedRows.value.length} 条记录`)
+    ElMessage.success(t('bill.voucher.msgBatchDeleted', { count: res?.deletedCount ?? selectedRows.value.length }))
     selectedRows.value = []
     await load()
   } catch {
@@ -538,56 +573,56 @@ onMounted(async () => {
       <div class="space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <el-radio-group :model-value="quickTab" size="small" @change="handleQuickTabChange">
-            <el-radio-button value="all">全部</el-radio-button>
-            <el-radio-button value="contract">合同协议</el-radio-button>
+            <el-radio-button value="all">{{ t('bill.common.all') }}</el-radio-button>
+            <el-radio-button value="contract">{{ t('bill.voucher.catContract') }}</el-radio-button>
             <el-radio-button value="pending_file">
-              待补传文件
+              {{ t('bill.voucher.tabPendingFile') }}
               <el-badge v-if="pendingTotalCount > 0" :value="pendingTotalCount" class="ml-1" type="warning" />
             </el-radio-button>
-            <el-radio-button value="invoice">发票凭证</el-radio-button>
-            <el-radio-button value="delivery_note">送货/物流回单</el-radio-button>
+            <el-radio-button value="invoice">{{ t('bill.voucher.catInvoice') }}</el-radio-button>
+            <el-radio-button value="delivery_note">{{ t('bill.voucher.catDeliveryNote') }}</el-radio-button>
           </el-radio-group>
 
           <div v-if="pendingContractCount > 0" class="text-xs text-amber-600">
-            当前有 <strong>{{ pendingContractCount }}</strong> 份合同已编号待回传扫描件
+            {{ t('bill.voucher.pendingContractHint', { count: pendingContractCount }) }}
           </div>
         </div>
 
         <el-form :inline="true" @submit.prevent="handleSearch">
-          <el-form-item label="关键词">
+          <el-form-item :label="t('bill.common.keyword')">
             <el-input
               v-model="query.keyword"
-              placeholder="合同/票据号、单据号、文件名"
+              :placeholder="t('bill.voucher.keywordPlaceholder')"
               clearable
               style="width: 240px"
               @clear="handleSearch"
             />
           </el-form-item>
-          <el-form-item label="单据类型">
-            <el-select v-model="query.billType" placeholder="全部单据" clearable style="width: 150px">
+          <el-form-item :label="t('bill.voucher.billType')">
+            <el-select v-model="query.billType" :placeholder="t('bill.voucher.allBills')" clearable style="width: 150px">
               <el-option v-for="bt in billTypes" :key="bt.Code" :label="bt.Name" :value="bt.Code" />
             </el-select>
           </el-form-item>
-          <el-form-item label="状态">
-            <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 120px">
-              <el-option label="待补传" value="pending_file" />
-              <el-option label="已归档" value="archived" />
-              <el-option label="已作废" value="voided" />
+          <el-form-item :label="t('bill.common.status')">
+            <el-select v-model="query.status" :placeholder="t('bill.voucher.allStatus')" clearable style="width: 120px">
+              <el-option :label="t('bill.voucher.statusPendingFile')" value="pending_file" />
+              <el-option :label="t('bill.voucher.statusArchived')" value="archived" />
+              <el-option :label="t('bill.voucher.statusVoided')" value="voided" />
             </el-select>
           </el-form-item>
-          <el-form-item label="日期">
+          <el-form-item :label="t('bill.voucher.date')">
             <el-date-picker
               v-model="dateRange"
               type="daterange"
               value-format="YYYY-MM-DD"
-              start-placeholder="开始日期"
-              end-placeholder="结束日期"
+              :start-placeholder="t('bill.voucher.startDate')"
+              :end-placeholder="t('bill.voucher.endDate')"
               style="width: 230px"
             />
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" :icon="Search" native-type="submit">查询</el-button>
-            <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+            <el-button type="primary" :icon="Search" native-type="submit">{{ t('bill.common.search') }}</el-button>
+            <el-button :icon="Refresh" @click="handleReset">{{ t('bill.common.reset') }}</el-button>
           </el-form-item>
         </el-form>
       </div>
@@ -595,7 +630,7 @@ onMounted(async () => {
 
     <template #toolbar>
       <div class="flex items-center gap-2">
-        <el-button v-if="canVoucherEdit" type="primary" :icon="Plus" @click="openCreate">登记 / 上传凭证</el-button>
+        <el-button v-if="canVoucherEdit" type="primary" :icon="Plus" @click="openCreate">{{ t('bill.voucher.createBtn') }}</el-button>
         <el-button
           v-if="hasDeletableRows"
           type="danger"
@@ -605,7 +640,7 @@ onMounted(async () => {
           :loading="batchDeleting"
           @click="handleBatchDelete"
         >
-          批量删除{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
+          {{ t('bill.voucher.batchDelete') }}{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
         </el-button>
       </div>
     </template>
@@ -626,7 +661,7 @@ onMounted(async () => {
         align="center"
         :selectable="(row: BillVoucher) => Boolean(row.canDelete)"
       />
-      <el-table-column label="分类" width="115">
+      <el-table-column :label="t('bill.voucher.colCategory')" width="115">
         <template #default="{ row }">
           <el-tag :type="categoryMeta(row.category).tagType" size="small" effect="light">
             {{ categoryMeta(row.category).label }}
@@ -634,7 +669,7 @@ onMounted(async () => {
         </template>
       </el-table-column>
 
-      <el-table-column label="合同/票据编号" min-width="170" show-overflow-tooltip>
+      <el-table-column :label="t('bill.voucher.colDocNo')" min-width="170" show-overflow-tooltip>
         <template #default="{ row }">
           <div v-if="row.docNo" class="flex items-center gap-1">
             <span class="font-mono text-xs font-medium text-slate-800">{{ row.docNo }}</span>
@@ -643,15 +678,15 @@ onMounted(async () => {
               type="info"
               size="small"
               :icon="CopyDocument"
-              title="复制编号"
-              @click="copyText(row.docNo, '已复制编号')"
+              :title="t('bill.voucher.copyDocNo')"
+              @click="copyText(row.docNo, t('bill.voucher.copiedDocNo'))"
             />
           </div>
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('status')" label="归档状态" width="95" align="center">
+      <el-table-column v-if="isVisible('status')" :label="t('bill.voucher.colStatus')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="statusMeta(row.status).tagType" size="small" effect="light">
             {{ statusMeta(row.status).label }}
@@ -659,7 +694,7 @@ onMounted(async () => {
         </template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('file')" label="凭证文件" min-width="210">
+      <el-table-column v-if="isVisible('file')" :label="t('bill.voucher.colFile')" min-width="210">
         <template #default="{ row }">
           <div v-if="row.fileId" class="flex items-center gap-2">
             <el-icon class="shrink-0 text-base text-slate-400">
@@ -679,7 +714,7 @@ onMounted(async () => {
             </div>
           </div>
           <div v-else class="flex items-center gap-2 text-xs text-amber-600">
-            <span>待补传</span>
+            <span>{{ t('bill.voucher.statusPendingFile') }}</span>
             <el-button
               v-if="row.canUploadFile"
               link
@@ -689,13 +724,13 @@ onMounted(async () => {
               :loading="quickUploadingRowId === row.id"
               @click="triggerQuickUpload(row)"
             >
-              上传文件
+              {{ t('bill.voucher.uploadFile') }}
             </el-button>
           </div>
         </template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('refs')" label="关联单据" min-width="200">
+      <el-table-column v-if="isVisible('refs')" :label="t('bill.voucher.colRefs')" min-width="200">
         <template #default="{ row }">
           <div v-if="row.refs?.length" class="flex flex-wrap gap-1">
             <el-tag
@@ -705,45 +740,45 @@ onMounted(async () => {
               :type="r.billLocked ? 'info' : 'primary'"
               effect="plain"
               class="cursor-pointer"
-              :title="`${r.billTypeName} ${r.billNo || r.billId}${r.billLocked ? '（已完结锁定）' : ''}`"
+              :title="`${r.billTypeName} ${r.billNo || r.billId}${r.billLocked ? t('bill.voucher.billLockedSuffix') : ''}`"
               @click="goToBill(r)"
             >
               {{ r.billNo || r.billTypeName }}
             </el-tag>
           </div>
-          <span v-else class="text-xs text-gray-400">未关联单据</span>
+          <span v-else class="text-xs text-gray-400">{{ t('bill.voucher.unlinked') }}</span>
         </template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('docDate')" label="凭证日期" width="110">
+      <el-table-column v-if="isVisible('docDate')" :label="t('bill.voucher.colDocDate')" width="110">
         <template #default="{ row }">{{ row.docDate ? formatDate(row.docDate) : '-' }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('amount')" label="凭证金额" width="120" align="right">
+      <el-table-column v-if="isVisible('amount')" :label="t('bill.voucher.colAmount')" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatAmount(row.amount) }}</span>
         </template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('remark')" prop="remark" label="备注" min-width="140" show-overflow-tooltip>
+      <el-table-column v-if="isVisible('remark')" prop="remark" :label="t('bill.common.remark')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">{{ row.remark || '-' }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('uploadedBy')" label="操作人 / 时间" width="160">
+      <el-table-column v-if="isVisible('uploadedBy')" :label="t('bill.voucher.colUploadedBy')" width="160">
         <template #default="{ row }">
           <div class="text-xs text-gray-700">{{ row.uploadedByName || '-' }}</div>
           <div class="text-[11px] text-gray-400 tabular-nums">{{ formatDateTime(row.createdAt) }}</div>
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="245" fixed="right">
+      <el-table-column :label="t('bill.common.actions')" width="245" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button v-if="canPreview(row)" link type="primary" size="small" :icon="View" @click="handlePreview(row)">
-              预览
+              {{ t('bill.voucher.preview') }}
             </el-button>
             <el-button v-if="row.fileId" link type="primary" size="small" :icon="Download" @click="handleDownload(row)">
-              下载
+              {{ t('bill.voucher.download') }}
             </el-button>
             <el-button
               v-if="row.canUploadFile"
@@ -754,7 +789,7 @@ onMounted(async () => {
               :loading="quickUploadingRowId === row.id"
               @click="triggerQuickUpload(row)"
             >
-              {{ row.fileId ? '替换' : '补传' }}
+              {{ row.fileId ? t('bill.voucher.replaceFile') : t('bill.voucher.supplementFile') }}
             </el-button>
             <el-button
               v-if="canVoucherEdit && row.status !== 'voided'"
@@ -764,16 +799,16 @@ onMounted(async () => {
               :icon="Link"
               @click="openRefDialog(row)"
             >
-              关联
+              {{ t('bill.voucher.linkRef') }}
             </el-button>
             <el-button v-if="row.canEdit" link type="warning" size="small" :icon="Edit" @click="openEdit(row)">
-              编辑
+              {{ t('bill.common.edit') }}
             </el-button>
             <el-button v-if="row.canVoid && row.status !== 'voided'" link type="info" size="small" @click="handleVoid(row)">
-              作废
+              {{ t('bill.voucher.voidAction') }}
             </el-button>
             <el-button v-if="row.canDelete" link type="danger" size="small" :icon="Delete" @click="handleDelete(row)">
-              删除
+              {{ t('bill.common.delete') }}
             </el-button>
           </div>
         </template>
@@ -782,26 +817,26 @@ onMounted(async () => {
 
     <template #extra>
       <!-- 登记 / 上传凭证弹窗 -->
-      <el-dialog v-model="createDialogVisible" title="登记 / 上传票据或合同" width="540px" destroy-on-close>
+      <el-dialog v-model="createDialogVisible" :title="t('bill.voucher.createDialogTitle')" width="540px" destroy-on-close>
         <el-form label-width="96px" size="small">
-          <el-form-item label="凭证分类" required>
+          <el-form-item :label="t('bill.voucher.voucherCategory')" required>
             <el-select v-model="createForm.category" class="w-full">
               <el-option v-for="c in CATEGORIES" :key="c.value" :label="c.label" :value="c.value" />
             </el-select>
           </el-form-item>
-          <el-form-item v-if="createForm.category === 'contract'" label="编号方式">
+          <el-form-item v-if="createForm.category === 'contract'" :label="t('bill.voucher.codeMode')">
             <el-radio-group v-model="createForm.codeMode">
-              <el-radio-button value="auto">按规则自动生成</el-radio-button>
-              <el-radio-button value="manual">手动输入</el-radio-button>
+              <el-radio-button value="auto">{{ t('bill.voucher.codeModeAuto') }}</el-radio-button>
+              <el-radio-button value="manual">{{ t('bill.voucher.codeModeManual') }}</el-radio-button>
             </el-radio-group>
           </el-form-item>
           <el-form-item
             v-if="!(createForm.category === 'contract' && createForm.codeMode === 'auto')"
-            label="合同/票据号"
+            :label="t('bill.voucher.docNoLabel')"
           >
-            <el-input v-model="createForm.docNo" placeholder="选填，如合同编号或发票号码" />
+            <el-input v-model="createForm.docNo" :placeholder="t('bill.voucher.docNoPlaceholder')" />
           </el-form-item>
-          <el-form-item label="上传文件">
+          <el-form-item :label="t('bill.voucher.uploadFile')">
             <el-upload
               drag
               class="w-full"
@@ -812,76 +847,78 @@ onMounted(async () => {
               :on-remove="() => (selectedFile = null)"
             >
               <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-              <div class="el-upload__text">拖拽文件到此处，或 <em>点击上传</em>（选填，可后续补传）</div>
+              <div class="el-upload__text">
+                {{ t('bill.voucher.uploadDragPrefix') }}<em>{{ t('bill.voucher.uploadDragClick') }}</em>{{ t('bill.voucher.uploadDragSuffix') }}
+              </div>
             </el-upload>
           </el-form-item>
           <div class="grid grid-cols-2 gap-3">
-            <el-form-item label="凭证日期">
+            <el-form-item :label="t('bill.voucher.colDocDate')">
               <el-date-picker
                 v-model="createForm.docDate"
                 type="date"
                 value-format="YYYY-MM-DD"
-                placeholder="选填"
+                :placeholder="t('bill.common.optional')"
                 class="!w-full"
               />
             </el-form-item>
-            <el-form-item label="凭证金额">
-              <el-input v-model="createForm.amount" placeholder="选填" />
+            <el-form-item :label="t('bill.voucher.colAmount')">
+              <el-input v-model="createForm.amount" :placeholder="t('bill.common.optional')" />
             </el-form-item>
           </div>
-          <el-form-item label="备注">
+          <el-form-item :label="t('bill.common.remark')">
             <el-input v-model="createForm.remark" type="textarea" :rows="2" />
           </el-form-item>
         </el-form>
         <template #footer>
-          <el-button size="small" @click="createDialogVisible = false">取消</el-button>
-          <el-button size="small" type="primary" :loading="creating" @click="submitCreate">确认</el-button>
+          <el-button size="small" @click="createDialogVisible = false">{{ t('bill.common.cancel') }}</el-button>
+          <el-button size="small" type="primary" :loading="creating" @click="submitCreate">{{ t('bill.common.confirm') }}</el-button>
         </template>
       </el-dialog>
 
       <!-- 编辑弹窗 -->
-      <el-dialog v-model="editDialogVisible" title="编辑票据/合同信息" width="460px" destroy-on-close>
+      <el-dialog v-model="editDialogVisible" :title="t('bill.voucher.editDialogTitle')" width="460px" destroy-on-close>
         <el-form label-width="88px" size="small">
-          <el-form-item label="凭证分类">
+          <el-form-item :label="t('bill.voucher.voucherCategory')">
             <el-select v-model="editForm.category" class="w-full">
               <el-option v-for="c in CATEGORIES" :key="c.value" :label="c.label" :value="c.value" />
             </el-select>
           </el-form-item>
-          <el-form-item label="合同/票据号">
-            <el-input v-model="editForm.docNo" placeholder="选填" />
+          <el-form-item :label="t('bill.voucher.docNoLabel')">
+            <el-input v-model="editForm.docNo" :placeholder="t('bill.common.optional')" />
           </el-form-item>
-          <el-form-item label="凭证日期">
+          <el-form-item :label="t('bill.voucher.colDocDate')">
             <el-date-picker
               v-model="editForm.docDate"
               type="date"
               value-format="YYYY-MM-DD"
-              placeholder="选填"
+              :placeholder="t('bill.common.optional')"
               class="!w-full"
             />
           </el-form-item>
-          <el-form-item label="凭证金额">
-            <el-input v-model="editForm.amount" placeholder="选填" />
+          <el-form-item :label="t('bill.voucher.colAmount')">
+            <el-input v-model="editForm.amount" :placeholder="t('bill.common.optional')" />
           </el-form-item>
-          <el-form-item label="备注">
+          <el-form-item :label="t('bill.common.remark')">
             <el-input v-model="editForm.remark" type="textarea" :rows="2" />
           </el-form-item>
         </el-form>
         <template #footer>
-          <el-button size="small" @click="editDialogVisible = false">取消</el-button>
-          <el-button size="small" type="primary" :loading="editing" @click="submitEdit">保存</el-button>
+          <el-button size="small" @click="editDialogVisible = false">{{ t('bill.common.cancel') }}</el-button>
+          <el-button size="small" type="primary" :loading="editing" @click="submitEdit">{{ t('bill.common.save') }}</el-button>
         </template>
       </el-dialog>
 
       <!-- 关联单据管理弹窗（一证多单） -->
-      <el-dialog v-model="refDialogVisible" title="管理关联单据" width="540px" destroy-on-close>
+      <el-dialog v-model="refDialogVisible" :title="t('bill.voucher.refDialogTitle')" width="540px" destroy-on-close>
         <div v-if="activeVoucher" class="space-y-4">
           <div class="rounded bg-slate-50 p-2.5 text-xs text-slate-600">
-            当前凭证：<strong>{{ activeVoucher.docNo || activeVoucher.fileName || activeVoucher.id }}</strong>
+            {{ t('bill.voucher.currentVoucher') }}<strong>{{ activeVoucher.docNo || activeVoucher.fileName || activeVoucher.id }}</strong>
           </div>
 
           <div>
-            <div class="mb-2 text-xs font-medium text-slate-700">已关联单据（{{ activeVoucher.refs?.length || 0 }}）</div>
-            <el-empty v-if="!activeVoucher.refs?.length" description="暂未关联任何业务单据" :image-size="48" />
+            <div class="mb-2 text-xs font-medium text-slate-700">{{ t('bill.voucher.linkedBillsTitle', { count: activeVoucher.refs?.length || 0 }) }}</div>
+            <el-empty v-if="!activeVoucher.refs?.length" :description="t('bill.voucher.noLinkedBills')" :image-size="48" />
             <div v-else class="space-y-1.5">
               <div
                 v-for="r in activeVoucher.refs"
@@ -891,7 +928,7 @@ onMounted(async () => {
                 <div class="flex items-center gap-2">
                   <el-tag size="small" effect="plain">{{ r.billTypeName }}</el-tag>
                   <el-link type="primary" @click="goToBill(r)">{{ r.billNo || r.billId }}</el-link>
-                  <el-tag v-if="r.billLocked" size="small" type="info">已完结锁定</el-tag>
+                  <el-tag v-if="r.billLocked" size="small" type="info">{{ t('bill.voucher.billLockedTag') }}</el-tag>
                 </div>
                 <el-button
                   v-if="!r.billLocked"
@@ -900,7 +937,7 @@ onMounted(async () => {
                   size="small"
                   @click="handleRemoveRef(r)"
                 >
-                  解绑
+                  {{ t('bill.voucher.unlink') }}
                 </el-button>
               </div>
             </div>
@@ -909,20 +946,20 @@ onMounted(async () => {
           <el-divider class="!my-3" />
 
           <el-form label-width="80px" size="small">
-            <div class="mb-2 text-xs font-medium text-slate-700">新增关联单据</div>
-            <el-form-item label="单据类型" required>
+            <div class="mb-2 text-xs font-medium text-slate-700">{{ t('bill.voucher.addRefTitle') }}</div>
+            <el-form-item :label="t('bill.voucher.billType')" required>
               <el-select v-model="refForm.billType" class="w-full">
                 <el-option v-for="bt in billTypes" :key="bt.Code" :label="bt.Name" :value="bt.Code" />
               </el-select>
             </el-form-item>
-            <el-form-item label="单据 ID" required>
-              <el-input v-model="refForm.billId" placeholder="输入单据 UUID" />
+            <el-form-item :label="t('bill.voucher.billIdLabel')" required>
+              <el-input v-model="refForm.billId" :placeholder="t('bill.voucher.billIdPlaceholder')" />
             </el-form-item>
-            <el-form-item label="单据编号">
-              <el-input v-model="refForm.billNo" placeholder="选填，留空时系统自动补全" />
+            <el-form-item :label="t('bill.voucher.billNoLabel')">
+              <el-input v-model="refForm.billNo" :placeholder="t('bill.voucher.billNoPlaceholder')" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" :loading="refSaving" @click="submitAddRef">添加关联</el-button>
+              <el-button type="primary" :loading="refSaving" @click="submitAddRef">{{ t('bill.voucher.addRefBtn') }}</el-button>
             </el-form-item>
           </el-form>
         </div>
@@ -942,9 +979,9 @@ onMounted(async () => {
             :icon="Download"
             @click="previewRow && handleDownload(previewRow)"
           >
-            下载原文件
+            {{ t('bill.voucher.downloadOriginal') }}
           </el-button>
-          <el-button size="small" @click="previewVisible = false">关闭</el-button>
+          <el-button size="small" @click="previewVisible = false">{{ t('bill.common.close') }}</el-button>
         </template>
       </el-dialog>
     </template>

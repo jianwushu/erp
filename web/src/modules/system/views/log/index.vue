@@ -6,7 +6,7 @@ import DictTag from '@/kernel/components/DictTag.vue'
 import { useTable } from '@/kernel/composables/useTable'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTimeMs } from '@/utils/time'
-import { listLoginLogs, listOperLogs } from '../../api/log'
+import { listLoginLogs, listOperLogs } from '@/modules/system/api'
 
 const { t } = useI18n()
 const tab = ref<'login' | 'oper'>('oper')

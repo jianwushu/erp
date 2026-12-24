@@ -292,6 +292,7 @@ func (m *Module) Routes(r *boot.Router) {
 	g.DELETE("/boms/media/:fileId", r.Perm(PermBomMediaDelete), r.OperLog("BOM图纸删除", httpx.OpDelete), m.h.DeleteBomMedia)
 	g.GET("/boms/by-parent/:itemId", r.Perm(PermBomList), m.h.ListBomsByParent)
 	g.GET("/boms/mindmap/by-item/:itemId", r.Perm(PermBomList), m.h.GetItemBomMindMap)
+	g.POST("/boms/move-item", r.Perm(PermBomEdit), r.OperLog("BOM 移动子件", httpx.OpUpdate), m.h.MoveBomItem)
 	g.GET("/boms/compare", r.Perm(PermBomList), m.h.CompareBoms)
 	g.GET("/boms/where-used/:itemId", r.Perm(PermBomList), m.h.WhereUsedBom)
 	g.GET("/boms/:id", r.Perm(PermBomList), m.h.GetBom)

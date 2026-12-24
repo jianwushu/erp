@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -29,8 +30,9 @@ import {
   unauditTransfer,
   type InvTransferDoc,
   type InvWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/inv/api'
 
+const { t } = useI18n()
 const router = useRouter()
 const { canViewInvCost } = useFieldPerm()
 
@@ -75,36 +77,36 @@ function openView(row: InvTransferDoc) {
 async function handleAudit(row: InvTransferDoc) {
   const tip =
     row.transferMode === 'two_step'
-      ? `确认审核两步调拨单「${row.billNo}」？将从调出仓出库并转入在途。`
-      : `确认审核一步调拨单「${row.billNo}」？将同事务完成调出与调入。`
-  await ElMessageBox.confirm(tip, '审核确认', { type: 'warning' })
+      ? t('inv.transfer.auditTwoStepConfirm', { billNo: row.billNo })
+      : t('inv.transfer.auditOneStepConfirm', { billNo: row.billNo })
+  await ElMessageBox.confirm(tip, t('inv.common.auditConfirmTitle'), { type: 'warning' })
   await auditTransfer(row.id)
-  ElMessage.success('审核过账成功')
+  ElMessage.success(t('inv.common.auditPostSuccess'))
   await load()
 }
 
 async function handleReceive(row: InvTransferDoc) {
-  await ElMessageBox.confirm(`确认接收在途调拨单「${row.billNo}」并入调入仓库？`, '调入确认', {
+  await ElMessageBox.confirm(t('inv.transfer.receiveConfirmMsg', { billNo: row.billNo }), t('inv.transfer.receiveConfirmTitle'), {
     type: 'warning',
   })
   await receiveTransfer(row.id)
-  ElMessage.success('调入确认成功')
+  ElMessage.success(t('inv.transfer.receiveSuccess'))
   await load()
 }
 
 async function handleUnaudit(row: InvTransferDoc) {
-  await ElMessageBox.confirm(`确认反审核调拨单「${row.billNo}」？`, '反审核确认', {
+  await ElMessageBox.confirm(t('inv.transfer.unauditConfirmMsg', { billNo: row.billNo }), t('inv.common.unauditConfirmTitle'), {
     type: 'warning',
   })
   await unauditTransfer(row.id)
-  ElMessage.success('反审核成功')
+  ElMessage.success(t('inv.common.unauditSuccess'))
   await load()
 }
 
 async function handleDelete(row: InvTransferDoc) {
-  await ElMessageBox.confirm(`确认删除调拨单「${row.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('inv.transfer.deleteConfirmMsg', { billNo: row.billNo }), t('inv.common.deleteConfirmTitle'), { type: 'warning' })
   await deleteTransfer(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('inv.common.deleted'))
   await load()
 }
 
@@ -126,14 +128,14 @@ onActivated(() => {
 // ==================== 列显隐配置 ====================
 
 const allListColumns: ColumnDef[] = [
-  { key: 'billNo', label: '单据编号', locked: true },
-  { key: 'transferMode', label: '调拨模式' },
-  { key: 'warehouses', label: '调出仓 → 调入仓' },
-  { key: 'bizDate', label: '业务日期' },
-  { key: 'docStatus', label: '单据状态' },
-  { key: 'execStatus', label: '在途/接收' },
-  { key: 'totalQty', label: '总数量' },
-  { key: 'totalAmount', label: '调拨金额(未税成本)' },
+  { key: 'billNo', get label() { return t('inv.common.billNo') }, locked: true },
+  { key: 'transferMode', get label() { return t('inv.transfer.transferMode') } },
+  { key: 'warehouses', get label() { return t('inv.transfer.warehousesCol') } },
+  { key: 'bizDate', get label() { return t('inv.common.bizDate') } },
+  { key: 'docStatus', get label() { return t('inv.common.docStatus') } },
+  { key: 'execStatus', get label() { return t('inv.transfer.execStatusCol') } },
+  { key: 'totalQty', get label() { return t('inv.common.totalQty') } },
+  { key: 'totalAmount', get label() { return t('inv.transfer.totalAmountCol') } },
 ]
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
@@ -163,10 +165,10 @@ interface RowActionItem {
 function getRowActions(row: InvTransferDoc): { inline: RowActionItem[]; more: RowActionItem[] } {
   const candidates: RowActionItem[] = []
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('inv:transfer:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('inv.common.edit'), type: 'primary' })
   }
   if ((row.docStatus === 'draft' || row.docStatus === 'pending') && hasPerm('inv:transfer:audit')) {
-    candidates.push({ key: 'audit', label: '审核过账', type: 'success' })
+    candidates.push({ key: 'audit', label: t('inv.common.auditPost'), type: 'success' })
   }
   if (
     row.transferMode === 'two_step' &&
@@ -175,13 +177,13 @@ function getRowActions(row: InvTransferDoc): { inline: RowActionItem[]; more: Ro
     (row.inStatus || row.execStatus) !== 'done' &&
     hasPerm('inv:transfer:receive')
   ) {
-    candidates.push({ key: 'receive', label: '调入确认', type: 'primary' })
+    candidates.push({ key: 'receive', label: t('inv.transfer.receiveAction'), type: 'primary' })
   }
   if (row.docStatus === 'approved' && hasPerm('inv:transfer:unaudit')) {
-    candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
+    candidates.push({ key: 'unaudit', label: t('inv.common.unaudit'), type: 'warning' })
   }
   if (row.docStatus === 'draft' && hasPerm('inv:transfer:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('inv.common.delete'), type: 'danger', danger: true, divided: true })
   }
   if (candidates.length <= 2) {
     return { inline: candidates, more: [] }
@@ -199,8 +201,8 @@ function triggerRowAction(row: InvTransferDoc, key: RowActionKey) {
 
 const actionColWidth = useActionColWidth(list, (row) => {
   const { inline, more } = getRowActions(row)
-  const labels: ActionLabelInput[] = ['查看', ...inline.map((a) => a.label)]
-  if (more.length) labels.push({ label: '更多', hasDropdown: true })
+  const labels: ActionLabelInput[] = [t('inv.common.view'), ...inline.map((a) => a.label)]
+  if (more.length) labels.push({ label: t('inv.common.more'), hasDropdown: true })
   return labels
 })
 </script>
@@ -219,12 +221,12 @@ const actionColWidth = useActionColWidth(list, (row) => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="调出仓">
+        <el-form-item :label="t('inv.transfer.fromWhShort')">
           <el-select
             v-model="query.fromWarehouseId"
             clearable
             filterable
-            placeholder="全部"
+            :placeholder="t('inv.common.all')"
             style="width: 155px"
           >
             <el-option
@@ -235,12 +237,12 @@ const actionColWidth = useActionColWidth(list, (row) => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="调入仓">
+        <el-form-item :label="t('inv.transfer.toWhShort')">
           <el-select
             v-model="query.toWarehouseId"
             clearable
             filterable
-            placeholder="全部"
+            :placeholder="t('inv.common.all')"
             style="width: 155px"
           >
             <el-option
@@ -251,8 +253,8 @@ const actionColWidth = useActionColWidth(list, (row) => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="调拨模式">
-          <el-select v-model="query.transferMode" clearable placeholder="全部" style="width: 135px">
+        <el-form-item :label="t('inv.transfer.transferMode')">
+          <el-select v-model="query.transferMode" clearable :placeholder="t('inv.common.all')" style="width: 135px">
             <el-option
               v-for="opt in TRANSFER_MODE_OPTIONS"
               :key="opt.value"
@@ -261,17 +263,17 @@ const actionColWidth = useActionColWidth(list, (row) => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="单号">
+        <el-form-item :label="t('inv.common.billNoShort')">
           <el-input
             v-model="query.billNo"
             clearable
-            placeholder="单号关键字"
+            :placeholder="t('inv.common.billNoKeyword')"
             style="width: 145px"
             @keyup.enter="search"
           />
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.docStatus" clearable placeholder="全部" style="width: 115px">
+        <el-form-item :label="t('inv.common.status')">
+          <el-select v-model="query.docStatus" clearable :placeholder="t('inv.common.all')" style="width: 115px">
             <el-option
               v-for="opt in DOC_STATUS_OPTIONS"
               :key="opt.value"
@@ -281,49 +283,49 @@ const actionColWidth = useActionColWidth(list, (row) => {
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('inv.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('inv.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
       <el-button v-perm="'inv:transfer:add'" type="primary" :icon="Plus" @click="openCreate">
-        新增库存调拨单
+        {{ t('inv.transfer.createBtn') }}
       </el-button>
     </template>
 
     <el-table v-loading="loading" :data="list" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="单据编号" min-width="165" fixed="left" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('inv.common.billNo')" min-width="165" fixed="left" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="primary" @click="openView(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('transferMode')" label="调拨模式" width="120" align="center">
+      <el-table-column v-if="isListColVisible('transferMode')" :label="t('inv.transfer.transferMode')" width="120" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(TRANSFER_MODE_OPTIONS, row.transferMode).tagType" size="small">
             {{ metaOf(TRANSFER_MODE_OPTIONS, row.transferMode).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('warehouses')" label="调出仓 → 调入仓" min-width="220" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('warehouses')" :label="t('inv.transfer.warehousesCol')" min-width="220" show-overflow-tooltip>
         <template #default="{ row }">
           <span>{{ row.fromWhName || whMap.get(row.fromWhId || row.fromWarehouseId || '') || row.fromWhId || row.fromWarehouseId }}</span>
           <span class="mx-1.5 text-gray-400">→</span>
           <span class="font-medium">{{ row.toWhName || whMap.get(row.toWhId || row.toWarehouseId || '') || row.toWhId || row.toWarehouseId }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('bizDate')" label="业务日期" width="115" align="center">
+      <el-table-column v-if="isListColVisible('bizDate')" :label="t('inv.common.bizDate')" width="115" align="center">
         <template #default="{ row }">{{ formatDate(row.billDate || row.bizDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="单据状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" :label="t('inv.common.docStatus')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
             {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('execStatus')" label="在途/接收" width="100" align="center">
+      <el-table-column v-if="isListColVisible('execStatus')" :label="t('inv.transfer.execStatusCol')" width="100" align="center">
         <template #default="{ row }">
           <el-tag
             v-if="row.inStatus || row.execStatus"
@@ -335,20 +337,20 @@ const actionColWidth = useActionColWidth(list, (row) => {
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" label="总数量" width="100" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" :label="t('inv.common.totalQty')" width="100" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatQty(row.totalQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" label="调拨金额(未税成本)" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" :label="t('inv.transfer.totalAmountCol')" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.totalAmount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right" align="center">
+      <el-table-column :label="t('inv.common.actions')" :width="actionColWidth" fixed="right" align="center">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openView(row)">查看</el-button>
+            <el-button link type="primary" @click="openView(row)">{{ t('inv.common.view') }}</el-button>
             <el-button
               v-for="act in getRowActions(row).inline"
               :key="act.key"
@@ -364,7 +366,7 @@ const actionColWidth = useActionColWidth(list, (row) => {
               @command="(cmd: RowActionKey) => triggerRowAction(row, cmd)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('inv.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>

@@ -7,7 +7,7 @@ import {
   importDefinition,
   type BizObjectOption,
   type DefinitionExportPayload,
-} from '../api'
+} from '@/modules/workflow/api'
 
 const props = defineProps<{
   modelValue: boolean

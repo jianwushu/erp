@@ -76,7 +76,7 @@ const isEmpty = computed(
         </slot>
       </template>
       <template v-else-if="locked">
-        <div class="erp-readonly-box" title="由系统生成，不可编辑">
+        <div class="erp-readonly-box">
           <el-icon :size="13" class="text-slate-400"><Lock /></el-icon>
           <span class="truncate">{{ displayText }}</span>
         </div>

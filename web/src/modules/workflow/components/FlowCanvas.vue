@@ -13,7 +13,7 @@ import type {
   RoleOption,
   UserOption,
   WorkflowGraph,
-} from '../api'
+} from '@/modules/workflow/api'
 import { autoLayoutGraph, NODE_HEIGHT, NODE_WIDTH } from '../utils/graph'
 
 const props = withDefaults(

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -37,9 +38,10 @@ import {
   type PurOrgDept,
   type PurSupplierOption,
   type PurWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 
 const router = useRouter()
+const { t } = useI18n()
 const { canViewPurPrice } = useFieldPerm()
 
 const suppliers = ref<PurSupplierOption[]>([])
@@ -96,11 +98,13 @@ onActivated(() => {
   refresh()
 })
 
-const ORDER_STATUS_OPTIONS = buildUnifiedStatusOptions({
-  approved: '待收货',
-  in_progress: '部分收货',
-  done: '已收货',
-})
+const ORDER_STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions({
+    approved: t('pur.order.statusApproved'),
+    in_progress: t('pur.order.statusInProgress'),
+    done: t('pur.order.statusDone'),
+  }),
+)
 
 /** 已审核、未关闭且未执行完毕（待收货/部分收货）的采购订单才允许发起变更或手工关闭。 */
 function canContinueOrder(order?: PurOrder | null): boolean {
@@ -124,7 +128,7 @@ function canPushOrderToReceipt(order?: PurOrder | null): boolean {
 function formatDocWarehouses(row: { warehouseName?: string; warehouseNames?: string[] }): { text: string; tip: string } {
   const names = (row.warehouseNames || []).filter(Boolean)
   if (names.length > 1) {
-    return { text: `${names[0]} 等 ${names.length} 仓`, tip: names.join('、') }
+    return { text: t('pur.order.multiWarehouseText', { first: names[0], count: names.length }), tip: names.join(', ') }
   }
   const single = names[0] || row.warehouseName || '-'
   return { text: single, tip: single }
@@ -143,45 +147,45 @@ function openDetail(row: PurOrder, mode: 'edit' | 'view') {
 
 async function handleSubmit(row: PurOrder) {
   await ElMessageBox.confirm(
-    `确认提交采购订单「${row.billNo}」审批？提交后将按审批流规则流转给对应审批人。`,
-    '提交审批',
+    t('pur.order.submitConfirm', { billNo: row.billNo }),
+    t('pur.common.messages.submitConfirmTitle'),
   )
   const res = await submitOrder(row.id)
-  ElMessage.success(res.docStatus === 'pending' ? '已提交审批，等待审批人处理' : '无审批流，已直接审核通过')
+  ElMessage.success(t(res.docStatus === 'pending' ? 'pur.common.messages.submitPending' : 'pur.common.messages.submitAutoApproved'))
   refresh()
 }
 
 async function handleUnaudit(row: PurOrder) {
-  await ElMessageBox.confirm(`确认反审核采购订单「${row.billNo}」？`, '反审核确认')
+  await ElMessageBox.confirm(t('pur.order.unauditConfirm', { billNo: row.billNo }), t('pur.common.messages.unauditConfirmTitle'))
   await unauditOrder(row.id)
-  ElMessage.success('已反审核')
+  ElMessage.success(t('pur.common.messages.unauditSuccess'))
   refresh()
 }
 
 async function handleClose(row: PurOrder) {
   const { value } = await ElMessageBox.prompt(
-    `请输入关闭原因（选填）。关闭后剩余未收货数量将不再接收，之后可重新打开。`,
-    `关闭采购订单 ${row.billNo}`,
-    { inputPlaceholder: '例如：供应商尾料不再交货' },
+    t('pur.order.closePromptText'),
+    t('pur.order.closePromptTitle', { billNo: row.billNo }),
+    { inputPlaceholder: t('pur.order.closePromptPlaceholder') },
   )
   await closeOrder(row.id, { reason: value || '' })
-  ElMessage.success('订单已关闭')
+  ElMessage.success(t('pur.order.closedSuccess'))
   refresh()
 }
 
 async function handleReopen(row: PurOrder) {
-  await ElMessageBox.confirm(`确认重新打开采购订单「${row.billNo}」？重新打开后剩余未收货数量可继续入库。`, '重新打开确认', {
+  await ElMessageBox.confirm(t('pur.order.reopenConfirm', { billNo: row.billNo }), t('pur.common.messages.reopenConfirmTitle'), {
     type: 'warning',
   })
   await reopenOrder(row.id)
-  ElMessage.success('订单已重新打开')
+  ElMessage.success(t('pur.order.reopenedSuccess'))
   refresh()
 }
 
 async function handleDelete(row: PurOrder) {
-  await ElMessageBox.confirm(`确认删除草稿采购订单「${row.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.order.deleteConfirm', { billNo: row.billNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deleteOrder(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   refresh()
 }
 
@@ -199,9 +203,9 @@ const pushing = ref(false)
 async function handlePushReceive(row: PurOrder) {
   const rec = await pushOrderToReceive(row.id, {
     billDate: `${todayStr()}T00:00:00Z`,
-    remark: `由采购订单 ${row.billNo} 下推收料`,
+    remark: t('pur.order.pushReceiveRemark', { billNo: row.billNo }),
   })
-  ElMessage.success(`已生成采购收料单草稿：${rec.billNo}`)
+  ElMessage.success(t('pur.order.pushedReceiveSuccess', { billNo: rec.billNo }))
   router.push({ path: '/pur/receive/edit', query: { id: rec.id } })
 }
 
@@ -209,7 +213,7 @@ function openPushReceipt(row: PurOrder) {
   pushOrderRow.value = row
   pushForm.warehouseId = row.warehouseId || pickDefaultWarehouse(warehouses.value)?.id || ''
   pushForm.billDate = todayStr()
-  pushForm.remark = `由采购订单 ${row.billNo} 下推入库`
+  pushForm.remark = t('pur.order.pushReceiptRemark', { billNo: row.billNo })
   pushDialogVisible.value = true
 }
 
@@ -222,7 +226,7 @@ async function confirmPushReceipt() {
       billDate: `${pushForm.billDate}T00:00:00Z`,
       remark: pushForm.remark,
     })
-    ElMessage.success(`已生成采购入库单草稿：${grn.billNo}`)
+    ElMessage.success(t('pur.order.pushedReceiptSuccess', { billNo: grn.billNo }))
     pushDialogVisible.value = false
     refresh()
     router.push({ path: '/pur/receipt/edit', query: { id: grn.id } })
@@ -254,23 +258,23 @@ function goPushShipment(row: PurOrder) {
 const importVisible = ref(false)
 async function handleExport() {
   await exportProvider('pur.order', {})
-  ElMessage.success('导出任务已完成')
+  ElMessage.success(t('pur.common.messages.exportDone'))
 }
 
 const allListColumns: ColumnDef[] = [
-  { key: 'billNo', label: '订单号', locked: true },
-  { key: 'billDate', label: '订单日期' },
-  { key: 'supplierName', label: '供应商' },
-  { key: 'requesterDeptName', label: '需求部门' },
-  { key: 'requesterName', label: '需求人' },
-  { key: 'buyerName', label: '采购员' },
-  { key: 'warehouseName', label: '收货仓' },
-  { key: 'currencyCode', label: '币种' },
-  { key: 'totalQty', label: '总数量' },
-  { key: 'estAmountWithTax', label: '预计总花费(含税)' },
-  { key: 'actualNetSpendWithTax', label: '实际净花费(含税)' },
-  { key: 'status', label: '状态' },
-  { key: 'changed', label: '变更' },
+  { key: 'billNo', get label() { return t('pur.order.colBillNo') }, locked: true },
+  { key: 'billDate', get label() { return t('pur.order.colBillDate') } },
+  { key: 'supplierName', get label() { return t('pur.common.fields.supplier') } },
+  { key: 'requesterDeptName', get label() { return t('pur.requisition.colDeptName') } },
+  { key: 'requesterName', get label() { return t('pur.requisition.colApplicantName') } },
+  { key: 'buyerName', get label() { return t('pur.common.fields.buyer') } },
+  { key: 'warehouseName', get label() { return t('pur.order.colWarehouse') } },
+  { key: 'currencyCode', get label() { return t('pur.order.colCurrency') } },
+  { key: 'totalQty', get label() { return t('pur.order.colTotalQty') } },
+  { key: 'estAmountWithTax', get label() { return t('pur.order.colEstAmountWithTax') } },
+  { key: 'actualNetSpendWithTax', get label() { return t('pur.order.colActualNetSpendWithTax') } },
+  { key: 'status', get label() { return t('pur.common.fields.status') } },
+  { key: 'changed', get label() { return t('pur.requisition.colChanged') } },
 ]
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
@@ -315,35 +319,35 @@ function getRowActionLayout(row: PurOrder): {
   const candidates: RowActionItem[] = []
   const editable = row.status === 'draft' || row.status === 'rejected'
   if (editable && hasPerm('pur:order:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('pur.common.actions.edit'), type: 'primary' })
   }
   if (editable && hasPerm('pur:order:submit')) {
-    candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
+    candidates.push({ key: 'submit', label: t('pur.common.actions.submit'), type: 'primary' })
   }
   if (canPushOrder(row) && hasPerm('pur:order:push')) {
-    candidates.push({ key: 'pushReceive', label: '下推收料', type: 'primary' })
+    candidates.push({ key: 'pushReceive', label: t('pur.order.actPushReceive'), type: 'primary' })
   }
   if (canPushOrderToReceipt(row) && hasPerm('pur:order:push')) {
-    candidates.push({ key: 'push', label: '下推入库', type: 'primary' })
+    candidates.push({ key: 'push', label: t('pur.order.actPushReceipt'), type: 'primary' })
   }
   if (canContinueOrder(row) && hasPerm('pur:shipment:add')) {
-    candidates.push({ key: 'pushShipment', label: '下推发运', type: 'primary' })
+    candidates.push({ key: 'pushShipment', label: t('pur.order.actPushShipment'), type: 'primary' })
   }
   if (canContinueOrder(row) && hasPerm('pur:order_change:add')) {
-    candidates.push({ key: 'change', label: '发起变更', type: 'warning' })
+    candidates.push({ key: 'change', label: t('pur.order.actLaunchChange'), type: 'warning' })
   }
   if (row.status === 'approved' && hasPerm('pur:order:unaudit')) {
-    candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
+    candidates.push({ key: 'unaudit', label: t('pur.common.actions.unaudit'), type: 'warning' })
   }
   if (canContinueOrder(row) && hasPerm('pur:order:close')) {
-    candidates.push({ key: 'close', label: '关闭', type: 'info' })
+    candidates.push({ key: 'close', label: t('pur.common.actions.close'), type: 'info' })
   }
   if (row.status === 'closed' && hasPerm('pur:order:reopen')) {
-    candidates.push({ key: 'reopen', label: '重新打开', type: 'primary' })
+    candidates.push({ key: 'reopen', label: t('pur.common.actions.reopen'), type: 'primary' })
   }
-  candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
+  candidates.push({ key: 'trace', label: t('pur.requisition.actTrace'), type: 'primary' })
   if (editable && hasPerm('pur:order:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('pur.common.actions.delete'), type: 'danger', danger: true, divided: true })
   }
 
   const primaryOrder: RowActionKey[] = ['edit', 'submit', 'pushReceive', 'push', 'reopen']
@@ -436,66 +440,66 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="订单号">
+        <el-form-item :label="t('pur.order.colBillNo')">
           <el-input v-model="query.billNo" placeholder="PO..." clearable style="width: 170px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="供应商">
-          <el-select v-model="query.supplierId" placeholder="全部供应商" clearable filterable style="width: 180px">
+        <el-form-item :label="t('pur.common.fields.supplier')">
+          <el-select v-model="query.supplierId" :placeholder="t('pur.priceList.allSuppliersPlaceholder')" clearable filterable style="width: 180px">
             <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="需求部门">
-          <el-select v-model="query.requesterDeptId" placeholder="全部部门" clearable filterable style="width: 145px">
+        <el-form-item :label="t('pur.requisition.colDeptName')">
+          <el-select v-model="query.requesterDeptId" :placeholder="t('pur.requisition.allDeptsPlaceholder')" clearable filterable style="width: 145px">
             <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="需求人">
+        <el-form-item :label="t('pur.requisition.colApplicantName')">
           <el-input
             v-model="query.requesterKeyword"
-            placeholder="姓名 / 账号"
+            :placeholder="t('pur.requisition.applicantPlaceholder')"
             clearable
             style="width: 135px"
             @keyup.enter="search"
           />
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" placeholder="全部" clearable style="width: 130px">
+        <el-form-item :label="t('pur.common.fields.status')">
+          <el-select v-model="query.status" :placeholder="t('pur.priceList.allPlaceholder')" clearable style="width: 130px">
             <el-option v-for="o in ORDER_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('pur.common.actions.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('pur.common.actions.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'pur:order:add'" type="primary" :icon="Plus" @click="openCreate">新建采购订单</el-button>
-      <el-button v-perm="'pur:order:import'" :icon="Upload" @click="importVisible = true">导入</el-button>
-      <el-button v-perm="'pur:order:export'" :icon="Download" @click="handleExport">导出</el-button>
+      <el-button v-perm="'pur:order:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('pur.order.createBtn') }}</el-button>
+      <el-button v-perm="'pur:order:import'" :icon="Upload" @click="importVisible = true">{{ t('pur.order.importBtn') }}</el-button>
+      <el-button v-perm="'pur:order:export'" :icon="Download" @click="handleExport">{{ t('pur.order.exportBtn') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="订单号" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.order.colBillNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" label="订单日期" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" :label="t('pur.order.colBillDate')" width="110">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" label="供应商" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('requesterDeptName')" prop="requesterDeptName" label="需求部门" min-width="120" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('requesterDeptName')" prop="requesterDeptName" :label="t('pur.requisition.colDeptName')" min-width="120" show-overflow-tooltip>
         <template #default="{ row }">{{ row.requesterDeptName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('requesterName')" prop="requesterName" label="需求人" min-width="105" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('requesterName')" prop="requesterName" :label="t('pur.requisition.colApplicantName')" min-width="105" show-overflow-tooltip>
         <template #default="{ row }">{{ row.requesterName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('buyerName')" prop="buyerName" label="采购员" min-width="105" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('buyerName')" prop="buyerName" :label="t('pur.common.fields.buyer')" min-width="105" show-overflow-tooltip>
         <template #default="{ row }">{{ row.buyerName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('warehouseName')" label="收货仓" min-width="135">
+      <el-table-column v-if="isListColVisible('warehouseName')" :label="t('pur.order.colWarehouse')" min-width="135">
         <template #default="{ row }">
           <el-tooltip
             v-if="(row.warehouseNames?.length || 0) > 1"
@@ -507,43 +511,43 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
           <span v-else>{{ formatDocWarehouses(row).text }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" label="币种" width="70" align="center" />
-      <el-table-column v-if="isListColVisible('totalQty')" label="总数量" width="95" align="right">
+      <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" :label="t('pur.order.colCurrency')" width="70" align="center" />
+      <el-table-column v-if="isListColVisible('totalQty')" :label="t('pur.order.colTotalQty')" width="95" align="right">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('estAmountWithTax')" label="预计总花费(含税)" width="145" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('estAmountWithTax')" :label="t('pur.order.colEstAmountWithTax')" width="145" align="right">
         <template #default="{ row }">
           <span class="font-medium tabular-nums">¥{{ formatMoney(row.estAmountWithTax || row.baseAmountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('actualNetSpendWithTax')" label="实际净花费(含税)" width="145" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('actualNetSpendWithTax')" :label="t('pur.order.colActualNetSpendWithTax')" width="145" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-emerald-700">¥{{ formatMoney(row.actualNetSpendWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" label="状态" width="105" align="center">
+      <el-table-column v-if="isListColVisible('status')" :label="t('pur.common.fields.status')" width="105" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('changed')" label="变更" width="90" align="center">
+      <el-table-column v-if="isListColVisible('changed')" :label="t('pur.requisition.colChanged')" width="90" align="center">
         <template #default="{ row }">
           <el-tooltip
             v-if="row.changed"
-            :content="`最近变更单：${row.lastChangeBillNo || '-'}`"
+            :content="t('pur.requisition.lastChangeTooltip', { billNo: row.lastChangeBillNo || '-' })"
             placement="top"
           >
-            <el-tag type="warning" size="small">已变更</el-tag>
+            <el-tag type="warning" size="small">{{ t('pur.common.messages.changedTag') }}</el-tag>
           </el-tooltip>
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('pur.common.fields.operation')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row, 'view')">详情</el-button>
+            <el-button link type="primary" @click="openDetail(row, 'view')">{{ t('pur.priceList.actDetail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -566,7 +570,7 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
               @command="handleMoreCommand(row, $event)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('pur.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>
@@ -589,39 +593,39 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
 
     <template #extra>
       <!-- 下推采购入库弹窗 -->
-      <el-dialog v-model="pushDialogVisible" title="下推生成采购入库单" width="460px">
+      <el-dialog v-model="pushDialogVisible" :title="t('pur.order.pushReceiptDialogTitle')" width="460px">
         <el-alert
           v-if="pushOrderRow && Number(pushOrderRow.remainQty || 0) > Number(pushOrderRow.remainStockQty || 0)"
           type="info"
           :closable="false"
           show-icon
           class="mb-3"
-          title="本单包含非入库物料，下推入库仅包含需入库物料；非入库物料请使用「下推收料」。"
+          :title="t('pur.order.nonStockPushTip')"
         />
         <el-form label-width="90px">
-          <el-form-item label="源采购订单">
+          <el-form-item :label="t('pur.order.sourceOrderLabel')">
             <el-input :model-value="pushOrderRow?.billNo" disabled />
           </el-form-item>
-          <el-form-item label="默认收货仓">
-            <el-select v-model="pushForm.warehouseId" filterable clearable placeholder="留空按订单明细/物料默认仓分配" style="width: 100%">
+          <el-form-item :label="t('pur.order.defaultWarehouseLabel')">
+            <el-select v-model="pushForm.warehouseId" filterable clearable :placeholder="t('pur.order.warehousePlaceholderAuto')" style="width: 100%">
               <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
             </el-select>
           </el-form-item>
-          <el-form-item label="入库日期">
+          <el-form-item :label="t('pur.order.receiptDateLabel')">
             <el-date-picker v-model="pushForm.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
           </el-form-item>
-          <el-form-item label="备注">
+          <el-form-item :label="t('pur.common.fields.remark')">
             <el-input v-model="pushForm.remark" />
           </el-form-item>
         </el-form>
         <template #footer>
-          <el-button @click="pushDialogVisible = false">取消</el-button>
-          <el-button type="primary" :loading="pushing" @click="confirmPushReceipt">生成入库单草稿</el-button>
+          <el-button @click="pushDialogVisible = false">{{ t('pur.common.actions.cancel') }}</el-button>
+          <el-button type="primary" :loading="pushing" @click="confirmPushReceipt">{{ t('pur.order.generateReceiptDraftBtn') }}</el-button>
         </template>
       </el-dialog>
 
       <DocTraceDrawer v-model="traceVisible" bill-type="pur_order" :bill-id="traceBillId" />
-      <ImpExpDialog v-model="importVisible" provider-key="pur.order" title="导入采购订单" @imported="refresh" />
+      <ImpExpDialog v-model="importVisible" provider-key="pur.order" :title="t('pur.order.importDialogTitle')" @imported="refresh" />
     </template>
   </ListPageLayout>
 </template>

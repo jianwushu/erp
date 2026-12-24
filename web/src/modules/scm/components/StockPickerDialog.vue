@@ -7,6 +7,7 @@
  * - 多选 + 每行「本次数量」，确认后一次性返回 [{ warehouseId, itemId, qty }]，合并/累加由调用方处理。
  */
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 
@@ -71,6 +72,8 @@ const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
   (e: 'confirm', lines: StockPickLine[]): void
 }>()
+
+const { t } = useI18n()
 
 const visible = computed({
   get: () => props.modelValue,
@@ -151,7 +154,7 @@ async function load() {
   } catch (e: any) {
     rows.value = []
     total.value = 0
-    ElMessage.error(e?.message || '库存查询失败')
+    ElMessage.error(e?.message || t('scm.stockPicker.msgLoadFailed'))
   } finally {
     loading.value = false
   }
@@ -205,14 +208,14 @@ function handleConfirm() {
   for (const [k, qty] of Object.entries(selected)) {
     const n = Number(qty)
     if (!Number.isFinite(n) || n <= 0) {
-      ElMessage.warning('本次数量必须大于 0')
+      ElMessage.warning(t('scm.stockPicker.msgQtyMustGtZero'))
       return
     }
     const [warehouseId, itemId] = k.split(':')
     lines.push({ warehouseId, itemId, qty: String(qty).trim() })
   }
   if (!lines.length) {
-    ElMessage.warning('请先勾选要加入的物料')
+    ElMessage.warning(t('scm.stockPicker.msgSelectItemsFirst'))
     return
   }
   emit('confirm', lines)
@@ -230,7 +233,7 @@ function secondaryDiff(row: StockPickOption): boolean {
 <template>
   <el-dialog
     v-model="visible"
-    title="库存查询"
+    :title="t('scm.stockPicker.title')"
     width="1020px"
     top="6vh"
     :close-on-click-modal="false"
@@ -239,7 +242,7 @@ function secondaryDiff(row: StockPickOption): boolean {
     <div class="flex flex-wrap items-center gap-2">
       <el-select
         v-model="filter.warehouseId"
-        placeholder="全部仓库"
+        :placeholder="t('scm.stockPicker.allWarehouses')"
         clearable
         filterable
         style="width: 190px"
@@ -249,7 +252,7 @@ function secondaryDiff(row: StockPickOption): boolean {
       </el-select>
       <el-input
         v-model="filter.keyword"
-        placeholder="物料编码 / 名称 / 规格"
+        :placeholder="t('scm.stockPicker.keywordPlaceholder')"
         clearable
         style="width: 260px"
         :disabled="Boolean(itemOnly)"
@@ -257,10 +260,18 @@ function secondaryDiff(row: StockPickOption): boolean {
       >
         <template #prefix><el-icon><Search /></el-icon></template>
       </el-input>
-      <el-button type="primary" :icon="Search" :disabled="Boolean(itemOnly)" @click="handleSearch">查询</el-button>
-      <el-checkbox v-model="filter.onlyNonZero" @change="handleSearch">仅看有库存</el-checkbox>
+      <el-button type="primary" :icon="Search" :disabled="Boolean(itemOnly)" @click="handleSearch">
+        {{ t('scm.stockPicker.btnSearch') }}
+      </el-button>
+      <el-checkbox v-model="filter.onlyNonZero" @change="handleSearch">
+        {{ t('scm.stockPicker.onlyNonZero') }}
+      </el-checkbox>
       <el-tag v-if="itemOnly" closable type="info" size="small" @close="clearItemOnly">
-        仅当前行物料{{ itemLabel ? `：${itemLabel}` : '' }}
+        {{
+          itemLabel
+            ? t('scm.stockPicker.currentLineItemOnlyWithLabel', { label: itemLabel })
+            : t('scm.stockPicker.currentLineItemOnly')
+        }}
       </el-tag>
     </div>
 
@@ -286,36 +297,43 @@ function secondaryDiff(row: StockPickOption): boolean {
           <el-checkbox :model-value="isSelected(row)" @change="toggleRow(row)" />
         </template>
       </el-table-column>
-      <el-table-column label="仓库" min-width="110" show-overflow-tooltip>
+      <el-table-column :label="t('scm.stockPicker.colWarehouse')" min-width="110" show-overflow-tooltip>
         <template #default="{ row }">{{ row.whName || '-' }}</template>
       </el-table-column>
-      <el-table-column label="物料编码" width="130" show-overflow-tooltip>
+      <el-table-column :label="t('scm.stockPicker.colItemCode')" width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ row.itemCode || '-' }}</template>
       </el-table-column>
-      <el-table-column label="物料名称" min-width="150" show-overflow-tooltip>
+      <el-table-column :label="t('scm.stockPicker.colItemName')" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">{{ row.itemName || '-' }}</template>
       </el-table-column>
-      <el-table-column label="规格" min-width="110" show-overflow-tooltip>
+      <el-table-column :label="t('scm.stockPicker.colSpec')" min-width="110" show-overflow-tooltip>
         <template #default="{ row }">{{ row.spec || '-' }}</template>
       </el-table-column>
-      <el-table-column label="单位" width="65" align="center">
+      <el-table-column :label="t('scm.stockPicker.colUnit')" width="65" align="center">
         <template #default="{ row }">{{ row.unitName || '-' }}</template>
       </el-table-column>
-      <el-table-column label="现存" width="90" align="right">
+      <el-table-column :label="t('scm.stockPicker.colOnHand')" width="90" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ fmtQty(row.onHandQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="预留" width="85" align="right">
+      <el-table-column :label="t('scm.stockPicker.colReserved')" width="85" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ fmtQty(row.reservedQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="可用" width="95" align="right">
+      <el-table-column :label="t('scm.stockPicker.colAvailable')" width="95" align="right">
         <template #default="{ row }">
           <el-tooltip
             placement="top"
-            :content="`现存 ${fmtQty(row.onHandQty)} / 已锁定 ${fmtQty(row.reservedQty)} / 可用 ${fmtQty(row.availableQty)} / 在途 ${fmtQty(row.inTransitQty)}`"
+            :content="
+              t('scm.stockPicker.stockBreakdownTooltip', {
+                onHand: fmtQty(row.onHandQty),
+                reserved: fmtQty(row.reservedQty),
+                available: fmtQty(row.availableQty),
+                inTransit: fmtQty(row.inTransitQty),
+              })
+            "
           >
             <span
               class="font-medium tabular-nums"
@@ -325,16 +343,16 @@ function secondaryDiff(row: StockPickOption): boolean {
             </span>
           </el-tooltip>
           <div v-if="secondaryDiff(row)" class="text-[11px] leading-tight text-gray-400">
-            现存≠可用
+            {{ t('scm.stockPicker.onHandDiffAvailable') }}
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="在途" width="85" align="right">
+      <el-table-column :label="t('scm.stockPicker.colInTransit')" width="85" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ fmtQty(row.inTransitQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="selectable" label="本次数量" width="110" align="right">
+      <el-table-column v-if="selectable" :label="t('scm.stockPicker.colPickQty')" width="110" align="right">
         <template #default="{ row }">
           <el-input
             v-model="selected[keyOf(row)]"
@@ -349,11 +367,10 @@ function secondaryDiff(row: StockPickOption): boolean {
     <div class="mt-3 flex items-center justify-between">
       <div class="text-xs text-gray-500">
         <template v-if="selectable">
-          已选 <b class="text-gray-700">{{ selectedCount }}</b> 项，合计数量
-          <b class="text-gray-700">{{ fmtQty(selectedQtyTotal) }}</b>
-          <span class="ml-2 text-gray-400">勾选后可直接修改本次数量，加入明细时按相同「仓库+物料」累加</span>
+          {{ t('scm.stockPicker.selectedSummaryBefore') }}<b class="text-gray-700">{{ selectedCount }}</b>{{ t('scm.stockPicker.selectedSummaryMiddle') }}<b class="text-gray-700">{{ fmtQty(selectedQtyTotal) }}</b>
+          <span class="ml-2 text-gray-400">{{ t('scm.stockPicker.selectedSummaryTip') }}</span>
         </template>
-        <template v-else>查看模式：仅查询库存分布，不加入明细</template>
+        <template v-else>{{ t('scm.stockPicker.viewOnlyHint') }}</template>
       </div>
       <el-pagination
         :current-page="filter.page"
@@ -369,9 +386,15 @@ function secondaryDiff(row: StockPickOption): boolean {
     </div>
 
     <template #footer>
-      <el-button @click="visible = false">{{ selectable ? '取消' : '关闭' }}</el-button>
+      <el-button @click="visible = false">
+        {{ selectable ? t('scm.stockPicker.btnCancel') : t('scm.stockPicker.btnClose') }}
+      </el-button>
       <el-button v-if="selectable" type="primary" :disabled="!selectedCount" @click="handleConfirm">
-        加入明细{{ selectedCount ? `(${selectedCount})` : '' }}
+        {{
+          selectedCount
+            ? t('scm.stockPicker.btnAddLinesCount', { count: selectedCount })
+            : t('scm.stockPicker.btnAddLines')
+        }}
       </el-button>
     </template>
   </el-dialog>

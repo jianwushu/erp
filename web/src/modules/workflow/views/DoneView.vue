@@ -8,7 +8,7 @@ import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
 import { formatDateTime } from '@/utils/time'
-import { listDoneTasks, type TaskItem } from '../api'
+import { listDoneTasks, type TaskItem } from '@/modules/workflow/api'
 import InstanceDetailDrawer from '../components/InstanceDetailDrawer.vue'
 
 const { t } = useI18n()

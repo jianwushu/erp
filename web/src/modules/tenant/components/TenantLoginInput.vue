@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/kernel/stores/auth'
-import { listPublicTenants, type PublicTenantOption } from '../api'
+import { listPublicTenants, type PublicTenantOption } from '@/modules/tenant/api'
 
 const props = defineProps<{
   payload?: { extra?: Record<string, any> }

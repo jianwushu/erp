@@ -1,3 +1,5 @@
+import { i18n } from '@/kernel/i18n'
+
 // 供应链 + 生产单据统一状态（与后端 erpkit/docstate/status.go 对齐）
 // 后端列表/详情返回 status / statusLabel / statusTag，前端统一用本模块做展示与筛选。
 
@@ -10,25 +12,39 @@ export interface UnifiedStatusMeta {
   tagType: UnifiedStatusTag
 }
 
-export const UNIFIED_STATUS_OPTIONS: readonly UnifiedStatusMeta[] = [
-  { value: 'draft', label: '草稿', tagType: 'info' },
-  { value: 'pending', label: '审批中', tagType: 'warning' },
-  { value: 'rejected', label: '已驳回', tagType: 'danger' },
-  { value: 'approved', label: '已审核待执行', tagType: 'primary' },
-  { value: 'in_progress', label: '执行中', tagType: 'warning' },
-  { value: 'done', label: '执行完成', tagType: 'success' },
-  { value: 'closed', label: '已关闭', tagType: 'info' },
-  { value: 'voided', label: '已作废', tagType: 'info' },
+const STATUS_DEFS: readonly { value: string; tagType: UnifiedStatusTag }[] = [
+  { value: 'draft', tagType: 'info' },
+  { value: 'pending', tagType: 'warning' },
+  { value: 'rejected', tagType: 'danger' },
+  { value: 'approved', tagType: 'primary' },
+  { value: 'in_progress', tagType: 'warning' },
+  { value: 'done', tagType: 'success' },
+  { value: 'closed', tagType: 'info' },
+  { value: 'voided', tagType: 'info' },
 ]
+
+function statusLabel(value: string): string {
+  const key = `erpKit.status.${value}`
+  return i18n.global.te(key) ? String(i18n.global.t(key)) : value
+}
+
+export const UNIFIED_STATUS_OPTIONS: readonly UnifiedStatusMeta[] = STATUS_DEFS.map((d) => ({
+  value: d.value,
+  tagType: d.tagType,
+  get label() {
+    return statusLabel(d.value)
+  },
+}))
 
 const TAG_SET = new Set<string>(['primary', 'success', 'warning', 'danger', 'info'])
 
 /** 解析统一状态展示信息：优先使用后端返回的 statusLabel / statusTag，缺省回退到枚举默认值。 */
 export function unifiedStatusMeta(status?: string, label?: string, tag?: string): UnifiedStatusMeta {
-  const base = UNIFIED_STATUS_OPTIONS.find((o) => o.value === status)
+  const base = STATUS_DEFS.find((o) => o.value === status)
+  const translated = base ? statusLabel(base.value) : ''
   return {
     value: status || '',
-    label: label || base?.label || status || '-',
+    label: (i18n.global.locale as any).value === 'en-US' ? translated || label || status || '-' : label || translated || status || '-',
     tagType: (tag && TAG_SET.has(tag) ? tag : base?.tagType || 'info') as UnifiedStatusTag,
   }
 }
@@ -39,9 +55,14 @@ export function buildUnifiedStatusOptions(
   include?: readonly string[],
 ): UnifiedStatusMeta[] {
   const allow = include ? new Set(include) : null
-  return UNIFIED_STATUS_OPTIONS.filter((o) => !allow || allow.has(o.value)).map((o) => ({
-    ...o,
-    label: labelOverrides[o.value] || o.label,
+  return STATUS_DEFS.filter((o) => !allow || allow.has(o.value)).map((o) => ({
+    value: o.value,
+    tagType: o.tagType,
+    get label() {
+      return (i18n.global.locale as any).value === 'en-US'
+        ? statusLabel(o.value)
+        : labelOverrides[o.value] || statusLabel(o.value)
+    },
   }))
 }
 

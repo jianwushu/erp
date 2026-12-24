@@ -5,6 +5,7 @@
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -20,11 +21,12 @@ import {
   pushRFQToOrder,
   rejectQuote,
   type PurQuote,
-} from '../../../api'
+} from '@/modules/scm/pur/api'
 import QuoteForm from '../form.vue'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
@@ -53,8 +55,14 @@ function checkPerm(): boolean {
         ? 'pur:quote:edit'
         : 'pur:quote:list'
   if (hasPerm(perm)) return true
-  const label = mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '查看'
-  ElMessage.warning(`当前角色无供应商报价单${label}权限`)
+  const action = t(
+    mode.value === 'create'
+      ? 'pur.common.actions.add'
+      : mode.value === 'edit'
+        ? 'pur.common.actions.edit'
+        : 'pur.common.actions.view',
+  )
+  ElMessage.warning(t('pur.common.messages.noPerm', { doc: t('pur.quote.docName'), action }))
   return false
 }
 
@@ -81,7 +89,7 @@ const execMeta = computed(() => {
 const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   if (!doc.value?.rfqId || !doc.value?.rfqBillNo) return null
   return {
-    label: '采购询价单',
+    label: t('pur.rfq.docName'),
     billNo: doc.value.rfqBillNo,
     onClick: () => router.push({ path: '/pur/rfq/edit', query: { id: doc.value!.rfqId!, mode: 'view' } }),
   }
@@ -110,10 +118,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('pur.common.messages.discardConfirmText'), t('pur.common.messages.discardConfirmTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('pur.common.actions.discardChanges'),
+        cancelButtonText: t('pur.common.actions.continueEditing'),
       })
     } catch {
       return
@@ -146,36 +154,36 @@ function handleSwitchToEdit() {
 
 async function handleConfirm() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认供应商报价单 ${doc.value.billNo}？确认后将参与询价单比价定标。`, '确认报价')
+  await ElMessageBox.confirm(t('pur.quote.confirmQuotePrompt', { billNo: doc.value.billNo }), t('pur.quickQuote.confirmQuote'))
   await confirmQuote(doc.value.id)
-  ElMessage.success('报价单已确认')
+  ElMessage.success(t('pur.quote.confirmedSuccess'))
   await formRef.value?.reload()
 }
 
 async function handleReject() {
   if (!doc.value) return
-  const { value } = await ElMessageBox.prompt('请输入退回原因（可选）', `退回报价单 ${doc.value.billNo}`)
+  const { value } = await ElMessageBox.prompt(t('pur.quickQuote.rejectPrompt'), t('pur.quickQuote.rejectTitle', { billNo: doc.value.billNo }))
   await rejectQuote(doc.value.id, value || '')
-  ElMessage.success('报价单已退回')
+  ElMessage.success(t('pur.quote.rejectedSuccess'))
   await formRef.value?.reload()
 }
 
 async function handlePushOrder() {
   if (!doc.value?.rfqId) return
   await ElMessageBox.confirm(
-    `确认将中标询价单 ${doc.value.rfqBillNo || ''} 下推生成采购订单草稿？`,
-    '下推采购订单',
-    { confirmButtonText: '确认下推', cancelButtonText: '取消' },
+    t('pur.quote.pushOrderConfirm', { billNo: doc.value.rfqBillNo || '' }),
+    t('pur.rfq.pushOrderTitle'),
+    { confirmButtonText: t('pur.rfq.confirmPushBtn'), cancelButtonText: t('pur.common.actions.cancel') },
   )
   const res = await pushRFQToOrder(doc.value.rfqId)
-  ElMessage.success(`已生成采购订单：${res.createdBillNos.join('、')}`)
+  ElMessage.success(t('pur.quote.pushedOrdersSuccess', { billNos: res.createdBillNos.join(', ') }))
 }
 
 async function handleDelete() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认删除报价单 ${doc.value.billNo}？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.quote.deleteConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deleteQuote(doc.value.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   leaveToList()
 }
 
@@ -192,10 +200,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前供应商报价单有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('pur.common.messages.leaveConfirmText', { doc: t('pur.quote.docName') }), t('pur.common.messages.leaveConfirmTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('pur.common.actions.leave'),
+      cancelButtonText: t('pur.common.actions.stayOnPage'),
     })
     return true
   } catch {
@@ -207,7 +215,7 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="供应商报价单"
+    :title="t('pur.quote.docName')"
     :mode="mode"
     :loading="loading"
     :dirty="dirty"
@@ -218,8 +226,8 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button text size="small" @click="handleCancelEdit">取消</el-button>
-        <el-button size="small" :loading="saving" @click="handleSave(false)">暂存草稿</el-button>
+        <el-button text size="small" @click="handleCancelEdit">{{ t('pur.common.actions.cancel') }}</el-button>
+        <el-button size="small" :loading="saving" @click="handleSave(false)">{{ t('pur.quickQuote.saveAsDraft') }}</el-button>
         <el-button
           v-perm="'pur:quote:confirm'"
           size="small"
@@ -227,21 +235,21 @@ onBeforeRouteLeave(async () => {
           :loading="saving"
           @click="handleSave(true)"
         >
-          保存并确认
+          {{ t('pur.quote.actSaveAndConfirm') }}
         </el-button>
       </template>
 
       <template v-else-if="doc">
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
           <el-button size="small">
-            <span>更多</span>
+            <span>{{ t('pur.common.actions.more') }}</span>
             <el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canReject" command="reject">退回报价</el-dropdown-item>
+              <el-dropdown-item v-if="canReject" command="reject">{{ t('pur.quote.actRejectQuote') }}</el-dropdown-item>
               <el-dropdown-item v-if="canDelete" command="delete" :divided="canReject" class="!text-red-600">
-                删除单据
+                {{ t('pur.common.actions.deleteDoc') }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -252,7 +260,7 @@ onBeforeRouteLeave(async () => {
           size="small"
           @click="handleSwitchToEdit"
         >
-          编辑
+          {{ t('pur.common.actions.edit') }}
         </el-button>
         <el-button
           v-if="isEditableStatus"
@@ -261,7 +269,7 @@ onBeforeRouteLeave(async () => {
           type="primary"
           @click="handleConfirm"
         >
-          确认报价
+          {{ t('pur.quickQuote.confirmQuote') }}
         </el-button>
         <el-button
           v-else-if="doc.quoteStatus === 'awarded' && doc.rfqId"
@@ -270,7 +278,7 @@ onBeforeRouteLeave(async () => {
           type="primary"
           @click="handlePushOrder"
         >
-          下推采购订单
+          {{ t('pur.rfq.pushOrderTitle') }}
         </el-button>
       </template>
     </template>

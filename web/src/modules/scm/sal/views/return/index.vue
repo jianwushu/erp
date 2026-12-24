@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -29,10 +30,13 @@ import {
   unauditReturn,
   type SalCustomerOption,
   type SalReturn,
-} from '../../api'
+} from '@/modules/scm/sal/api'
 
+const { t } = useI18n()
 const router = useRouter()
-const STATUS_OPTIONS = buildUnifiedStatusOptions({ done: '已审核' }, ['draft', 'done'])
+const STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions({ done: t('sal.return.statusApproved') }, ['draft', 'done']),
+)
 const { canViewSalPrice, canViewInvCost } = useFieldPerm()
 const customers = ref<SalCustomerOption[]>([])
 
@@ -68,25 +72,25 @@ function openDetail(row: SalReturn) {
 
 async function handleAudit(row: SalReturn) {
   await ElMessageBox.confirm(
-    `确认审核销售退货单「${row.billNo}」？审核将按原出库成本冲回库存并重算订单实际毛利。`,
-    '审核过账',
+    t('sal.return.auditConfirm', { billNo: row.billNo }),
+    t('sal.common.confirmAuditPostShort'),
   )
   await auditReturn(row.id)
-  ElMessage.success('销售退货审核过账成功')
+  ElMessage.success(t('sal.return.auditSuccessMsg'))
   refresh()
 }
 
 async function handleUnaudit(row: SalReturn) {
-  await ElMessageBox.confirm(`确认反审核销售退货单「${row.billNo}」？反审核将冲销退货入库流水。`, '反审核确认')
+  await ElMessageBox.confirm(t('sal.return.unauditConfirm', { billNo: row.billNo }), t('sal.common.confirmUnauditTitle'))
   await unauditReturn(row.id)
-  ElMessage.success('已反审核')
+  ElMessage.success(t('sal.common.unauditedMsg'))
   refresh()
 }
 
 async function handleDelete(row: SalReturn) {
-  await ElMessageBox.confirm(`确认删除草稿销售退货单「${row.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('sal.return.deleteConfirm', { billNo: row.billNo }), t('sal.common.confirmDeleteTitle'), { type: 'warning' })
   await deleteReturn(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('sal.common.deletedMsg'))
   refresh()
 }
 
@@ -100,16 +104,16 @@ function openTrace(row: SalReturn) {
 useBillNoQuery(query, search)
 
 const allListColumns: ColumnDef[] = [
-  { key: 'billNo', label: '退货单号', locked: true },
-  { key: 'billDate', label: '退货日期' },
-  { key: 'customerName', label: '客户' },
-  { key: 'warehouseName', label: '入库仓库' },
-  { key: 'returnType', label: '退货类型' },
-  { key: 'totalQty', label: '数量' },
-  { key: 'totalAmountWithTax', label: '含税金额' },
-  { key: 'totalCostAmount', label: '冲回成本(未税)' },
-  { key: 'isQualityIssue', label: '质量退货' },
-  { key: 'docStatus', label: '审批状态' },
+  { key: 'billNo', get label() { return t('sal.return.colBillNo') }, locked: true },
+  { key: 'billDate', get label() { return t('sal.return.colBillDate') } },
+  { key: 'customerName', get label() { return t('sal.common.customer') } },
+  { key: 'warehouseName', get label() { return t('sal.return.colWarehouse') } },
+  { key: 'returnType', get label() { return t('sal.return.colReturnType') } },
+  { key: 'totalQty', get label() { return t('sal.common.qty') } },
+  { key: 'totalAmountWithTax', get label() { return t('sal.common.amountWithTax') } },
+  { key: 'totalCostAmount', get label() { return t('sal.return.colCostAmount') } },
+  { key: 'isQualityIssue', get label() { return t('sal.return.colQualityIssue') } },
+  { key: 'docStatus', get label() { return t('sal.common.approvalStatus') } },
 ]
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
@@ -143,17 +147,17 @@ function getRowActionLayout(row: SalReturn): {
 } {
   const candidates: RowActionItem[] = []
   if (row.docStatus === 'draft' && hasPerm('sal:return:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('sal.common.edit'), type: 'primary' })
   }
   if (row.docStatus === 'draft' && hasPerm('sal:return:audit')) {
-    candidates.push({ key: 'audit', label: '审核过账', type: 'success' })
+    candidates.push({ key: 'audit', label: t('sal.common.auditPost'), type: 'success' })
   }
   if (row.docStatus === 'approved' && hasPerm('sal:return:unaudit')) {
-    candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
+    candidates.push({ key: 'unaudit', label: t('sal.common.unaudit'), type: 'warning' })
   }
-  candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
+  candidates.push({ key: 'trace', label: t('sal.common.trace'), type: 'primary' })
   if (row.docStatus === 'draft' && hasPerm('sal:return:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('sal.common.delete'), type: 'danger', danger: true, divided: true })
   }
 
   const primaryOrder: RowActionKey[] = ['edit', 'audit', 'unaudit']
@@ -234,79 +238,79 @@ onActivated(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="退货单号">
-          <el-input v-model="query.billNo" placeholder="SRT 单号" clearable style="width: 170px" @keyup.enter="search" />
+        <el-form-item :label="t('sal.return.colBillNo')">
+          <el-input v-model="query.billNo" :placeholder="t('sal.return.billNoPlaceholder')" clearable style="width: 170px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="客户">
-          <el-select v-model="query.customerId" clearable filterable placeholder="全部" style="width: 170px">
+        <el-form-item :label="t('sal.common.customer')">
+          <el-select v-model="query.customerId" clearable filterable :placeholder="t('sal.common.all')" style="width: 170px">
             <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="退货类型">
-          <el-select v-model="query.returnType" clearable placeholder="全部" style="width: 160px">
+        <el-form-item :label="t('sal.return.colReturnType')">
+          <el-select v-model="query.returnType" clearable :placeholder="t('sal.common.all')" style="width: 160px">
             <el-option v-for="o in RETURN_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" clearable placeholder="全部" style="width: 110px">
+        <el-form-item :label="t('sal.common.status')">
+          <el-select v-model="query.status" clearable :placeholder="t('sal.common.all')" style="width: 110px">
             <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('sal.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('sal.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'sal:return:add'" type="primary" :icon="Plus" @click="openCreate">新建销售退货</el-button>
+      <el-button v-perm="'sal:return:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('sal.return.createBtn') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="退货单号" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.return.colBillNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" label="退货日期" width="105">
+      <el-table-column v-if="isListColVisible('billDate')" :label="t('sal.return.colBillDate')" width="105">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" label="客户" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" label="入库仓库" min-width="130" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('returnType')" label="退货类型" min-width="125">
+      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" :label="t('sal.return.colWarehouse')" min-width="130" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('returnType')" :label="t('sal.return.colReturnType')" min-width="125">
         <template #default="{ row }">
           <el-tag :type="metaOf(RETURN_TYPE_OPTIONS, row.returnType).type" size="small">
             {{ metaOf(RETURN_TYPE_OPTIONS, row.returnType).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" label="数量" width="90" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" :label="t('sal.common.qty')" width="90" align="right">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" label="含税金额" width="130" align="right">
+      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" :label="t('sal.common.amountWithTax')" width="130" align="right">
         <template #default="{ row }"><span class="font-medium tabular-nums">¥{{ formatMoney(row.totalAmountWithTax) }}</span></template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" label="冲回成本(未税)" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" :label="t('sal.return.colCostAmount')" width="120" align="right">
         <template #default="{ row }">{{ formatMoney(row.totalCostAmount) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('isQualityIssue')" label="质量退货" width="90" align="center">
+      <el-table-column v-if="isListColVisible('isQualityIssue')" :label="t('sal.return.colQualityIssue')" width="90" align="center">
         <template #default="{ row }">
-          <el-tag v-if="row.isQualityIssue" type="danger" size="small">质量</el-tag>
+          <el-tag v-if="row.isQualityIssue" type="danger" size="small">{{ t('sal.return.qualityTag') }}</el-tag>
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" :label="t('sal.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('sal.common.action')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button link type="primary" @click="openDetail(row)">{{ t('sal.common.detail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -329,7 +333,7 @@ onActivated(() => {
               @command="handleMoreCommand(row, $event)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('sal.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>

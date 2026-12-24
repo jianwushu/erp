@@ -4,6 +4,8 @@
  * 整合关闭原因提示、4 列 KV 网格、整单执行进度条（exec-strip）与单行高对比审计条（audit-bar）。
  */
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { currentLocale } from '@/kernel/i18n'
 import DocAuditInfo, { type AuditInfoDoc } from './DocAuditInfo.vue'
 
 const props = withDefaults(
@@ -22,13 +24,16 @@ const props = withDefaults(
     closed: false,
     closeReason: '',
     auditDoc: null,
-    progressLabel: '整单执行进度',
+    progressLabel: '',
     progressCurrent: 0,
     progressTotal: 0,
-    progressDoneText: '全部完成',
+    progressDoneText: '',
     showProgress: false,
   },
 )
+
+const { t } = useI18n()
+const resolvedProgressLabel = computed(() => props.progressLabel || t('erpKit.header.defaultProgressLabel'))
 
 const pct = computed(() => {
   const t = Number(props.progressTotal) || 0
@@ -38,7 +43,7 @@ const pct = computed(() => {
 
 function fmtIntOrDec(n: number): string {
   const v = Number(n || 0)
-  return v.toLocaleString('zh-CN', { maximumFractionDigits: 4 })
+  return v.toLocaleString(currentLocale.value, { maximumFractionDigits: 4 })
 }
 </script>
 
@@ -51,7 +56,7 @@ function fmtIntOrDec(n: number): string {
       v-if="closed && closeReason"
       class="mb-3 flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs text-amber-900"
     >
-      <span class="shrink-0 font-semibold text-amber-700">关闭原因</span>
+      <span class="shrink-0 font-semibold text-amber-700">{{ t('erpKit.header.closeReason') }}</span>
       <span class="min-w-0 break-all">{{ closeReason }}</span>
     </div>
 
@@ -62,7 +67,7 @@ function fmtIntOrDec(n: number): string {
     <div v-if="showProgress || $slots.progress" class="erp-exec-strip">
       <slot name="progress">
         <div class="flex flex-wrap items-center gap-2.5 text-xs text-slate-600">
-          <span class="text-slate-500">{{ progressLabel }}</span>
+          <span class="text-slate-500">{{ resolvedProgressLabel }}</span>
           <template v-if="progressTotal > 0">
             <span class="erp-exec-bar">
               <i :class="{ 'is-partial': pct < 100 }" :style="{ width: `${pct}%` }" />
@@ -76,7 +81,7 @@ function fmtIntOrDec(n: number): string {
               {{ pct }}%
             </span>
           </template>
-          <span v-else class="font-medium text-teal-700">暂无明细</span>
+          <span v-else class="font-medium text-teal-700">{{ t('erpKit.header.noItems') }}</span>
         </div>
       </slot>
       <slot name="progress-extra" />

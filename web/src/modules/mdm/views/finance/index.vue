@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
@@ -15,7 +16,9 @@ import {
   updateTaxRate,
   type MdmCurrency,
   type MdmTaxRate,
-} from '../../api'
+} from '@/modules/mdm/api'
+
+const { t } = useI18n()
 
 const activeTab = ref<'tax' | 'currency'>('tax')
 
@@ -71,7 +74,7 @@ function openEditTax(row: MdmTaxRate) {
 
 async function saveTax() {
   if (!taxForm.taxCode.trim() || !taxForm.taxName.trim()) {
-    ElMessage.warning('请填写税率编码与名称')
+    ElMessage.warning(t('mdm.finance.taxRequiredMsg'))
     return
   }
   taxSaving.value = true
@@ -85,10 +88,10 @@ async function saveTax() {
     }
     if (taxIsEdit.value) {
       await updateTaxRate(taxForm.id, payload)
-      ElMessage.success('税率已更新')
+      ElMessage.success(t('mdm.finance.taxUpdated'))
     } else {
       await createTaxRate(payload)
-      ElMessage.success('税率已创建')
+      ElMessage.success(t('mdm.finance.taxCreated'))
     }
     taxDialogVisible.value = false
     await loadTaxRates()
@@ -98,9 +101,9 @@ async function saveTax() {
 }
 
 async function handleDeleteTax(row: MdmTaxRate) {
-  await ElMessageBox.confirm(`确认删除税率「${row.taxName}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('mdm.finance.taxDeleteConfirm', { name: row.taxName }), t('mdm.common.deleteConfirmTitle'), { type: 'warning' })
   await deleteTaxRate(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mdm.common.deleted'))
   await loadTaxRates()
 }
 
@@ -159,7 +162,7 @@ function openEditCur(row: MdmCurrency) {
 
 async function saveCur() {
   if (!curForm.currencyCode.trim() || !curForm.currencyName.trim()) {
-    ElMessage.warning('请填写币种编码与名称')
+    ElMessage.warning(t('mdm.finance.curRequiredMsg'))
     return
   }
   curSaving.value = true
@@ -174,10 +177,10 @@ async function saveCur() {
     }
     if (curIsEdit.value) {
       await updateCurrency(curForm.id, payload)
-      ElMessage.success('币种已更新')
+      ElMessage.success(t('mdm.finance.curUpdated'))
     } else {
       await createCurrency(payload)
-      ElMessage.success('币种已创建')
+      ElMessage.success(t('mdm.finance.curCreated'))
     }
     curDialogVisible.value = false
     await loadCurrencies()
@@ -187,29 +190,29 @@ async function saveCur() {
 }
 
 async function handleDeleteCur(row: MdmCurrency) {
-  await ElMessageBox.confirm(`确认删除币种「${row.currencyName}」？`, '删除确认', {
+  await ElMessageBox.confirm(t('mdm.finance.curDeleteConfirm', { name: row.currencyName }), t('mdm.common.deleteConfirmTitle'), {
     type: 'warning',
   })
   await deleteCurrency(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mdm.common.deleted'))
   await loadCurrencies()
 }
 
 const taxColumnDefs: ColumnDef[] = [
-  { key: 'taxCode', label: '税率编码', locked: true },
-  { key: 'taxName', label: '税率名称' },
-  { key: 'rate', label: '税率 (%)' },
-  { key: 'isDefault', label: '默认' },
-  { key: 'remark', label: '备注' },
+  { key: 'taxCode', get label() { return t('mdm.finance.taxCode') }, locked: true },
+  { key: 'taxName', get label() { return t('mdm.finance.taxName') } },
+  { key: 'rate', get label() { return t('mdm.finance.taxRate') } },
+  { key: 'isDefault', get label() { return t('mdm.common.default') } },
+  { key: 'remark', get label() { return t('mdm.common.remark') } },
 ]
 
 const curColumnDefs: ColumnDef[] = [
-  { key: 'currencyCode', label: '币种编码', locked: true },
-  { key: 'currencyName', label: '币种名称' },
-  { key: 'symbol', label: '符号' },
-  { key: 'exchangeRate', label: '默认汇率' },
-  { key: 'isBase', label: '本位币' },
-  { key: 'remark', label: '备注' },
+  { key: 'currencyCode', get label() { return t('mdm.finance.curCode') }, locked: true },
+  { key: 'currencyName', get label() { return t('mdm.finance.curName') } },
+  { key: 'symbol', get label() { return t('mdm.finance.symbol') } },
+  { key: 'exchangeRate', get label() { return t('mdm.finance.exchangeRate') } },
+  { key: 'isBase', get label() { return t('mdm.finance.isBase') } },
+  { key: 'remark', get label() { return t('mdm.common.remark') } },
 ]
 
 const {
@@ -261,39 +264,39 @@ onMounted(() => {
   >
     <template #header>
       <el-tabs v-model="activeTab" class="mdm-finance-tabs">
-        <el-tab-pane label="税率档案" name="tax" />
-        <el-tab-pane label="币种与汇率" name="currency" />
+        <el-tab-pane :label="t('mdm.finance.tabTax')" name="tax" />
+        <el-tab-pane :label="t('mdm.finance.tabCurrency')" name="currency" />
       </el-tabs>
     </template>
 
     <template #toolbar>
       <template v-if="activeTab === 'tax'">
         <el-button v-perm="'mdm:tax_rate:add'" type="primary" :icon="Plus" @click="openCreateTax">
-          新增税率
+          {{ t('mdm.finance.addTax') }}
         </el-button>
-        <span class="ml-2 text-xs text-gray-500">税率按百分数存储（如 13% 录入 13）</span>
+        <span class="ml-2 text-xs text-gray-500">{{ t('mdm.finance.taxHint') }}</span>
       </template>
       <template v-else>
         <el-button v-perm="'mdm:currency:add'" type="primary" :icon="Plus" @click="openCreateCur">
-          新增币种
+          {{ t('mdm.finance.addCur') }}
         </el-button>
-        <span class="ml-2 text-xs text-gray-500">本位币汇率固定为 1，外币汇率为 1 外币折合本位币金额</span>
+        <span class="ml-2 text-xs text-gray-500">{{ t('mdm.finance.curHint') }}</span>
       </template>
     </template>
 
     <el-table v-if="activeTab === 'tax'" v-loading="taxLoading" :data="taxList" height="100%" border stripe>
-      <el-table-column v-if="isTaxColVisible('taxCode')" prop="taxCode" label="税率编码" width="150" />
+      <el-table-column v-if="isTaxColVisible('taxCode')" prop="taxCode" :label="t('mdm.finance.taxCode')" width="150" />
       <el-table-column
         v-if="isTaxColVisible('taxName')"
         prop="taxName"
-        label="税率名称"
+        :label="t('mdm.finance.taxName')"
         min-width="180"
         show-overflow-tooltip
       />
       <el-table-column
         v-if="isTaxColVisible('rate')"
         prop="rate"
-        label="税率 (%)"
+        :label="t('mdm.finance.taxRate')"
         width="130"
         align="right"
       >
@@ -301,20 +304,20 @@ onMounted(() => {
           <span class="tabular-nums font-medium">{{ row.rate }}%</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isTaxColVisible('isDefault')" label="默认" width="90" align="center">
+      <el-table-column v-if="isTaxColVisible('isDefault')" :label="t('mdm.common.default')" width="90" align="center">
         <template #default="{ row }">
-          <el-tag v-if="row.isDefault" type="success" size="small">默认</el-tag>
+          <el-tag v-if="row.isDefault" type="success" size="small">{{ t('mdm.common.default') }}</el-tag>
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
       <el-table-column
         v-if="isTaxColVisible('remark')"
         prop="remark"
-        label="备注"
+        :label="t('mdm.common.remark')"
         min-width="200"
         show-overflow-tooltip
       />
-      <el-table-column label="操作" width="120" fixed="right">
+      <el-table-column :label="t('mdm.common.actions')" width="120" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button
@@ -323,7 +326,7 @@ onMounted(() => {
               type="primary"
               @click="openEditTax(row)"
             >
-              编辑
+              {{ t('mdm.common.edit') }}
             </el-button>
             <el-button
               v-perm="'mdm:tax_rate:remove'"
@@ -331,7 +334,7 @@ onMounted(() => {
               type="danger"
               @click="handleDeleteTax(row)"
             >
-              删除
+              {{ t('mdm.common.delete') }}
             </el-button>
           </div>
         </template>
@@ -342,27 +345,27 @@ onMounted(() => {
       <el-table-column
         v-if="isCurColVisible('currencyCode')"
         prop="currencyCode"
-        label="币种编码"
+        :label="t('mdm.finance.curCode')"
         width="120"
       />
       <el-table-column
         v-if="isCurColVisible('currencyName')"
         prop="currencyName"
-        label="币种名称"
+        :label="t('mdm.finance.curName')"
         min-width="160"
         show-overflow-tooltip
       />
       <el-table-column
         v-if="isCurColVisible('symbol')"
         prop="symbol"
-        label="符号"
+        :label="t('mdm.finance.symbol')"
         width="80"
         align="center"
       />
       <el-table-column
         v-if="isCurColVisible('exchangeRate')"
         prop="exchangeRate"
-        label="默认汇率"
+        :label="t('mdm.finance.exchangeRate')"
         width="160"
         align="right"
       >
@@ -370,20 +373,20 @@ onMounted(() => {
           <span class="tabular-nums">{{ row.exchangeRate }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isCurColVisible('isBase')" label="本位币" width="90" align="center">
+      <el-table-column v-if="isCurColVisible('isBase')" :label="t('mdm.finance.isBase')" width="90" align="center">
         <template #default="{ row }">
-          <el-tag v-if="row.isBase" type="success" size="small">本位币</el-tag>
+          <el-tag v-if="row.isBase" type="success" size="small">{{ t('mdm.finance.isBase') }}</el-tag>
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
       <el-table-column
         v-if="isCurColVisible('remark')"
         prop="remark"
-        label="备注"
+        :label="t('mdm.common.remark')"
         min-width="200"
         show-overflow-tooltip
       />
-      <el-table-column label="操作" width="120" fixed="right">
+      <el-table-column :label="t('mdm.common.actions')" width="120" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button
@@ -392,7 +395,7 @@ onMounted(() => {
               type="primary"
               @click="openEditCur(row)"
             >
-              编辑
+              {{ t('mdm.common.edit') }}
             </el-button>
             <el-button
               v-perm="'mdm:currency:remove'"
@@ -400,7 +403,7 @@ onMounted(() => {
               type="danger"
               @click="handleDeleteCur(row)"
             >
-              删除
+              {{ t('mdm.common.delete') }}
             </el-button>
           </div>
         </template>
@@ -410,64 +413,64 @@ onMounted(() => {
     <template #extra>
       <el-dialog
         v-model="taxDialogVisible"
-        :title="taxIsEdit ? '编辑税率' : '新增税率'"
+        :title="taxIsEdit ? t('mdm.finance.editTaxTitle') : t('mdm.finance.createTaxTitle')"
         width="460px"
       >
       <el-form label-width="90px" size="small">
-        <el-form-item label="税率编码" required>
-          <el-input v-model="taxForm.taxCode" :disabled="taxIsEdit" placeholder="如 VAT13" />
+        <el-form-item :label="t('mdm.finance.taxCode')" required>
+          <el-input v-model="taxForm.taxCode" :disabled="taxIsEdit" :placeholder="t('mdm.finance.taxCodePlaceholder')" />
         </el-form-item>
-        <el-form-item label="税率名称" required>
-          <el-input v-model="taxForm.taxName" placeholder="如 13% 增值税" />
+        <el-form-item :label="t('mdm.finance.taxName')" required>
+          <el-input v-model="taxForm.taxName" :placeholder="t('mdm.finance.taxNamePlaceholder')" />
         </el-form-item>
-        <el-form-item label="税率 (%)" required>
+        <el-form-item :label="t('mdm.finance.taxRate')" required>
           <el-input v-model="taxForm.rate" placeholder="13.0000" />
         </el-form-item>
-        <el-form-item label="设为默认">
+        <el-form-item :label="t('mdm.finance.setDefault')">
           <el-switch v-model="taxForm.isDefault" />
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('mdm.common.remark')">
           <el-input v-model="taxForm.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="taxDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="taxSaving" @click="saveTax">保存</el-button>
+        <el-button @click="taxDialogVisible = false">{{ t('mdm.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="taxSaving" @click="saveTax">{{ t('mdm.common.save') }}</el-button>
       </template>
     </el-dialog>
 
     <el-dialog
       v-model="curDialogVisible"
-      :title="curIsEdit ? '编辑币种' : '新增币种'"
+      :title="curIsEdit ? t('mdm.finance.editCurTitle') : t('mdm.finance.createCurTitle')"
       width="460px"
     >
       <el-form label-width="90px" size="small">
-        <el-form-item label="币种编码" required>
-          <el-input v-model="curForm.currencyCode" :disabled="curIsEdit" placeholder="如 CNY / USD" />
+        <el-form-item :label="t('mdm.finance.curCode')" required>
+          <el-input v-model="curForm.currencyCode" :disabled="curIsEdit" :placeholder="t('mdm.finance.curCodePlaceholder')" />
         </el-form-item>
-        <el-form-item label="币种名称" required>
-          <el-input v-model="curForm.currencyName" placeholder="如 人民币 / 美元" />
+        <el-form-item :label="t('mdm.finance.curName')" required>
+          <el-input v-model="curForm.currencyName" :placeholder="t('mdm.finance.curNamePlaceholder')" />
         </el-form-item>
-        <el-form-item label="币种符号">
-          <el-input v-model="curForm.symbol" placeholder="如 ¥ / $" />
+        <el-form-item :label="t('mdm.finance.curSymbol')">
+          <el-input v-model="curForm.symbol" :placeholder="t('mdm.finance.curSymbolPlaceholder')" />
         </el-form-item>
-        <el-form-item label="默认汇率" required>
+        <el-form-item :label="t('mdm.finance.exchangeRate')" required>
           <el-input
             v-model="curForm.exchangeRate"
             :disabled="curForm.isBase"
             placeholder="1.00000000"
           />
         </el-form-item>
-        <el-form-item label="设为本位币">
+        <el-form-item :label="t('mdm.finance.setBase')">
           <el-switch v-model="curForm.isBase" />
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('mdm.common.remark')">
           <el-input v-model="curForm.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="curDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="curSaving" @click="saveCur">保存</el-button>
+        <el-button @click="curDialogVisible = false">{{ t('mdm.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="curSaving" @click="saveCur">{{ t('mdm.common.save') }}</el-button>
       </template>
       </el-dialog>
     </template>

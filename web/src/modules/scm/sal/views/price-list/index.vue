@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -24,9 +25,15 @@ import {
   submitPriceList,
   type SalCustomerOption,
   type SalPriceList,
-} from '../../api'
+} from '@/modules/scm/sal/api'
 
-const STATUS_OPTIONS = buildUnifiedStatusOptions({ approved: '已生效', closed: '已截止' }, ['draft', 'pending', 'rejected', 'approved', 'closed'])
+const { t } = useI18n()
+const STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions(
+    { approved: t('sal.priceList.statusEffective'), closed: t('sal.priceList.statusClosed') },
+    ['draft', 'pending', 'rejected', 'approved', 'closed'],
+  ),
+)
 const router = useRouter()
 const customers = ref<SalCustomerOption[]>([])
 
@@ -55,20 +62,20 @@ function openDetail(row: SalPriceList) {
 }
 
 async function handleSubmit(row: SalPriceList) {
-  await ElMessageBox.confirm(`确认提交销售价目表「${row.billNo}」审批？`, '提交审批')
+  await ElMessageBox.confirm(t('sal.priceList.submitConfirm', { billNo: row.billNo }), t('sal.common.confirmSubmitTitle'))
   const res = await submitPriceList(row.id)
-  ElMessage.success(res.docStatus === 'pending' ? '已提交审批' : '无审批流，已直接审核通过')
+  ElMessage.success(res.docStatus === 'pending' ? t('sal.common.submittedMsg') : t('sal.common.approvedDirectMsg'))
   refresh()
 }
 
 async function handleClose(row: SalPriceList) {
   const { value } = await ElMessageBox.prompt(
-    '销售价目表审核后不支持反审核；局部调价请发起「价目变更单」，整表到期请手动截止并新建下期价目表。',
-    `截止销售价目表 ${row.billNo}`,
-    { inputPlaceholder: '截止原因（选填）' },
+    t('sal.priceList.closePromptMsg'),
+    t('sal.priceList.closePromptTitle', { billNo: row.billNo }),
+    { inputPlaceholder: t('sal.priceList.closeReasonPlaceholder') },
   )
   await closePriceList(row.id, value || '')
-  ElMessage.success('价目表已截止')
+  ElMessage.success(t('sal.priceList.closedMsg'))
   refresh()
 }
 
@@ -77,25 +84,25 @@ function goPriceChange(row: SalPriceList) {
 }
 
 async function handleDelete(row: SalPriceList) {
-  await ElMessageBox.confirm(`确认删除草稿销售价目表「${row.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('sal.priceList.deleteConfirm', { billNo: row.billNo }), t('sal.common.confirmDeleteTitle'), { type: 'warning' })
   await deletePriceList(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('sal.common.deletedMsg'))
   refresh()
 }
 
 async function handleExport() {
   await exportProvider('sal.price_list', { status: query.status || '' })
-  ElMessage.success('导出任务已完成')
+  ElMessage.success(t('sal.common.exportDoneMsg'))
 }
 
 const listColumnDefs: ColumnDef[] = [
-  { key: 'billNo', label: '价目表编号', locked: true },
-  { key: 'name', label: '名称' },
-  { key: 'target', label: '适用对象' },
-  { key: 'currencyCode', label: '币种' },
-  { key: 'taxIncluded', label: '计价口径' },
-  { key: 'effectiveRange', label: '有效区间' },
-  { key: 'status', label: '状态' },
+  { key: 'billNo', get label() { return t('sal.priceList.colBillNo') }, locked: true },
+  { key: 'name', get label() { return t('sal.priceList.colName') } },
+  { key: 'target', get label() { return t('sal.priceList.colTarget') } },
+  { key: 'currencyCode', get label() { return t('sal.common.currency') } },
+  { key: 'taxIncluded', get label() { return t('sal.common.taxMode') } },
+  { key: 'effectiveRange', get label() { return t('sal.priceList.colEffectiveRange') } },
+  { key: 'status', get label() { return t('sal.common.status') } },
 ]
 
 const {
@@ -121,19 +128,19 @@ function getRowActionLayout(row: SalPriceList): {
 } {
   const candidates: RowActionItem[] = []
   if (row.docStatus === 'draft' && hasPerm('sal:price_list:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('sal.common.edit'), type: 'primary' })
   }
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:price_list:submit')) {
-    candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
+    candidates.push({ key: 'submit', label: t('sal.common.submitApproval'), type: 'primary' })
   }
   if (row.docStatus === 'approved' && !row.closed && hasPerm('sal:price_change:add')) {
-    candidates.push({ key: 'change', label: '调价变更', type: 'primary' })
+    candidates.push({ key: 'change', label: t('sal.priceList.actionChange'), type: 'primary' })
   }
   if (row.docStatus === 'approved' && !row.closed && hasPerm('sal:price_list:close')) {
-    candidates.push({ key: 'close', label: '截止', type: 'warning' })
+    candidates.push({ key: 'close', label: t('sal.priceList.actionClose'), type: 'warning' })
   }
   if (row.docStatus === 'draft' && hasPerm('sal:price_list:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('sal.common.delete'), type: 'danger', danger: true, divided: true })
   }
 
   const primaryOrder: RowActionKey[] = ['edit', 'submit', 'change', 'close']
@@ -222,70 +229,70 @@ onActivated(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="单号/名称">
-          <el-input v-model="query.billNo" placeholder="单号或名称" clearable style="width: 170px" @keyup.enter="search" />
+        <el-form-item :label="t('sal.priceList.billNoOrName')">
+          <el-input v-model="query.billNo" :placeholder="t('sal.priceList.billNoOrNamePlaceholder')" clearable style="width: 170px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="客户">
-          <el-select v-model="query.customerId" clearable filterable placeholder="全部" style="width: 170px">
+        <el-form-item :label="t('sal.common.customer')">
+          <el-select v-model="query.customerId" clearable filterable :placeholder="t('sal.common.all')" style="width: 170px">
             <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="价格等级">
-          <el-input v-model="query.priceLevel" placeholder="如 VIP/A" clearable style="width: 110px" @keyup.enter="search" />
+        <el-form-item :label="t('sal.priceList.priceLevel')">
+          <el-input v-model="query.priceLevel" :placeholder="t('sal.priceList.priceLevelPlaceholder')" clearable style="width: 110px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" clearable placeholder="全部" style="width: 120px">
+        <el-form-item :label="t('sal.common.status')">
+          <el-select v-model="query.status" clearable :placeholder="t('sal.common.all')" style="width: 120px">
             <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('sal.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('sal.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'sal:price_list:add'" type="primary" :icon="Plus" @click="openCreate">新建销售价目表</el-button>
-      <el-button v-perm="'sal:price_list:import'" :icon="Upload" @click="impexpVisible = true">导入</el-button>
-      <el-button v-perm="'sal:price_list:export'" :icon="Download" @click="handleExport">导出</el-button>
+      <el-button v-perm="'sal:price_list:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('sal.priceList.createBtn') }}</el-button>
+      <el-button v-perm="'sal:price_list:import'" :icon="Upload" @click="impexpVisible = true">{{ t('sal.common.import') }}</el-button>
+      <el-button v-perm="'sal:price_list:export'" :icon="Download" @click="handleExport">{{ t('sal.common.export') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="价目表编号" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.priceList.colBillNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('name')" prop="name" label="名称" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('target')" label="适用对象" min-width="170" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('name')" prop="name" :label="t('sal.priceList.colName')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('target')" :label="t('sal.priceList.colTarget')" min-width="170" show-overflow-tooltip>
         <template #default="{ row }">
-          <span v-if="row.customerName">客户：{{ row.customerName }}</span>
-          <el-tag v-else size="small" type="primary">等级：{{ row.priceLevel }}</el-tag>
+          <span v-if="row.customerName">{{ t('sal.priceList.targetCustomerPrefix') }}{{ row.customerName }}</span>
+          <el-tag v-else size="small" type="primary">{{ t('sal.priceList.targetLevelPrefix') }}{{ row.priceLevel }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" label="币种" width="80" align="center" />
-      <el-table-column v-if="isListColVisible('taxIncluded')" label="计价口径" width="90" align="center">
+      <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" :label="t('sal.common.currency')" width="80" align="center" />
+      <el-table-column v-if="isListColVisible('taxIncluded')" :label="t('sal.common.taxMode')" width="90" align="center">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.taxIncluded ? 'success' : 'info'">{{ row.taxIncluded ? '含税' : '未税' }}</el-tag>
+          <el-tag size="small" :type="row.taxIncluded ? 'success' : 'info'">{{ row.taxIncluded ? t('sal.common.taxIncluded') : t('sal.common.taxExcluded') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('effectiveRange')" label="有效区间" min-width="195">
+      <el-table-column v-if="isListColVisible('effectiveRange')" :label="t('sal.priceList.colEffectiveRange')" min-width="195">
         <template #default="{ row }">
-          {{ formatDate(row.effectiveFrom) }} ~ {{ row.effectiveTo ? formatDate(row.effectiveTo) : '长期' }}
+          {{ formatDate(row.effectiveFrom) }} ~ {{ row.effectiveTo ? formatDate(row.effectiveTo) : t('sal.priceList.longTerm') }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" label="状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('status')" :label="t('sal.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('sal.common.action')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button link type="primary" @click="openDetail(row)">{{ t('sal.common.detail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -308,7 +315,7 @@ onActivated(() => {
               @command="handleMoreCommand(row, $event)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('sal.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>
@@ -330,7 +337,7 @@ onActivated(() => {
     </el-table>
 
     <template #extra>
-      <ImpExpDialog v-model="impexpVisible" provider-key="sal.price_list" title="导入销售价目表" @imported="refresh" />
+      <ImpExpDialog v-model="impexpVisible" provider-key="sal.price_list" :title="t('sal.priceList.importTitle')" @imported="refresh" />
     </template>
   </ListPageLayout>
 </template>

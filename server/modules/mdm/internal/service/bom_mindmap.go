@@ -49,6 +49,7 @@ type BomMindMapSubstituteNode struct {
 	SubItemName    string           `json:"subItemName"`
 	SubSpec        string           `json:"subSpec"`
 	SubUnitName    string           `json:"subUnitName"`
+	SubCoverFileID *uuid.UUID       `json:"subCoverFileId,omitempty"`
 	ConversionRate decimal.Decimal  `json:"conversionRate"`
 	Priority       int              `json:"priority"`
 	SubType        string           `json:"subType"`
@@ -115,6 +116,7 @@ type BomMindMapBomBranch struct {
 	CustomAttrs     model.JSONMap        `json:"customAttrs"`
 	ItemCount       int                  `json:"itemCount"`
 	SubstituteCount int                  `json:"substituteCount"`
+	ImageCount      int                  `json:"imageCount"`
 	EstCostExclTax  *decimal.Decimal     `json:"estCostExclTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	EstCostInclTax  *decimal.Decimal     `json:"estCostInclTax,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
 	Remark          string               `json:"remark"`
@@ -364,6 +366,7 @@ func buildBomMindMapCore(
 							SubItemName:    si.ItemName,
 							SubSpec:        si.Spec,
 							SubUnitName:    units[si.BaseUnitID].UnitName,
+							SubCoverFileID: si.CoverFileID,
 							ConversionRate: s.ConversionRate,
 							Priority:       s.Priority,
 							SubType:        normalizeBomSubType(s.SubType),
@@ -464,6 +467,10 @@ func buildBomMindMapCore(
 				srcCode = sb.BomCode
 			}
 		}
+		coverFileID := b.CoverFileID
+		if coverFileID == nil {
+			coverFileID = rootItem.CoverFileID
+		}
 		path := map[uuid.UUID]bool{rootItem.ID: true}
 		branches = append(branches, BomMindMapBomBranch{
 			ID:              b.ID,
@@ -474,7 +481,7 @@ func buildBomMindMapCore(
 			IsDefault:       b.IsDefault,
 			DocStatus:       b.DocStatus,
 			BaseQty:         b.BaseQty,
-			CoverFileID:     b.CoverFileID,
+			CoverFileID:     coverFileID,
 			SourceBomID:     b.SourceBomID,
 			SourceBomCode:   srcCode,
 			CustomAttrs:     customAttrs,
@@ -565,6 +572,35 @@ func (s *Service) GetItemBomMindMap(ctx context.Context, itemID uuid.UUID, opts 
 
 	itemMap := s.LoadItemsMap(ctx, itemIDs)
 	itemMap[rootItem.ID] = rootItem
+
+	// 对 cover_file_id 为空的物料，兜底取 mdm_item_image 的首张图片
+	var missingCoverIDs []uuid.UUID
+	for id, it := range itemMap {
+		if it.CoverFileID == nil || *it.CoverFileID == uuid.Nil {
+			missingCoverIDs = append(missingCoverIDs, id)
+		}
+	}
+	if len(missingCoverIDs) > 0 {
+		var imgs []model.ItemImage
+		if err := pgdb.DB(ctx).
+			Select("item_id", "file_id").
+			Where("item_id IN ?", missingCoverIDs).
+			Order("is_cover DESC, sort ASC, created_at ASC").
+			Find(&imgs).Error; err == nil {
+			for _, img := range imgs {
+				it, ok := itemMap[img.ItemID]
+				if ok && (it.CoverFileID == nil || *it.CoverFileID == uuid.Nil) {
+					fid := img.FileID
+					it.CoverFileID = &fid
+					itemMap[img.ItemID] = it
+				}
+			}
+			if updatedRoot, ok := itemMap[rootItem.ID]; ok {
+				rootItem.CoverFileID = updatedRoot.CoverFileID
+			}
+		}
+	}
+
 	for _, it := range itemMap {
 		unitIDs = append(unitIDs, it.BaseUnitID)
 	}
@@ -595,6 +631,30 @@ func (s *Service) GetItemBomMindMap(ctx context.Context, itemID uuid.UUID, opts 
 		taxRates,
 		defTax,
 	)
+	if len(resp.Boms) > 0 {
+		branchIDs := make([]uuid.UUID, len(resp.Boms))
+		for i, b := range resp.Boms {
+			branchIDs[i] = b.ID
+		}
+		type imgCntRow struct {
+			BomID uuid.UUID
+			Cnt   int
+		}
+		var imgCnts []imgCntRow
+		if err := pgdb.DB(ctx).Model(&model.BomImage{}).
+			Select("bom_id, COUNT(*) AS cnt").
+			Where("bom_id IN ?", branchIDs).
+			Group("bom_id").
+			Scan(&imgCnts).Error; err == nil {
+			cntMap := make(map[uuid.UUID]int, len(imgCnts))
+			for _, r := range imgCnts {
+				cntMap[r.BomID] = r.Cnt
+			}
+			for i := range resp.Boms {
+				resp.Boms[i].ImageCount = cntMap[resp.Boms[i].ID]
+			}
+		}
+	}
 	mask.Apply(ctx, resp)
 	return resp, nil
 }
@@ -746,4 +806,181 @@ func (s *Service) loadItemBomSummaries(ctx context.Context, itemIDs []uuid.UUID)
 		out[b.ParentItemID] = cur
 	}
 	return out
+}
+
+// ============================================================================
+// 跨级拖拽移动子件（原子事务 + 循环引用校验 + 可选自动新建草稿子 BOM）
+// ============================================================================
+
+type MoveBomItemReq struct {
+	SourceBomID             uuid.UUID  `json:"sourceBomId" binding:"required"`
+	BomItemID               uuid.UUID  `json:"bomItemId" binding:"required"`
+	TargetBomID             *uuid.UUID `json:"targetBomId"`
+	CreateChildBomForItemID *uuid.UUID `json:"createChildBomForItemId"`
+	TargetParentBomItemID   *uuid.UUID `json:"targetParentBomItemId"`
+}
+
+type MoveBomItemResp struct {
+	TargetBomID      uuid.UUID `json:"targetBomId"`
+	CreatedChildBom  bool      `json:"createdChildBom"`
+	CreatedChildCode string    `json:"createdChildCode,omitempty"`
+}
+
+func isBomEditableStatus(status string) bool {
+	return status == docstate.Draft || status == docstate.Rejected
+}
+
+func (s *Service) MoveBomItem(ctx context.Context, req MoveBomItemReq) (*MoveBomItemResp, error) {
+	if req.SourceBomID == uuid.Nil || req.BomItemID == uuid.Nil {
+		return nil, httpx.BadRequest("源 BOM 与子件行 ID 不能为空")
+	}
+	if (req.TargetBomID == nil || *req.TargetBomID == uuid.Nil) &&
+		(req.CreateChildBomForItemID == nil || *req.CreateChildBomForItemID == uuid.Nil) {
+		return nil, httpx.BadRequest("必须指定目标 BOM 或自动创建子 BOM 的目标物料")
+	}
+
+	var res MoveBomItemResp
+	err := s.InTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+
+		var srcBom model.Bom
+		if err := db.Where("id = ?", req.SourceBomID).First(&srcBom).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFoundKey("mdm.err.bomNotFound")
+			}
+			return err
+		}
+		if !isBomEditableStatus(srcBom.DocStatus) {
+			return httpx.BadRequest("源 BOM 非草稿/驳回态，无法移出子件")
+		}
+
+		var itemRow model.BomItem
+		if err := db.Where("id = ? AND bom_id = ?", req.BomItemID, req.SourceBomID).First(&itemRow).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.BadRequest("未找到待移动的 BOM 子件行")
+			}
+			return err
+		}
+
+		var targetBom model.Bom
+		if req.CreateChildBomForItemID != nil && *req.CreateChildBomForItemID != uuid.Nil {
+			targetParentItemID := *req.CreateChildBomForItemID
+			if targetParentItemID == itemRow.ChildItemID {
+				return httpx.BadRequestKey("mdm.err.bomCycleDetected")
+			}
+			var parentItem model.Item
+			if err := db.Where("id = ?", targetParentItemID).First(&parentItem).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return httpx.BadRequestKey("mdm.err.itemNotFound")
+				}
+				return err
+			}
+			if err := s.checkBomCycle(txCtx, uuid.Nil, targetParentItemID, []uuid.UUID{itemRow.ChildItemID}); err != nil {
+				return err
+			}
+			newCode := fmt.Sprintf("BOM-%s-%s", parentItem.ItemCode, time.Now().Format("150405"))
+			targetBom = model.Bom{
+				BomCode:      newCode,
+				ParentItemID: targetParentItemID,
+				BomName:      parentItem.ItemName + " 子BOM",
+				BomType:      model.BomTypeStandard,
+				Version:      "V1.0",
+				IsDefault:    false,
+				BaseQty:      decimal.NewFromInt(1),
+				DocStatus:    docstate.Draft,
+				CustomAttrs:  model.JSONMap{},
+			}
+			if err := db.Create(&targetBom).Error; err != nil {
+				return err
+			}
+			res.CreatedChildBom = true
+			res.CreatedChildCode = targetBom.BomCode
+
+			if req.TargetParentBomItemID != nil && *req.TargetParentBomItemID != uuid.Nil {
+				var parentRow model.BomItem
+				if err := db.Where("id = ?", *req.TargetParentBomItemID).First(&parentRow).Error; err == nil {
+					var parentRowOwner model.Bom
+					if err := db.Where("id = ?", parentRow.BomID).First(&parentRowOwner).Error; err == nil &&
+						isBomEditableStatus(parentRowOwner.DocStatus) {
+						if err := db.Model(&model.BomItem{}).
+							Where("id = ?", parentRow.ID).
+							Update("child_bom_id", targetBom.ID).Error; err != nil {
+							return err
+						}
+					}
+				}
+			}
+		} else {
+			if *req.TargetBomID == req.SourceBomID {
+				return httpx.BadRequest("目标 BOM 与源 BOM 相同")
+			}
+			if err := db.Where("id = ?", *req.TargetBomID).First(&targetBom).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return httpx.NotFoundKey("mdm.err.bomNotFound")
+				}
+				return err
+			}
+			if !isBomEditableStatus(targetBom.DocStatus) {
+				return httpx.BadRequest("目标 BOM 非草稿/驳回态，无法移入子件")
+			}
+			if targetBom.ParentItemID == itemRow.ChildItemID {
+				return httpx.BadRequestKey("mdm.err.bomCycleDetected")
+			}
+			// 校验目标 BOM 现有子件 + 新移入子件不会产生循环引用
+			var existingLines []model.BomItem
+			if err := db.Where("bom_id = ?", targetBom.ID).Find(&existingLines).Error; err != nil {
+				return err
+			}
+			childIDs := make([]uuid.UUID, 0, len(existingLines)+1)
+			for _, l := range existingLines {
+				childIDs = append(childIDs, l.ChildItemID)
+			}
+			childIDs = append(childIDs, itemRow.ChildItemID)
+			if err := s.checkBomCycle(txCtx, targetBom.ID, targetBom.ParentItemID, childIDs); err != nil {
+				return err
+			}
+		}
+
+		// 计算目标 BOM 新末尾排序号
+		var targetCount int64
+		if err := db.Model(&model.BomItem{}).Where("bom_id = ?", targetBom.ID).Count(&targetCount).Error; err != nil {
+			return err
+		}
+
+		// 迁移 BomItem 与其关联 BomSubstitute
+		if err := db.Model(&model.BomItem{}).
+			Where("id = ?", itemRow.ID).
+			Updates(map[string]any{
+				"bom_id":  targetBom.ID,
+				"line_no": int(targetCount) + 1,
+				"sort":    int(targetCount),
+			}).Error; err != nil {
+			return err
+		}
+		if err := db.Model(&model.BomSubstitute{}).
+			Where("bom_item_id = ?", itemRow.ID).
+			Update("bom_id", targetBom.ID).Error; err != nil {
+			return err
+		}
+
+		// 重排源 BOM 剩余行号
+		var remainLines []model.BomItem
+		if err := db.Where("bom_id = ?", req.SourceBomID).Order("sort ASC, line_no ASC, created_at ASC").Find(&remainLines).Error; err != nil {
+			return err
+		}
+		for idx, rl := range remainLines {
+			if err := db.Model(&model.BomItem{}).
+				Where("id = ?", rl.ID).
+				Updates(map[string]any{"line_no": idx + 1, "sort": idx}).Error; err != nil {
+				return err
+			}
+		}
+
+		res.TargetBomID = targetBom.ID
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
 }

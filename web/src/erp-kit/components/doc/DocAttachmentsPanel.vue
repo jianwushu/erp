@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox, type UploadFile } from 'element-plus'
 import {
   CopyDocument,
@@ -34,9 +35,11 @@ import {
   isImageMime,
 } from '@/modules/platform/api'
 import { hasPerm } from '@/kernel/directives/perm'
+import { currentLocale } from '@/kernel/i18n'
 import { useFieldPerm } from '../../composables/useFieldPerm'
 import { formatDate, formatDateTime } from '../../utils/date'
 
+const { t, te } = useI18n()
 const { canViewPurPrice, canViewSalPrice } = useFieldPerm()
 const canUploadPerm = computed(() => hasPerm(['bill:voucher:edit', 'bill:attachment:upload']))
 const canViewAmount = computed(() => {
@@ -55,17 +58,25 @@ const emit = defineEmits<{
   (e: 'change', count: number): void
 }>()
 
-const CATEGORIES = [
-  { value: '', label: '全部', tagType: 'info' as const },
-  { value: 'contract', label: '合同协议', tagType: 'primary' as const },
-  { value: 'invoice', label: '发票凭证', tagType: 'success' as const },
-  { value: 'delivery_note', label: '送货/物流回单', tagType: 'warning' as const },
-  { value: 'payment_voucher', label: '收付款回单', tagType: 'info' as const },
-  { value: 'quality_cert', label: '质检报告', tagType: 'primary' as const },
-  { value: 'ec_order', label: '电商订单', tagType: 'warning' as const },
-  { value: 'receipt_ticket', label: '实体小票', tagType: 'info' as const },
-  { value: 'other', label: '其他附件', tagType: 'info' as const },
+const CATEGORY_DEFS = [
+  { value: '', key: 'all', tagType: 'info' as const },
+  { value: 'contract', key: 'contract', tagType: 'primary' as const },
+  { value: 'invoice', key: 'invoice', tagType: 'success' as const },
+  { value: 'delivery_note', key: 'delivery_note', tagType: 'warning' as const },
+  { value: 'payment_voucher', key: 'payment_voucher', tagType: 'info' as const },
+  { value: 'quality_cert', key: 'quality_cert', tagType: 'primary' as const },
+  { value: 'ec_order', key: 'ec_order', tagType: 'warning' as const },
+  { value: 'receipt_ticket', key: 'receipt_ticket', tagType: 'info' as const },
+  { value: 'other', key: 'other', tagType: 'info' as const },
 ]
+
+const CATEGORIES = computed(() =>
+  CATEGORY_DEFS.map((c) => ({
+    value: c.value,
+    label: t(`erpKit.attachments.categories.${c.key}`),
+    tagType: c.tagType,
+  })),
+)
 
 interface VoucherProfile {
   categories: string[]
@@ -148,28 +159,28 @@ const allowInvoice = computed(() => Boolean(voucherProfile.value.allowInvoice))
 
 const uploadCategories = computed(() => {
   const allowed = new Set(voucherProfile.value.categories)
-  return CATEGORIES.filter((c) => c.value !== '' && allowed.has(c.value))
+  return CATEGORIES.value.filter((c) => c.value !== '' && allowed.has(c.value))
 })
 
 const editCategories = computed(() => {
   const list = uploadCategories.value
   const cur = editForm.category
   if (!cur || list.some((c) => c.value === cur)) return list
-  const extra = CATEGORIES.find((c) => c.value === cur)
+  const extra = CATEGORIES.value.find((c) => c.value === cur)
   return extra ? [...list, extra] : list
 })
 
 const filterCategories = computed(() => {
   if (uploadCategories.value.length <= 1) return []
-  return [CATEGORIES[0], ...uploadCategories.value]
+  return [CATEGORIES.value[0], ...uploadCategories.value]
 })
 
 const ACCEPT_EXTS = '.pdf,.ofd,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.docx,.csv'
 
-const STATUS_META: Record<string, { label: string; tagType: 'warning' | 'success' | 'info' }> = {
-  pending_file: { label: '待补传', tagType: 'warning' },
-  archived: { label: '已归档', tagType: 'success' },
-  voided: { label: '已作废', tagType: 'info' },
+const STATUS_TAG_MAP: Record<string, 'warning' | 'success' | 'info'> = {
+  pending_file: 'warning',
+  archived: 'success',
+  voided: 'info',
 }
 
 const loading = ref(false)
@@ -200,11 +211,15 @@ function revokeThumbs() {
 }
 
 function categoryMeta(cat: string) {
-  return CATEGORIES.find((c) => c.value === cat) || { value: cat, label: '其他附件', tagType: 'info' as const }
+  return CATEGORIES.value.find((c) => c.value === cat) || { value: cat, label: t('erpKit.attachments.categories.other'), tagType: 'info' as const }
 }
 
 function statusMeta(st: string) {
-  return STATUS_META[st] || { label: st || '-', tagType: 'info' as const }
+  const key = `erpKit.attachments.status.${st}`
+  return {
+    label: te(key) ? t(key) : st || '-',
+    tagType: STATUS_TAG_MAP[st] || ('info' as const),
+  }
 }
 
 function isPdfMime(mime?: string, name?: string) {
@@ -215,13 +230,31 @@ function canPreview(row: BillVoucher) {
   return Boolean(row.fileId) && (isImageMime(row.mimeType) || isPdfMime(row.mimeType, row.fileName))
 }
 
-async function copyText(text: string, label = '已复制') {
+async function copyText(text: string, label?: string) {
   if (!text) return
+  const resolvedLabel = label || t('erpKit.attachments.copied')
   try {
-    await navigator.clipboard.writeText(text)
-    ElMessage.success(`${label}：${text}`)
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.setAttribute('readonly', '')
+      ta.style.position = 'fixed'
+      ta.style.top = '-9999px'
+      ta.style.left = '-9999px'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.focus()
+      ta.select()
+      ta.setSelectionRange(0, text.length)
+      const ok = document.execCommand('copy')
+      document.body.removeChild(ta)
+      if (!ok) throw new Error('execCommand copy failed')
+    }
+    ElMessage.success(`${resolvedLabel}: ${text}`)
   } catch {
-    ElMessage.info(`编号：${text}`)
+    ElMessage.info(t('erpKit.attachments.codeLabel', { text }))
   }
 }
 
@@ -249,7 +282,7 @@ async function load() {
     canOverride.value = Boolean(res.canOverride)
     invoiceAmountTotal.value =
       res.invoiceAmountTotal !== undefined && res.invoiceAmountTotal !== null
-        ? Number(res.invoiceAmountTotal).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        ? Number(res.invoiceAmountTotal).toLocaleString(currentLocale.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
         : null
     emit('change', total.value)
 
@@ -295,9 +328,9 @@ async function handleQuickGenerateContract() {
       billNo: props.billNo,
     })
     if (created?.docNo) {
-      await copyText(created.docNo, '已生成合同编号并复制')
+      await copyText(created.docNo, t('erpKit.attachments.contractGeneratedCopied'))
     } else {
-      ElMessage.success('合同编号已生成')
+      ElMessage.success(t('erpKit.attachments.contractGenerated'))
     }
     await load()
   } finally {
@@ -328,7 +361,7 @@ async function onQuickFileSelected(e: Event) {
   quickUploadingRowId.value = target.id
   try {
     await uploadVoucherFile(target.id, file)
-    ElMessage.success('凭证文件已上传并归档')
+    ElMessage.success(t('erpKit.attachments.fileUploaded'))
     await load()
   } finally {
     quickUploadingRowId.value = ''
@@ -376,28 +409,19 @@ function handleFileChange(uploadFile: UploadFile) {
 }
 
 const docNoLabel = computed(() => {
-  if (uploadForm.category === 'contract') return '合同编号'
-  if (uploadForm.category === 'invoice') return '发票号码'
-  if (uploadForm.category === 'delivery_note') return '运单/送货单号'
-  if (uploadForm.category === 'payment_voucher') return '回单流水号'
-  if (uploadForm.category === 'ec_order') return '电商订单号'
-  if (uploadForm.category === 'receipt_ticket') return '小票流水号'
-  return '凭证编号'
+  const key = `erpKit.attachments.docNoLabels.${uploadForm.category}`
+  return te(key) ? t(key) : t('erpKit.attachments.docNoLabels.default')
 })
 
 const docDateLabel = computed(() => {
-  if (uploadForm.category === 'contract') return '签约日期'
-  if (uploadForm.category === 'invoice') return '开票日期'
-  if (uploadForm.category === 'payment_voucher') return '付款/收款日期'
-  if (uploadForm.category === 'ec_order') return '下单日期'
-  if (uploadForm.category === 'receipt_ticket') return '购买日期'
-  return '凭证日期'
+  const key = `erpKit.attachments.docDateLabels.${uploadForm.category}`
+  return te(key) ? t(key) : t('erpKit.attachments.docDateLabels.default')
 })
 
 async function submitUpload() {
   const isAutoContract = uploadForm.category === 'contract' && uploadForm.codeMode === 'auto'
   if (!selectedFile.value && !isAutoContract && !uploadForm.docNo.trim()) {
-    ElMessage.warning('请上传凭证文件，或填写/自动生成编号后再登记')
+    ElMessage.warning(t('erpKit.attachments.uploadRequiredWarn'))
     return
   }
   uploading.value = true
@@ -415,9 +439,12 @@ async function submitUpload() {
       remark: uploadForm.remark.trim() || undefined,
     })
     if (isAutoContract && res?.docNo) {
-      await copyText(res.docNo, selectedFile.value ? '已生成合同号并归档' : '已生成合同号并复制')
+      await copyText(
+        res.docNo,
+        selectedFile.value ? t('erpKit.attachments.contractGeneratedArchived') : t('erpKit.attachments.contractGeneratedCopy'),
+      )
     } else {
-      ElMessage.success(selectedFile.value ? '凭证上传并归档成功' : '凭证编号已登记（待补传文件）')
+      ElMessage.success(selectedFile.value ? t('erpKit.attachments.voucherUploaded') : t('erpKit.attachments.voucherRegistered'))
     }
     uploadDialogVisible.value = false
     await load()
@@ -458,7 +485,7 @@ async function submitEdit() {
       amount: editForm.amount.trim() ? editForm.amount.trim() : null,
       remark: editForm.remark.trim(),
     })
-    ElMessage.success('凭证信息已更新')
+    ElMessage.success(t('erpKit.attachments.voucherUpdated'))
     editDialogVisible.value = false
     await load()
   } finally {
@@ -501,7 +528,7 @@ async function handlePreview(row: BillVoucher) {
       await handleDownload(row)
     }
   } catch {
-    ElMessage.error('预览加载失败，请尝试下载查看')
+    ElMessage.error(t('erpKit.attachments.previewFailed'))
   }
 }
 
@@ -510,24 +537,24 @@ async function handleDownload(row: BillVoucher) {
   try {
     await downloadFileBlob(row.fileId, row.fileName)
   } catch {
-    ElMessage.error('附件下载失败')
+    ElMessage.error(t('erpKit.attachments.downloadFailed'))
   }
 }
 
 async function handleVoid(row: BillVoucher) {
   try {
     const { value } = await ElMessageBox.prompt(
-      `确认作废「${row.docNo || row.fileName || '该凭证'}」？作废后保留留痕且合同序号不会回收。`,
-      '作废凭证/合同',
+      t('erpKit.attachments.voidPrompt', { name: row.docNo || row.fileName || t('erpKit.attachments.defaultRecordName') }),
+      t('erpKit.attachments.voidTitle'),
       {
-        inputPlaceholder: '可选填写作废原因',
-        confirmButtonText: '确认作废',
-        cancelButtonText: '取消',
+        inputPlaceholder: t('erpKit.attachments.voidReasonPlaceholder'),
+        confirmButtonText: t('erpKit.attachments.confirmVoid'),
+        cancelButtonText: t('erpKit.attachments.cancel'),
         type: 'warning',
       },
     )
     await voidVoucher(row.id, value || '')
-    ElMessage.success('已作废')
+    ElMessage.success(t('erpKit.attachments.voidedMsg'))
     await load()
   } catch {
     // 取消
@@ -536,11 +563,13 @@ async function handleVoid(row: BillVoucher) {
 
 async function handleDelete(row: BillVoucher) {
   try {
-    await ElMessageBox.confirm(`确认删除凭证「${row.docNo || row.fileName || '该记录'}」？删除操作将记入单据日志。`, '确认删除', {
-      type: 'warning',
-    })
+    await ElMessageBox.confirm(
+      t('erpKit.attachments.deleteConfirm', { name: row.docNo || row.fileName || t('erpKit.attachments.defaultRecordName') }),
+      t('erpKit.attachments.deleteTitle'),
+      { type: 'warning' },
+    )
     await deleteVoucher(row.id)
-    ElMessage.success('凭证已删除')
+    ElMessage.success(t('erpKit.attachments.deletedMsg'))
     await load()
   } catch {
     // 取消
@@ -555,13 +584,13 @@ async function handleBatchDelete() {
   if (!selectedRows.value.length) return
   try {
     await ElMessageBox.confirm(
-      `确认批量删除已勾选的 ${selectedRows.value.length} 条凭证记录？删除操作将记入单据日志。`,
-      '确认批量删除',
-      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+      t('erpKit.attachments.batchDeleteConfirm', { count: selectedRows.value.length }),
+      t('erpKit.attachments.batchDeleteTitle'),
+      { type: 'warning', confirmButtonText: t('erpKit.attachments.delete'), cancelButtonText: t('erpKit.attachments.cancel') },
     )
     batchDeleting.value = true
     const res = await batchDeleteVouchers(selectedRows.value.map((r) => r.id))
-    ElMessage.success(`已删除 ${res?.deletedCount ?? selectedRows.value.length} 条凭证`)
+    ElMessage.success(t('erpKit.attachments.batchDeletedMsg', { count: res?.deletedCount ?? selectedRows.value.length }))
     selectedRows.value = []
     await load()
   } catch {
@@ -575,7 +604,7 @@ function formatAmount(val?: string | number | null) {
   if (val === undefined || val === null || val === '') return '-'
   const num = Number(val)
   if (!Number.isFinite(num)) return String(val)
-  return num.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return num.toLocaleString(currentLocale.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 </script>
 
@@ -590,15 +619,6 @@ function formatAmount(val?: string | number | null) {
       @change="onQuickFileSelected"
     />
 
-    <!-- 单据完结锁定轻提示 -->
-    <el-alert
-      v-if="billLocked && !canOverride"
-      :title="billLockedReason || '当前单据已完结，凭证已锁定为只读（仅可预览与下载）'"
-      type="info"
-      :closable="false"
-      show-icon
-    />
-
     <!-- 顶部统计与快捷操作栏 -->
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
@@ -608,20 +628,20 @@ function formatAmount(val?: string | number | null) {
           </el-radio-button>
         </el-radio-group>
         <el-tag v-if="allowContract && pendingContractCount > 0" size="small" type="warning" effect="plain">
-          待补传合同 {{ pendingContractCount }} 份
+          {{ t('erpKit.attachments.pendingContractTag', { count: pendingContractCount }) }}
         </el-tag>
         <el-tag v-if="allowInvoice && invoiceAmountTotal" size="small" type="success" effect="plain">
-          已登发票合计：¥{{ invoiceAmountTotal }}（{{ invoiceCount }} 张）
+          {{ t('erpKit.attachments.invoiceTotalTag', { amount: invoiceAmountTotal, count: invoiceCount }) }}
         </el-tag>
         <el-tag v-else-if="(allowContract && contractCount) || (allowInvoice && invoiceCount)" size="small" type="info" effect="plain">
-          <template v-if="allowContract && contractCount">合同 {{ contractCount }} 份</template>
+          <template v-if="allowContract && contractCount">{{ t('erpKit.attachments.contractCountTag', { count: contractCount }) }}</template>
           <template v-if="allowContract && contractCount && allowInvoice && invoiceCount"> · </template>
-          <template v-if="allowInvoice && invoiceCount">发票 {{ invoiceCount }} 张</template>
+          <template v-if="allowInvoice && invoiceCount">{{ t('erpKit.attachments.invoiceCountTag', { count: invoiceCount }) }}</template>
         </el-tag>
       </div>
 
       <div class="flex items-center gap-2">
-        <el-button size="small" :icon="Refresh" @click="load">刷新</el-button>
+        <el-button size="small" :icon="Refresh" @click="load">{{ t('erpKit.attachments.refresh') }}</el-button>
         <el-button
           v-if="hasDeletableRows"
           size="small"
@@ -632,7 +652,7 @@ function formatAmount(val?: string | number | null) {
           :loading="batchDeleting"
           @click="handleBatchDelete"
         >
-          批量删除{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
+          {{ t('erpKit.attachments.batchDelete') }}{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
         </el-button>
         <el-button
           v-if="canAddNew && allowContract"
@@ -643,10 +663,10 @@ function formatAmount(val?: string | number | null) {
           :loading="quickGenerating"
           @click="handleQuickGenerateContract"
         >
-          一键生成合同号
+          {{ t('erpKit.attachments.quickGenerateContract') }}
         </el-button>
         <el-button v-if="canAddNew" size="small" type="primary" :icon="Plus" @click="openUpload()">
-          {{ allowContract || allowInvoice ? '登记 / 上传凭证' : '上传附件' }}
+          {{ allowContract || allowInvoice ? t('erpKit.attachments.registerUploadVoucher') : t('erpKit.attachments.uploadAttachment') }}
         </el-button>
       </div>
     </div>
@@ -656,24 +676,24 @@ function formatAmount(val?: string | number | null) {
       v-if="!loading && !rows.length"
       :description="
         allowContract
-          ? '暂无凭证或合同（可先一键生成合同号用于拟定合同，盖章后再回传扫描件）'
-          : '暂无凭证附件'
+          ? t('erpKit.attachments.emptyWithContract')
+          : t('erpKit.attachments.emptySimple')
       "
       :image-size="64"
     >
       <div v-if="canAddNew" class="flex justify-center gap-2">
         <template v-if="allowContract">
           <el-button size="small" type="primary" :loading="quickGenerating" @click="handleQuickGenerateContract">
-            一键生成合同号
+            {{ t('erpKit.attachments.quickGenerateContract') }}
           </el-button>
-          <el-button size="small" type="primary" plain @click="openUpload('contract')">登记/上传合同</el-button>
-          <el-button v-if="allowInvoice" size="small" type="success" plain @click="openUpload('invoice')">上传发票</el-button>
+          <el-button size="small" type="primary" plain @click="openUpload('contract')">{{ t('erpKit.attachments.registerUploadContract') }}</el-button>
+          <el-button v-if="allowInvoice" size="small" type="success" plain @click="openUpload('invoice')">{{ t('erpKit.attachments.uploadInvoice') }}</el-button>
         </template>
         <template v-else>
           <el-button size="small" type="primary" plain @click="openUpload()">
-            {{ uploadCategories[0]?.value === 'delivery_note' ? '上传物流/送货回单' : '上传附件' }}
+            {{ uploadCategories[0]?.value === 'delivery_note' ? t('erpKit.attachments.uploadDeliveryNote') : t('erpKit.attachments.uploadAttachment') }}
           </el-button>
-          <el-button v-if="allowInvoice" size="small" type="success" plain @click="openUpload('invoice')">上传发票</el-button>
+          <el-button v-if="allowInvoice" size="small" type="success" plain @click="openUpload('invoice')">{{ t('erpKit.attachments.uploadInvoice') }}</el-button>
         </template>
       </div>
     </el-empty>
@@ -686,7 +706,7 @@ function formatAmount(val?: string | number | null) {
         align="center"
         :selectable="(row: BillVoucher) => Boolean(row.canDelete)"
       />
-      <el-table-column label="凭证分类" width="110">
+      <el-table-column :label="t('erpKit.attachments.colCategory')" width="110">
         <template #default="{ row }">
           <el-tag :type="categoryMeta(row.category).tagType" size="small" effect="light">
             {{ categoryMeta(row.category).label }}
@@ -694,7 +714,7 @@ function formatAmount(val?: string | number | null) {
         </template>
       </el-table-column>
 
-      <el-table-column label="合同/票据编号" min-width="165" show-overflow-tooltip>
+      <el-table-column :label="t('erpKit.attachments.colDocNo')" min-width="165" show-overflow-tooltip>
         <template #default="{ row }">
           <div v-if="row.docNo" class="flex items-center gap-1">
             <span class="font-mono text-xs font-medium text-slate-800">{{ row.docNo }}</span>
@@ -703,15 +723,15 @@ function formatAmount(val?: string | number | null) {
               type="info"
               size="small"
               :icon="CopyDocument"
-              title="复制编号"
-              @click="copyText(row.docNo, '已复制编号')"
+              :title="t('erpKit.attachments.copyCodeTitle')"
+              @click="copyText(row.docNo, t('erpKit.attachments.copiedCode'))"
             />
           </div>
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
 
-      <el-table-column label="归档状态" width="90" align="center">
+      <el-table-column :label="t('erpKit.attachments.colStatus')" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="statusMeta(row.status).tagType" size="small" effect="light">
             {{ statusMeta(row.status).label }}
@@ -719,7 +739,7 @@ function formatAmount(val?: string | number | null) {
         </template>
       </el-table-column>
 
-      <el-table-column label="凭证文件" min-width="200">
+      <el-table-column :label="t('erpKit.attachments.colFile')" min-width="200">
         <template #default="{ row }">
           <div v-if="row.fileId" class="flex items-center gap-2">
             <img
@@ -745,7 +765,7 @@ function formatAmount(val?: string | number | null) {
             </div>
           </div>
           <div v-else class="flex items-center gap-2 text-xs text-amber-600">
-            <span>尚未上传文件</span>
+            <span>{{ t('erpKit.attachments.notUploadedYet') }}</span>
             <el-button
               v-if="row.canUploadFile"
               link
@@ -755,40 +775,40 @@ function formatAmount(val?: string | number | null) {
               :loading="quickUploadingRowId === row.id"
               @click="triggerQuickUpload(row)"
             >
-              上传文件
+              {{ t('erpKit.attachments.uploadFile') }}
             </el-button>
           </div>
         </template>
       </el-table-column>
 
-      <el-table-column label="凭证日期" width="105">
+      <el-table-column :label="t('erpKit.attachments.colDocDate')" width="105">
         <template #default="{ row }">{{ row.docDate ? formatDate(row.docDate) : '-' }}</template>
       </el-table-column>
 
-      <el-table-column v-if="canViewAmount" label="凭证金额" width="115" align="right">
+      <el-table-column v-if="canViewAmount" :label="t('erpKit.attachments.colAmount')" width="115" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatAmount(row.amount) }}</span>
         </template>
       </el-table-column>
 
-      <el-table-column prop="remark" label="备注" min-width="120" show-overflow-tooltip>
+      <el-table-column prop="remark" :label="t('erpKit.attachments.colRemark')" min-width="120" show-overflow-tooltip>
         <template #default="{ row }">{{ row.remark || '-' }}</template>
       </el-table-column>
 
-      <el-table-column label="操作人 / 时间" width="155">
+      <el-table-column :label="t('erpKit.attachments.colOperatorTime')" width="155">
         <template #default="{ row }">
           <div class="text-xs text-gray-700">{{ row.uploadedByName || '-' }}</div>
           <div class="text-[11px] text-gray-400 tabular-nums">{{ formatDateTime(row.createdAt) }}</div>
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="210" fixed="right">
+      <el-table-column :label="t('erpKit.attachments.colActions')" width="210" fixed="right">
         <template #default="{ row }">
           <el-button v-if="canPreview(row)" link type="primary" size="small" :icon="View" @click="handlePreview(row)">
-            预览
+            {{ t('erpKit.attachments.preview') }}
           </el-button>
           <el-button v-if="row.fileId" link type="primary" size="small" :icon="Download" @click="handleDownload(row)">
-            下载
+            {{ t('erpKit.attachments.download') }}
           </el-button>
           <el-button
             v-if="row.canUploadFile"
@@ -799,34 +819,34 @@ function formatAmount(val?: string | number | null) {
             :loading="quickUploadingRowId === row.id"
             @click="triggerQuickUpload(row)"
           >
-            {{ row.fileId ? '替换' : '补传' }}
+            {{ row.fileId ? t('erpKit.attachments.replace') : t('erpKit.attachments.supplement') }}
           </el-button>
           <el-button v-if="row.canEdit" link type="warning" size="small" :icon="Edit" @click="openEdit(row)">
-            编辑
+            {{ t('erpKit.attachments.edit') }}
           </el-button>
           <el-button v-if="row.canVoid && row.status !== 'voided'" link type="info" size="small" @click="handleVoid(row)">
-            作废
+            {{ t('erpKit.attachments.void') }}
           </el-button>
           <el-button v-if="row.canDelete" link type="danger" size="small" :icon="Delete" @click="handleDelete(row)">
-            删除
+            {{ t('erpKit.attachments.delete') }}
           </el-button>
         </template>
       </el-table-column>
     </el-table>
 
     <!-- 登记 / 上传凭证弹窗 -->
-    <el-dialog v-model="uploadDialogVisible" title="登记 / 上传单据凭证" width="540px" append-to-body destroy-on-close>
+    <el-dialog v-model="uploadDialogVisible" :title="t('erpKit.attachments.uploadDialogTitle')" width="540px" append-to-body destroy-on-close>
       <el-form label-width="96px" size="small">
-        <el-form-item label="凭证分类" required>
+        <el-form-item :label="t('erpKit.attachments.colCategory')" required>
           <el-select v-model="uploadForm.category" class="w-full">
             <el-option v-for="c in uploadCategories" :key="c.value" :label="c.label" :value="c.value" />
           </el-select>
         </el-form-item>
 
-        <el-form-item v-if="uploadForm.category === 'contract'" label="编号方式">
+        <el-form-item v-if="uploadForm.category === 'contract'" :label="t('erpKit.attachments.codeMode')">
           <el-radio-group v-model="uploadForm.codeMode">
-            <el-radio-button value="auto">按规则自动生成（ZCW+日期+序号）</el-radio-button>
-            <el-radio-button value="manual">手动输入</el-radio-button>
+            <el-radio-button value="auto">{{ t('erpKit.attachments.codeModeAuto') }}</el-radio-button>
+            <el-radio-button value="manual">{{ t('erpKit.attachments.codeModeManual') }}</el-radio-button>
           </el-radio-group>
         </el-form-item>
 
@@ -834,10 +854,10 @@ function formatAmount(val?: string | number | null) {
           v-if="!(uploadForm.category === 'contract' && uploadForm.codeMode === 'auto')"
           :label="docNoLabel"
         >
-          <el-input v-model="uploadForm.docNo" placeholder="选填，如对方合同编号或发票号码" />
+          <el-input v-model="uploadForm.docNo" :placeholder="t('erpKit.attachments.docNoPlaceholder')" />
         </el-form-item>
 
-        <el-form-item label="上传文件">
+        <el-form-item :label="t('erpKit.attachments.uploadFile')">
           <el-upload
             drag
             class="w-full"
@@ -848,9 +868,9 @@ function formatAmount(val?: string | number | null) {
             :on-remove="() => (selectedFile = null)"
           >
             <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-            <div class="el-upload__text">拖拽文件到此处，或 <em>点击上传</em>（选填，可后续补传）</div>
+            <div class="el-upload__text">{{ t('erpKit.attachments.dragPrefix') }} <em>{{ t('erpKit.attachments.clickUpload') }}</em>{{ t('erpKit.attachments.optionalLater') }}</div>
             <template #tip>
-              <div class="el-upload__tip">支持 PDF、OFD（数电票）、图片（JPG/PNG/WEBP）、Excel、Word，单文件不超过 20MB</div>
+              <div class="el-upload__tip">{{ t('erpKit.attachments.fileFormatTip') }}</div>
             </template>
           </el-upload>
         </el-form-item>
@@ -861,56 +881,56 @@ function formatAmount(val?: string | number | null) {
               v-model="uploadForm.docDate"
               type="date"
               value-format="YYYY-MM-DD"
-              placeholder="选填"
+              :placeholder="t('erpKit.attachments.optional')"
               class="!w-full"
             />
           </el-form-item>
-          <el-form-item label="凭证金额">
-            <el-input v-model="uploadForm.amount" placeholder="选填（含税额）" />
+          <el-form-item :label="t('erpKit.attachments.colAmount')">
+            <el-input v-model="uploadForm.amount" :placeholder="t('erpKit.attachments.amountPlaceholder')" />
           </el-form-item>
         </div>
-        <el-form-item label="备注">
-          <el-input v-model="uploadForm.remark" type="textarea" :rows="2" placeholder="选填" />
+        <el-form-item :label="t('erpKit.attachments.colRemark')">
+          <el-input v-model="uploadForm.remark" type="textarea" :rows="2" :placeholder="t('erpKit.attachments.optional')" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button size="small" @click="uploadDialogVisible = false">取消</el-button>
+        <el-button size="small" @click="uploadDialogVisible = false">{{ t('erpKit.attachments.cancel') }}</el-button>
         <el-button size="small" type="primary" :loading="uploading" @click="submitUpload">
-          {{ selectedFile ? '确认上传归档' : '确认登记编号' }}
+          {{ selectedFile ? t('erpKit.attachments.confirmUploadArchive') : t('erpKit.attachments.confirmRegisterCode') }}
         </el-button>
       </template>
     </el-dialog>
 
     <!-- 编辑凭证元数据弹窗 -->
-    <el-dialog v-model="editDialogVisible" title="编辑凭证信息" width="460px" append-to-body destroy-on-close>
+    <el-dialog v-model="editDialogVisible" :title="t('erpKit.attachments.editDialogTitle')" width="460px" append-to-body destroy-on-close>
       <el-form label-width="88px" size="small">
-        <el-form-item label="凭证分类">
+        <el-form-item :label="t('erpKit.attachments.colCategory')">
           <el-select v-model="editForm.category" class="w-full">
             <el-option v-for="c in editCategories" :key="c.value" :label="c.label" :value="c.value" />
           </el-select>
         </el-form-item>
-        <el-form-item label="合同/票据号">
-          <el-input v-model="editForm.docNo" placeholder="选填" />
+        <el-form-item :label="t('erpKit.attachments.docNoShort')">
+          <el-input v-model="editForm.docNo" :placeholder="t('erpKit.attachments.optional')" />
         </el-form-item>
-        <el-form-item label="凭证日期">
+        <el-form-item :label="t('erpKit.attachments.colDocDate')">
           <el-date-picker
             v-model="editForm.docDate"
             type="date"
             value-format="YYYY-MM-DD"
-            placeholder="选填"
+            :placeholder="t('erpKit.attachments.optional')"
             class="!w-full"
           />
         </el-form-item>
-        <el-form-item label="凭证金额">
-          <el-input v-model="editForm.amount" placeholder="选填" />
+        <el-form-item :label="t('erpKit.attachments.colAmount')">
+          <el-input v-model="editForm.amount" :placeholder="t('erpKit.attachments.optional')" />
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('erpKit.attachments.colRemark')">
           <el-input v-model="editForm.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button size="small" @click="editDialogVisible = false">取消</el-button>
-        <el-button size="small" type="primary" :loading="editing" @click="submitEdit">保存</el-button>
+        <el-button size="small" @click="editDialogVisible = false">{{ t('erpKit.attachments.cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="editing" @click="submitEdit">{{ t('erpKit.attachments.save') }}</el-button>
       </template>
     </el-dialog>
 
@@ -928,9 +948,9 @@ function formatAmount(val?: string | number | null) {
           :icon="Download"
           @click="previewRow && handleDownload(previewRow)"
         >
-          下载原文件
+          {{ t('erpKit.attachments.downloadOriginal') }}
         </el-button>
-        <el-button size="small" @click="previewVisible = false">关闭</el-button>
+        <el-button size="small" @click="previewVisible = false">{{ t('erpKit.attachments.close') }}</el-button>
       </template>
     </el-dialog>
   </div>

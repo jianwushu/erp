@@ -8,7 +8,7 @@ import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
-import { listJobLogs } from '../api'
+import { listJobLogs } from '@/modules/scheduler/api'
 
 const { t } = useI18n()
 const statusDict = useDict('job_run_status')

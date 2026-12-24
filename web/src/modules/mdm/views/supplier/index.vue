@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
@@ -30,8 +31,9 @@ import {
   type MdmSupplier,
   type MdmTaxRate,
   getMdmOptions,
-} from '../../api'
+} from '@/modules/mdm/api'
 
+const { t } = useI18n()
 const { canViewPartnerContact } = useFieldPerm()
 
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable<
@@ -160,7 +162,7 @@ function setDefaultContact(idx: number) {
 
 function addAddress() {
   form.addresses.push({
-    label: '发货仓',
+    label: t('mdm.supplier.defaultAddressLabel'),
     address: '',
     receiver: '',
     phone: '',
@@ -176,7 +178,7 @@ function setDefaultAddress(idx: number) {
 
 async function save() {
   if (!form.supplierCode.trim() || !form.supplierName.trim()) {
-    ElMessage.warning('请填写供应商编码与名称')
+    ElMessage.warning(t('mdm.supplier.requiredMsg'))
     return
   }
   saving.value = true
@@ -203,10 +205,10 @@ async function save() {
     }
     if (isEdit.value) {
       await updateSupplier(form.id, payload)
-      ElMessage.success('供应商已更新')
+      ElMessage.success(t('mdm.supplier.updated'))
     } else {
       await createSupplier(payload)
-      ElMessage.success('供应商已创建')
+      ElMessage.success(t('mdm.supplier.created'))
     }
     drawerVisible.value = false
     await load()
@@ -216,11 +218,11 @@ async function save() {
 }
 
 async function handleDelete(row: MdmSupplier) {
-  await ElMessageBox.confirm(`确认删除供应商「${row.supplierName}」？`, '删除确认', {
+  await ElMessageBox.confirm(t('mdm.supplier.deleteConfirm', { name: row.supplierName }), t('mdm.common.deleteConfirmTitle'), {
     type: 'warning',
   })
   await deleteSupplier(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mdm.common.deleted'))
   await load()
 }
 
@@ -228,22 +230,22 @@ async function handleExport() {
   exporting.value = true
   try {
     const res = await exportProvider('mdm.supplier', { ...query })
-    if (res.async) ElMessage.info('导出任务已提交，完成后可在「附件管理」下载')
+    if (res.async) ElMessage.info(t('mdm.common.exportSubmitted'))
   } finally {
     exporting.value = false
   }
 }
 
 const allListColumnDefs: ColumnDef[] = [
-  { key: 'supplierCode', label: '编码', locked: true },
-  { key: 'supplierName', label: '供应商名称' },
-  { key: 'shortName', label: '简称' },
-  { key: 'category', label: '分类' },
-  { key: 'grade', label: '等级' },
-  { key: 'creditScore', label: '信誉分' },
-  { key: 'currencyCode', label: '币种' },
-  { key: 'taxNo', label: '税号' },
-  { key: 'status', label: '状态' },
+  { key: 'supplierCode', get label() { return t('mdm.common.code') }, locked: true },
+  { key: 'supplierName', get label() { return t('mdm.supplier.name') } },
+  { key: 'shortName', get label() { return t('mdm.common.shortName') } },
+  { key: 'category', get label() { return t('mdm.common.category') } },
+  { key: 'grade', get label() { return t('mdm.common.grade') } },
+  { key: 'creditScore', get label() { return t('mdm.common.creditScore') } },
+  { key: 'currencyCode', get label() { return t('mdm.common.currency') } },
+  { key: 'taxNo', get label() { return t('mdm.common.taxNoShort') } },
+  { key: 'status', get label() { return t('mdm.common.status') } },
 ]
 
 const listColumns = computed(() =>
@@ -276,17 +278,17 @@ onMounted(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="关键词">
+        <el-form-item :label="t('mdm.common.keyword')">
           <el-input
             v-model="query.keyword"
-            placeholder="编码 / 名称 / 简称"
+            :placeholder="t('mdm.supplier.keywordPlaceholder')"
             clearable
             style="width: 220px"
             @keyup.enter="search"
           />
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" placeholder="全部" clearable style="width: 110px">
+        <el-form-item :label="t('mdm.common.status')">
+          <el-select v-model="query.status" :placeholder="t('mdm.common.all')" clearable style="width: 110px">
             <el-option
               v-for="opt in PARTNER_STATUS_OPTIONS"
               :key="opt.value"
@@ -295,24 +297,24 @@ onMounted(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="等级">
-          <el-select v-model="query.grade" placeholder="全部" clearable style="width: 100px">
-            <el-option v-for="g in PARTNER_GRADE_OPTIONS" :key="g" :label="`${g} 级`" :value="g" />
+        <el-form-item :label="t('mdm.common.grade')">
+          <el-select v-model="query.grade" :placeholder="t('mdm.common.all')" clearable style="width: 100px">
+            <el-option v-for="g in PARTNER_GRADE_OPTIONS" :key="g" :label="t('mdm.common.gradeSuffix', { grade: g })" :value="g" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('mdm.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('mdm.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
       <el-button v-perm="'mdm:supplier:add'" type="primary" :icon="Plus" @click="openCreate">
-        新增供应商
+        {{ t('mdm.supplier.add') }}
       </el-button>
       <el-button v-perm="'mdm:supplier:import'" :icon="Upload" @click="importVisible = true">
-        导入
+        {{ t('mdm.common.import') }}
       </el-button>
       <el-button
         v-perm="'mdm:supplier:export'"
@@ -320,7 +322,7 @@ onMounted(() => {
         :loading="exporting"
         @click="handleExport"
       >
-        导出
+        {{ t('mdm.common.export') }}
       </el-button>
     </template>
 
@@ -328,32 +330,32 @@ onMounted(() => {
       <el-table-column
         v-if="isListColVisible('supplierCode')"
         prop="supplierCode"
-        label="编码"
+        :label="t('mdm.common.code')"
         width="135"
         fixed="left"
       />
       <el-table-column
         v-if="isListColVisible('supplierName')"
         prop="supplierName"
-        label="供应商名称"
+        :label="t('mdm.supplier.name')"
         min-width="180"
         show-overflow-tooltip
       />
       <el-table-column
         v-if="isListColVisible('shortName')"
         prop="shortName"
-        label="简称"
+        :label="t('mdm.common.shortName')"
         min-width="110"
         show-overflow-tooltip
       />
       <el-table-column
         v-if="isListColVisible('category')"
         prop="category"
-        label="分类"
+        :label="t('mdm.common.category')"
         min-width="100"
         show-overflow-tooltip
       />
-      <el-table-column v-if="isListColVisible('grade')" label="等级" width="75" align="center">
+      <el-table-column v-if="isListColVisible('grade')" :label="t('mdm.common.grade')" width="75" align="center">
         <template #default="{ row }">
           <el-tag
             size="small"
@@ -366,39 +368,39 @@ onMounted(() => {
       <el-table-column
         v-if="isListColVisible('creditScore')"
         prop="creditScore"
-        label="信誉分"
+        :label="t('mdm.common.creditScore')"
         width="80"
         align="right"
       />
       <el-table-column
         v-if="isListColVisible('currencyCode')"
         prop="currencyCode"
-        label="币种"
+        :label="t('mdm.common.currency')"
         width="75"
         align="center"
       />
       <el-table-column
         v-if="canViewPartnerContact && isListColVisible('taxNo')"
         prop="taxNo"
-        label="税号"
+        :label="t('mdm.common.taxNoShort')"
         min-width="160"
         show-overflow-tooltip
       />
-      <el-table-column v-if="isListColVisible('status')" label="状态" width="90" align="center">
+      <el-table-column v-if="isListColVisible('status')" :label="t('mdm.common.status')" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="statusMeta(row.status).tagType as any" size="small">
             {{ statusMeta(row.status).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="120" fixed="right">
+      <el-table-column :label="t('mdm.common.actions')" width="120" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button v-perm="'mdm:supplier:edit'" link type="primary" @click="openEdit(row)">
-              编辑
+              {{ t('mdm.common.edit') }}
             </el-button>
             <el-button v-perm="'mdm:supplier:remove'" link type="danger" @click="handleDelete(row)">
-              删除
+              {{ t('mdm.common.delete') }}
             </el-button>
           </div>
         </template>
@@ -408,27 +410,27 @@ onMounted(() => {
     <template #extra>
       <el-drawer
         v-model="drawerVisible"
-        :title="isEdit ? '编辑供应商' : '新增供应商'"
+        :title="isEdit ? t('mdm.supplier.editTitle') : t('mdm.supplier.createTitle')"
         size="760px"
         destroy-on-close
       >
       <el-tabs v-model="drawerTab">
-        <el-tab-pane label="基本信息" name="basic">
+        <el-tab-pane :label="t('mdm.common.basicInfo')" name="basic">
           <el-form label-width="95px" size="small">
             <div class="grid grid-cols-2 gap-x-4">
-              <el-form-item label="供应商编码" required>
-                <el-input v-model="form.supplierCode" :disabled="isEdit" placeholder="如 SUP-001" />
+              <el-form-item :label="t('mdm.supplier.code')" required>
+                <el-input v-model="form.supplierCode" :disabled="isEdit" :placeholder="t('mdm.supplier.codePlaceholder')" />
               </el-form-item>
-              <el-form-item label="供应商名称" required>
+              <el-form-item :label="t('mdm.supplier.name')" required>
                 <el-input v-model="form.supplierName" />
               </el-form-item>
-              <el-form-item label="简称">
+              <el-form-item :label="t('mdm.common.shortName')">
                 <el-input v-model="form.shortName" />
               </el-form-item>
-              <el-form-item label="分类">
-                <el-input v-model="form.category" placeholder="如 电子元器件" />
+              <el-form-item :label="t('mdm.common.category')">
+                <el-input v-model="form.category" :placeholder="t('mdm.supplier.categoryPlaceholder')" />
               </el-form-item>
-              <el-form-item label="状态">
+              <el-form-item :label="t('mdm.common.status')">
                 <el-select v-model="form.status" style="width: 100%">
                   <el-option
                     v-for="opt in PARTNER_STATUS_OPTIONS"
@@ -438,7 +440,7 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item label="等级 / 信誉分">
+              <el-form-item :label="t('mdm.common.gradeAndCredit')">
                 <div class="flex w-full gap-2">
                   <el-select v-model="form.grade" style="width: 90px">
                     <el-option v-for="g in PARTNER_GRADE_OPTIONS" :key="g" :label="g" :value="g" />
@@ -446,17 +448,17 @@ onMounted(() => {
                   <el-input v-model="form.creditScore" placeholder="0~100" />
                 </div>
               </el-form-item>
-              <el-form-item label="默认税率">
+              <el-form-item :label="t('mdm.common.defaultTaxRate')">
                 <el-select v-model="form.defaultTaxRateId" clearable style="width: 100%">
                   <el-option
-                    v-for="t in taxRates"
-                    :key="t.id"
-                    :label="`${t.taxName} (${t.rate}%)`"
-                    :value="t.id"
+                    v-for="tr in taxRates"
+                    :key="tr.id"
+                    :label="`${tr.taxName} (${tr.rate}%)`"
+                    :value="tr.id"
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item label="默认币种">
+              <el-form-item :label="t('mdm.common.defaultCurrency')">
                 <el-select v-model="form.currencyCode" style="width: 100%">
                   <el-option
                     v-for="c in currencies"
@@ -466,12 +468,12 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item label="结算条件">
+              <el-form-item :label="t('mdm.common.paymentTerm')">
                 <el-select v-model="form.paymentTermId" clearable style="width: 100%">
                   <el-option
                     v-for="p in paymentTerms"
                     :key="p.id"
-                    :label="`${p.termName} (${p.creditDays}天)`"
+                    :label="`${p.termName} (${t('mdm.common.creditDaysSuffix', { days: p.creditDays })})`"
                     :value="p.id"
                   />
                 </el-select>
@@ -479,59 +481,52 @@ onMounted(() => {
             </div>
 
             <template v-if="canViewPartnerContact">
-              <el-divider content-position="left">开票与银行信息（敏感字段）</el-divider>
+              <el-divider content-position="left">{{ t('mdm.common.taxAndBankSensitive') }}</el-divider>
               <div class="grid grid-cols-2 gap-x-4">
-                <el-form-item label="纳税人识别号">
+                <el-form-item :label="t('mdm.common.taxNo')">
                   <el-input v-model="form.taxNo" />
                 </el-form-item>
-                <el-form-item label="开户银行">
+                <el-form-item :label="t('mdm.common.bankName')">
                   <el-input v-model="form.bankName" />
                 </el-form-item>
-                <el-form-item label="银行账号" class="col-span-2">
+                <el-form-item :label="t('mdm.common.bankAccount')" class="col-span-2">
                   <el-input v-model="form.bankAccount" />
                 </el-form-item>
               </div>
             </template>
-            <el-alert
-              v-else
-              type="info"
-              :closable="false"
-              title="您暂无「查看伙伴联系方式/税号/银行账号」(erp:field:partner_contact) 权限，敏感字段已隐藏。"
-              class="mb-3"
-            />
 
-            <el-form-item label="备注">
+            <el-form-item :label="t('mdm.common.remark')">
               <el-input v-model="form.remark" type="textarea" :rows="2" />
             </el-form-item>
           </el-form>
         </el-tab-pane>
 
-        <el-tab-pane v-if="canViewPartnerContact" :label="`联系人 (${form.contacts.length})`" name="contacts">
+        <el-tab-pane v-if="canViewPartnerContact" :label="t('mdm.common.contactsCount', { count: form.contacts.length })" name="contacts">
           <div class="mb-2 flex justify-end">
-            <el-button type="primary" link size="small" @click="addContact">+ 新增联系人</el-button>
+            <el-button type="primary" link size="small" @click="addContact">{{ t('mdm.common.addContact') }}</el-button>
           </div>
           <el-table :data="form.contacts" border size="small">
-            <el-table-column label="姓名" width="110">
+            <el-table-column :label="t('mdm.common.contactName')" width="110">
               <template #default="{ row }">
                 <el-input v-model="row.name" size="small" />
               </template>
             </el-table-column>
-            <el-table-column label="职务" width="100">
+            <el-table-column :label="t('mdm.common.contactTitle')" width="100">
               <template #default="{ row }">
                 <el-input v-model="row.title" size="small" />
               </template>
             </el-table-column>
-            <el-table-column label="电话" width="135">
+            <el-table-column :label="t('mdm.common.phone')" width="135">
               <template #default="{ row }">
                 <el-input v-model="row.phone" size="small" />
               </template>
             </el-table-column>
-            <el-table-column label="邮箱" min-width="150">
+            <el-table-column :label="t('mdm.common.email')" min-width="150">
               <template #default="{ row }">
                 <el-input v-model="row.email" size="small" />
               </template>
             </el-table-column>
-            <el-table-column label="默认" width="60" align="center">
+            <el-table-column :label="t('mdm.common.default')" width="60" align="center">
               <template #default="{ row, $index }">
                 <el-radio
                   :model-value="row.isDefault"
@@ -542,42 +537,42 @@ onMounted(() => {
                 </el-radio>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="60" align="center">
+            <el-table-column :label="t('mdm.common.actions')" width="60" align="center">
               <template #default="{ $index }">
                 <el-button link type="danger" size="small" @click="form.contacts.splice($index, 1)">
-                  删
+                  {{ t('mdm.common.shortDelete') }}
                 </el-button>
               </template>
             </el-table-column>
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane v-if="canViewPartnerContact" :label="`地址 (${form.addresses.length})`" name="addresses">
+        <el-tab-pane v-if="canViewPartnerContact" :label="t('mdm.common.addressesCount', { count: form.addresses.length })" name="addresses">
           <div class="mb-2 flex justify-end">
-            <el-button type="primary" link size="small" @click="addAddress">+ 新增地址</el-button>
+            <el-button type="primary" link size="small" @click="addAddress">{{ t('mdm.common.addAddress') }}</el-button>
           </div>
           <el-table :data="form.addresses" border size="small">
-            <el-table-column label="标签" width="95">
+            <el-table-column :label="t('mdm.common.addressLabel')" width="95">
               <template #default="{ row }">
-                <el-input v-model="row.label" size="small" placeholder="发货/退货" />
+                <el-input v-model="row.label" size="small" :placeholder="t('mdm.supplier.addressLabelPlaceholder')" />
               </template>
             </el-table-column>
-            <el-table-column label="详细地址" min-width="190">
+            <el-table-column :label="t('mdm.common.addressDetail')" min-width="190">
               <template #default="{ row }">
                 <el-input v-model="row.address" size="small" />
               </template>
             </el-table-column>
-            <el-table-column label="联系人" width="95">
+            <el-table-column :label="t('mdm.common.contacts')" width="95">
               <template #default="{ row }">
                 <el-input v-model="row.receiver" size="small" />
               </template>
             </el-table-column>
-            <el-table-column label="电话" width="125">
+            <el-table-column :label="t('mdm.common.phone')" width="125">
               <template #default="{ row }">
                 <el-input v-model="row.phone" size="small" />
               </template>
             </el-table-column>
-            <el-table-column label="默认" width="55" align="center">
+            <el-table-column :label="t('mdm.common.default')" width="55" align="center">
               <template #default="{ row, $index }">
                 <el-radio
                   :model-value="row.isDefault"
@@ -588,10 +583,10 @@ onMounted(() => {
                 </el-radio>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="55" align="center">
+            <el-table-column :label="t('mdm.common.actions')" width="55" align="center">
               <template #default="{ $index }">
                 <el-button link type="danger" size="small" @click="form.addresses.splice($index, 1)">
-                  删
+                  {{ t('mdm.common.shortDelete') }}
                 </el-button>
               </template>
             </el-table-column>
@@ -600,15 +595,15 @@ onMounted(() => {
       </el-tabs>
 
       <template #footer>
-        <el-button @click="drawerVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        <el-button @click="drawerVisible = false">{{ t('mdm.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="save">{{ t('mdm.common.save') }}</el-button>
       </template>
     </el-drawer>
 
       <ImpExpDialog
         v-model="importVisible"
         provider-key="mdm.supplier"
-        title="导入供应商档案"
+        :title="t('mdm.supplier.importTitle')"
         @imported="load"
       />
     </template>

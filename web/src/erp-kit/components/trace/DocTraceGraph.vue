@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -29,6 +30,7 @@ import {
   type TraceViewMode,
 } from './traceMindmap'
 
+const { t, te } = useI18n()
 const router = useRouter()
 
 const props = withDefaults(
@@ -114,18 +116,6 @@ const BILL_ROUTE_MAP: Record<string, string> = {
   fin_ar: '/fin/ar',
 }
 
-const STATUS_LABEL_MAP: Record<string, string> = {
-  draft: '草稿',
-  pending: '审批中',
-  approved: '已审核',
-  rejected: '已驳回',
-  voided: '已作废',
-  shipped: '已发货',
-  delivered: '已签收',
-  cancelled: '已取消',
-  closed: '已关闭',
-}
-
 interface DomainTheme {
   accentBg: string
   badgeBg: string
@@ -156,7 +146,8 @@ function getDomainTheme(billType: string): DomainTheme {
 
 function statusLabel(s?: string) {
   if (!s) return ''
-  return STATUS_LABEL_MAP[s] || s
+  const key = `erpKit.trace.status.${s}`
+  return te(key) ? t(key) : s
 }
 
 function statusTagType(s?: string): 'success' | 'warning' | 'danger' | 'info' {
@@ -185,22 +176,18 @@ function getStatusBadge(node: TraceNode): StatusBadgeInfo | null {
   return { label: statusLabel(node.docStatus), tagType: statusTagType(node.docStatus) }
 }
 
-// 子状态徽标：只展示与主状态正交的附加进度（入库单退料 / 出库单退货），
-// 未发生退料/退货（execStatus=none）时不展示，避免可选回流被误读为待办
-const RETURN_SUB_LABELS: Record<string, Record<string, string>> = {
-  pur_receipt: { partial: '部分退料', done: '已退料' },
-  sal_outbound: { partial: '部分退货', done: '已退货' },
-}
-
 function getSubBadge(node: TraceNode): { label: string; className: string } | null {
-  const labels = RETURN_SUB_LABELS[node.billType]
-  if (!labels) return null
   const s = node.execStatus
   if (!s || s === 'none') return null
-  const label = labels[s]
-  if (!label) return null
+  let key = ''
+  if (node.billType === 'pur_receipt') {
+    key = s === 'done' ? 'erpKit.trace.subStatus.doneReturnPur' : s === 'partial' ? 'erpKit.trace.subStatus.partialReturnPur' : ''
+  } else if (node.billType === 'sal_outbound') {
+    key = s === 'done' ? 'erpKit.trace.subStatus.doneReturnSal' : s === 'partial' ? 'erpKit.trace.subStatus.partialReturnSal' : ''
+  }
+  if (!key) return null
   return {
-    label,
+    label: t(key),
     className:
       s === 'done'
         ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
@@ -281,19 +268,19 @@ const dwellOverviewFields = computed(() => {
   // 补充关键日期/数量/金额概览（避免重复字段）
   const hasLabel = (lbl: string) => list.some((it) => it.label === lbl)
   const billDate = detail?.billDate || node.billDate
-  if (billDate && !hasLabel('业务日期')) {
-    list.push({ label: '业务日期', value: billDate })
+  if (billDate && !hasLabel('业务日期') && !hasLabel(t('erpKit.trace.fieldBillDate'))) {
+    list.push({ label: t('erpKit.trace.fieldBillDate'), value: billDate })
   }
   const totalQty = detail?.totalQty || node.totalQty
   if (hasPositiveNumber(totalQty) && !hasLabel('单据数量')) {
-    list.push({ label: '总数量', value: formatQty(totalQty) })
+    list.push({ label: t('erpKit.trace.fieldTotalQty'), value: formatQty(totalQty) })
   }
   if (detail?.amountMasked) {
-    list.push({ label: '金额', value: '***', muted: true })
+    list.push({ label: t('erpKit.trace.fieldAmount'), value: '***', muted: true })
   } else {
     const amt = detail?.amountWithTax ?? (hasPositiveNumber(node.amountWithTax) ? node.amountWithTax : '')
     if (hasPositiveNumber(amt)) {
-      list.push({ label: '含税金额', value: `¥${amt}`, emphasize: true })
+      list.push({ label: t('erpKit.trace.fieldAmountWithTax'), value: `¥${amt}`, emphasize: true })
     }
   }
   return list
@@ -559,9 +546,9 @@ async function copyBillNo(node: TraceNode) {
     copiedTimer = setTimeout(() => {
       copiedKey.value = null
     }, 1500)
-    ElMessage.success(`已复制单号：${text}`)
+    ElMessage.success(t('erpKit.trace.copySuccess', { text }))
   } catch {
-    ElMessage.error('复制失败，请手动选择复制')
+    ElMessage.error(t('erpKit.trace.copyFailed'))
   }
 }
 
@@ -723,7 +710,7 @@ function edgeStrokeColor(e: MindmapEdgeLayout): string {
 function edgeLabelText(e: MindmapEdgeLayout): string {
   const qty = formatQty(e.edge.displayQty)
   if (e.edge.traceOnly) {
-    return e.edge.displayQty > 0 ? `关联 ${qty}` : '关联'
+    return e.edge.displayQty > 0 ? t('erpKit.trace.edgeLinkQty', { qty }) : t('erpKit.trace.edgeLink')
   }
   if (e.edge.parentActiveOutCount > 1 && e.edge.ratioPct > 0) {
     return `${qty} · ${e.edge.ratioPct}%`
@@ -733,16 +720,16 @@ function edgeLabelText(e: MindmapEdgeLayout): string {
 
 function edgeTooltip(e: MindmapEdgeLayout): string {
   const parts: string[] = []
-  parts.push(`流转数量：${formatQty(e.edge.displayQty)}（${e.edge.lineCount} 行）`)
+  parts.push(t('erpKit.trace.tooltipFlowQty', { qty: formatQty(e.edge.displayQty), lines: e.edge.lineCount }))
   if (e.edge.traceOnly) {
-    parts.push('关系类型：仅追溯关联（不占用上游数量）')
+    parts.push(t('erpKit.trace.tooltipTraceOnly'))
   } else if (e.edge.parentActiveOutCount > 1) {
-    parts.push(`拆单占比：${e.edge.ratioPct}%`)
+    parts.push(t('erpKit.trace.tooltipSplitRatio', { pct: e.edge.ratioPct }))
   } else {
-    parts.push('关系类型：占量流转')
+    parts.push(t('erpKit.trace.tooltipActiveFlow'))
   }
   if (e.isCrossEdge) {
-    parts.push('多单合并汇入')
+    parts.push(t('erpKit.trace.tooltipCrossMerge'))
   }
   return parts.join(' | ')
 }
@@ -761,41 +748,41 @@ defineExpose({ reload: loadTrace, fitView })
           :model-value="viewMode"
           size="small"
           :options="[
-            { label: '当前主链路', value: 'focus' },
-            { label: `全链路全景 (${layout.totalNodeCount})`, value: 'full' },
+            { label: t('erpKit.trace.modeFocus'), value: 'focus' },
+            { label: t('erpKit.trace.modeFull', { count: layout.totalNodeCount }), value: 'full' },
           ]"
           @change="(v: string | number) => switchMode(v as TraceViewMode)"
         />
         <span class="hidden text-slate-500 sm:inline">
-          展示 <b class="text-slate-800">{{ layout.nodes.length }}</b>
+          {{ t('erpKit.trace.summaryDocs') }} <b class="text-slate-800">{{ layout.nodes.length }}</b>
           <template v-if="layout.nodes.length !== layout.totalNodeCount">
             / {{ layout.totalNodeCount }}
           </template>
-          张单据 · <b class="text-slate-800">{{ layout.edges.length }}</b> 条流转
+          {{ t('erpKit.trace.summaryDocsUnit') }} · <b class="text-slate-800">{{ layout.edges.length }}</b> {{ t('erpKit.trace.summaryEdgesUnit') }}
         </span>
         <el-tag v-if="layout.splitNodeCount > 0" type="warning" size="small" effect="plain">
-          拆单 {{ layout.splitNodeCount }}
+          {{ t('erpKit.trace.splitCount', { count: layout.splitNodeCount }) }}
         </el-tag>
         <el-tag v-if="layout.mergeNodeCount > 0" type="primary" size="small" effect="plain">
-          合单 {{ layout.mergeNodeCount }}
+          {{ t('erpKit.trace.mergeCount', { count: layout.mergeNodeCount }) }}
         </el-tag>
       </div>
 
       <div class="flex flex-wrap items-center gap-1.5">
         <template v-if="viewMode === 'full' && hasCollapsibleNodes">
-          <el-button size="small" plain @click="expandAll">全部展开</el-button>
-          <el-button size="small" plain @click="collapseNonCenterBranches">聚焦主路径</el-button>
+          <el-button size="small" plain @click="expandAll">{{ t('erpKit.trace.expandAll') }}</el-button>
+          <el-button size="small" plain @click="collapseNonCenterBranches">{{ t('erpKit.trace.focusMainPath') }}</el-button>
         </template>
         <el-button-group size="small">
-          <el-button :icon="Minus" title="缩小" @click="zoomBy(-0.15)" />
-          <el-button title="点击适应画布" @click="fitView">
+          <el-button :icon="Minus" :title="t('erpKit.trace.zoomOut')" @click="zoomBy(-0.15)" />
+          <el-button :title="t('erpKit.trace.fitViewClick')" @click="fitView">
             {{ Math.round(scale * 100) }}%
           </el-button>
-          <el-button :icon="Plus" title="放大" @click="zoomBy(0.15)" />
+          <el-button :icon="Plus" :title="t('erpKit.trace.zoomIn')" @click="zoomBy(0.15)" />
         </el-button-group>
-        <el-button size="small" :icon="FullScreen" title="适应画布" @click="fitView" />
-        <el-button size="small" :icon="Aim" title="定位当前单据" @click="focusOnNode()" />
-        <el-button size="small" :icon="Refresh" title="刷新" @click="loadTrace" />
+        <el-button size="small" :icon="FullScreen" :title="t('erpKit.trace.fitView')" @click="fitView" />
+        <el-button size="small" :icon="Aim" :title="t('erpKit.trace.locateCurrent')" @click="focusOnNode()" />
+        <el-button size="small" :icon="Refresh" :title="t('erpKit.trace.refresh')" @click="loadTrace" />
       </div>
     </div>
 
@@ -804,7 +791,7 @@ defineExpose({ reload: loadTrace, fitView })
       v-if="stageBreadcrumbs.length > 0"
       class="flex flex-wrap items-center gap-1.5 rounded-md border border-slate-100 bg-white px-3 py-1.5 text-xs text-slate-600"
     >
-      <span class="font-medium text-slate-400">流转阶段：</span>
+      <span class="font-medium text-slate-400">{{ t('erpKit.trace.flowStages') }}</span>
       <template v-for="(step, idx) in stageBreadcrumbs" :key="step.depth">
         <span class="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
           {{ step.label }}
@@ -812,13 +799,13 @@ defineExpose({ reload: loadTrace, fitView })
         <span v-if="idx < stageBreadcrumbs.length - 1" class="text-slate-300">→</span>
       </template>
       <span v-if="hasHiddenBranches && viewMode === 'focus'" class="ml-auto text-[11px] text-slate-400">
-        已自动隐藏无关兄弟分支，可切至「全链路全景」查看完整树
+        {{ t('erpKit.trace.hiddenBranchHint') }}
       </span>
     </div>
 
     <el-empty
       v-if="!loading && graph.nodes.length === 0"
-      description="暂无上下游关联单据"
+      :description="t('erpKit.trace.empty')"
       :image-size="embedded ? 60 : 80"
     />
 
@@ -1018,7 +1005,7 @@ defineExpose({ reload: loadTrace, fitView })
                 v-if="item.node.isCenter"
                 class="shrink-0 rounded bg-blue-600 px-1 py-0.5 text-[10px] leading-none font-medium text-white"
               >
-                当前
+                {{ t('erpKit.trace.currentTag') }}
               </span>
             </div>
 
@@ -1060,7 +1047,7 @@ defineExpose({ reload: loadTrace, fitView })
                 type="button"
                 class="flex h-5 w-5 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-blue-600"
                 :class="copiedKey === item.key ? '!text-emerald-600' : ''"
-                title="复制单号"
+                :title="t('erpKit.trace.copyBillNo')"
                 @mousedown.stop
                 @click.stop="copyBillNo(item.node)"
               >
@@ -1074,7 +1061,7 @@ defineExpose({ reload: loadTrace, fitView })
                 type="button"
                 class="flex h-5 w-5 items-center justify-center rounded text-slate-400 transition hover:bg-blue-50 hover:text-blue-600"
                 :class="selectedNodeKey === item.key ? 'bg-blue-100/70 text-blue-600' : ''"
-                title="跳转到该单据"
+                :title="t('erpKit.trace.jumpToBill')"
                 @mousedown.stop
                 @click.stop="navigateToNode(item.node)"
               >
@@ -1091,13 +1078,13 @@ defineExpose({ reload: loadTrace, fitView })
                 v-if="item.activeOutCount > 1"
                 class="shrink-0 rounded bg-amber-50 px-1 py-0.5 text-[10px] leading-none font-medium text-amber-700"
               >
-                拆{{ item.activeOutCount }}单
+                {{ t('erpKit.trace.splitTag', { count: item.activeOutCount }) }}
               </span>
               <span
                 v-if="item.activeInCount > 1"
                 class="shrink-0 rounded bg-sky-50 px-1 py-0.5 text-[10px] leading-none font-medium text-sky-700"
               >
-                合单
+                {{ t('erpKit.trace.mergeTag') }}
               </span>
             </div>
 
@@ -1112,11 +1099,11 @@ defineExpose({ reload: loadTrace, fitView })
                 v-if="item.hiddenBranchCount > 0"
                 type="button"
                 class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 transition hover:bg-blue-100 hover:text-blue-700"
-                :title="`还有 ${item.hiddenBranchCount} 个其他下游分支，点击切至全链路展开`"
+                :title="t('erpKit.trace.moreBranchesTitle', { count: item.hiddenBranchCount })"
                 @mousedown.stop
                 @click.stop="expandFromHiddenBranch(item.key)"
               >
-                +{{ item.hiddenBranchCount }}分支
+                {{ t('erpKit.trace.moreBranches', { count: item.hiddenBranchCount }) }}
               </button>
             </div>
           </div>
@@ -1133,8 +1120,8 @@ defineExpose({ reload: loadTrace, fitView })
             "
             :title="
               item.collapsed
-                ? `展开下游 ${item.hiddenDescendantCount} 张单据`
-                : '折叠下游分支'
+                ? t('erpKit.trace.expandDownstreamTitle', { count: item.hiddenDescendantCount })
+                : t('erpKit.trace.collapseDownstreamTitle')
             "
             @mousedown.stop
             @click.stop="toggleCollapse(item.key)"
@@ -1173,7 +1160,7 @@ defineExpose({ reload: loadTrace, fitView })
                   v-if="dwellNode.isCenter"
                   class="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] leading-none font-medium text-white"
                 >
-                  当前
+                  {{ t('erpKit.trace.currentTag') }}
                 </span>
                 <el-tag
                   v-if="getStatusBadge(dwellNode)"
@@ -1204,7 +1191,7 @@ defineExpose({ reload: loadTrace, fitView })
                     <Check v-if="copiedKey === dwellNode.key" />
                     <CopyDocument v-else />
                   </el-icon>
-                  {{ copiedKey === dwellNode.key ? '已复制' : '复制' }}
+                  {{ copiedKey === dwellNode.key ? t('erpKit.trace.copied') : t('erpKit.trace.copy') }}
                 </button>
               </div>
             </div>
@@ -1218,7 +1205,7 @@ defineExpose({ reload: loadTrace, fitView })
               class="shrink-0 !px-2"
               @click="navigateToNode(dwellNode)"
             >
-              打开
+              {{ t('erpKit.trace.open') }}
             </el-button>
           </div>
 
@@ -1255,9 +1242,9 @@ defineExpose({ reload: loadTrace, fitView })
             class="mt-2.5 border-t border-slate-100 pt-2 text-[11px]"
           >
             <div class="mb-1.5 flex items-center justify-between">
-              <span class="font-medium text-slate-500">明细概览</span>
+              <span class="font-medium text-slate-500">{{ t('erpKit.trace.lineOverview') }}</span>
               <span v-if="dwellDetail && dwellDetail.lineCount > 0" class="text-[10px] text-slate-400 tabular-nums">
-                共 {{ dwellDetail.lineCount }} 行
+                {{ t('erpKit.trace.totalLines', { count: dwellDetail.lineCount }) }}
               </span>
             </div>
 
@@ -1302,16 +1289,16 @@ defineExpose({ reload: loadTrace, fitView })
                 v-if="dwellDetail.lineCount > dwellDetail.lines.length"
                 class="pt-0.5 text-center text-[10px] text-slate-400"
               >
-                仅展示前 {{ dwellDetail.lines.length }} 行，
+                {{ t('erpKit.trace.onlyFirstLines', { count: dwellDetail.lines.length }) }}
                 <button
                   v-if="canNavigateNode(dwellNode)"
                   type="button"
                   class="text-blue-600 hover:underline"
                   @click="navigateToNode(dwellNode)"
                 >
-                  打开单据查看全部
+                  {{ t('erpKit.trace.openToViewAll') }}
                 </button>
-                <span v-else>其余共 {{ dwellDetail.lineCount }} 行</span>
+                <span v-else>{{ t('erpKit.trace.remainingLines', { count: dwellDetail.lineCount }) }}</span>
               </div>
             </div>
           </div>
@@ -1320,7 +1307,7 @@ defineExpose({ reload: loadTrace, fitView })
             v-else-if="detailFailedKey === dwellNode.key"
             class="mt-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-400"
           >
-            明细概览暂不可用
+            {{ t('erpKit.trace.detailUnavailable') }}
           </div>
 
           <!-- 备注（单行截断） -->
@@ -1329,7 +1316,7 @@ defineExpose({ reload: loadTrace, fitView })
             class="mt-2 truncate rounded bg-slate-50 px-2 py-1 text-[11px] text-slate-500"
             :title="dwellRemark"
           >
-            <span class="text-slate-400">备注：</span>{{ dwellRemark }}
+            <span class="text-slate-400">{{ t('erpKit.trace.remarkPrefix') }}</span>{{ dwellRemark }}
           </div>
         </div>
       </transition>
@@ -1340,14 +1327,14 @@ defineExpose({ reload: loadTrace, fitView })
       >
         <span class="flex items-center gap-1.5">
           <span class="inline-block h-0.5 w-4 bg-blue-500" />
-          占量流转
+          {{ t('erpKit.trace.legendActive') }}
         </span>
         <span class="flex items-center gap-1.5">
           <span class="inline-block h-0.5 w-4 border-t-2 border-dashed border-slate-400" />
-          关联追溯(不占量)
+          {{ t('erpKit.trace.legendTraceOnly') }}
         </span>
         <span class="hidden text-slate-400 sm:inline">
-          点击选中高亮流转 · 悬停片刻看明细 · 拖拽平移 · 滚轮缩放
+          {{ t('erpKit.trace.legendInteraction') }}
         </span>
       </div>
     </div>

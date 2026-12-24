@@ -9,7 +9,7 @@ import {
   type SimulateResult,
   type SimulateStep,
   type WorkflowGraph,
-} from '../api'
+} from '@/modules/workflow/api'
 import { ensureGraphLayout } from '../utils/graph'
 import FlowCanvas from './FlowCanvas.vue'
 

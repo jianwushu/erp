@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -36,8 +37,9 @@ import {
   type MdmTaxRate,
   type MdmUnit,
   type MdmWarehouse,
-} from '../../api'
+} from '@/modules/mdm/api'
 
+const { t } = useI18n()
 const { canViewPurPrice, canViewSalPrice, canViewInvCost } = useFieldPerm()
 
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable<
@@ -305,11 +307,11 @@ function addUomRow() {
 
 async function save() {
   if (!form.itemCode.trim() || !form.itemName.trim()) {
-    ElMessage.warning('请填写物料编码与名称')
+    ElMessage.warning(t('mdm.item.requiredMsg'))
     return
   }
   if (!form.baseUnitId) {
-    ElMessage.warning('请选择基本计量单位')
+    ElMessage.warning(t('mdm.item.baseUnitRequiredMsg'))
     return
   }
 
@@ -376,10 +378,10 @@ async function save() {
   try {
     if (isEdit.value) {
       await updateItem(form.id, payload)
-      ElMessage.success('物料已更新')
+      ElMessage.success(t('mdm.item.updated'))
     } else {
       await createItem(payload)
-      ElMessage.success('物料已创建')
+      ElMessage.success(t('mdm.item.created'))
     }
     drawerVisible.value = false
     await load()
@@ -392,15 +394,15 @@ async function handleToggleStatus(row: MdmItem) {
   const nextStatus = row.status === 'active' ? 'inactive' : 'active'
   await updateItemStatus(row.id, nextStatus)
   row.status = nextStatus
-  ElMessage.success(nextStatus === 'active' ? '已启用' : '已停用')
+  ElMessage.success(nextStatus === 'active' ? t('mdm.common.enabled') : t('mdm.common.disabled'))
 }
 
 async function handleDelete(row: MdmItem) {
-  await ElMessageBox.confirm(`确认删除物料「${row.itemCode} - ${row.itemName}」？`, '删除确认', {
+  await ElMessageBox.confirm(t('mdm.item.deleteConfirm', { code: row.itemCode, name: row.itemName }), t('mdm.common.deleteConfirmTitle'), {
     type: 'warning',
   })
   await deleteItem(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mdm.common.deleted'))
   await load()
 }
 
@@ -408,28 +410,28 @@ async function handleExport() {
   exporting.value = true
   try {
     const res = await exportProvider('mdm.item', { ...query })
-    if (res.async) ElMessage.info('导出任务已提交，完成后可在「附件管理」下载')
+    if (res.async) ElMessage.info(t('mdm.common.exportSubmitted'))
   } finally {
     exporting.value = false
   }
 }
 
 const allListColumnDefs: ColumnDef[] = [
-  { key: 'itemCode', label: '物料编码', locked: true },
-  { key: 'itemName', label: '物料名称' },
-  { key: 'spec', label: '规格' },
-  { key: 'model', label: '型号' },
-  { key: 'category', label: '分类' },
-  { key: 'itemType', label: '属性' },
-  { key: 'supplyType', label: '补货' },
-  { key: 'baseUnit', label: '单位' },
-  { key: 'bom', label: 'BOM 配置' },
-  { key: 'trackMode', label: '追踪' },
-  { key: 'needInspect', label: '检验标志' },
-  { key: 'refPurPrice', label: '参考采购价(未税)' },
-  { key: 'refSalPrice', label: '参考销售价(未税)' },
-  { key: 'stdCost', label: '标准成本(未税)' },
-  { key: 'status', label: '状态' },
+  { key: 'itemCode', get label() { return t('mdm.item.code') }, locked: true },
+  { key: 'itemName', get label() { return t('mdm.item.name') } },
+  { key: 'spec', get label() { return t('mdm.item.spec') } },
+  { key: 'model', get label() { return t('mdm.item.model') } },
+  { key: 'category', get label() { return t('mdm.common.category') } },
+  { key: 'itemType', get label() { return t('mdm.item.itemTypeShort') } },
+  { key: 'supplyType', get label() { return t('mdm.item.supplyTypeShort') } },
+  { key: 'baseUnit', get label() { return t('mdm.item.unitShort') } },
+  { key: 'bom', get label() { return t('mdm.item.bomConfig') } },
+  { key: 'trackMode', get label() { return t('mdm.item.trackShort') } },
+  { key: 'needInspect', get label() { return t('mdm.item.needInspect') } },
+  { key: 'refPurPrice', get label() { return t('mdm.item.refPurPrice') } },
+  { key: 'refSalPrice', get label() { return t('mdm.item.refSalPrice') } },
+  { key: 'stdCost', get label() { return t('mdm.item.stdCost') } },
+  { key: 'status', get label() { return t('mdm.common.status') } },
 ]
 
 const listColumns = computed(() =>
@@ -467,16 +469,16 @@ onMounted(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="关键词">
+        <el-form-item :label="t('mdm.common.keyword')">
           <el-input
             v-model="query.keyword"
-            placeholder="编码 / 名称 / 规格 / 型号 / 条码"
+            :placeholder="t('mdm.item.keywordPlaceholder')"
             clearable
             style="width: 240px"
             @keyup.enter="search"
           />
         </el-form-item>
-        <el-form-item label="物料分类">
+        <el-form-item :label="t('mdm.item.category')">
           <el-tree-select
             v-model="query.categoryId"
             :data="categoryTree"
@@ -484,12 +486,12 @@ onMounted(() => {
             :props="{ value: 'id', label: 'catName', children: 'children' }"
             check-strictly
             clearable
-            placeholder="全部"
+            :placeholder="t('mdm.common.all')"
             style="width: 150px"
           />
         </el-form-item>
-        <el-form-item label="物料属性">
-          <el-select v-model="query.itemType" placeholder="全部" clearable style="width: 115px">
+        <el-form-item :label="t('mdm.item.itemType')">
+          <el-select v-model="query.itemType" :placeholder="t('mdm.common.all')" clearable style="width: 115px">
             <el-option
               v-for="opt in ITEM_TYPE_OPTIONS"
               :key="opt.value"
@@ -498,8 +500,8 @@ onMounted(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="补货方式">
-          <el-select v-model="query.supplyType" placeholder="全部" clearable style="width: 105px">
+        <el-form-item :label="t('mdm.item.supplyType')">
+          <el-select v-model="query.supplyType" :placeholder="t('mdm.common.all')" clearable style="width: 105px">
             <el-option
               v-for="opt in SUPPLY_TYPE_OPTIONS"
               :key="opt.value"
@@ -508,31 +510,31 @@ onMounted(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="检验标志">
-          <el-select v-model="query.needInspect" placeholder="全部" clearable style="width: 95px">
-            <el-option label="待检" value="true" />
-            <el-option label="免检" value="false" />
+        <el-form-item :label="t('mdm.item.needInspect')">
+          <el-select v-model="query.needInspect" :placeholder="t('mdm.common.all')" clearable style="width: 95px">
+            <el-option :label="t('mdm.item.inspectRequired')" value="true" />
+            <el-option :label="t('mdm.item.inspectExempt')" value="false" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" placeholder="全部" clearable style="width: 95px">
-            <el-option label="启用" value="active" />
-            <el-option label="停用" value="inactive" />
+        <el-form-item :label="t('mdm.common.status')">
+          <el-select v-model="query.status" :placeholder="t('mdm.common.all')" clearable style="width: 95px">
+            <el-option :label="t('mdm.common.enabled')" value="active" />
+            <el-option :label="t('mdm.common.disabled')" value="inactive" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('mdm.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('mdm.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
       <el-button v-perm="'mdm:item:add'" type="primary" :icon="Plus" @click="openCreate">
-        新增物料
+        {{ t('mdm.item.add') }}
       </el-button>
       <el-button v-perm="'mdm:item:import'" :icon="Upload" @click="importVisible = true">
-        导入
+        {{ t('mdm.common.import') }}
       </el-button>
       <el-button
         v-perm="'mdm:item:export'"
@@ -540,7 +542,7 @@ onMounted(() => {
         :loading="exporting"
         @click="handleExport"
       >
-        导出
+        {{ t('mdm.common.export') }}
       </el-button>
     </template>
 
@@ -548,21 +550,21 @@ onMounted(() => {
       <el-table-column
         v-if="isListColVisible('itemCode')"
         prop="itemCode"
-        label="物料编码"
+        :label="t('mdm.item.code')"
         width="135"
         fixed="left"
       />
       <el-table-column
         v-if="isListColVisible('itemName')"
         prop="itemName"
-        label="物料名称"
+        :label="t('mdm.item.name')"
         min-width="170"
         show-overflow-tooltip
       />
       <el-table-column
         v-if="isListColVisible('spec')"
         prop="spec"
-        label="规格"
+        :label="t('mdm.item.spec')"
         min-width="130"
         show-overflow-tooltip
       >
@@ -573,7 +575,7 @@ onMounted(() => {
       <el-table-column
         v-if="isListColVisible('model')"
         prop="model"
-        label="型号"
+        :label="t('mdm.item.model')"
         min-width="120"
         show-overflow-tooltip
       >
@@ -583,7 +585,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column
         v-if="isListColVisible('category')"
-        label="分类"
+        :label="t('mdm.common.category')"
         min-width="110"
         show-overflow-tooltip
       >
@@ -591,22 +593,22 @@ onMounted(() => {
           {{ row.categoryName || (row.categoryId ? categoryNameMap.get(row.categoryId) : '-') || '-' }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('itemType')" label="属性" width="85" align="center">
+      <el-table-column v-if="isListColVisible('itemType')" :label="t('mdm.item.itemTypeShort')" width="85" align="center">
         <template #default="{ row }">
           <el-tag size="small" type="info">{{ labelOf(ITEM_TYPE_OPTIONS, row.itemType) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplyType')" label="补货" width="75" align="center">
+      <el-table-column v-if="isListColVisible('supplyType')" :label="t('mdm.item.supplyTypeShort')" width="75" align="center">
         <template #default="{ row }">
           {{ labelOf(SUPPLY_TYPE_OPTIONS, row.supplyType) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('baseUnit')" label="单位" width="75" align="center">
+      <el-table-column v-if="isListColVisible('baseUnit')" :label="t('mdm.item.unitShort')" width="75" align="center">
         <template #default="{ row }">
           {{ row.baseUnitName || unitNameMap.get(row.baseUnitId) || '-' }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('bom')" label="BOM 配置" width="138" align="center">
+      <el-table-column v-if="isListColVisible('bom')" :label="t('mdm.item.bomConfig')" width="138" align="center">
         <template #default="{ row }">
           <template v-if="canHaveBom(row)">
             <el-button
@@ -617,30 +619,30 @@ onMounted(() => {
               @click="goBomMenu(row)"
             >
               <template v-if="(row.bomCount || 0) > 0">
-                {{ row.bomCount }} 个{{ row.defaultBomVersion ? ` · ${row.defaultBomVersion}` : '' }}
+                {{ t('mdm.item.bomCount', { count: row.bomCount }) }}{{ row.defaultBomVersion ? ` · ${row.defaultBomVersion}` : '' }}
               </template>
-              <template v-else>前往 BOM</template>
+              <template v-else>{{ t('mdm.item.goBom') }}</template>
             </el-button>
-            <span v-else class="text-xs text-gray-400">{{ row.bomCount || 0 }} 个</span>
+            <span v-else class="text-xs text-gray-400">{{ t('mdm.item.bomCount', { count: row.bomCount || 0 }) }}</span>
           </template>
           <span v-else class="text-xs text-gray-300">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('trackMode')" label="追踪" width="85" align="center">
+      <el-table-column v-if="isListColVisible('trackMode')" :label="t('mdm.item.trackShort')" width="85" align="center">
         <template #default="{ row }">
           {{ labelOf(TRACK_MODE_OPTIONS, row.trackMode) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('needInspect')" label="检验标志" width="85" align="center">
+      <el-table-column v-if="isListColVisible('needInspect')" :label="t('mdm.item.needInspect')" width="85" align="center">
         <template #default="{ row }">
           <el-tag size="small" :type="row.needInspect ? 'warning' : 'info'">
-            {{ row.needInspect ? '待检' : '免检' }}
+            {{ row.needInspect ? t('mdm.item.inspectRequired') : t('mdm.item.inspectExempt') }}
           </el-tag>
         </template>
       </el-table-column>
       <el-table-column
         v-if="canViewPurPrice && isListColVisible('refPurPrice')"
-        label="参考采购价(未税)"
+        :label="t('mdm.item.refPurPrice')"
         width="105"
         align="right"
       >
@@ -650,7 +652,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column
         v-if="canViewSalPrice && isListColVisible('refSalPrice')"
-        label="参考销售价(未税)"
+        :label="t('mdm.item.refSalPrice')"
         width="105"
         align="right"
       >
@@ -660,7 +662,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column
         v-if="canViewInvCost && isListColVisible('stdCost')"
-        label="标准成本(未税)"
+        :label="t('mdm.item.stdCost')"
         width="100"
         align="right"
       >
@@ -668,7 +670,7 @@ onMounted(() => {
           <span class="tabular-nums">{{ row.stdCost ?? '-' }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" label="状态" width="80" align="center">
+      <el-table-column v-if="isListColVisible('status')" :label="t('mdm.common.status')" width="80" align="center">
         <template #default="{ row }">
           <el-tag
             v-if="hasPerm('mdm:item:edit')"
@@ -677,25 +679,25 @@ onMounted(() => {
             class="cursor-pointer"
             @click="handleToggleStatus(row)"
           >
-            {{ row.status === 'active' ? '启用' : '停用' }}
+            {{ row.status === 'active' ? t('mdm.common.enabled') : t('mdm.common.disabled') }}
           </el-tag>
           <el-tag
             v-else
             :type="row.status === 'active' ? 'success' : 'info'"
             size="small"
           >
-            {{ row.status === 'active' ? '启用' : '停用' }}
+            {{ row.status === 'active' ? t('mdm.common.enabled') : t('mdm.common.disabled') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="120" fixed="right">
+      <el-table-column :label="t('mdm.common.actions')" width="120" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button v-perm="'mdm:item:edit'" link type="primary" @click="openEdit(row)">
-              编辑
+              {{ t('mdm.common.edit') }}
             </el-button>
             <el-button v-perm="'mdm:item:remove'" link type="danger" @click="handleDelete(row)">
-              删除
+              {{ t('mdm.common.delete') }}
             </el-button>
           </div>
         </template>
@@ -705,30 +707,30 @@ onMounted(() => {
     <template #extra>
       <el-drawer
         v-model="drawerVisible"
-        :title="isEdit ? `编辑物料：${form.itemCode}` : '新增物料'"
+        :title="isEdit ? t('mdm.item.editTitle', { code: form.itemCode }) : t('mdm.item.createTitle')"
         size="820px"
         destroy-on-close
       >
       <el-tabs v-model="drawerTab">
-        <el-tab-pane label="基本属性" name="basic">
+        <el-tab-pane :label="t('mdm.item.tabBasic')" name="basic">
           <el-form label-width="100px" size="small">
             <div class="grid grid-cols-2 gap-x-4">
-              <el-form-item label="物料编码" required>
-                <el-input v-model="form.itemCode" :disabled="isEdit" placeholder="如 ITM-0001" />
+              <el-form-item :label="t('mdm.item.code')" required>
+                <el-input v-model="form.itemCode" :disabled="isEdit" :placeholder="t('mdm.item.codePlaceholder')" />
               </el-form-item>
-              <el-form-item label="物料名称" required>
+              <el-form-item :label="t('mdm.item.name')" required>
                 <el-input v-model="form.itemName" />
               </el-form-item>
-              <el-form-item label="规格">
+              <el-form-item :label="t('mdm.item.spec')">
                 <el-input v-model="form.spec" />
               </el-form-item>
-              <el-form-item label="型号">
+              <el-form-item :label="t('mdm.item.model')">
                 <el-input v-model="form.model" />
               </el-form-item>
-              <el-form-item label="条码">
+              <el-form-item :label="t('mdm.item.barcode')">
                 <el-input v-model="form.barcode" />
               </el-form-item>
-              <el-form-item label="物料分类">
+              <el-form-item :label="t('mdm.item.category')">
                 <el-tree-select
                   v-model="form.categoryId"
                   :data="categoryTree"
@@ -740,7 +742,7 @@ onMounted(() => {
                   style="width: 100%"
                 />
               </el-form-item>
-              <el-form-item label="物料属性">
+              <el-form-item :label="t('mdm.item.itemType')">
                 <el-select v-model="form.itemType" style="width: 100%" @change="handleItemTypeChange">
                   <el-option
                     v-for="opt in ITEM_TYPE_OPTIONS"
@@ -750,7 +752,7 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item label="补货方式">
+              <el-form-item :label="t('mdm.item.supplyType')">
                 <el-select v-model="form.supplyType" style="width: 100%">
                   <el-option
                     v-for="opt in SUPPLY_TYPE_OPTIONS"
@@ -760,7 +762,7 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item label="基本单位" required>
+              <el-form-item :label="t('mdm.item.baseUnit')" required>
                 <el-select v-model="form.baseUnitId" style="width: 100%">
                   <el-option
                     v-for="u in units"
@@ -770,34 +772,34 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item label="默认税率">
+              <el-form-item :label="t('mdm.common.defaultTaxRate')">
                 <el-select v-model="form.defaultTaxRateId" clearable style="width: 100%">
                   <el-option
-                    v-for="t in taxRates"
-                    :key="t.id"
-                    :label="`${t.taxName} (${t.rate}%)`"
-                    :value="t.id"
+                    v-for="tr in taxRates"
+                    :key="tr.id"
+                    :label="`${tr.taxName} (${tr.rate}%)`"
+                    :value="tr.id"
                   />
                 </el-select>
               </el-form-item>
             </div>
 
-            <el-divider content-position="left">仓储与入库设置</el-divider>
+            <el-divider content-position="left">{{ t('mdm.item.warehouseSection') }}</el-divider>
             <div class="grid grid-cols-2 gap-x-4">
-              <el-form-item label="需入库管理">
+              <el-form-item :label="t('mdm.item.needStock')">
                 <div class="flex items-center gap-2">
                   <el-switch v-model="form.needStock" @change="handleNeedStockChange" />
                   <span class="text-xs text-gray-500">
-                    {{ form.needStock ? '收料后需下推入库单记账' : '非入库物料（收料即完结）' }}
+                    {{ form.needStock ? t('mdm.item.needStockYesHint') : t('mdm.item.needStockNoHint') }}
                   </span>
                 </div>
               </el-form-item>
-              <el-form-item label="默认仓库">
+              <el-form-item :label="t('mdm.item.defaultWh')">
                 <el-select
                   v-model="form.defaultWhId"
                   clearable
                   :disabled="!form.needStock"
-                  :placeholder="form.needStock ? '请选择默认入库/出库仓库' : '非入库物料无需设置默认仓库'"
+                  :placeholder="form.needStock ? t('mdm.item.defaultWhPlaceholder') : t('mdm.item.defaultWhDisabledPlaceholder')"
                   style="width: 100%"
                 >
                   <el-option
@@ -808,7 +810,7 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item label="追踪方式">
+              <el-form-item :label="t('mdm.item.trackMode')">
                 <el-select v-model="form.trackMode" :disabled="!form.needStock" style="width: 100%">
                   <el-option
                     v-for="opt in TRACK_MODE_OPTIONS"
@@ -818,7 +820,7 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item label="启用保质期">
+              <el-form-item :label="t('mdm.item.enableExpiry')">
                 <div class="flex items-center gap-3">
                   <el-switch v-model="form.enableExpiry" :disabled="!form.needStock" />
                   <el-input-number
@@ -829,86 +831,79 @@ onMounted(() => {
                     size="small"
                     style="width: 120px"
                   />
-                  <span v-if="form.needStock && form.enableExpiry" class="text-xs text-gray-500">天</span>
+                  <span v-if="form.needStock && form.enableExpiry" class="text-xs text-gray-500">{{ t('mdm.common.days') }}</span>
                 </div>
               </el-form-item>
-              <el-form-item label="检验标志">
-                <el-switch v-model="form.needInspect" active-text="待检" inactive-text="免检" />
+              <el-form-item :label="t('mdm.item.needInspect')">
+                <el-switch v-model="form.needInspect" :active-text="t('mdm.item.inspectRequired')" :inactive-text="t('mdm.item.inspectExempt')" />
               </el-form-item>
             </div>
 
-            <el-divider content-position="left">状态与备注</el-divider>
+            <el-divider content-position="left">{{ t('mdm.item.statusAndRemark') }}</el-divider>
             <div class="grid grid-cols-2 gap-x-4">
-              <el-form-item label="状态">
+              <el-form-item :label="t('mdm.common.status')">
                 <el-radio-group v-model="form.status">
-                  <el-radio value="active">启用</el-radio>
-                  <el-radio value="inactive">停用</el-radio>
+                  <el-radio value="active">{{ t('mdm.common.enabled') }}</el-radio>
+                  <el-radio value="inactive">{{ t('mdm.common.disabled') }}</el-radio>
                 </el-radio-group>
               </el-form-item>
             </div>
-            <el-form-item label="备注">
+            <el-form-item :label="t('mdm.common.remark')">
               <el-input v-model="form.remark" type="textarea" :rows="2" />
             </el-form-item>
           </el-form>
         </el-tab-pane>
 
-        <el-tab-pane label="库存 / 价税成本" name="inventory">
+        <el-tab-pane :label="t('mdm.item.tabInventory')" name="inventory">
           <el-form label-width="105px" size="small">
-            <el-divider content-position="left">库存阈值</el-divider>
+            <el-divider content-position="left">{{ t('mdm.item.stockThresholdSection') }}</el-divider>
             <div class="grid grid-cols-2 gap-x-4">
-              <el-form-item label="安全库存">
+              <el-form-item :label="t('mdm.item.safetyStock')">
                 <el-input v-model="form.safetyStock" />
               </el-form-item>
-              <el-form-item label="最小库存">
+              <el-form-item :label="t('mdm.item.minStock')">
                 <el-input v-model="form.minStock" />
               </el-form-item>
-              <el-form-item label="最大库存">
+              <el-form-item :label="t('mdm.item.maxStock')">
                 <el-input v-model="form.maxStock" />
               </el-form-item>
-              <el-form-item label="默认交期 (天)">
+              <el-form-item :label="t('mdm.item.leadTimeDays')">
                 <el-input-number v-model="form.leadTimeDays" :min="0" :max="3650" style="width: 100%" />
               </el-form-item>
             </div>
 
-            <el-divider content-position="left">参考价格与标准成本（L5 字段权限控制）</el-divider>
-            <div
-              v-if="canViewPurPrice || canViewSalPrice || canViewInvCost"
-              class="grid grid-cols-2 gap-x-4"
-            >
-              <el-form-item v-if="canViewPurPrice" label="参考采购价(未税)">
-                <el-input v-model="form.refPurPrice" />
-              </el-form-item>
-              <el-form-item v-if="canViewSalPrice" label="参考销售价(未税)">
-                <el-input v-model="form.refSalPrice" />
-              </el-form-item>
-              <el-form-item v-if="canViewInvCost" label="标准材料成本">
-                <el-input v-model="form.stdCost" />
-              </el-form-item>
-              <el-form-item v-if="canViewInvCost" label="标准人工成本">
-                <el-input v-model="form.stdLaborCost" />
-              </el-form-item>
-              <el-form-item v-if="canViewInvCost" label="标准制造费用">
-                <el-input v-model="form.stdOverheadCost" />
-              </el-form-item>
-            </div>
-            <el-alert
-              v-else
-              type="info"
-              :closable="false"
-              title="您暂无价格或成本字段查看权限，相关字段已自动隐藏。"
-            />
+            <template v-if="canViewPurPrice || canViewSalPrice || canViewInvCost">
+              <el-divider content-position="left">{{ t('mdm.item.priceAndCostSection') }}</el-divider>
+              <div class="grid grid-cols-2 gap-x-4">
+                <el-form-item v-if="canViewPurPrice" :label="t('mdm.item.refPurPrice')">
+                  <el-input v-model="form.refPurPrice" />
+                </el-form-item>
+                <el-form-item v-if="canViewSalPrice" :label="t('mdm.item.refSalPrice')">
+                  <el-input v-model="form.refSalPrice" />
+                </el-form-item>
+                <el-form-item v-if="canViewInvCost" :label="t('mdm.item.stdMatCost')">
+                  <el-input v-model="form.stdCost" />
+                </el-form-item>
+                <el-form-item v-if="canViewInvCost" :label="t('mdm.item.stdLaborCost')">
+                  <el-input v-model="form.stdLaborCost" />
+                </el-form-item>
+                <el-form-item v-if="canViewInvCost" :label="t('mdm.item.stdOverheadCost')">
+                  <el-input v-model="form.stdOverheadCost" />
+                </el-form-item>
+              </div>
+            </template>
           </el-form>
         </el-tab-pane>
 
-        <el-tab-pane :label="`多单位换算 (${form.uoms.length})`" name="uoms">
+        <el-tab-pane :label="t('mdm.item.tabUoms', { count: form.uoms.length })" name="uoms">
           <div class="mb-2 flex items-center justify-between">
             <span class="text-xs text-gray-500">
-              基本单位：{{ unitNameMap.get(form.baseUnitId) || '未选择' }}（换算率定义：1 辅助单位 = N 基本单位）
+              {{ t('mdm.item.uomHint', { unit: unitNameMap.get(form.baseUnitId) || t('mdm.item.unselected') }) }}
             </span>
-            <el-button type="primary" link size="small" @click="addUomRow">+ 添加辅助单位</el-button>
+            <el-button type="primary" link size="small" @click="addUomRow">{{ t('mdm.item.addUom') }}</el-button>
           </div>
-          <el-table :data="form.uoms" border size="small" empty-text="暂未配置辅助单位">
-            <el-table-column label="辅助单位" width="150">
+          <el-table :data="form.uoms" border size="small" :empty-text="t('mdm.item.uomEmpty')">
+            <el-table-column :label="t('mdm.item.auxUnit')" width="150">
               <template #default="{ row }">
                 <el-select v-model="row.unitId" size="small" style="width: 100%">
                   <el-option
@@ -921,37 +916,37 @@ onMounted(() => {
                 </el-select>
               </template>
             </el-table-column>
-            <el-table-column label="换算率 (N)" width="130">
+            <el-table-column :label="t('mdm.item.conversionRate')" width="130">
               <template #default="{ row }">
-                <el-input v-model="row.conversionRate" size="small" placeholder="如 12" />
+                <el-input v-model="row.conversionRate" size="small" :placeholder="t('mdm.item.conversionRatePlaceholder')" />
               </template>
             </el-table-column>
-            <el-table-column label="辅助条码" min-width="140">
+            <el-table-column :label="t('mdm.item.auxBarcode')" min-width="140">
               <template #default="{ row }">
                 <el-input v-model="row.barcode" size="small" />
               </template>
             </el-table-column>
-            <el-table-column label="采购默认" width="80" align="center">
+            <el-table-column :label="t('mdm.item.purDefault')" width="80" align="center">
               <template #default="{ row }">
                 <el-checkbox v-model="row.isPurDefault" />
               </template>
             </el-table-column>
-            <el-table-column label="销售默认" width="80" align="center">
+            <el-table-column :label="t('mdm.item.salDefault')" width="80" align="center">
               <template #default="{ row }">
                 <el-checkbox v-model="row.isSalDefault" />
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="60" align="center">
+            <el-table-column :label="t('mdm.common.actions')" width="60" align="center">
               <template #default="{ $index }">
                 <el-button link type="danger" size="small" @click="form.uoms.splice($index, 1)">
-                  删
+                  {{ t('mdm.common.shortDelete') }}
                 </el-button>
               </template>
             </el-table-column>
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane :label="`图片与图纸 (${galleryItems.length})`" name="images">
+        <el-tab-pane :label="t('mdm.item.tabImages', { count: galleryItems.length })" name="images">
           <ImageGallery
             v-model="galleryItems"
             biz-type="mdm_item"
@@ -967,15 +962,15 @@ onMounted(() => {
       </el-tabs>
 
       <template #footer>
-        <el-button @click="drawerVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        <el-button @click="drawerVisible = false">{{ t('mdm.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="save">{{ t('mdm.common.save') }}</el-button>
       </template>
     </el-drawer>
 
       <ImpExpDialog
         v-model="importVisible"
         provider-key="mdm.item"
-        title="导入物料档案"
+        :title="t('mdm.item.importTitle')"
         @imported="load"
       />
     </template>

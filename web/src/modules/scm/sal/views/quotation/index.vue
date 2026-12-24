@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -30,9 +31,19 @@ import {
   unauditQuotation,
   type SalCustomerOption,
   type SalQuotation,
-} from '../../api'
+} from '@/modules/scm/sal/api'
 
-const STATUS_OPTIONS = buildUnifiedStatusOptions({ approved: '待转订单', in_progress: '部分转单', done: '已转订单' }, ['draft', 'pending', 'rejected', 'approved', 'in_progress', 'done', 'closed'])
+const { t } = useI18n()
+const STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions(
+    {
+      approved: t('sal.quote.statusApproved'),
+      in_progress: t('sal.quote.statusInProgress'),
+      done: t('sal.quote.statusDone'),
+    },
+    ['draft', 'pending', 'rejected', 'approved', 'in_progress', 'done', 'closed'],
+  ),
+)
 
 const router = useRouter()
 const { canViewSalPrice, canViewMargin } = useFieldPerm()
@@ -62,29 +73,29 @@ function openDetail(row: SalQuotation) {
 }
 
 async function handleSubmit(row: SalQuotation) {
-  await ElMessageBox.confirm(`确认提交销售报价单「${row.billNo}」审批？`, '提交审批')
+  await ElMessageBox.confirm(t('sal.quote.submitConfirm', { billNo: row.billNo }), t('sal.common.confirmSubmitTitle'))
   const res = await submitQuotation(row.id)
-  ElMessage.success(res.docStatus === 'pending' ? '已提交审批' : '无审批流，已直接审核通过')
+  ElMessage.success(res.docStatus === 'pending' ? t('sal.common.submittedMsg') : t('sal.common.approvedDirectMsg'))
   refresh()
 }
 
 async function handleUnaudit(row: SalQuotation) {
-  await ElMessageBox.confirm(`确认反审核销售报价单「${row.billNo}」？`, '反审核确认')
+  await ElMessageBox.confirm(t('sal.quote.unauditConfirm', { billNo: row.billNo }), t('sal.common.confirmUnauditTitle'))
   await unauditQuotation(row.id)
-  ElMessage.success('已反审核')
+  ElMessage.success(t('sal.common.unauditedMsg'))
   refresh()
 }
 
 async function handleClose(row: SalQuotation) {
-  const { value } = await ElMessageBox.prompt('请输入关闭原因（选填）', `关闭销售报价单 ${row.billNo}`, { inputPlaceholder: '例如：客户未接受报价' })
+  const { value } = await ElMessageBox.prompt(t('sal.quote.closePromptMsg'), t('sal.quote.closePromptTitle', { billNo: row.billNo }), { inputPlaceholder: t('sal.quote.closePromptPlaceholder') })
   await closeQuotation(row.id, value || '')
-  ElMessage.success('报价单已关闭')
+  ElMessage.success(t('sal.quote.closedMsg'))
   refresh()
 }
 
 async function handleReopen(row: SalQuotation) {
   await reopenQuotation(row.id)
-  ElMessage.success('报价单已重新打开')
+  ElMessage.success(t('sal.quote.reopenedMsg'))
   refresh()
 }
 
@@ -94,15 +105,15 @@ function canPushQuotation(row?: SalQuotation | null): boolean {
 
 async function handlePushOrder(row: SalQuotation) {
   const so = await pushQuotationToOrder(row.id)
-  ElMessage.success(`已生成销售订单草稿：${so.billNo}`)
+  ElMessage.success(t('sal.quote.pushOrderSuccess', { billNo: so.billNo }))
   refresh()
   router.push(so?.id ? { path: '/sal/order/edit', query: { id: so.id } } : { path: '/sal/order' })
 }
 
 async function handleDelete(row: SalQuotation) {
-  await ElMessageBox.confirm(`确认删除草稿报价单「${row.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('sal.quote.deleteConfirm', { billNo: row.billNo }), t('sal.common.confirmDeleteTitle'), { type: 'warning' })
   await deleteQuotation(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('sal.common.deletedMsg'))
   refresh()
 }
 
@@ -116,15 +127,15 @@ function openTrace(row: SalQuotation) {
 useBillNoQuery(query, search)
 
 const allListColumns: ColumnDef[] = [
-  { key: 'billNo', label: '报价单号', locked: true },
-  { key: 'customerName', label: '客户' },
-  { key: 'billDate', label: '报价日期' },
-  { key: 'validRange', label: '有效期' },
-  { key: 'totalQty', label: '数量' },
-  { key: 'totalAmountWithTax', label: '含税总额' },
-  { key: 'estProfit', label: '预估毛利(未税)' },
-  { key: 'risk', label: '风控' },
-  { key: 'status', label: '状态' },
+  { key: 'billNo', get label() { return t('sal.quote.colBillNo') }, locked: true },
+  { key: 'customerName', get label() { return t('sal.common.customer') } },
+  { key: 'billDate', get label() { return t('sal.quote.colBillDate') } },
+  { key: 'validRange', get label() { return t('sal.quote.colValidRange') } },
+  { key: 'totalQty', get label() { return t('sal.common.qty') } },
+  { key: 'totalAmountWithTax', get label() { return t('sal.common.totalAmountWithTax') } },
+  { key: 'estProfit', get label() { return t('sal.quote.colEstProfit') } },
+  { key: 'risk', get label() { return t('sal.quote.colRisk') } },
+  { key: 'status', get label() { return t('sal.common.status') } },
 ]
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
@@ -158,26 +169,26 @@ function getRowActionLayout(row: SalQuotation): {
 } {
   const candidates: RowActionItem[] = []
   if (row.docStatus === 'draft' && hasPerm('sal:quotation:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('sal.common.edit'), type: 'primary' })
   }
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:quotation:submit')) {
-    candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
+    candidates.push({ key: 'submit', label: t('sal.common.submitApproval'), type: 'primary' })
   }
   if (canPushQuotation(row) && hasPerm('sal:quotation:push')) {
-    candidates.push({ key: 'pushOrder', label: '下推订单', type: 'primary' })
+    candidates.push({ key: 'pushOrder', label: t('sal.quote.actionPushOrder'), type: 'primary' })
   }
   if (row.docStatus === 'approved' && !row.closed && row.execStatus === 'none' && hasPerm('sal:quotation:unaudit')) {
-    candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
+    candidates.push({ key: 'unaudit', label: t('sal.common.unaudit'), type: 'warning' })
   }
   if (row.docStatus === 'approved' && !row.closed && Number(row.remainQty || 0) > 0 && hasPerm('sal:quotation:close')) {
-    candidates.push({ key: 'close', label: '关闭', type: 'info' })
+    candidates.push({ key: 'close', label: t('sal.common.close'), type: 'info' })
   }
   if (row.closed && hasPerm('sal:quotation:reopen')) {
-    candidates.push({ key: 'reopen', label: '反关闭', type: 'primary' })
+    candidates.push({ key: 'reopen', label: t('sal.common.reopen'), type: 'primary' })
   }
-  candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
+  candidates.push({ key: 'trace', label: t('sal.common.trace'), type: 'primary' })
   if (row.docStatus === 'draft' && hasPerm('sal:quotation:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('sal.common.delete'), type: 'danger', danger: true, divided: true })
   }
 
   const primaryOrder: RowActionKey[] = ['edit', 'submit', 'pushOrder', 'reopen']
@@ -275,71 +286,71 @@ onActivated(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="报价单号">
+        <el-form-item :label="t('sal.quote.colBillNo')">
           <el-input v-model="query.billNo" placeholder="SQ..." clearable style="width: 170px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="客户">
-          <el-select v-model="query.customerId" clearable filterable placeholder="全部客户" style="width: 180px">
+        <el-form-item :label="t('sal.common.customer')">
+          <el-select v-model="query.customerId" clearable filterable :placeholder="t('sal.common.allCustomers')" style="width: 180px">
             <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" clearable placeholder="全部" style="width: 130px">
+        <el-form-item :label="t('sal.common.status')">
+          <el-select v-model="query.status" clearable :placeholder="t('sal.common.all')" style="width: 130px">
             <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('sal.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('sal.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'sal:quotation:add'" type="primary" :icon="Plus" @click="openCreate">新建销售报价</el-button>
+      <el-button v-perm="'sal:quotation:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('sal.quote.createBtn') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="报价单号" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.quote.colBillNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" label="客户" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('billDate')" label="报价日期" width="105">
+      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('billDate')" :label="t('sal.quote.colBillDate')" width="105">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('validRange')" label="有效期" min-width="190">
+      <el-table-column v-if="isListColVisible('validRange')" :label="t('sal.quote.colValidRange')" min-width="190">
         <template #default="{ row }">{{ formatDate(row.validFrom) }} ~ {{ formatDate(row.validTo) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" label="数量" width="90" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" :label="t('sal.common.qty')" width="90" align="right">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" label="含税总额" width="135" align="right">
+      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" :label="t('sal.common.totalAmountWithTax')" width="135" align="right">
         <template #default="{ row }"><span class="font-medium tabular-nums">¥{{ formatMoney(row.totalAmountWithTax) }}</span></template>
       </el-table-column>
-      <el-table-column v-if="canViewMargin && isListColVisible('estProfit')" label="预估毛利(未税)" min-width="150" align="right">
+      <el-table-column v-if="canViewMargin && isListColVisible('estProfit')" :label="t('sal.quote.colEstProfit')" min-width="150" align="right">
         <template #default="{ row }">
           ¥{{ formatMoney(row.estProfit) }} ({{ Number(row.estMarginRate || 0).toFixed(1) }}%)
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('risk')" label="风控" width="110">
+      <el-table-column v-if="isListColVisible('risk')" :label="t('sal.quote.colRisk')" width="110">
         <template #default="{ row }">
-          <el-tag v-if="row.belowFloorPrice" type="danger" size="small" class="mr-1">破底价</el-tag>
-          <el-tag v-if="row.lowMargin" type="warning" size="small">低毛利</el-tag>
+          <el-tag v-if="row.belowFloorPrice" type="danger" size="small" class="mr-1">{{ t('sal.quote.riskBelowFloor') }}</el-tag>
+          <el-tag v-if="row.lowMargin" type="warning" size="small">{{ t('sal.quote.riskLowMargin') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" label="状态" width="110" align="center">
+      <el-table-column v-if="isListColVisible('status')" :label="t('sal.common.status')" width="110" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('sal.common.action')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button link type="primary" @click="openDetail(row)">{{ t('sal.common.detail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -362,7 +373,7 @@ onActivated(() => {
               @command="handleMoreCommand(row, $event)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('sal.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>

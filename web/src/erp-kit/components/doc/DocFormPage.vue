@@ -4,6 +4,7 @@
  * 页面内容由默认插槽提供，各单据在表单组件内自行渲染表头卡片、明细页签与合计栏。
  */
 import { computed, inject, onActivated, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ArrowLeft, TopRight } from '@element-plus/icons-vue'
 
@@ -68,19 +69,21 @@ const emit = defineEmits<{
   (e: 'back'): void
 }>()
 
-const DOC_STATUS_MAP: Record<string, { label: string; type: DocFormPageStatusType }> = {
-  draft: { label: '草稿', type: 'info' },
-  pending: { label: '审批中', type: 'warning' },
-  approved: { label: '已审核', type: 'success' },
-  rejected: { label: '已驳回', type: 'danger' },
-  voided: { label: '已作废', type: 'info' },
+const { t } = useI18n()
+
+const DOC_STATUS_TYPE_MAP: Record<string, { key: string; type: DocFormPageStatusType }> = {
+  draft: { key: 'erpKit.status.draft', type: 'info' },
+  pending: { key: 'erpKit.status.pending', type: 'warning' },
+  approved: { key: 'erpKit.status.approvedSimple', type: 'success' },
+  rejected: { key: 'erpKit.status.rejected', type: 'danger' },
+  voided: { key: 'erpKit.status.voided', type: 'info' },
 }
 
 const primaryStatus = computed<DocFormPageStatusMeta | null>(() => {
   if (props.status?.label) return props.status
   if (!props.docStatus) return null
-  const m = DOC_STATUS_MAP[props.docStatus]
-  return m ? { label: m.label, tagType: m.type } : { label: props.docStatus, tagType: 'info' }
+  const m = DOC_STATUS_TYPE_MAP[props.docStatus]
+  return m ? { label: t(m.key), tagType: m.type } : { label: props.docStatus, tagType: 'info' }
 })
 
 const visibleSubStatus = computed<DocFormPageStatusMeta | null>(() => {
@@ -93,7 +96,8 @@ function badgeSemanticClass(type?: DocFormPageStatusType, label?: string): strin
   if (type === 'teal') return 'is-partial'
   if (type === 'success') return 'is-success'
   if (type === 'warning') {
-    if (label && (label.includes('部分') || label.includes('在途'))) return 'is-partial'
+    const low = label ? label.toLowerCase() : ''
+    if (label && (label.includes('部分') || label.includes('在途') || low.includes('partial') || low.includes('transit'))) return 'is-partial'
     return 'is-warning'
   }
   if (type === 'danger') return 'is-danger'
@@ -107,8 +111,13 @@ const setTabTitle = inject<((path: string, title: string) => void) | null>('erp:
 
 function syncTabTitle() {
   if (!setTabTitle || !props.title) return
-  const prefix = props.mode === 'create' ? '新建' : props.mode === 'view' ? '查看' : '编辑'
-  const base = `${prefix}${props.title}`
+  const prefix =
+    props.mode === 'create'
+      ? t('erpKit.formPage.modeCreate')
+      : props.mode === 'view'
+        ? t('erpKit.formPage.modeView')
+        : t('erpKit.formPage.modeEdit')
+  const base = `${prefix} ${props.title}`.trim()
   setTabTitle(ownPath, props.billNo ? `${base} · ${props.billNo}` : base)
 }
 
@@ -121,7 +130,7 @@ onActivated(syncTabTitle)
     <div class="shrink-0 border-b border-slate-200 bg-white/95 px-5 py-3 backdrop-blur-md">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-2.5">
-          <el-button text :icon="ArrowLeft" class="!h-8 !w-8 !p-0 text-slate-600 hover:!bg-slate-100" title="返回列表" @click="emit('back')" />
+          <el-button text :icon="ArrowLeft" class="!h-8 !w-8 !p-0 text-slate-600 hover:!bg-slate-100" :title="t('erpKit.formPage.backToList')" @click="emit('back')" />
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-[17px] font-semibold tracking-tight text-slate-900">{{ title }}</span>
             <span
@@ -140,31 +149,31 @@ onActivated(syncTabTitle)
               <i class="dot" />{{ changeLabel }}
             </span>
             <span v-if="closed" class="erp-status-badge is-neutral">
-              <i class="dot" />已关闭
+              <i class="dot" />{{ t('erpKit.formPage.closed') }}
             </span>
             <template v-if="sourceRef">
               <button
                 type="button"
                 class="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600"
-                :title="`打开源单${sourceRef.label}${sourceRef.sourceLabel ? '（来源：' + sourceRef.sourceLabel + '）' : ''}`"
+                :title="sourceRef.sourceLabel ? t('erpKit.formPage.openSourceBillWithSource', { label: sourceRef.label, source: sourceRef.sourceLabel }) : t('erpKit.formPage.openSourceBill', { label: sourceRef.label })"
                 @click="sourceRef.onClick?.()"
               >
-                <span>源单</span>
+                <span>{{ t('erpKit.formPage.sourceBill') }}</span>
                 <b class="font-mono font-semibold">{{ sourceRef.billNo }}</b>
                 <el-icon :size="12"><TopRight /></el-icon>
               </button>
               <span v-if="sourceRef.sourceLabel" class="text-[11px] text-slate-500">{{ sourceRef.sourceLabel }}</span>
             </template>
             <span v-if="mode === 'create'" class="erp-status-badge is-primary">
-              <i class="dot" />新建
+              <i class="dot" />{{ t('erpKit.formPage.modeCreate') }}
             </span>
             <span v-else-if="mode === 'edit'" class="erp-status-badge is-editing">
-              <i class="dot" />编辑中
+              <i class="dot" />{{ t('erpKit.formPage.modeEditing') }}
             </span>
             <span v-else-if="!primaryStatus && !visibleSubStatus" class="erp-status-badge is-neutral">
-              查看
+              {{ t('erpKit.formPage.modeView') }}
             </span>
-            <span v-if="mode !== 'view' && dirty" class="erp-dirty-flag">未保存</span>
+            <span v-if="mode !== 'view' && dirty" class="erp-dirty-flag">{{ t('erpKit.formPage.unsaved') }}</span>
             <el-tag
               v-for="(b, idx) in badges"
               :key="idx"

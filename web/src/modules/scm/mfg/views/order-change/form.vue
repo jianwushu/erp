@@ -5,6 +5,7 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
   DocHeaderCard,
@@ -27,7 +28,7 @@ import {
   type MfgOrderChange,
   type MfgOrderDetailResp,
   type MfgOrderView,
-} from '../../api'
+} from '@/modules/scm/mfg/api'
 
 const props = withDefaults(
   defineProps<{
@@ -49,6 +50,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const { t } = useI18n()
 
 const isView = computed(() => props.readonly || Boolean(props.docId))
 
@@ -90,16 +92,16 @@ const {
 } = useColumnConfig(
   'mfg_order_change_detail_lines',
   [
-    { key: 'changeType', label: '变更类型', group: '核心差异', locked: true },
-    { key: 'item', label: '子件物料', group: '核心差异', locked: true },
-    { key: 'qtyDiff', label: '需求量变化', group: '核心差异', locked: true },
-    { key: 'issuedQty', label: '已领料量', group: '执行情况', defaultVisible: true },
-    { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+    { key: 'changeType', get label() { return t('mfg.orderChange.columns.changeType') }, get group() { return t('mfg.common.columnGroups.coreDiff') }, locked: true },
+    { key: 'item', get label() { return t('mfg.common.fields.childItem') }, get group() { return t('mfg.common.columnGroups.coreDiff') }, locked: true },
+    { key: 'qtyDiff', get label() { return t('mfg.orderChange.columns.qtyDiff') }, get group() { return t('mfg.common.columnGroups.coreDiff') }, locked: true },
+    { key: 'issuedQty', get label() { return t('mfg.orderChange.columns.issuedQty') }, get group() { return t('mfg.common.columnGroups.execStatus') }, defaultVisible: true },
+    { key: 'remark', get label() { return t('mfg.common.fields.lineRemark') }, get group() { return t('mfg.common.columnGroups.other') }, defaultVisible: false },
   ],
   [
-    { key: 'all', label: '全部', keys: '*' },
-    { key: 'core', label: '核心差异', keys: ['changeType', 'item', 'qtyDiff'] },
-    { key: 'exec', label: '含执行情况', keys: ['changeType', 'item', 'qtyDiff', 'issuedQty', 'remark'] },
+    { key: 'all', get label() { return t('mfg.common.presets.all') }, keys: '*' },
+    { key: 'core', get label() { return t('mfg.common.presets.coreDiff') }, keys: ['changeType', 'item', 'qtyDiff'] },
+    { key: 'exec', get label() { return t('mfg.common.presets.withExec') }, keys: ['changeType', 'item', 'qtyDiff', 'issuedQty', 'remark'] },
   ],
 )
 
@@ -140,15 +142,15 @@ function snapshot(): string {
 }
 
 const createTotals = computed<DocTotalItem[]>(() => {
-  const arr: DocTotalItem[] = [{ label: '变更行数', value: form.items.length }]
+  const arr: DocTotalItem[] = [{ label: t('mfg.orderChange.body.lineCountLabel'), value: form.items.length }]
   if (selectedOrder.value) {
     arr.push({
-      label: '计划产量变化',
+      label: t('mfg.orderChange.columns.planQtyDiff'),
       value: `${formatQty(selectedOrder.value.planQty)} → ${formatQty(form.newPlanQty || '0')}`,
       highlight: true,
     })
   } else {
-    arr.push({ label: '新计划产量', value: formatQty(form.newPlanQty || '0'), highlight: true })
+    arr.push({ label: t('mfg.orderChange.header.newPlanQty'), value: formatQty(form.newPlanQty || '0'), highlight: true })
   }
   return arr
 })
@@ -156,9 +158,9 @@ const createTotals = computed<DocTotalItem[]>(() => {
 const detailTotals = computed<DocTotalItem[]>(() => {
   if (!currentDetail.value) return []
   return [
-    { label: '变更行数', value: currentDetail.value.items?.length || 0 },
+    { label: t('mfg.orderChange.body.lineCountLabel'), value: currentDetail.value.items?.length || 0 },
     {
-      label: '计划产量变化',
+      label: t('mfg.orderChange.columns.planQtyDiff'),
       value: `${formatQty(currentDetail.value.oldPlanQty)} → ${formatQty(currentDetail.value.newPlanQty)}`,
       highlight: true,
     },
@@ -287,15 +289,15 @@ function onNewItemChange(line: ChangeBomLine) {
 async function handleSave(): Promise<boolean> {
   if (isView.value) return false
   if (!form.orderId) {
-    ElMessage.warning('请选择原生产订单')
+    ElMessage.warning(t('mfg.orderChange.messages.selectOrder'))
     return false
   }
   if (!form.changeReason.trim()) {
-    ElMessage.warning('请填写变更原因')
+    ElMessage.warning(t('mfg.orderChange.messages.reasonRequired'))
     return false
   }
   if (!form.items.length) {
-    ElMessage.warning('请至少保留一条变更明细')
+    ElMessage.warning(t('mfg.orderChange.messages.atLeastOneLine'))
     return false
   }
   saving.value = true
@@ -317,7 +319,7 @@ async function handleSave(): Promise<boolean> {
         remark: l.remark,
       })),
     })
-    ElMessage.success('生产订单变更单已创建')
+    ElMessage.success(t('mfg.orderChange.messages.created'))
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
     emit('saved', res)
@@ -359,7 +361,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
   <div v-loading="loading" class="space-y-3">
     <DocHeaderCard :audit-doc="currentDetail">
       <template v-if="isView && currentDetail">
-        <DocKvField label="原生产订单" readonly mono :value="currentDetail.orderBillNo">
+        <DocKvField :label="t('mfg.orderChange.columns.orderBillNo')" readonly mono :value="currentDetail.orderBillNo">
           <template #view>
             <el-link
               type="primary"
@@ -369,39 +371,39 @@ defineExpose({ handleSave, isDirty, reload, saving })
             </el-link>
           </template>
         </DocKvField>
-        <DocKvField label="产成品" readonly :value="`${currentDetail.itemCode || ''} ${currentDetail.itemName || ''}`.trim()" />
-        <DocKvField label="变更日期" readonly mono :value="formatDate(currentDetail.billDate)" />
-        <DocKvField label="变更次序" readonly :value="`第 ${currentDetail.changeSeq} 次`" />
+        <DocKvField :label="t('mfg.orderChange.columns.item')" readonly :value="`${currentDetail.itemCode || ''} ${currentDetail.itemName || ''}`.trim()" />
+        <DocKvField :label="t('mfg.orderChange.columns.billDate')" readonly mono :value="formatDate(currentDetail.billDate)" />
+        <DocKvField :label="t('mfg.orderChange.columns.changeSeq')" readonly :value="t('mfg.orderChange.changeSeqCell', { seq: currentDetail.changeSeq })" />
 
         <DocKvField
-          label="计划产量变化"
+          :label="t('mfg.orderChange.columns.planQtyDiff')"
           readonly
           mono
           :value="`${formatQty(currentDetail.oldPlanQty)} → ${formatQty(currentDetail.newPlanQty)}`"
         />
         <DocKvField
-          label="计划开工变化"
+          :label="t('mfg.orderChange.header.planStartDiff')"
           readonly
           mono
           :value="`${formatDate(currentDetail.oldPlanStartDate)} → ${formatDate(currentDetail.newPlanStartDate)}`"
         />
         <DocKvField
-          label="计划完工变化"
+          :label="t('mfg.orderChange.header.planEndDiff')"
           readonly
           mono
           :value="`${formatDate(currentDetail.oldPlanEndDate)} → ${formatDate(currentDetail.newPlanEndDate)}`"
         />
-        <DocKvField label="已完工" readonly num :value="formatQty(currentDetail.completedQty)" />
+        <DocKvField :label="t('mfg.orderChange.header.completedQty')" readonly num :value="formatQty(currentDetail.completedQty)" />
 
-        <DocKvField label="变更原因" readonly :span="2" :value="currentDetail.changeReason" />
-        <DocKvField label="变更备注" readonly :span="2" :value="currentDetail.remark" />
+        <DocKvField :label="t('mfg.orderChange.columns.changeReason')" readonly :span="2" :value="currentDetail.changeReason" />
+        <DocKvField :label="t('mfg.orderChange.header.changeRemark')" readonly :span="2" :value="currentDetail.remark" />
       </template>
       <template v-else>
-        <DocKvField label="原生产订单" required :readonly="false" :value="orderViewLabel">
+        <DocKvField :label="t('mfg.orderChange.columns.orderBillNo')" required :readonly="false" :value="orderViewLabel">
           <el-select
             v-model="form.orderId"
             filterable
-            placeholder="选择执行中工单"
+            :placeholder="t('mfg.orderChange.header.selectOrderPlaceholder')"
             style="width: 100%"
             @change="onSelectOrder"
           >
@@ -413,23 +415,23 @@ defineExpose({ handleSave, isDirty, reload, saving })
             />
           </el-select>
         </DocKvField>
-        <DocKvField label="变更日期" :readonly="false">
+        <DocKvField :label="t('mfg.orderChange.columns.billDate')" :readonly="false">
           <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </DocKvField>
-        <DocKvField label="新计划产量" required :readonly="false">
-          <el-input v-model="form.newPlanQty" :placeholder="`>= 已完工 ${selectedOrder?.completedQty || 0}`" />
+        <DocKvField :label="t('mfg.orderChange.header.newPlanQty')" required :readonly="false">
+          <el-input v-model="form.newPlanQty" :placeholder="t('mfg.orderChange.header.newPlanQtyPlaceholder', { qty: selectedOrder?.completedQty || 0 })" />
         </DocKvField>
-        <DocKvField label="新计划开工" :readonly="false">
+        <DocKvField :label="t('mfg.orderChange.header.newPlanStartDate')" :readonly="false">
           <el-date-picker v-model="form.newPlanStartDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </DocKvField>
-        <DocKvField label="新计划完工" :readonly="false">
+        <DocKvField :label="t('mfg.orderChange.header.newPlanEndDate')" :readonly="false">
           <el-date-picker v-model="form.newPlanEndDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </DocKvField>
-        <DocKvField label="变更原因" required :span="2" :readonly="false">
-          <el-input v-model="form.changeReason" placeholder="如：客户加急改产 / 工程变更 BOM" />
+        <DocKvField :label="t('mfg.orderChange.columns.changeReason')" required :span="2" :readonly="false">
+          <el-input v-model="form.changeReason" :placeholder="t('mfg.orderChange.header.changeReasonPlaceholder')" />
         </DocKvField>
-        <DocKvField label="变更备注" :readonly="false">
-          <el-input v-model="form.remark" placeholder="补充变更说明" />
+        <DocKvField :label="t('mfg.orderChange.header.changeRemark')" :readonly="false">
+          <el-input v-model="form.remark" :placeholder="t('mfg.orderChange.header.changeRemarkPlaceholder')" />
         </DocKvField>
       </template>
     </DocHeaderCard>
@@ -440,12 +442,11 @@ defineExpose({ handleSave, isDirty, reload, saving })
       :bill-id="currentDetail?.id"
       :bill-no="currentDetail?.billNo"
       :readonly="isView"
-      :items-label="isView ? '变更明细对比' : '用料变更明细'"
+      :items-label="isView ? t('mfg.orderChange.body.viewItemsTab') : t('mfg.orderChange.body.editItemsTab')"
       :items-count="isView ? (currentDetail?.items?.length || 0) : form.items.length"
     >
       <template #toolbar>
         <template v-if="isView">
-          <span class="text-xs text-gray-500">注：变更单审核生效后不可反审核，如需恢复请发起新的反向变更单</span>
           <DocColumnSelector
             v-model="detailVisibleKeys"
             compact
@@ -457,54 +458,51 @@ defineExpose({ handleSave, isDirty, reload, saving })
           />
         </template>
         <template v-else>
-          <span class="text-xs text-gray-500">
-            支持新增 / 修改；新需求量不得小于已领料量，审核生效后原子更新原工单产量与 BOM
-          </span>
           <el-button v-if="form.orderId" size="small" class="!border-dashed" @click="addNewBomLine">
-            + 新增用料行
+            {{ t('mfg.orderChange.body.addBomLineBtn') }}
           </el-button>
         </template>
       </template>
 
       <el-table v-if="isView" :data="currentDetail?.items || []" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column prop="lineNo" label="#" width="46" fixed="left" align="center" />
-        <el-table-column v-if="isDetailColVisible('changeType')" label="类型" width="75" align="center">
+        <el-table-column v-if="isDetailColVisible('changeType')" :label="t('mfg.orderChange.columns.changeTypeShort')" width="75" align="center">
           <template #default="{ row }">
             <el-tag :type="row.changeType === 'add' ? 'success' : 'warning'" size="small">
-              {{ row.changeType === 'add' ? '新增' : '修改' }}
+              {{ row.changeType === 'add' ? t('mfg.orderChange.changeType.add') : t('mfg.orderChange.changeType.modify') }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column v-if="isDetailColVisible('item')" label="子件物料" min-width="190">
+        <el-table-column v-if="isDetailColVisible('item')" :label="t('mfg.common.fields.childItem')" min-width="190">
           <template #default="{ row }">{{ row.childItemCode }} {{ row.childItemName }}</template>
         </el-table-column>
-        <el-table-column v-if="isDetailColVisible('qtyDiff')" label="需求量变化" width="150" align="right">
+        <el-table-column v-if="isDetailColVisible('qtyDiff')" :label="t('mfg.orderChange.columns.qtyDiff')" width="150" align="right">
           <template #default="{ row }">
             <span class="tabular-nums">
               {{ formatQty(row.oldRequiredQty) }} → <b>{{ formatQty(row.newRequiredQty) }}</b>
             </span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isDetailColVisible('issuedQty')" prop="issuedQty" label="已领料量" width="95" align="right" />
-        <el-table-column v-if="isDetailColVisible('remark')" prop="remark" label="行备注" min-width="140" />
+        <el-table-column v-if="isDetailColVisible('issuedQty')" prop="issuedQty" :label="t('mfg.orderChange.columns.issuedQty')" width="95" align="right" />
+        <el-table-column v-if="isDetailColVisible('remark')" prop="remark" :label="t('mfg.common.fields.lineRemark')" min-width="140" />
       </el-table>
 
-      <el-table v-else :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%" empty-text="请选择原生产订单">
-        <el-table-column label="类型" width="75" align="center">
+      <el-table v-else :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%" :empty-text="t('mfg.orderChange.body.emptySelectOrder')">
+        <el-table-column :label="t('mfg.orderChange.columns.changeTypeShort')" width="75" align="center">
           <template #default="{ row }">
             <el-tag :type="row.changeType === 'add' ? 'success' : 'warning'" size="small">
-              {{ row.changeType === 'add' ? '新增' : '修改' }}
+              {{ row.changeType === 'add' ? t('mfg.orderChange.changeType.add') : t('mfg.orderChange.changeType.modify') }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="子件物料" min-width="200">
+        <el-table-column :label="t('mfg.common.fields.childItem')" min-width="200">
           <template #default="{ row }">
             <span v-if="row.changeType === 'modify'">{{ row.itemLabel }}</span>
             <el-select
               v-else
               v-model="row.childItemId"
               filterable
-              placeholder="选择物料"
+              :placeholder="t('mfg.orderChange.body.selectItemPlaceholder')"
               size="small"
               style="width: 100%"
               @change="onNewItemChange(row)"
@@ -513,29 +511,31 @@ defineExpose({ handleSave, isDirty, reload, saving })
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="原需求 / 已领料" width="140" align="right">
+        <el-table-column :label="t('mfg.orderChange.columns.oldVsIssued')" width="140" align="right">
           <template #default="{ row }">{{ formatQty(row.oldRequiredQty) }} / {{ formatQty(row.issuedQty) }}</template>
         </el-table-column>
-        <el-table-column label="新需求量" width="120">
+        <el-table-column :label="t('mfg.orderChange.columns.newRequiredQty')" width="120">
           <template #default="{ row }"><el-input v-model="row.newRequiredQty" size="small" /></template>
         </el-table-column>
-        <el-table-column label="备注" min-width="140">
+        <el-table-column :label="t('mfg.common.fields.remark')" min-width="140">
           <template #default="{ row }"><el-input v-model="row.remark" size="small" /></template>
         </el-table-column>
-        <el-table-column label="操作" width="55" align="center" fixed="right">
+        <el-table-column :label="t('mfg.common.fields.operation')" width="55" align="center" fixed="right">
           <template #default="{ row, $index }">
-            <el-button v-if="row.changeType === 'add'" link type="danger" @click="form.items.splice($index, 1)">删</el-button>
+            <el-button v-if="row.changeType === 'add'" link type="danger" @click="form.items.splice($index, 1)">{{ t('mfg.common.actions.removeShort') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ isView ? (currentDetail?.items?.length || 0) : form.items.length }}</strong> 行明细</span>
+        <span>
+          {{ t('mfg.common.footer.totalLinesPrefix') }}<strong class="font-semibold text-slate-900">{{ isView ? (currentDetail?.items?.length || 0) : form.items.length }}</strong>{{ t('mfg.common.footer.totalLinesSuffix') }}
+        </span>
       </template>
 
       <template #footer-right>
         <span
-          v-for="(item, idx) in (isView ? detailTotals : createTotals).filter((x) => x.label !== '变更行数')"
+          v-for="(item, idx) in (isView ? detailTotals : createTotals).filter((x) => x.label !== t('mfg.orderChange.body.lineCountLabel'))"
           :key="idx"
           class="erp-summary-item"
           :class="{ 'is-total': item.highlight }"

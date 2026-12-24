@@ -4,6 +4,7 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
   DocHeaderCard,
@@ -40,7 +41,7 @@ import {
   type MfgWarehouseOption,
   type ReceiptMaterialMatchLine,
   type ReceiptMaterialMatchResp,
-} from '../../api'
+} from '@/modules/scm/mfg/api'
 
 const props = withDefaults(
   defineProps<{
@@ -58,6 +59,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const { t } = useI18n()
 const { canViewInvCost } = useFieldPerm()
 
 // ==================== 引用选项 ====================
@@ -118,20 +120,20 @@ const {
 } = useColumnConfig(
   'mfg_receipt_lines',
   [
-    { key: 'item', label: '产成品', group: '核心字段', locked: true },
-    { key: 'goodQty', label: '合格量', group: '核心字段', locked: true },
-    { key: 'scrapQty', label: '不良量', group: '核心字段', locked: true },
-    { key: 'warehouse', label: '入库仓库', group: '仓储与追溯', defaultVisible: true },
-    { key: 'batchNo', label: '批次号', group: '仓储与追溯', defaultVisible: true },
-    { key: 'serialNos', label: '序列号', group: '仓储与追溯', defaultVisible: true },
-    { key: 'costUnitPrice', label: '成本单价', group: '成本核算', defaultVisible: true },
-    { key: 'costAmount', label: '成本金额', group: '成本核算', defaultVisible: true },
-    { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+    { key: 'item', get label() { return t('mfg.common.fields.finishedItem') }, get group() { return t('mfg.common.columnGroups.core') }, locked: true },
+    { key: 'goodQty', get label() { return t('mfg.receipt.columns.goodQty') }, get group() { return t('mfg.common.columnGroups.core') }, locked: true },
+    { key: 'scrapQty', get label() { return t('mfg.receipt.columns.scrapQty') }, get group() { return t('mfg.common.columnGroups.core') }, locked: true },
+    { key: 'warehouse', get label() { return t('mfg.receipt.columns.receiptWh') }, get group() { return t('mfg.common.columnGroups.warehouseTrace') }, defaultVisible: true },
+    { key: 'batchNo', get label() { return t('mfg.common.fields.batchNo') }, get group() { return t('mfg.common.columnGroups.warehouseTrace') }, defaultVisible: true },
+    { key: 'serialNos', get label() { return t('mfg.common.fields.serialNos') }, get group() { return t('mfg.common.columnGroups.warehouseTrace') }, defaultVisible: true },
+    { key: 'costUnitPrice', get label() { return t('mfg.common.fields.costUnitPrice') }, get group() { return t('mfg.common.columnGroups.costing') }, defaultVisible: true },
+    { key: 'costAmount', get label() { return t('mfg.common.fields.costAmount') }, get group() { return t('mfg.common.columnGroups.costing') }, defaultVisible: true },
+    { key: 'remark', get label() { return t('mfg.common.fields.lineRemark') }, get group() { return t('mfg.common.columnGroups.other') }, defaultVisible: false },
   ],
   [
-    { key: 'all', label: '全部', keys: '*' },
-    { key: 'compact', label: '精简', keys: ['item', 'goodQty', 'scrapQty', 'warehouse', 'batchNo', 'serialNos'] },
-    { key: 'cost', label: '成本核算', keys: ['item', 'goodQty', 'costUnitPrice', 'costAmount'] },
+    { key: 'all', get label() { return t('mfg.common.presets.all') }, keys: '*' },
+    { key: 'compact', get label() { return t('mfg.common.presets.compact') }, keys: ['item', 'goodQty', 'scrapQty', 'warehouse', 'batchNo', 'serialNos'] },
+    { key: 'cost', get label() { return t('mfg.common.presets.cost') }, keys: ['item', 'goodQty', 'costUnitPrice', 'costAmount'] },
   ],
 )
 
@@ -430,13 +432,13 @@ const totalScrapQty = computed(() => form.items.reduce((acc, l) => acc + (Number
 
 const totalBarItems = computed<DocTotalItem[]>(() => {
   const arr: DocTotalItem[] = [
-    { label: '明细行数', value: form.items.length },
-    { label: '合格入库量', value: formatQty(totalGoodQty.value) },
-    { label: '不良报废量', value: formatQty(totalScrapQty.value), muted: totalScrapQty.value === 0 },
+    { label: t('mfg.common.fields.lineCount'), value: form.items.length },
+    { label: t('mfg.receipt.columns.totalGoodQty'), value: formatQty(totalGoodQty.value) },
+    { label: t('mfg.receipt.columns.totalScrapQty'), value: formatQty(totalScrapQty.value), muted: totalScrapQty.value === 0 },
   ]
   if (canViewInvCost.value && currentDoc.value?.totalCostAmount != null) {
     arr.push({
-      label: '入库成本金额(未税)',
+      label: t('mfg.receipt.columns.totalCostAmount'),
       value: `¥${formatMoney(currentDoc.value.totalCostAmount)}`,
       highlight: true,
     })
@@ -446,23 +448,23 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
 
 async function handleSave(): Promise<boolean> {
   if (!form.orderId) {
-    ElMessage.warning('请选择生产订单')
+    ElMessage.warning(t('mfg.common.messages.selectOrderFirst'))
     return false
   }
   const validLines = form.items.filter((l) => Number(l.goodQty) > 0 || Number(l.scrapQty) > 0)
   if (!validLines.length) {
-    ElMessage.warning('请至少录入一条有效入库明细')
+    ElMessage.warning(t('mfg.receipt.messages.atLeastOneLine'))
     return false
   }
   if (validLines.some((l) => !l.warehouseId)) {
-    ElMessage.warning('请为每条明细选择入库仓库')
+    ElMessage.warning(t('mfg.receipt.messages.selectReceiptWh'))
     return false
   }
   const seenBatch = new Map<string, number>()
   for (let i = 0; i < validLines.length; i += 1) {
     const line = validLines[i]
     if (isLocationEnabled(line.warehouseId) && Number(line.goodQty || 0) > 0 && !normalizeLocationId(line.locationId)) {
-      ElMessage.warning(`第 ${i + 1} 行：所选入库仓库已启用库位管理，请选择入库库位`)
+      ElMessage.warning(t('mfg.receipt.messages.locationRequired', { line: i + 1 }))
       return false
     }
     const mode = trackModeOf(line)
@@ -470,38 +472,49 @@ async function handleSave(): Promise<boolean> {
     const serialCnt = line.serialPoolId ? Number(line.serialCount || 0) : (line.serialNos || []).length
     const batchNo = String(line.batchNo || '').trim()
     if (mode === 'batch' && !batchNo) {
-      ElMessage.warning(`第 ${i + 1} 行物料为批次管理，请填写批次号`)
+      ElMessage.warning(t('mfg.common.messages.batchRequired', { line: i + 1 }))
       return false
     }
     if (batchNo) {
       const bKey = `${line.itemId}::${batchNo}`
       const prevRow = seenBatch.get(bKey)
       if (prevRow != null) {
-        ElMessage.warning(`第 ${i + 1} 行与第 ${prevRow} 行物料批次号「${batchNo}」重复，请修改`)
+        ElMessage.warning(t('mfg.receipt.messages.duplicateBatch', { line: i + 1, prevLine: prevRow, batchNo }))
         return false
       }
       seenBatch.set(bKey, i + 1)
     }
     if (mode === 'serial') {
       if (goodQty > 0 && !serialCnt) {
-        ElMessage.warning(`第 ${i + 1} 行物料为序列号管理，请录入序列号`)
+        ElMessage.warning(t('mfg.common.messages.serialRequired', { line: i + 1 }))
         return false
       }
       if (serialCnt !== goodQty) {
-        ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与合格量（${goodQty}）不一致`)
+        ElMessage.warning(t('mfg.receipt.messages.serialQtyMismatch', { line: i + 1, serialCount: serialCnt, qty: goodQty }))
         return false
       }
     } else if (serialCnt && serialCnt !== goodQty) {
-      ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与合格量（${goodQty}）不一致`)
+      ElMessage.warning(t('mfg.receipt.messages.serialQtyMismatch', { line: i + 1, serialCount: serialCnt, qty: goodQty }))
       return false
     }
   }
   if (hasMaterialShortage.value) {
     const first = shortageMatchLines.value[0]
-    const label = [first.itemCode, first.itemName].filter(Boolean).join(' ') || `第${first.lineNo}行物料`
-    const more = shortageMatchLines.value.length > 1 ? ` 等 ${shortageMatchLines.value.length} 项物料` : ''
+    const label =
+      [first.itemCode, first.itemName].filter(Boolean).join(' ') ||
+      t('mfg.receipt.messages.lineItemFallback', { line: first.lineNo })
+    const more =
+      shortageMatchLines.value.length > 1
+        ? t('mfg.receipt.messages.moreShortageItems', { count: shortageMatchLines.value.length })
+        : ''
     ElMessage.warning(
-      `领用物料库存不足，不允许入库：${label}（本次需耗 ${formatQty(first.liveNeedQty)}，领用余量 ${formatQty(first.availablePickQty)}，缺口 ${formatQty(first.liveShortageQty)}）${more}，请先完成生产领料`,
+      t('mfg.receipt.messages.materialShortageBlocked', {
+        label,
+        need: formatQty(first.liveNeedQty),
+        available: formatQty(first.availablePickQty),
+        shortage: formatQty(first.liveShortageQty),
+        more,
+      }),
     )
     return false
   }
@@ -525,10 +538,10 @@ async function handleSave(): Promise<boolean> {
     }
     if (isCreate.value) {
       await createMfgReceipt(payload)
-      ElMessage.success('生产完工入库单创建成功')
+      ElMessage.success(t('mfg.receipt.messages.created'))
     } else {
       await updateMfgReceipt(props.docId, payload)
-      ElMessage.success('生产完工入库单已更新')
+      ElMessage.success(t('mfg.receipt.messages.updated'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -570,7 +583,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
 <template>
   <div v-loading="loading" class="space-y-3">
     <DocHeaderCard :audit-doc="currentDoc">
-      <DocKvField label="生产订单" required :span="2" :readonly="readonly" :locked="!readonly && !isCreate" :value="orderViewLabel">
+      <DocKvField :label="t('mfg.common.fields.order')" required :span="2" :readonly="readonly" :locked="!readonly && !isCreate" :value="orderViewLabel">
         <template v-if="readonly && currentDoc?.orderBillNo" #view>
           <el-link
             type="primary"
@@ -583,7 +596,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         <el-select
           v-model="form.orderId"
           filterable
-          placeholder="选择已审核未关闭的生产订单"
+          :placeholder="t('mfg.receipt.header.selectOrderPlaceholder')"
           style="width: 100%"
           :disabled="!isCreate"
           @change="onOrderChange"
@@ -591,30 +604,36 @@ defineExpose({ handleSave, isDirty, reload, saving })
           <el-option
             v-for="o in orderOptions"
             :key="o.id"
-            :label="`${o.billNo} - ${o.itemName || ''} (已完${o.completedQty}/${o.planQty})`"
+            :label="`${o.billNo} - ${o.itemName || ''} ${t('mfg.receipt.header.orderOptionProgress', { completed: o.completedQty, plan: o.planQty })}`"
             :value="o.id"
           />
         </el-select>
       </DocKvField>
-      <DocKvField label="入库日期" :readonly="readonly" mono :value="form.billDate">
+      <DocKvField :label="t('mfg.receipt.columns.billDate')" :readonly="readonly" mono :value="form.billDate">
         <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
-      <DocKvField label="订单进度" readonly :value="selectedOrder ? `${formatQty(selectedOrder.completedQty)} / ${formatQty(selectedOrder.planQty)}` : ''">
+      <DocKvField :label="t('mfg.receipt.header.orderProgress')" readonly :value="selectedOrder ? `${formatQty(selectedOrder.completedQty)} / ${formatQty(selectedOrder.planQty)}` : ''">
         <template #view>
           <span v-if="selectedOrder" class="text-xs text-gray-600">
-            计划 {{ formatQty(selectedOrder.planQty) }} / 已完工 {{ formatQty(selectedOrder.completedQty) }} / 报废 {{ formatQty(selectedOrder.scrapQty) }}
+            {{
+              t('mfg.receipt.header.progressText', {
+                plan: formatQty(selectedOrder.planQty),
+                completed: formatQty(selectedOrder.completedQty),
+                scrap: formatQty(selectedOrder.scrapQty),
+              })
+            }}
             <template v-if="materialMatch?.hasBom && !isApprovedDoc">
-              / 可入
+              / {{ t('mfg.receipt.header.receivableLabel') }}
               <span :class="Number(materialMatch.maxReceivableQty || 0) > 0 ? 'font-semibold text-emerald-700' : 'font-semibold text-red-600'">
                 {{ formatQty(materialMatch.maxReceivableQty) }}
               </span>
             </template>
           </span>
-          <span v-else class="text-xs text-gray-400">选择生产订单后自动带出</span>
+          <span v-else class="text-xs text-gray-400">{{ t('mfg.receipt.header.selectOrderHint') }}</span>
         </template>
       </DocKvField>
-      <DocKvField label="整单备注" :span="4" :readonly="readonly" :value="form.remark">
-        <el-input v-model="form.remark" placeholder="入库说明" />
+      <DocKvField :label="t('mfg.common.fields.headerRemark')" :span="4" :readonly="readonly" :value="form.remark">
+        <el-input v-model="form.remark" :placeholder="t('mfg.receipt.header.remarkPlaceholder')" />
       </DocKvField>
     </DocHeaderCard>
 
@@ -624,11 +643,11 @@ defineExpose({ handleSave, isDirty, reload, saving })
       :bill-id="currentDoc?.id"
       :bill-no="currentDoc?.billNo"
       :readonly="readonly"
-      items-label="入库明细"
+      :items-label="t('mfg.receipt.body.itemsTab')"
       :items-count="form.items.length"
     >
       <template #toolbar>
-        <span class="text-xs text-gray-500">支持分批入库；点行内「拆行」可按不同批次 / 序列号分别入库</span>
+        <span class="text-xs text-gray-500">{{ t('mfg.receipt.body.toolbarHint') }}</span>
         <DocColumnSelector
           v-model="lineVisibleKeys"
           compact
@@ -642,14 +661,14 @@ defineExpose({ handleSave, isDirty, reload, saving })
 
       <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
-        <el-table-column label="产成品" min-width="210" fixed="left">
+        <el-table-column :label="t('mfg.common.fields.finishedItem')" min-width="210" fixed="left">
           <template #default="{ row }">
             <div class="font-medium text-gray-900">{{ itemLabelOf(row) }}</div>
-            <div v-if="trackModeOf(row) === 'batch'" class="text-xs text-orange-600">批次管理</div>
-            <div v-else-if="trackModeOf(row) === 'serial'" class="text-xs text-blue-600">序列号管理</div>
+            <div v-if="trackModeOf(row) === 'batch'" class="text-xs text-orange-600">{{ t('mfg.common.trackMode.batch') }}</div>
+            <div v-else-if="trackModeOf(row) === 'serial'" class="text-xs text-blue-600">{{ t('mfg.common.trackMode.serial') }}</div>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('warehouse')" label="入库仓库" width="150">
+        <el-table-column v-if="isColVisible('warehouse')" :label="t('mfg.receipt.columns.receiptWh')" width="150">
           <template #default="{ row }">
             <el-select
               v-if="!readonly"
@@ -663,7 +682,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             <span v-else>{{ warehouseNameOf(row.warehouseId) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('warehouse') && anyLineLocEnabled" label="库位" width="165">
+        <el-table-column v-if="isColVisible('warehouse') && anyLineLocEnabled" :label="t('mfg.common.fields.location')" width="165">
           <template #default="{ row }">
             <span v-if="readonly || !isLocationEnabled(row.warehouseId)" class="text-gray-500">
               {{ formatLocation(row.locationId) }}
@@ -673,7 +692,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
               v-model="row.locationId"
               filterable
               clearable
-              placeholder="选择库位"
+              :placeholder="t('mfg.common.placeholders.selectLocation')"
               size="small"
               style="width: 100%"
             >
@@ -686,19 +705,19 @@ defineExpose({ handleSave, isDirty, reload, saving })
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="合格量" width="105" align="right">
+        <el-table-column :label="t('mfg.receipt.columns.goodQty')" width="105" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.goodQty" size="small" />
             <span v-else class="tabular-nums font-semibold">{{ formatQty(row.goodQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="不良量" width="105" align="right">
+        <el-table-column :label="t('mfg.receipt.columns.scrapQty')" width="105" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.scrapQty" size="small" />
             <span v-else class="tabular-nums">{{ formatQty(row.scrapQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('batchNo')" label="批次号" width="200">
+        <el-table-column v-if="isColVisible('batchNo')" :label="t('mfg.common.fields.batchNo')" width="200">
           <template #default="{ row, $index }">
             <BatchSerialInput
               field="batch"
@@ -714,7 +733,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             />
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="200">
+        <el-table-column v-if="isColVisible('serialNos')" :label="t('mfg.common.fields.serialNos')" min-width="200">
           <template #default="{ row, $index }">
             <BatchSerialInput
               field="serial"
@@ -736,7 +755,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         </el-table-column>
         <el-table-column
           v-if="readonly && canViewInvCost && isColVisible('costUnitPrice')"
-          label="成本单价(未税)"
+          :label="t('mfg.common.fields.costUnitPriceExclTax')"
           width="110"
           align="right"
         >
@@ -744,7 +763,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         </el-table-column>
         <el-table-column
           v-if="readonly && canViewInvCost && isColVisible('costAmount')"
-          label="成本金额(未税)"
+          :label="t('mfg.common.fields.costAmountExclTax')"
           width="110"
           align="right"
         >
@@ -752,17 +771,17 @@ defineExpose({ handleSave, isDirty, reload, saving })
             <span class="font-medium tabular-nums">{{ formatMoney(row.costAmount) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="120">
+        <el-table-column v-if="isColVisible('remark')" :label="t('mfg.common.fields.lineRemark')" min-width="120">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.remark" size="small" />
             <span v-else>{{ row.remark || '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="!readonly" label="操作" width="100" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('mfg.common.fields.operation')" width="100" align="center" fixed="right">
           <template #default="{ $index }">
-            <el-button link type="primary" size="small" @click="splitRow($index)">拆行</el-button>
+            <el-button link type="primary" size="small" @click="splitRow($index)">{{ t('mfg.common.actions.splitRow') }}</el-button>
             <el-button link type="danger" size="small" :disabled="form.items.length <= 1" @click="removeRow($index)">
-              删
+              {{ t('mfg.common.actions.removeShort') }}
             </el-button>
           </template>
         </el-table-column>
@@ -775,14 +794,14 @@ defineExpose({ handleSave, isDirty, reload, saving })
       >
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <span class="text-sm font-medium text-gray-800">领用物料匹配</span>
-            <el-tag v-if="hasMaterialShortage" type="danger" size="small">领用库存不足</el-tag>
-            <el-tag v-else-if="!isApprovedDoc && totalGoodQty > 0" type="success" size="small">领用齐套</el-tag>
+            <span class="text-sm font-medium text-gray-800">{{ t('mfg.receipt.materialMatch.title') }}</span>
+            <el-tag v-if="hasMaterialShortage" type="danger" size="small">{{ t('mfg.receipt.materialMatch.shortageTag') }}</el-tag>
+            <el-tag v-else-if="!isApprovedDoc && totalGoodQty > 0" type="success" size="small">{{ t('mfg.receipt.materialMatch.readyTag') }}</el-tag>
             <span v-if="materialMatch?.hasBom && !isApprovedDoc" class="text-xs text-gray-500">
-              按当前已领物料最多可入库
+              {{ t('mfg.receipt.materialMatch.maxReceivablePrefix') }}
               <strong class="text-gray-800">{{ formatQty(materialMatch.maxReceivableQty) }}</strong>
               <template v-if="Number(materialMatch.pendingGoodQty || 0) > 0">
-                （另有未审核入库草稿 {{ formatQty(materialMatch.pendingGoodQty) }}）
+                {{ t('mfg.receipt.materialMatch.pendingDraftHint', { qty: formatQty(materialMatch.pendingGoodQty) }) }}
               </template>
             </span>
           </div>
@@ -794,55 +813,55 @@ defineExpose({ handleSave, isDirty, reload, saving })
           :closable="false"
           show-icon
           class="mb-2"
-          :title="`当前入库合格量 ${formatQty(totalGoodQty)} 存在 ${shortageMatchLines.length} 项子件领用库存不足，不允许入库，请先完成生产领料或调低入库数量。`"
+          :title="t('mfg.receipt.materialMatch.shortageAlert', { goodQty: formatQty(totalGoodQty), count: shortageMatchLines.length })"
         />
 
         <div class="overflow-hidden rounded-[10px] border border-slate-200">
           <el-table :data="computedMatchLines" class="erp-bill-table" size="small" style="width: 100%">
           <el-table-column type="index" label="#" width="44" align="center" />
-          <el-table-column label="子件物料" min-width="200">
+          <el-table-column :label="t('mfg.common.fields.childItem')" min-width="200">
             <template #default="{ row }">
               <div>{{ [row.itemCode, row.itemName].filter(Boolean).join(' ') || row.childItemId }}</div>
               <div v-if="row.spec" class="text-xs text-gray-400">{{ row.spec }}</div>
             </template>
           </el-table-column>
-          <el-table-column prop="unitName" label="单位" width="70" align="center" />
-          <el-table-column label="工单应领" width="95" align="right">
+          <el-table-column prop="unitName" :label="t('mfg.common.fields.unit')" width="70" align="center" />
+          <el-table-column :label="t('mfg.receipt.materialMatch.requiredQty')" width="95" align="right">
             <template #default="{ row }">
               <span class="tabular-nums">{{ formatQty(row.requiredQty) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="净已领量" width="95" align="right">
+          <el-table-column :label="t('mfg.receipt.materialMatch.netIssuedQty')" width="95" align="right">
             <template #default="{ row }">
               <span class="tabular-nums">{{ formatQty(row.netIssuedQty) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="前期已耗" width="95" align="right">
+          <el-table-column :label="t('mfg.receipt.materialMatch.consumedQty')" width="95" align="right">
             <template #default="{ row }">
               <span class="tabular-nums text-gray-500">{{ formatQty(row.consumedQty) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="领用余量" width="95" align="right">
+          <el-table-column :label="t('mfg.receipt.materialMatch.availablePickQty')" width="95" align="right">
             <template #default="{ row }">
               <span class="tabular-nums font-medium">{{ formatQty(row.availablePickQty) }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="!isApprovedDoc" label="本次需耗" width="95" align="right">
+          <el-table-column v-if="!isApprovedDoc" :label="t('mfg.receipt.materialMatch.liveNeedQty')" width="95" align="right">
             <template #default="{ row }">
               <span class="tabular-nums">{{ formatQty(row.liveNeedQty) }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="!isApprovedDoc" label="缺口" width="95" align="right">
+          <el-table-column v-if="!isApprovedDoc" :label="t('mfg.receipt.materialMatch.shortage')" width="95" align="right">
             <template #default="{ row }">
               <span :class="row.liveShortageQty > 0 ? 'tabular-nums font-semibold text-red-600' : 'tabular-nums text-gray-400'">
                 {{ formatQty(row.liveShortageQty) }}
               </span>
             </template>
           </el-table-column>
-          <el-table-column v-if="!isApprovedDoc" label="状态" width="80" align="center">
+          <el-table-column v-if="!isApprovedDoc" :label="t('mfg.common.fields.status')" width="80" align="center">
             <template #default="{ row }">
-              <el-tag v-if="row.liveSatisfied" type="success" size="small">充足</el-tag>
-              <el-tag v-else type="danger" size="small">不足</el-tag>
+              <el-tag v-if="row.liveSatisfied" type="success" size="small">{{ t('mfg.receipt.materialMatch.sufficient') }}</el-tag>
+              <el-tag v-else type="danger" size="small">{{ t('mfg.receipt.materialMatch.insufficient') }}</el-tag>
             </template>
           </el-table-column>
         </el-table>
@@ -851,13 +870,13 @@ defineExpose({ handleSave, isDirty, reload, saving })
 
       <template #footer-left>
         <span>
-          共 <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> 行明细 · 合格入库 <strong class="erp-num font-semibold text-slate-900">{{ formatQty(totalGoodQty) }}</strong> · 不良报废 <strong class="erp-num font-semibold text-slate-900">{{ formatQty(totalScrapQty) }}</strong>
+          {{ t('mfg.common.footer.totalLinesPrefix') }}<strong class="font-semibold text-slate-900">{{ form.items.length }}</strong>{{ t('mfg.common.footer.totalLinesSuffix') }} · {{ t('mfg.receipt.body.footerGoodQty') }} <strong class="erp-num font-semibold text-slate-900">{{ formatQty(totalGoodQty) }}</strong> · {{ t('mfg.receipt.body.footerScrapQty') }} <strong class="erp-num font-semibold text-slate-900">{{ formatQty(totalScrapQty) }}</strong>
         </span>
       </template>
 
       <template #footer-right>
         <span
-          v-for="(item, idx) in totalBarItems.filter((x) => x.label === '入库成本金额(未税)')"
+          v-for="(item, idx) in totalBarItems.filter((x) => x.label === t('mfg.receipt.columns.totalCostAmount'))"
           :key="idx"
           class="erp-summary-item"
           :class="{ 'is-total': item.highlight }"

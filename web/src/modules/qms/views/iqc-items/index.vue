@@ -2,20 +2,20 @@
   <div class="qms-iqc-items-page">
     <el-card shadow="never">
       <el-form inline class="search-form" @submit.prevent="search">
-        <el-form-item label="物料编码 (IPN)">
-          <el-input v-model="query.itemCode" placeholder="输入物料编码查询" clearable @keyup.enter="search" />
+        <el-form-item :label="t('qms.iqcItems.itemCode')">
+          <el-input v-model="query.itemCode" :placeholder="t('qms.iqcItems.itemCodeSearchPlaceholder')" clearable @keyup.enter="search" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="search">查询</el-button>
-          <el-button @click="resetQuery">重置</el-button>
+          <el-button type="primary" @click="search">{{ t('qms.common.search') }}</el-button>
+          <el-button @click="resetQuery">{{ t('qms.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
 
       <div class="toolbar-row mb-12">
         <div class="toolbar-left">
-          <el-button v-perm="'qms:iqc_template:save'" type="primary" @click="openCreate">新增物料检验项</el-button>
-          <el-button v-perm="'qms:iqc_template:import'" type="success" plain @click="importOpen = true">Excel 导入</el-button>
-          <el-button v-perm="'qms:iqc_template:import'" @click="downloadIqcTemplateFile">下载导入模板</el-button>
+          <el-button v-perm="'qms:iqc_template:save'" type="primary" @click="openCreate">{{ t('qms.iqcItems.addItemTemplate') }}</el-button>
+          <el-button v-perm="'qms:iqc_template:import'" type="success" plain @click="importOpen = true">{{ t('qms.iqcItems.excelImport') }}</el-button>
+          <el-button v-perm="'qms:iqc_template:import'" @click="downloadIqcTemplateFile">{{ t('qms.iqcItems.downloadTemplate') }}</el-button>
         </div>
       </div>
 
@@ -23,32 +23,34 @@
         <el-table-column type="expand">
           <template #default="{ row }">
             <el-table :data="row.items" border size="small" class="item-preview">
-              <el-table-column type="index" label="顺序" width="70" />
-              <el-table-column prop="category" label="类别" width="110" />
-              <el-table-column prop="itemName" label="检验项目" min-width="150" />
-              <el-table-column prop="standard" label="检验要求（尺寸实测，mm）" min-width="240" />
-              <el-table-column prop="lowerLimit" label="下限" min-width="95" />
-              <el-table-column prop="upperLimit" label="上限" min-width="95" />
-              <el-table-column prop="fixedValue" label="固定值" min-width="95" />
-              <el-table-column prop="method" label="检验方法" min-width="140" />
-              <el-table-column prop="tool" label="工具" min-width="120" />
-              <el-table-column prop="suggestedSampleSize" label="建议抽样数目" min-width="130" />
+              <el-table-column type="index" :label="t('qms.iqcItems.seq')" width="70" />
+              <el-table-column prop="category" :label="t('qms.iqcItems.category')" width="110">
+                <template #default="{ row: item }">{{ categoryLabel(item.category) }}</template>
+              </el-table-column>
+              <el-table-column prop="itemName" :label="t('qms.iqcItems.itemName')" min-width="150" />
+              <el-table-column prop="standard" :label="t('qms.iqcItems.standard')" min-width="240" />
+              <el-table-column prop="lowerLimit" :label="t('qms.iqcItems.lowerLimit')" min-width="95" />
+              <el-table-column prop="upperLimit" :label="t('qms.iqcItems.upperLimit')" min-width="95" />
+              <el-table-column prop="fixedValue" :label="t('qms.iqcItems.fixedValue')" min-width="95" />
+              <el-table-column prop="method" :label="t('qms.iqcItems.method')" min-width="140" />
+              <el-table-column prop="tool" :label="t('qms.iqcItems.tool')" min-width="120" />
+              <el-table-column prop="suggestedSampleSize" :label="t('qms.iqcItems.suggestedSampleSize')" min-width="130" />
             </el-table>
           </template>
         </el-table-column>
-        <el-table-column prop="itemCode" label="物料编码 (IPN)" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="itemName" label="物料名称" min-width="180" show-overflow-tooltip />
-        <el-table-column label="检验项数" width="100" align="center">
+        <el-table-column prop="itemCode" :label="t('qms.iqcItems.itemCode')" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="itemName" :label="t('qms.iqcItems.materialName')" min-width="180" show-overflow-tooltip />
+        <el-table-column :label="t('qms.iqcItems.itemCount')" width="100" align="center">
           <template #default="{ row }">{{ row.items.length }}</template>
         </el-table-column>
-        <el-table-column prop="updateEmp" label="更新人" width="130" />
-        <el-table-column label="更新时间" width="180">
+        <el-table-column prop="updateEmp" :label="t('qms.iqcItems.updatedBy')" width="130" />
+        <el-table-column :label="t('qms.iqcItems.updatedAt')" width="180">
           <template #default="{ row }">{{ formatDateTime(row.updatedAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="150" fixed="right" align="center">
+        <el-table-column :label="t('qms.common.actions')" width="150" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button v-perm="'qms:iqc_template:save'" link type="primary" @click="openEdit(row)">维护</el-button>
-            <el-button v-perm="'qms:iqc_template:remove'" link type="danger" @click="removeTemplate(row)">删除</el-button>
+            <el-button v-perm="'qms:iqc_template:save'" link type="primary" @click="openEdit(row)">{{ t('qms.iqcItems.maintain') }}</el-button>
+            <el-button v-perm="'qms:iqc_template:remove'" link type="danger" @click="removeTemplate(row)">{{ t('qms.common.delete') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -67,42 +69,42 @@
     </el-card>
 
     <!-- Excel 导入弹窗 -->
-    <el-dialog v-model="importOpen" title="导入 IQC 检验项" width="520px" destroy-on-close>
+    <el-dialog v-model="importOpen" :title="t('qms.iqcItems.importDialogTitle')" width="520px" destroy-on-close>
       <el-alert
         type="info"
         :closable="false"
         class="mb-12"
-        title="每行填写一个检验项，同一物料编码（IPN）可填写多行，按表格行顺序保存。类别填写来料、外观、尺寸或功能。勾选更新将整组替换已有配置。"
+        :title="t('qms.iqcItems.importAlert')"
       />
       <el-form label-width="100px">
-        <el-form-item label="选择文件">
+        <el-form-item :label="t('qms.iqcItems.selectFile')">
           <input ref="importFileInput" type="file" accept=".xlsx" @change="onImportFileChange" />
         </el-form-item>
-        <el-form-item label="覆盖策略">
-          <el-checkbox v-model="importUpdateSupport">更新已有物料编码（IPN）的整组检验项</el-checkbox>
+        <el-form-item :label="t('qms.iqcItems.overwritePolicy')">
+          <el-checkbox v-model="importUpdateSupport">{{ t('qms.iqcItems.overwriteCheckbox') }}</el-checkbox>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="downloadIqcTemplateFile">下载导入模板</el-button>
-        <el-button @click="importOpen = false">取消</el-button>
-        <el-button type="primary" :loading="importing" @click="submitImport">开始导入</el-button>
+        <el-button @click="downloadIqcTemplateFile">{{ t('qms.iqcItems.downloadTemplate') }}</el-button>
+        <el-button @click="importOpen = false">{{ t('qms.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="importing" @click="submitImport">{{ t('qms.iqcItems.startImport') }}</el-button>
       </template>
     </el-dialog>
 
     <!-- 新增/维护检验项弹窗 -->
     <el-dialog
       v-model="visible"
-      :title="editing ? '维护 IQC 检验项' : '新增物料 IQC 检验项'"
+      :title="editing ? t('qms.iqcItems.editDialogTitle') : t('qms.iqcItems.createDialogTitle')"
       width="min(1400px, 95vw)"
       destroy-on-close
       :close-on-click-modal="false"
     >
       <el-form label-width="115px" @submit.prevent>
-        <el-form-item label="物料编码 (IPN)" required>
+        <el-form-item :label="t('qms.iqcItems.itemCode')" required>
           <el-select
             v-if="!editing"
             v-model="form.itemCode"
-            placeholder="选择或输入基础资料中已有的物料编码"
+            :placeholder="t('qms.iqcItems.itemCodeSelectPlaceholder')"
             filterable
             allow-create
             default-first-option
@@ -113,54 +115,54 @@
           </el-select>
           <el-input v-else v-model="form.itemCode" disabled style="width: 360px" />
         </el-form-item>
-        <el-form-item v-if="form.itemName" label="物料名称">{{ form.itemName }}</el-form-item>
+        <el-form-item v-if="form.itemName" :label="t('qms.iqcItems.materialName')">{{ form.itemName }}</el-form-item>
       </el-form>
 
       <div class="toolbar-row mb-8">
-        <span style="font-weight: 600">检验项明细</span>
-        <el-button type="primary" plain @click="addItem">新增检验项</el-button>
+        <span style="font-weight: 600">{{ t('qms.iqcItems.detailsTitle') }}</span>
+        <el-button type="primary" plain @click="addItem">{{ t('qms.iqcItems.addItem') }}</el-button>
       </div>
 
       <el-table :data="pagedFormItems" border>
-        <el-table-column type="index" label="顺序" width="65" :index="formItemIndex" />
-        <el-table-column label="类别" width="125">
+        <el-table-column type="index" :label="t('qms.iqcItems.seq')" width="65" :index="formItemIndex" />
+        <el-table-column :label="t('qms.iqcItems.category')" width="125">
           <template #default="{ row }">
-            <el-select v-model="row.category" placeholder="选择类别" clearable>
-              <el-option v-for="category in categories" :key="category" :label="category" :value="category" />
+            <el-select v-model="row.category" :placeholder="t('qms.iqcItems.selectCategory')" clearable>
+              <el-option v-for="cat in categoryOptions" :key="cat.value" :label="cat.label" :value="cat.value" />
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="检验项目" min-width="150">
-          <template #default="{ row }"><el-input v-model="row.itemName" placeholder="如外观、尺寸" /></template>
+        <el-table-column :label="t('qms.iqcItems.itemName')" min-width="150">
+          <template #default="{ row }"><el-input v-model="row.itemName" :placeholder="t('qms.iqcItems.itemNamePlaceholder')" /></template>
         </el-table-column>
-        <el-table-column label="检验要求（尺寸实测，mm）" min-width="230">
+        <el-table-column :label="t('qms.iqcItems.standard')" min-width="230">
           <template #default="{ row }">
-            <el-input v-model="row.standard" type="textarea" :autosize="{ minRows: 1, maxRows: 4 }" placeholder="输入规格要求或判定标准" />
+            <el-input v-model="row.standard" type="textarea" :autosize="{ minRows: 1, maxRows: 4 }" :placeholder="t('qms.iqcItems.standardPlaceholder')" />
           </template>
         </el-table-column>
-        <el-table-column label="下限" min-width="105">
-          <template #default="{ row }"><el-input v-model="row.lowerLimit" placeholder="如 9.5" /></template>
+        <el-table-column :label="t('qms.iqcItems.lowerLimit')" min-width="105">
+          <template #default="{ row }"><el-input v-model="row.lowerLimit" :placeholder="t('qms.iqcItems.lowerLimitPlaceholder')" /></template>
         </el-table-column>
-        <el-table-column label="上限" min-width="105">
-          <template #default="{ row }"><el-input v-model="row.upperLimit" placeholder="如 10.5" /></template>
+        <el-table-column :label="t('qms.iqcItems.upperLimit')" min-width="105">
+          <template #default="{ row }"><el-input v-model="row.upperLimit" :placeholder="t('qms.iqcItems.upperLimitPlaceholder')" /></template>
         </el-table-column>
-        <el-table-column label="固定值" min-width="105">
-          <template #default="{ row }"><el-input v-model="row.fixedValue" placeholder="如 10" /></template>
+        <el-table-column :label="t('qms.iqcItems.fixedValue')" min-width="105">
+          <template #default="{ row }"><el-input v-model="row.fixedValue" :placeholder="t('qms.iqcItems.fixedValuePlaceholder')" /></template>
         </el-table-column>
-        <el-table-column label="检验方法" min-width="140">
+        <el-table-column :label="t('qms.iqcItems.method')" min-width="140">
           <template #default="{ row }"><el-input v-model="row.method" /></template>
         </el-table-column>
-        <el-table-column label="工具" min-width="120">
+        <el-table-column :label="t('qms.iqcItems.tool')" min-width="120">
           <template #default="{ row }"><el-input v-model="row.tool" /></template>
         </el-table-column>
-        <el-table-column label="建议抽样数目" min-width="140">
-          <template #default="{ row }"><el-input v-model="row.suggestedSampleSize" placeholder="数量或抽样说明" /></template>
+        <el-table-column :label="t('qms.iqcItems.suggestedSampleSize')" min-width="140">
+          <template #default="{ row }"><el-input v-model="row.suggestedSampleSize" :placeholder="t('qms.iqcItems.suggestedSamplePlaceholder')" /></template>
         </el-table-column>
-        <el-table-column label="操作" width="165" align="center">
+        <el-table-column :label="t('qms.common.actions')" width="165" align="center">
           <template #default="{ row }">
-            <el-button link type="primary" :disabled="form.items.indexOf(row) === 0" @click="moveItem(row, -1)">上移</el-button>
-            <el-button link type="primary" :disabled="form.items.indexOf(row) === form.items.length - 1" @click="moveItem(row, 1)">下移</el-button>
-            <el-button link type="danger" @click="removeFormItem(row)">删除</el-button>
+            <el-button link type="primary" :disabled="form.items.indexOf(row) === 0" @click="moveItem(row, -1)">{{ t('qms.iqcItems.moveUp') }}</el-button>
+            <el-button link type="primary" :disabled="form.items.indexOf(row) === form.items.length - 1" @click="moveItem(row, 1)">{{ t('qms.iqcItems.moveDown') }}</el-button>
+            <el-button link type="danger" @click="removeFormItem(row)">{{ t('qms.common.delete') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -177,8 +179,8 @@
       </div>
 
       <template #footer>
-        <el-button @click="visible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        <el-button @click="visible = false">{{ t('qms.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="save">{{ t('qms.common.save') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -186,7 +188,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { currentLocale } from '@/kernel/i18n'
 import {
   deleteIqcTemplate,
   downloadIqcTemplateFile,
@@ -197,9 +201,21 @@ import {
   saveIqcTemplate,
   type IqcInspectionTemplate,
   type IqcItemOption,
-} from '../../api/iqc'
+} from '@/modules/qms/api'
 
-const categories = ['来料', '外观', '尺寸', '功能']
+const { t } = useI18n()
+
+const categoryOptions = computed(() => [
+  { value: '来料', label: t('qms.iqcItems.catIncoming') },
+  { value: '外观', label: t('qms.iqcItems.catAppearance') },
+  { value: '尺寸', label: t('qms.iqcItems.catDimension') },
+  { value: '功能', label: t('qms.iqcItems.catFunction') },
+])
+
+function categoryLabel(cat?: string) {
+  if (!cat) return '-'
+  return categoryOptions.value.find((c) => c.value === cat)?.label || cat
+}
 const query = reactive({ itemCode: '' })
 const page = reactive({ page: 1, pageSize: 10 })
 const templates = ref<IqcInspectionTemplate[]>([])
@@ -228,7 +244,7 @@ function formatDateTime(v?: string) {
   if (!v) return '-'
   const d = new Date(v)
   if (Number.isNaN(d.getTime())) return v
-  return d.toLocaleString('zh-CN', { hour12: false })
+  return d.toLocaleString(currentLocale.value, { hour12: false })
 }
 
 async function loadTemplates() {
@@ -322,7 +338,7 @@ function openEdit(row: IqcInspectionTemplate) {
 async function save() {
   form.itemCode = form.itemCode.trim()
   if (!form.itemCode || !form.items.length) {
-    ElMessage.warning('请输入物料编码（IPN）并至少维护一个检验项')
+    ElMessage.warning(t('qms.iqcItems.msgItemCodeRequired'))
     return
   }
   const names = new Set<string>()
@@ -330,12 +346,12 @@ async function save() {
     item.itemName = item.itemName.trim()
     item.standard = item.standard.trim()
     if (!item.itemName || !item.standard) {
-      ElMessage.warning('请填写每行的检验项目和检验要求')
+      ElMessage.warning(t('qms.iqcItems.msgNameStandardRequired'))
       return
     }
     const key = `${item.category || ''}\u0000${item.itemName}`
     if (names.has(key)) {
-      ElMessage.warning(`检验项目重复，请检查 ${item.itemName}`)
+      ElMessage.warning(t('qms.iqcItems.msgDuplicateItem', { name: item.itemName }))
       return
     }
     names.add(key)
@@ -345,7 +361,7 @@ async function save() {
     if (!editing.value) {
       const existing = await getIqcTemplateByCode(form.itemCode)
       if (existing) {
-        ElMessage.warning('该物料编码已有检验项，已载入现有配置，请编辑后保存')
+        ElMessage.warning(t('qms.iqcItems.msgExistingLoaded'))
         openEdit(existing)
         return
       }
@@ -354,7 +370,7 @@ async function save() {
       itemCode: form.itemCode,
       items: form.items.map((item) => ({ ...item })),
     })
-    ElMessage.success('检验项已保存')
+    ElMessage.success(t('qms.iqcItems.msgSaved'))
     visible.value = false
     await loadTemplates()
   } finally {
@@ -364,12 +380,12 @@ async function save() {
 
 async function removeTemplate(row: IqcInspectionTemplate) {
   try {
-    await ElMessageBox.confirm(`确定删除物料 ${row.itemCode} 的全部 IQC 检验项配置吗？`, '删除确认', { type: 'warning' })
+    await ElMessageBox.confirm(t('qms.iqcItems.msgDeleteConfirm', { itemCode: row.itemCode }), t('qms.common.deleteConfirmTitle'), { type: 'warning' })
   } catch {
     return
   }
   await deleteIqcTemplate(row.itemCode)
-  ElMessage.success('已删除')
+  ElMessage.success(t('qms.common.deleted'))
   if (templates.value.length === 1 && page.page > 1) page.page--
   await loadTemplates()
 }
@@ -381,13 +397,13 @@ function onImportFileChange(e: Event) {
 
 async function submitImport() {
   if (!importFile.value) {
-    ElMessage.warning('请先选择 .xlsx 文件')
+    ElMessage.warning(t('qms.iqcItems.msgSelectXlsx'))
     return
   }
   importing.value = true
   try {
     const res = await importIqcTemplates(importFile.value, importUpdateSupport.value)
-    ElMessage.success(res?.message || '导入成功')
+    ElMessage.success(res?.message || t('qms.iqcItems.msgImportSuccess'))
     importOpen.value = false
     importFile.value = null
     if (importFileInput.value) importFileInput.value.value = ''

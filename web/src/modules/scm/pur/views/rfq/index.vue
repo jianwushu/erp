@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -19,7 +20,7 @@ import {
   type PurRFQ,
   type PurSupplierOption,
   type PurTaxRateOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
 import {
   DocTraceDrawer,
@@ -35,6 +36,7 @@ import CompareDrawer from './CompareDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 
 const loading = ref(false)
 const rows = ref<PurRFQ[]>([])
@@ -42,14 +44,16 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 
-const RFQ_UNIFIED_STATUS_OPTIONS = buildUnifiedStatusOptions({
-  pending: '定标审批中',
-  rejected: '定标驳回',
-  approved: '询价中',
-  in_progress: '评标中',
-  done: '已定标',
-  closed: '已关闭',
-})
+const RFQ_UNIFIED_STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions({
+    pending: t('pur.rfq.statusPending'),
+    rejected: t('pur.rfq.statusRejected'),
+    approved: t('pur.rfq.statusApproved'),
+    in_progress: t('pur.rfq.statusInProgress'),
+    done: t('pur.rfq.statusDone'),
+    closed: t('pur.rfq.statusClosed'),
+  }),
+)
 
 const query = reactive({
   billNo: '',
@@ -120,43 +124,41 @@ function openDetailById(id: string, edit = false) {
 }
 
 async function handleSubmit(row: PurRFQ) {
-  await ElMessageBox.confirm(`确认发布采购询价单「${row.billNo}」？发布后将直接进入询价中，可录入供应商报价。`, '发布询价')
+  await ElMessageBox.confirm(t('pur.rfq.publishConfirm', { billNo: row.billNo }), t('pur.rfq.publishTitle'))
   await submitRFQ(row.id)
-  ElMessage.success('询价单已发布，进入询价中')
+  ElMessage.success(t('pur.rfq.publishedSuccess'))
   await load()
 }
 
 async function handleClose(row: PurRFQ) {
   const awarded = row.rfqStatus === 'awarded'
-  const actionLabel = awarded ? '完结' : '终止询价'
-  const message = awarded
-    ? `确认完结询价单「${row.billNo}」？定标结果将保留，已生成的订单/价目不受影响；未产生下游时可在关闭后重新打开。`
-    : `确认终止询价单「${row.billNo}」？终止后将停止询价与定标，可在未产生下游订单或价目前重新打开。`
-  const { value } = await ElMessageBox.prompt(message, `${actionLabel} ${row.billNo}`, {
-    inputPlaceholder: '请输入原因（可选）',
-    confirmButtonText: `确认${actionLabel}`,
-    cancelButtonText: '取消',
+  const actionLabel = t(awarded ? 'pur.rfq.closeActionFinish' : 'pur.rfq.closeActionTerminate')
+  const message = t(awarded ? 'pur.rfq.closeFinishConfirm' : 'pur.rfq.closeTerminateConfirm', { billNo: row.billNo })
+  const { value } = await ElMessageBox.prompt(message, t('pur.rfq.closePromptTitle', { action: actionLabel, billNo: row.billNo }), {
+    inputPlaceholder: t('pur.rfq.closeReasonPlaceholder'),
+    confirmButtonText: t('pur.rfq.confirmCloseAction', { action: actionLabel }),
+    cancelButtonText: t('pur.common.actions.cancel'),
   })
   await closeRFQ(row.id, value || '')
-  ElMessage.success(awarded ? '询价单已完结' : '询价单已终止')
+  ElMessage.success(t(awarded ? 'pur.rfq.finishedSuccess' : 'pur.rfq.terminatedSuccess'))
   await load()
 }
 
 async function handleReopen(row: PurRFQ) {
-  await ElMessageBox.confirm(`确认重新打开询价单「${row.billNo}」？`, '重新打开确认', {
-    confirmButtonText: '重新打开',
-    cancelButtonText: '取消',
+  await ElMessageBox.confirm(t('pur.rfq.reopenConfirm', { billNo: row.billNo }), t('pur.common.messages.reopenConfirmTitle'), {
+    confirmButtonText: t('pur.common.actions.reopen'),
+    cancelButtonText: t('pur.common.actions.cancel'),
     type: 'warning',
   })
   await reopenRFQ(row.id)
-  ElMessage.success('询价单已重新打开')
+  ElMessage.success(t('pur.rfq.reopenedSuccess'))
   await load()
 }
 
 async function handleDelete(row: PurRFQ) {
-  await ElMessageBox.confirm(`确认删除草稿询价单 ${row.billNo}？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.rfq.deleteConfirm', { billNo: row.billNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deleteRFQ(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   await load()
 }
 
@@ -187,21 +189,21 @@ function openCompare(row: PurRFQ) {
 }
 
 async function handlePushPriceListById(rfqId: string, mode: 'new' | 'change' = 'new') {
-  const modeLabel = mode === 'change' ? '生成价目变更单（已有生效价目表时）' : '沉淀为新采购价目表'
-  await ElMessageBox.confirm(`确认将中标结果${modeLabel}？`, '沉淀价目')
+  const modeLabel = t(mode === 'change' ? 'pur.rfq.pushPriceModeChange' : 'pur.rfq.pushPriceModeNew')
+  await ElMessageBox.confirm(t('pur.rfq.pushPriceConfirm', { mode: modeLabel }), t('pur.rfq.pushPriceTitle'))
   const res = await pushRFQToPriceList(rfqId, { mode })
-  ElMessage.success(`已生成：${res.createdBillNos.join('、')}`)
+  ElMessage.success(t('pur.rfq.generatedSuccess', { billNos: res.createdBillNos.join(', ') }))
   await load()
 }
 
 async function handlePushOrderById(rfqId: string, billNo?: string) {
   await ElMessageBox.confirm(
-    `确认将询价单 ${billNo || ''} 的中标结果按中标供应商自动拆单生成采购订单草稿？`,
-    '下推采购订单',
-    { confirmButtonText: '确认下推', cancelButtonText: '取消' },
+    t('pur.rfq.pushOrderConfirm', { billNo: billNo || '' }),
+    t('pur.rfq.pushOrderTitle'),
+    { confirmButtonText: t('pur.rfq.confirmPushBtn'), cancelButtonText: t('pur.common.actions.cancel') },
   )
   const res = await pushRFQToOrder(rfqId)
-  ElMessage.success(`已拆单生成采购订单：${res.createdBillNos.join('、')}`)
+  ElMessage.success(t('pur.rfq.pushedOrdersSuccess', { billNos: res.createdBillNos.join(', ') }))
   await load()
 }
 
@@ -216,14 +218,14 @@ function openTrace(row: PurRFQ) {
 }
 
 const listColumnDefs: ColumnDef[] = [
-  { key: 'billNo', label: '询价单号', locked: true },
-  { key: 'title', label: '询价主题' },
-  { key: 'billDate', label: '询价日期' },
-  { key: 'deadlineAt', label: '报价截止' },
-  { key: 'progress', label: '报价进度' },
-  { key: 'status', label: '状态' },
-  { key: 'pushedOrders', label: '下推订单' },
-  { key: 'itemCount', label: '物料行数' },
+  { key: 'billNo', get label() { return t('pur.rfq.colBillNo') }, locked: true },
+  { key: 'title', get label() { return t('pur.rfq.colTitle') } },
+  { key: 'billDate', get label() { return t('pur.rfq.colBillDate') } },
+  { key: 'deadlineAt', get label() { return t('pur.rfq.colDeadlineAt') } },
+  { key: 'progress', get label() { return t('pur.rfq.colProgress') } },
+  { key: 'status', get label() { return t('pur.common.fields.status') } },
+  { key: 'pushedOrders', get label() { return t('pur.rfq.colPushedOrders') } },
+  { key: 'itemCount', get label() { return t('pur.rfq.colItemCount') } },
 ]
 
 const {
@@ -251,39 +253,39 @@ function getRowActionLayout(row: PurRFQ) {
   const awardRejected = !awarded && row.awardStatus === 'rejected'
   const hasPushedOrder = Boolean(row.pushedOrderNos && row.pushedOrderNos.length > 0)
 
-  if (editable && hasPerm('pur:rfq:edit')) candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
-  if (editable && hasPerm('pur:rfq:submit')) candidates.push({ key: 'submit', label: '发布询价', type: 'primary' })
+  if (editable && hasPerm('pur:rfq:edit')) candidates.push({ key: 'edit', label: t('pur.common.actions.edit'), type: 'primary' })
+  if (editable && hasPerm('pur:rfq:submit')) candidates.push({ key: 'submit', label: t('pur.rfq.publishTitle'), type: 'primary' })
 
   if (published && !row.closed && !awarded && !awardPending && hasPerm('pur:quote:add')) {
-    candidates.push({ key: 'quote', label: '录报价', type: 'primary' })
+    candidates.push({ key: 'quote', label: t('pur.rfq.actQuote'), type: 'primary' })
   }
   if (published && hasPerm('pur:rfq:award')) {
     candidates.push({
       key: 'compare',
-      label: awarded ? '比价结果' : awardPending ? '定标审批中' : awardRejected ? '重新定标' : '比价定标',
+      label: t(awarded ? 'pur.rfq.actCompareResult' : awardPending ? 'pur.rfq.statusPending' : awardRejected ? 'pur.rfq.actReaward' : 'pur.rfq.actCompare'),
       type: awarded ? 'info' : awardRejected ? 'danger' : 'warning',
     })
   }
   if (awarded && !row.closed && !hasPushedOrder && hasPerm('pur:order:add')) {
-    candidates.push({ key: 'pushOrder', label: '下推订单', type: 'success' })
+    candidates.push({ key: 'pushOrder', label: t('pur.requisition.actPushOrder'), type: 'success' })
   }
   if (awarded && hasPerm('pur:price_list:add')) {
-    candidates.push({ key: 'pushPriceList', label: '沉淀价目', type: 'primary' })
+    candidates.push({ key: 'pushPriceList', label: t('pur.rfq.pushPriceTitle'), type: 'primary' })
   }
 
-  candidates.push({ key: 'trace', label: '追溯', type: 'info' })
+  candidates.push({ key: 'trace', label: t('pur.requisition.actTrace'), type: 'info' })
   if (published && !row.closed && !awardPending && hasPerm('pur:rfq:close')) {
     candidates.push({
       key: 'close',
-      label: awarded ? '完结' : '终止询价',
+      label: t(awarded ? 'pur.rfq.closeActionFinish' : 'pur.rfq.closeActionTerminate'),
       type: awarded ? 'success' : 'danger',
       danger: !awarded,
     })
   }
   if (row.closed && published && hasPerm('pur:rfq:reopen') && (!awarded || !hasPushedOrder)) {
-    candidates.push({ key: 'reopen', label: '重新打开', type: 'primary' })
+    candidates.push({ key: 'reopen', label: t('pur.common.actions.reopen'), type: 'primary' })
   }
-  if (editable && hasPerm('pur:rfq:remove')) candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+  if (editable && hasPerm('pur:rfq:remove')) candidates.push({ key: 'delete', label: t('pur.common.actions.delete'), type: 'danger', danger: true, divided: true })
 
   let primaryOrder: RowActionKey[] = ['edit', 'submit']
   if (row.closed) {
@@ -375,58 +377,58 @@ onActivated(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="load">
-        <el-form-item label="单号/主题">
-          <el-input v-model="query.billNo" clearable placeholder="询价单号 / 主题" style="width: 200px" @keyup.enter="load" @clear="load" />
+        <el-form-item :label="t('pur.rfq.billNoOrTitleLabel')">
+          <el-input v-model="query.billNo" clearable :placeholder="t('pur.rfq.billNoOrTitlePlaceholder')" style="width: 200px" @keyup.enter="load" @clear="load" />
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" clearable placeholder="全部" style="width: 125px" @change="load">
+        <el-form-item :label="t('pur.common.fields.status')">
+          <el-select v-model="query.status" clearable :placeholder="t('pur.priceList.allPlaceholder')" style="width: 125px" @change="load">
             <el-option v-for="o in RFQ_UNIFIED_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="load">查询</el-button>
-          <el-button :icon="Refresh" @click="resetQuery">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="load">{{ t('pur.common.actions.search') }}</el-button>
+          <el-button :icon="Refresh" @click="resetQuery">{{ t('pur.common.actions.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'pur:rfq:add'" type="primary" :icon="Plus" @click="openCreate">新增采购询价单</el-button>
+      <el-button v-perm="'pur:rfq:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('pur.rfq.createBtn') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="询价单号" width="180" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.rfq.colBillNo')" width="180" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" underline="never" @click="openDetailById(row.id)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('title')" prop="title" label="询价主题" min-width="200" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('title')" prop="title" :label="t('pur.rfq.colTitle')" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">
           <span class="font-medium">{{ row.title || '-' }}</span>
-          <div v-if="row.sourcePrNo" class="text-xs text-gray-400">来源申请 {{ row.sourcePrNo }}</div>
+          <div v-if="row.sourcePrNo" class="text-xs text-gray-400">{{ t('pur.rfq.sourcePrPrefix', { billNo: row.sourcePrNo }) }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" label="询价日期" width="110" align="center">
+      <el-table-column v-if="isListColVisible('billDate')" :label="t('pur.rfq.colBillDate')" width="110" align="center">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('deadlineAt')" label="报价截止" width="140" align="center">
+      <el-table-column v-if="isListColVisible('deadlineAt')" :label="t('pur.rfq.colDeadlineAt')" width="140" align="center">
         <template #default="{ row }">{{ row.deadlineAt ? row.deadlineAt.slice(0, 16).replace('T', ' ') : '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('progress')" label="报价进度" width="105" align="center">
+      <el-table-column v-if="isListColVisible('progress')" :label="t('pur.rfq.colProgress')" width="105" align="center">
         <template #default="{ row }">
           <el-tag :type="(row.quotedCount || 0) >= (row.supplierCount || 0) && (row.supplierCount || 0) > 0 ? 'success' : 'info'" size="small">
-            {{ row.quotedCount || 0 }} / {{ row.supplierCount || 0 }} 家
+            {{ t('pur.rfq.quotedSuppliersCount', { quoted: row.quotedCount || 0, total: row.supplierCount || 0 }) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" label="状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('status')" :label="t('pur.common.fields.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('pushedOrders')" label="下推订单" min-width="150">
+      <el-table-column v-if="isListColVisible('pushedOrders')" :label="t('pur.rfq.colPushedOrders')" min-width="150">
         <template #default="{ row }">
           <div v-if="row.pushedOrderNos?.length" class="flex flex-wrap gap-1">
             <el-link
@@ -443,11 +445,11 @@ onActivated(() => {
           <span v-else class="text-xs text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" label="物料行数" width="85" align="center" />
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" :label="t('pur.rfq.colItemCount')" width="85" align="center" />
+      <el-table-column :label="t('pur.common.fields.operation')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetailById(row.id)">详情</el-button>
+            <el-button link type="primary" @click="openDetailById(row.id)">{{ t('pur.priceList.actDetail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -465,7 +467,7 @@ onActivated(() => {
               {{ rowActionsOf(row).inlineExtra!.label }}
             </el-button>
             <el-dropdown v-if="rowActionsOf(row).more.length" trigger="click" @command="triggerRowAction(row, $event)">
-              <el-button link type="primary">更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+              <el-button link type="primary">{{ t('pur.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item

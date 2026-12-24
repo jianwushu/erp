@@ -9,7 +9,7 @@ import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
-import { createNotice, deleteNotice, listNotices, updateNotice, type NoticeItem } from '@/modules/system/api/notice'
+import { createNotice, deleteNotice, listNotices, updateNotice, type NoticeItem } from '@/modules/system/api'
 
 const { t } = useI18n()
 const typeDict = useDict('notice_type')

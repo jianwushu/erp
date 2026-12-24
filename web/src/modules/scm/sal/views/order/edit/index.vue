@@ -6,6 +6,7 @@
  */
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -29,8 +30,9 @@ import {
   unauditOrder,
   type SalOrder,
   type SalWarehouseOption,
-} from '../../../api'
+} from '@/modules/scm/sal/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
@@ -54,8 +56,8 @@ let leavingAfterSave = false
 function checkPerm(): boolean {
   const perm = mode.value === 'create' ? 'sal:order:add' : mode.value === 'edit' ? 'sal:order:edit' : 'sal:order:list'
   if (hasPerm(perm)) return true
-  const label = mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '查看'
-  ElMessage.warning(`当前角色无销售订单${label}权限`)
+  const label = mode.value === 'create' ? t('sal.common.permCreate') : mode.value === 'edit' ? t('sal.common.permEdit') : t('sal.common.permView')
+  ElMessage.warning(t('sal.order.noPermMsg', { action: label }))
   return false
 }
 
@@ -88,7 +90,7 @@ const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   const d = doc.value
   if (!d?.sourceQuoteId) return null
   return {
-    label: '销售报价',
+    label: t('sal.quote.title'),
     billNo: sourceQuoteNo.value || d.sourceQuoteId,
     sourceLabel: metaOf(SOURCE_CHANNEL_OPTIONS, d.sourceChannel || 'push').label,
     onClick: () => {
@@ -101,9 +103,9 @@ const badges = computed<DocFormPageBadge[]>(() => {
   const d = doc.value
   if (!d) return []
   const list: DocFormPageBadge[] = []
-  if (d.creditExceeded) list.push({ label: '超信誉额度', type: 'danger' })
-  if (d.belowFloorPrice) list.push({ label: '低于底价', type: 'danger' })
-  if (d.lowMargin) list.push({ label: '低毛利', type: 'warning' })
+  if (d.creditExceeded) list.push({ label: t('sal.order.riskCreditFull'), type: 'danger' })
+  if (d.belowFloorPrice) list.push({ label: t('sal.order.riskBelowFloorFull'), type: 'danger' })
+  if (d.lowMargin) list.push({ label: t('sal.order.riskLowMargin'), type: 'warning' })
   return list
 })
 
@@ -148,10 +150,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('sal.common.discardEditMsg'), t('sal.common.discardTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('sal.common.discardConfirm'),
+        cancelButtonText: t('sal.common.continueEdit'),
       })
     } catch {
       return
@@ -196,11 +198,11 @@ function goEditMode() {
 async function handleViewSubmit() {
   if (!doc.value) return
   await ElMessageBox.confirm(
-    `确认提交销售订单「${doc.value.billNo}」审批？提交后将按审批流规则流转给对应审批人。`,
-    '提交审批',
+    t('sal.order.submitConfirm', { billNo: doc.value.billNo }),
+    t('sal.common.confirmSubmitTitle'),
   )
   const res = await submitOrder(doc.value.id)
-  ElMessage.success(res.docStatus === 'pending' ? '已提交审批，等待审批人处理' : '无审批流，已直接审核通过')
+  ElMessage.success(res.docStatus === 'pending' ? t('sal.common.submittedWaitMsg') : t('sal.common.approvedDirectMsg'))
   await formRef.value?.reload()
 }
 
@@ -208,15 +210,15 @@ async function handlePushOutbound() {
   if (!doc.value) return
   const whId = doc.value.warehouseId || warehouses.value[0]?.id || undefined
   const out = await pushOrderToOutbound(doc.value.id, whId)
-  ElMessage.success(`已生成销售出库单 ${out.billNo}`)
+  ElMessage.success(t('sal.order.pushSuccessEdit', { billNo: out.billNo }))
   router.push({ path: '/sal/outbound/edit', query: { id: out.id } })
 }
 
 async function handleReopen() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认反关闭销售订单「${doc.value.billNo}」？`, '反关闭确认')
+  await ElMessageBox.confirm(t('sal.order.reopenConfirm', { billNo: doc.value.billNo }), t('sal.common.confirmReopenTitle'))
   await reopenOrder(doc.value.id)
-  ElMessage.success('已反关闭')
+  ElMessage.success(t('sal.common.reopenedMsg'))
   await formRef.value?.reload()
 }
 
@@ -227,26 +229,26 @@ async function handleMoreCommand(cmd: string) {
       router.push({ path: '/sal/order-change/edit', query: { orderId: doc.value.id } })
       break
     case 'unaudit':
-      await ElMessageBox.confirm(`确认反审核销售订单「${doc.value.billNo}」？反审核将释放全部锁库。`, '反审核确认')
+      await ElMessageBox.confirm(t('sal.order.unauditConfirm', { billNo: doc.value.billNo }), t('sal.common.confirmUnauditTitle'))
       await unauditOrder(doc.value.id)
-      ElMessage.success('已反审核，锁库已释放')
+      ElMessage.success(t('sal.order.unauditReleasedMsg'))
       await formRef.value?.reload()
       break
     case 'close': {
       const { value: reason } = await ElMessageBox.prompt(
-        `关闭销售订单「${doc.value.billNo}」将释放未出库锁库，请输入关闭原因（选填）：`,
-        '关闭订单',
-        { inputPlaceholder: '关闭原因', confirmButtonText: '确认关闭' },
+        t('sal.order.closeEditPromptMsg', { billNo: doc.value.billNo }),
+        t('sal.order.actionCloseOrder'),
+        { inputPlaceholder: t('sal.order.closeReasonPlaceholder'), confirmButtonText: t('sal.order.closeConfirmBtn') },
       )
       await closeOrder(doc.value.id, reason || '')
-      ElMessage.success('销售订单已关闭')
+      ElMessage.success(t('sal.order.closedEditMsg'))
       await formRef.value?.reload()
       break
     }
     case 'delete':
-      await ElMessageBox.confirm(`确认删除草稿销售订单「${doc.value.billNo}」？`, '删除确认', { type: 'warning' })
+      await ElMessageBox.confirm(t('sal.order.deleteConfirm', { billNo: doc.value.billNo }), t('sal.common.confirmDeleteTitle'), { type: 'warning' })
       await deleteOrder(doc.value.id)
-      ElMessage.success('已删除')
+      ElMessage.success(t('sal.common.deletedMsg'))
       leaveToList()
       break
   }
@@ -266,10 +268,10 @@ onBeforeRouteLeave(async () => {
   if (leavingAfterSave || mode.value === 'view') return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前有未保存的修改，确定离开吗？', '离开确认', {
+    await ElMessageBox.confirm(t('sal.common.leaveMsg'), t('sal.common.leaveTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('sal.common.leaveConfirm'),
+      cancelButtonText: t('sal.common.stayOnPage'),
     })
     return true
   } catch {
@@ -281,12 +283,12 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="销售订单"
+    :title="t('sal.order.title')"
     :mode="mode"
     :bill-no="doc?.billNo"
     :loading="loading"
     :status="statusMeta"
-    :change-label="doc?.changed ? (doc?.lastChangeBillNo ? `已变更 ${doc.lastChangeBillNo}` : '已变更') : ''"
+    :change-label="doc?.changed ? (doc?.lastChangeBillNo ? t('sal.order.changedWithNo', { billNo: doc.lastChangeBillNo }) : t('sal.order.changedTag')) : ''"
     :closed="doc?.closed"
     :badges="badges"
     :dirty="dirty"
@@ -295,31 +297,31 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode === 'view'">
-        <el-button v-if="canEditInView" size="small" @click="goEditMode">编辑</el-button>
-        <el-button v-if="canSubmitInView" size="small" type="primary" @click="handleViewSubmit">提交审批</el-button>
-        <el-button v-else-if="canPushInView" size="small" type="primary" @click="handlePushOutbound">下推出库</el-button>
-        <el-button v-else-if="canReopenInView" size="small" type="primary" @click="handleReopen">反关闭</el-button>
+        <el-button v-if="canEditInView" size="small" @click="goEditMode">{{ t('sal.common.edit') }}</el-button>
+        <el-button v-if="canSubmitInView" size="small" type="primary" @click="handleViewSubmit">{{ t('sal.common.submitApproval') }}</el-button>
+        <el-button v-else-if="canPushInView" size="small" type="primary" @click="handlePushOutbound">{{ t('sal.order.actionPushOutbound') }}</el-button>
+        <el-button v-else-if="canReopenInView" size="small" type="primary" @click="handleReopen">{{ t('sal.common.reopen') }}</el-button>
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
           <el-button size="small">
-            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+            {{ t('sal.common.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canChangeInView" command="change">发起变更</el-dropdown-item>
-              <el-dropdown-item v-if="canUnauditInView" command="unaudit">反审核</el-dropdown-item>
-              <el-dropdown-item v-if="canCloseInView" command="close">关闭订单</el-dropdown-item>
+              <el-dropdown-item v-if="canChangeInView" command="change">{{ t('sal.order.actionStartChange') }}</el-dropdown-item>
+              <el-dropdown-item v-if="canUnauditInView" command="unaudit">{{ t('sal.common.unaudit') }}</el-dropdown-item>
+              <el-dropdown-item v-if="canCloseInView" command="close">{{ t('sal.order.actionCloseOrder') }}</el-dropdown-item>
               <el-dropdown-item v-if="canDeleteInView" command="delete" divided class="!text-red-600">
-                删除草稿
+                {{ t('sal.common.deleteDraft') }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
       </template>
       <template v-else>
-        <el-button size="small" @click="handleCancelEdit">取消</el-button>
-        <el-button v-if="canSave" size="small" :loading="saving" @click="handleSave">保存草稿</el-button>
+        <el-button size="small" @click="handleCancelEdit">{{ t('sal.common.cancel') }}</el-button>
+        <el-button v-if="canSave" size="small" :loading="saving" @click="handleSave">{{ t('sal.common.saveDraft') }}</el-button>
         <el-button v-if="canSubmitInEdit" size="small" type="primary" :loading="saving" @click="handleSubmit">
-          提交审批
+          {{ t('sal.common.submitApproval') }}
         </el-button>
       </template>
     </template>

@@ -3,6 +3,7 @@
  * 采购价目变更单表单主体（新建 / 编辑 / 查看共用，风格 A+ 双卡布局）。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -24,7 +25,7 @@ import {
   type PurPriceChange,
   type PurPriceChangeItem,
   type PurPriceList,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 import { type MdmItem } from '@/modules/mdm/api'
 import {
   DocBodyCard,
@@ -78,6 +79,7 @@ const emit = defineEmits<{
   (e: 'dirtyChange', dirty: boolean): void
 }>()
 
+const { t } = useI18n()
 const { canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -147,7 +149,7 @@ const scopeSummaryDisplay = computed(() => {
   const scopeLabel = metaOf(PRICE_SCOPE_OPTIONS, form.scope).label
   const base = `${scopeLabel} / ${form.supplierName || '—'}`
   if (!canViewPurPrice.value) return base
-  return `${base} / ${form.currencyCode} (${form.taxIncluded ? '含税' : '未税'})`
+  return `${base} / ${form.currencyCode} (${t(form.taxIncluded ? 'pur.common.fields.taxIncluded' : 'pur.common.fields.taxExcluded')})`
 })
 
 const changeCounts = computed(() => {
@@ -180,10 +182,10 @@ function refPriceText(itemId: string): string {
   return formatPrice(it.refPurPrice)
 }
 
-function typeLabel(t: string): string {
-  if (t === 'add') return '新增'
-  if (t === 'cancel') return '停用'
-  return '调价'
+function typeLabel(type: string): string {
+  if (type === 'add') return t('pur.priceChange.typeAdd')
+  if (type === 'cancel') return t('pur.priceChange.typeCancel')
+  return t('pur.priceChange.typeModify')
 }
 
 function typeBadgeClass(t: string): string {
@@ -216,7 +218,7 @@ function onAddLineItemChange(line: EditableChangeLine) {
 
 function addNewPriceLine() {
   if (!form.priceListId) {
-    ElMessage.warning('请先选择需要变更的源价目表')
+    ElMessage.warning(t('pur.priceChange.selectPriceListFirst'))
     return
   }
   form.items.push({
@@ -283,7 +285,7 @@ async function onSelectPriceList(plId: string, existingChanges?: PurPriceChangeI
   form.priceListBillNo = pl.billNo
   form.priceListName = pl.name || ''
   form.scope = pl.scope || 'supplier'
-  form.supplierName = pl.scope === 'general' ? '全供应商通用' : pl.supplierName || ''
+  form.supplierName = pl.scope === 'general' ? t('pur.priceList.allSuppliersGeneral') : pl.supplierName || ''
   form.priceType = pl.priceType || 'purchase'
   form.currencyCode = pl.currencyCode || 'CNY'
   form.taxIncluded = Boolean(pl.taxIncluded)
@@ -358,7 +360,7 @@ function applyDetailView(d: PurPriceChange) {
   form.priceListBillNo = d.priceListBillNo
   form.priceListName = d.priceListName || ''
   form.scope = d.scope || 'supplier'
-  form.supplierName = d.scope === 'general' ? '全供应商通用' : d.supplierName || ''
+  form.supplierName = d.scope === 'general' ? t('pur.priceList.allSuppliersGeneral') : d.supplierName || ''
   form.priceType = d.priceType || 'purchase'
   form.currencyCode = d.currencyCode || 'CNY'
   form.taxIncluded = Boolean(d.taxIncluded)
@@ -404,30 +406,30 @@ async function loadDoc() {
 
 async function save(): Promise<PurPriceChange | null> {
   if (!form.priceListId) {
-    ElMessage.warning('请选择需要调整的已审核价目表')
+    ElMessage.warning(t('pur.priceChange.selectApprovedPriceListRequired'))
     return null
   }
   if (!form.changeReason.trim()) {
-    ElMessage.warning('请填写调价/变更原因')
+    ElMessage.warning(t('pur.priceChange.changeReasonRequired'))
     return null
   }
   const chosen = form.items.filter((l) => l.selected)
   if (!chosen.length) {
-    ElMessage.warning('请至少勾选或修改一条变更明细')
+    ElMessage.warning(t('pur.priceChange.selectAtLeastOneLine'))
     return null
   }
   for (let i = 0; i < chosen.length; i++) {
     const l = chosen[i]
     if (!l.itemId) {
-      ElMessage.warning(`第 ${i + 1} 条选中变更行请选择物料`)
+      ElMessage.warning(t('pur.priceChange.lineItemRequired', { row: i + 1 }))
       return null
     }
     if (toNumber(l.minQty) <= 0) {
-      ElMessage.warning(`第 ${i + 1} 条起订量必须大于 0`)
+      ElMessage.warning(t('pur.priceChange.lineMinQtyInvalid', { row: i + 1 }))
       return null
     }
     if (l.changeType !== 'cancel' && toNumber(l.newPrice) <= 0 && toNumber(l.newPriceWithTax) <= 0) {
-      ElMessage.warning(`第 ${i + 1} 条请填写有效调整后单价`)
+      ElMessage.warning(t('pur.priceChange.lineNewPriceInvalid', { row: i + 1 }))
       return null
     }
   }
@@ -456,7 +458,7 @@ async function save(): Promise<PurPriceChange | null> {
     const saved = props.docId
       ? await updatePriceChange(props.docId, payload)
       : await createPriceChange(payload)
-    ElMessage.success(props.docId ? '变更单更新成功' : '变更单创建成功')
+    ElMessage.success(t(props.docId ? 'pur.priceChange.updateSuccess' : 'pur.priceChange.createSuccess'))
     applyDetailView(saved)
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -478,11 +480,11 @@ async function handleSubmit(): Promise<boolean> {
   if (!currentDetail.value && !props.docId) {
     const saved = await save()
     if (!saved) return false
-    await ElMessageBox.confirm(`确认提交价目变更单「${saved.billNo}」进入审批？`, '提交审批', {
+    await ElMessageBox.confirm(t('pur.priceChange.submitConfirm', { billNo: saved.billNo }), t('pur.common.messages.submitConfirmTitle'), {
       type: 'info',
     })
     const updated = await submitPriceChange(saved.id)
-    ElMessage.success('已提交审批')
+    ElMessage.success(t('pur.priceList.submittedSuccess'))
     applyDetailView(updated)
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -491,13 +493,13 @@ async function handleSubmit(): Promise<boolean> {
     return true
   }
   if (!currentDetail.value) return false
-  await ElMessageBox.confirm(`确认提交价目变更单「${currentDetail.value.billNo}」进入审批？`, '提交审批', {
+  await ElMessageBox.confirm(t('pur.priceChange.submitConfirm', { billNo: currentDetail.value.billNo }), t('pur.common.messages.submitConfirmTitle'), {
     type: 'info',
   })
   const saved = await save()
   if (!saved) return false
   const updated = await submitPriceChange(saved.id)
-  ElMessage.success('已提交审批')
+  ElMessage.success(t('pur.priceList.submittedSuccess'))
   applyDetailView(updated)
   initialSnapshot = snapshot()
   emit('dirtyChange', false)
@@ -535,15 +537,8 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
   <div v-loading="loading" class="space-y-3.5">
     <!-- ==================== 卡 1：表头卡片 ==================== -->
     <DocHeaderCard :audit-doc="currentDetail">
-      <div
-        v-if="!readonly"
-        class="span-4 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs text-blue-900"
-      >
-        局部调价：从已审核且未截止的价目表中选择需要调整或停用的物料行，也可补充新增物料阶梯价；审核生效后直接更新原价目表对应分录（不支持反审核）。
-      </div>
-
       <DocKvField
-        label="源价目表"
+        :label="t('pur.priceChange.colPriceList')"
         required
         :readonly="readonly"
         :value="`${form.priceListBillNo}${form.priceListName ? ' ' + form.priceListName : ''}`"
@@ -553,36 +548,36 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
           filterable
           size="small"
           :disabled="Boolean(docId)"
-          placeholder="选择已审核价目表"
+          :placeholder="t('pur.priceChange.selectApprovedPriceListPlaceholder')"
           style="width: 100%"
           @change="(v: string) => onSelectPriceList(v)"
         >
           <el-option
             v-for="pl in approvedPriceLists"
             :key="pl.id"
-            :label="`${pl.billNo} | ${pl.scope === 'general' ? '通用' : pl.supplierName || ''} | ${pl.name || ''}`"
+            :label="`${pl.billNo} | ${pl.scope === 'general' ? t('pur.priceList.scopeGeneral') : pl.supplierName || ''} | ${pl.name || ''}`"
             :value="pl.id"
           />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="范围 / 供应商" :readonly="readonly" locked :value="scopeSummaryDisplay" />
+      <DocKvField :label="t('pur.priceChange.colScopeSupplier')" :readonly="readonly" locked :value="scopeSummaryDisplay" />
 
-      <DocKvField label="变更日期" required num :readonly="readonly" :value="form.billDate">
+      <DocKvField :label="t('pur.priceChange.colBillDate')" required num :readonly="readonly" :value="form.billDate">
         <el-date-picker v-model="form.billDate" type="date" size="small" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
 
-      <DocKvField label="变更原因" required :span="2" :readonly="readonly" :value="form.changeReason">
-        <el-input v-model="form.changeReason" size="small" placeholder="如：原材料上涨调价 / 新增阶梯报价 / 停用旧物料报价" />
+      <DocKvField :label="t('pur.priceChange.changeReasonLabel')" required :span="2" :readonly="readonly" :value="form.changeReason">
+        <el-input v-model="form.changeReason" size="small" :placeholder="t('pur.priceChange.changeReasonPlaceholder')" />
       </DocKvField>
 
-      <DocKvField label="备注" :span="2" multiline :readonly="readonly" :value="form.remark">
+      <DocKvField :label="t('pur.common.fields.remark')" :span="2" multiline :readonly="readonly" :value="form.remark">
         <el-input
           v-model="form.remark"
           type="textarea"
           size="small"
           :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="可选补充说明"
+          :placeholder="t('pur.priceChange.remarkPlaceholder')"
         />
       </DocKvField>
     </DocHeaderCard>
@@ -590,7 +585,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
     <!-- ==================== 卡 2：明细与关联页签卡片 ==================== -->
     <DocBodyCard
       v-model="activeTab"
-      items-label="调价分录"
+      :items-label="t('pur.priceChange.itemsCardTitle')"
       :items-count="displayLines.length"
       bill-type="pur_price_change"
       :bill-id="currentDetail?.id || ''"
@@ -599,27 +594,27 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
     >
       <template #toolbar>
         <div class="flex flex-wrap items-center gap-3">
-          <el-checkbox v-if="!readonly" v-model="onlySelected">仅显示已选中调整行 ({{ selectedCount }})</el-checkbox>
+          <el-checkbox v-if="!readonly" v-model="onlySelected">{{ t('pur.priceChange.onlySelectedCheckbox', { count: selectedCount }) }}</el-checkbox>
           <span class="text-xs text-slate-500">
-            修改目标行的调整后单价/税率/交期或切换为「停用」时将自动勾选该行
+            {{ t('pur.priceChange.autoSelectTip') }}
           </span>
         </div>
 
         <div class="ml-auto">
           <el-button v-if="!readonly" size="small" class="!border-dashed" :icon="Plus" @click="addNewPriceLine">
-            新增物料/阶梯报价
+            {{ t('pur.priceChange.addNewLineBtn') }}
           </el-button>
         </div>
       </template>
 
       <el-table :data="displayLines" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
-        <el-table-column v-if="!readonly" label="选" width="46" fixed="left" align="center">
+        <el-table-column v-if="!readonly" :label="t('pur.priceChange.colSelect')" width="46" fixed="left" align="center">
           <template #default="{ row }">
             <el-checkbox v-model="row.selected" />
           </template>
         </el-table-column>
 
-        <el-table-column label="变更类型" width="104" fixed="left" align="center">
+        <el-table-column :label="t('pur.priceChange.colChangeType')" width="104" fixed="left" align="center">
           <template #default="{ row }">
             <el-select
               v-if="!readonly && row.changeType !== 'add'"
@@ -628,8 +623,8 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
               class="erp-cell-select"
               @change="onChangeTypeSwitch(row)"
             >
-              <el-option label="调价" value="modify" />
-              <el-option label="停用" value="cancel" />
+              <el-option :label="t('pur.priceChange.typeModify')" value="modify" />
+              <el-option :label="t('pur.priceChange.typeCancel')" value="cancel" />
             </el-select>
             <span v-else class="erp-status-badge" :class="typeBadgeClass(row.changeType)">
               <i class="dot" />{{ typeLabel(row.changeType) }}
@@ -637,14 +632,14 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column label="物料" min-width="230" fixed="left">
+        <el-table-column :label="t('pur.common.fields.item')" min-width="230" fixed="left">
           <template #default="{ row }">
             <el-select
               v-if="!readonly && row.changeType === 'add'"
               v-model="row.itemId"
               filterable
               size="small"
-              placeholder="选择物料"
+              :placeholder="t('pur.priceList.selectItemPlaceholder')"
               class="erp-cell-select w-full"
               @change="onAddLineItemChange(row)"
             >
@@ -665,11 +660,11 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column label="单位" width="60" align="center">
+        <el-table-column :label="t('pur.common.fields.unit')" width="60" align="center">
           <template #default="{ row }"><span class="text-slate-500">{{ row.unitName || '—' }}</span></template>
         </el-table-column>
 
-        <el-table-column label="起订量" width="90" align="right">
+        <el-table-column :label="t('pur.priceList.colMinQty')" width="90" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonly && row.changeType === 'add'"
@@ -682,17 +677,17 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="参考采购价" width="112" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceChange.colRefPurPrice')" width="112" align="right">
           <template #default="{ row }"><span class="erp-num text-slate-400">{{ refPriceText(row.itemId) }}</span></template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="原未税单价" width="104" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceChange.colOldPrice')" width="104" align="right">
           <template #default="{ row }">
             <span class="erp-num text-slate-400">{{ row.changeType === 'add' ? '—' : formatPrice(row.oldPrice) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="新未税单价" width="114" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceChange.colNewPrice')" width="114" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonly && !form.taxIncluded"
@@ -706,7 +701,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="税率" width="76" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceList.colTaxRate')" width="76" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonly"
@@ -720,13 +715,13 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="原含税单价" width="104" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceChange.colOldPriceWithTax')" width="104" align="right">
           <template #default="{ row }">
             <span class="erp-num text-slate-400">{{ row.changeType === 'add' ? '—' : formatPrice(row.oldPriceWithTax) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="新含税单价" width="114" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceChange.colNewPriceWithTax')" width="114" align="right">
           <template #default="{ row }">
             <el-input
               v-if="!readonly && form.taxIncluded"
@@ -740,7 +735,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column label="交期(原→新)" width="118" align="center">
+        <el-table-column :label="t('pur.priceChange.colLeadTimeChange')" width="118" align="center">
           <template #default="{ row }">
             <el-input-number
               v-if="!readonly"
@@ -753,12 +748,12 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
               @change="row.selected = true"
             />
             <span v-else class="erp-num">
-              {{ row.changeType === 'add' ? `${row.newLeadTimeDays}天` : `${row.oldLeadTimeDays} → ${row.newLeadTimeDays}天` }}
+              {{ row.changeType === 'add' ? `${row.newLeadTimeDays} ${t('pur.common.fields.daysUnit')}` : `${row.oldLeadTimeDays} → ${row.newLeadTimeDays} ${t('pur.common.fields.daysUnit')}` }}
             </span>
           </template>
         </el-table-column>
 
-        <el-table-column label="行备注" min-width="120">
+        <el-table-column :label="t('pur.priceChange.colLineRemark')" min-width="120">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.remark" size="small" class="erp-cell-input" @change="row.selected = true" />
             <span v-else class="text-slate-600">{{ row.remark || '—' }}</span>
@@ -767,13 +762,13 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ displayLines.length }}</strong> 行调价分录</span>
+        <span>{{ t('pur.priceChange.footerTotalPrefix') }} <strong class="font-semibold text-slate-900">{{ displayLines.length }}</strong> {{ t('pur.priceChange.footerTotalSuffix') }}</span>
       </template>
 
       <template #footer-right>
-        <span class="erp-summary-item">调价<strong>{{ changeCounts.modCnt }}</strong></span>
-        <span class="erp-summary-item">新增<strong>{{ changeCounts.addCnt }}</strong></span>
-        <span class="erp-summary-item">停用<strong>{{ changeCounts.cancelCnt }}</strong></span>
+        <span class="erp-summary-item">{{ t('pur.priceChange.typeModify') }}<strong>{{ changeCounts.modCnt }}</strong></span>
+        <span class="erp-summary-item">{{ t('pur.priceChange.typeAdd') }}<strong>{{ changeCounts.addCnt }}</strong></span>
+        <span class="erp-summary-item">{{ t('pur.priceChange.typeCancel') }}<strong>{{ changeCounts.cancelCnt }}</strong></span>
       </template>
     </DocBodyCard>
   </div>

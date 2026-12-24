@@ -24,7 +24,7 @@ import {
   type UserOption,
   type WfDefinition,
   type WorkflowGraph,
-} from '../api'
+} from '@/modules/workflow/api'
 import { createDefaultGraph, resolveDefinitionGraph } from '../utils/graph'
 import FlowCanvas from '../components/FlowCanvas.vue'
 import SimulateDialog from '../components/SimulateDialog.vue'

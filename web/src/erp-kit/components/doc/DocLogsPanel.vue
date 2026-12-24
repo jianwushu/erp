@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { listDocLogs, type BillDocLog } from '@/modules/bill/api'
 import { formatDateTime } from '../../utils/date'
 
@@ -14,43 +15,42 @@ const props = withDefaults(
   },
 )
 
+const { t, te } = useI18n()
+
 const loading = ref(false)
 const logs = ref<BillDocLog[]>([])
 
-const ACTION_LABEL: Record<string, { label: string; type: 'primary' | 'success' | 'warning' | 'danger' | 'info' }> = {
-  create: { label: '创建单据', type: 'info' },
-  update: { label: '修改单据', type: 'info' },
-  submit: { label: '提交审批', type: 'primary' },
-  audit: { label: '审核通过', type: 'success' },
-  approve: { label: '审批通过', type: 'success' },
-  reject: { label: '驳回单据', type: 'danger' },
-  unaudit: { label: '反审核', type: 'warning' },
-  close: { label: '关闭单据', type: 'info' },
-  reopen: { label: '反关闭', type: 'primary' },
-  void: { label: '作废单据', type: 'danger' },
-  push: { label: '下推下游', type: 'primary' },
-  change: { label: '变更生效', type: 'warning' },
-  attach_add: { label: '上传凭证', type: 'primary' },
-  attach_remove: { label: '删除凭证', type: 'warning' },
-  dispatch: { label: '确认发运', type: 'primary' },
-  deliver: { label: '确认签收', type: 'success' },
-}
-
-const STATUS_LABEL: Record<string, string> = {
-  draft: '草稿',
-  pending: '审批中',
-  approved: '已审核',
-  rejected: '已驳回',
-  voided: '已作废',
+const ACTION_TYPE: Record<string, 'primary' | 'success' | 'warning' | 'danger' | 'info'> = {
+  create: 'info',
+  update: 'info',
+  submit: 'primary',
+  audit: 'success',
+  approve: 'success',
+  reject: 'danger',
+  unaudit: 'warning',
+  close: 'info',
+  reopen: 'primary',
+  void: 'danger',
+  push: 'primary',
+  change: 'warning',
+  attach_add: 'primary',
+  attach_remove: 'warning',
+  dispatch: 'primary',
+  deliver: 'success',
 }
 
 function actionMeta(action: string) {
-  return ACTION_LABEL[action] || { label: action || '操作', type: 'info' as const }
+  const key = `erpKit.logs.actions.${action}`
+  return {
+    label: te(key) ? t(key) : action || t('erpKit.logs.defaultAction'),
+    type: ACTION_TYPE[action] || ('info' as const),
+  }
 }
 
 function statusText(s?: string) {
   if (!s) return '-'
-  return STATUS_LABEL[s] || s
+  const key = s === 'approved' ? 'erpKit.status.approvedSimple' : `erpKit.status.${s}`
+  return te(key) ? t(key) : s
 }
 
 async function load() {
@@ -80,11 +80,11 @@ watch(() => [props.billType, props.billId], load, { immediate: true })
 <template>
   <div v-loading="loading" class="py-1">
     <div class="mb-2 flex items-center justify-between">
-      <span class="text-xs text-gray-500">共 {{ logs.length }} 条生命周期流转记录</span>
-      <el-button size="small" @click="load">刷新</el-button>
+      <span class="text-xs text-gray-500">{{ t('erpKit.logs.totalCount', { count: logs.length }) }}</span>
+      <el-button size="small" @click="load">{{ t('erpKit.logs.refresh') }}</el-button>
     </div>
 
-    <el-empty v-if="!loading && !logs.length" description="暂无单据操作日志" :image-size="60" />
+    <el-empty v-if="!loading && !logs.length" :description="t('erpKit.logs.empty')" :image-size="60" />
 
     <div v-else-if="variant === 'compact'" class="divide-y divide-slate-100">
       <div
@@ -93,7 +93,7 @@ watch(() => [props.billType, props.billId], load, { immediate: true })
         class="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 py-2.5 text-xs"
       >
         <span class="erp-num w-[144px] shrink-0 text-slate-500">{{ formatDateTime(item.createdAt) }}</span>
-        <span class="w-[76px] shrink-0 truncate font-semibold text-slate-900">{{ item.operatorName || '系统' }}</span>
+        <span class="w-[76px] shrink-0 truncate font-semibold text-slate-900">{{ item.operatorName || t('erpKit.logs.system') }}</span>
         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-slate-700">
           <el-tag :type="actionMeta(item.action).type" size="small" effect="light">
             {{ actionMeta(item.action).label }}
@@ -122,9 +122,9 @@ watch(() => [props.billType, props.billId], load, { immediate: true })
             <span v-if="item.fromStatus || item.toStatus" class="text-gray-600">
               {{ statusText(item.fromStatus) }} → <b>{{ statusText(item.toStatus) }}</b>
             </span>
-            <span class="ml-auto text-gray-500">操作人：{{ item.operatorName || '系统' }}</span>
+            <span class="ml-auto text-gray-500">{{ t('erpKit.logs.operator', { name: item.operatorName || t('erpKit.logs.system') }) }}</span>
           </div>
-          <div v-if="item.comment" class="mt-1 text-gray-600">说明：{{ item.comment }}</div>
+          <div v-if="item.comment" class="mt-1 text-gray-600">{{ t('erpKit.logs.comment', { comment: item.comment }) }}</div>
         </div>
       </el-timeline-item>
     </el-timeline>

@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { formatDate, formatDateTime } from '@/utils/time'
-import { latestNotices, type NoticeItem } from '@/modules/system/api/notice'
+import { latestNotices, type NoticeItem } from '@/modules/system/api'
 
 defineProps<{
   payload?: Record<string, any>

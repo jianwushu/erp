@@ -35,7 +35,10 @@ description: 在 base-admin 底座中新增业务模块的完整步骤、目录�
 
 ## 2. 前端步骤（`web/src/modules/<name>/`）
 
-1. `api/index.ts`：通过 `@/kernel/http` 的 `request<T>` 封装接口。
+1. `api/` 目录：通过 `@/kernel/http` 的 `request<T>` 封装接口，禁止使用顶层单文件 `api.ts`：
+   - 轻量单实体模块（代码量较少）：直接写在 `api/index.ts`；
+   - 多实体/多领域模块：按实体或领域拆分为 `api/<domain>.ts`（跨实体公共类型/常量/聚合选项放 `api/common.ts`），并在 `api/index.ts` 中通过 `export * from './...'` 统一聚合导出；
+   - 页面与组件一律通过 `@/` 别名聚合路径导入（如 `@/modules/<name>/api`），禁止使用相对路径 `../api` 或直引子文件。
 2. `views/*.vue`：
    - 分页列表用 `useTable`；
    - 按钮用 `v-perm="'<name>:add'"`；

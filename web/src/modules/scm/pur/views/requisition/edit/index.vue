@@ -5,6 +5,7 @@
  */
 import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -22,11 +23,12 @@ import {
   unauditRequisition,
   type PurRequisition,
   type PurSupplierOption,
-} from '../../../api'
+} from '@/modules/scm/pur/api'
 import RequisitionForm from '../form.vue'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
@@ -52,8 +54,14 @@ function checkPerm(): boolean {
         ? 'pur:requisition:edit'
         : 'pur:requisition:list'
   if (hasPerm(perm)) return true
-  const label = mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '查看'
-  ElMessage.warning(`当前角色无采购申请单${label}权限`)
+  const action = t(
+    mode.value === 'create'
+      ? 'pur.common.actions.add'
+      : mode.value === 'edit'
+        ? 'pur.common.actions.edit'
+        : 'pur.common.actions.view',
+  )
+  ElMessage.warning(t('pur.common.messages.noPerm', { doc: t('pur.requisition.docName'), action }))
   return false
 }
 
@@ -150,10 +158,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('pur.common.messages.discardConfirmText'), t('pur.common.messages.discardConfirmTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('pur.common.actions.discardChanges'),
+        cancelButtonText: t('pur.common.actions.continueEditing'),
       })
     } catch {
       return
@@ -195,12 +203,12 @@ async function handleSubmitFromEdit() {
 async function handleSubmitFromView() {
   if (!doc.value) return
   await ElMessageBox.confirm(
-    `确认提交采购申请单「${doc.value.billNo}」审批？提交后将按审批流规则流转给对应审批人。`,
-    '提交审批',
+    t('pur.requisition.submitConfirm', { billNo: doc.value.billNo }),
+    t('pur.common.messages.submitConfirmTitle'),
     { type: 'warning' },
   )
   const res = await submitRequisition(doc.value.id)
-  ElMessage.success(res.docStatus === 'pending' ? '已提交审批，等待审批人处理' : '无审批流，已直接审核通过')
+  ElMessage.success(t(res.docStatus === 'pending' ? 'pur.common.messages.submitPending' : 'pur.common.messages.submitAutoApproved'))
   await formRef.value?.reload()
 }
 
@@ -211,57 +219,57 @@ function handleSwitchToEdit() {
 
 async function handleUnaudit() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认反审核采购申请单「${doc.value.billNo}」？`, '反审核确认', {
+  await ElMessageBox.confirm(t('pur.requisition.unauditConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.unauditConfirmTitle'), {
     type: 'warning',
   })
   await unauditRequisition(doc.value.id)
-  ElMessage.success('反审核成功')
+  ElMessage.success(t('pur.requisition.unauditSuccess'))
   await formRef.value?.reload()
 }
 
 async function handleClose() {
   if (!doc.value) return
   const { value } = await ElMessageBox.prompt(
-    `确认关闭采购申请单「${doc.value.billNo}」？关闭后剩余数量将不可再下推询价或订单，之后可在详情中重新打开。`,
-    '关闭确认',
+    t('pur.requisition.closeConfirm', { billNo: doc.value.billNo }),
+    t('pur.requisition.closeConfirmTitle'),
     {
-      inputPlaceholder: '请输入关闭原因（可选）',
-      confirmButtonText: '确认关闭',
-      cancelButtonText: '取消',
+      inputPlaceholder: t('pur.requisition.closeReasonPlaceholder'),
+      confirmButtonText: t('pur.requisition.confirmCloseBtn'),
+      cancelButtonText: t('pur.common.actions.cancel'),
       type: 'warning',
     },
   )
   await closeRequisition(doc.value.id, { reason: value || '' })
-  ElMessage.success('采购申请单已关闭')
+  ElMessage.success(t('pur.requisition.closedSuccess'))
   await formRef.value?.reload()
 }
 
 async function handleReopen() {
   if (!doc.value) return
   await ElMessageBox.confirm(
-    `确认重新打开采购申请单「${doc.value.billNo}」？重新打开后剩余数量可继续下推询价或订单。`,
-    '重新打开确认',
-    { confirmButtonText: '重新打开', cancelButtonText: '取消', type: 'warning' },
+    t('pur.requisition.reopenConfirm', { billNo: doc.value.billNo }),
+    t('pur.common.messages.reopenConfirmTitle'),
+    { confirmButtonText: t('pur.common.actions.reopen'), cancelButtonText: t('pur.common.actions.cancel'), type: 'warning' },
   )
   await reopenRequisition(doc.value.id)
-  ElMessage.success('采购申请单已重新打开')
+  ElMessage.success(t('pur.requisition.reopenedSuccess'))
   await formRef.value?.reload()
 }
 
 async function handleDelete() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认删除草稿采购申请单「${doc.value.billNo}」？`, '删除确认', {
+  await ElMessageBox.confirm(t('pur.requisition.deleteConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.deleteConfirmTitle'), {
     type: 'warning',
   })
   await deleteRequisition(doc.value.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   leaveToList()
 }
 
 async function handlePushRfq() {
   if (!doc.value) return
-  const rfq = await pushRequisitionToRFQ(doc.value.id, { title: `采购申请 ${doc.value.billNo} 询价` })
-  ElMessage.success(`已生成采购询价单草稿：${rfq?.billNo || ''}`)
+  const rfq = await pushRequisitionToRFQ(doc.value.id, { title: t('pur.requisition.pushRfqTitle', { billNo: doc.value.billNo }) })
+  ElMessage.success(t('pur.requisition.pushedRfqSuccess', { billNo: rfq?.billNo || '' }))
   router.push(rfq?.id ? { path: '/pur/rfq/edit', query: { id: rfq.id } } : { path: '/pur/rfq' })
 }
 
@@ -298,14 +306,14 @@ function openPushOrder() {
   if (!doc.value) return
   pushForm.supplierId = suppliers.value[0]?.id || ''
   pushForm.expectedDate = addDaysStr(7)
-  pushForm.remark = `由采购申请 ${doc.value.billNo} 下推生成`
+  pushForm.remark = t('pur.requisition.pushPoRemark', { billNo: doc.value.billNo })
   pushVisible.value = true
 }
 
 async function handlePushOrder() {
   if (!doc.value) return
   if (!pushForm.supplierId) {
-    ElMessage.warning('请选择供应商')
+    ElMessage.warning(t('pur.requisition.selectSupplierRequired'))
     return
   }
   pushing.value = true
@@ -317,7 +325,7 @@ async function handlePushOrder() {
     })
     pushVisible.value = false
     await formRef.value?.reload()
-    ElMessage.success(`已生成采购订单草稿：${po?.billNo || ''}`)
+    ElMessage.success(t('pur.requisition.pushedPoSuccess', { billNo: po?.billNo || '' }))
     router.push(po?.id ? { path: '/pur/order/edit', query: { id: po.id } } : { path: '/pur/order' })
   } finally {
     pushing.value = false
@@ -332,10 +340,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前采购申请单有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('pur.common.messages.leaveConfirmText', { doc: t('pur.requisition.docName') }), t('pur.common.messages.leaveConfirmTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('pur.common.actions.leave'),
+      cancelButtonText: t('pur.common.actions.stayOnPage'),
     })
     return true
   } catch {
@@ -347,27 +355,27 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="采购申请单"
+    :title="t('pur.requisition.docName')"
     :mode="mode"
     :loading="loading"
     :dirty="dirty"
     :bill-no="doc?.billNo || ''"
     :status="doc ? statusMeta : null"
-    :change-label="doc?.changed ? (doc.lastChangeBillNo ? `已变更 (${doc.lastChangeBillNo})` : '已变更') : ''"
+    :change-label="doc?.changed ? (doc.lastChangeBillNo ? t('pur.common.messages.changedTagWithNo', { billNo: doc.lastChangeBillNo }) : t('pur.common.messages.changedTag')) : ''"
     change-tag-type="warning"
     :closed="Boolean(doc?.closed)"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button text size="small" @click="handleCancelEdit">取消</el-button>
+        <el-button text size="small" @click="handleCancelEdit">{{ t('pur.common.actions.cancel') }}</el-button>
         <el-button
           size="small"
           :type="canSubmit ? 'default' : 'primary'"
           :loading="saving"
           @click="handleSave"
         >
-          保存草稿
+          {{ t('pur.common.actions.saveDraft') }}
         </el-button>
         <el-button
           v-if="canSubmit"
@@ -376,35 +384,35 @@ onBeforeRouteLeave(async () => {
           :loading="saving"
           @click="handleSubmitFromEdit"
         >
-          提交审批
+          {{ t('pur.common.actions.submit') }}
         </el-button>
       </template>
 
       <template v-else-if="doc">
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
           <el-button size="small">
-            <span>更多</span>
+            <span>{{ t('pur.common.actions.more') }}</span>
             <el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-if="canPush && hasPerm('pur:rfq:add')" command="pushRfq">
-                下推采购询价
+                {{ t('pur.requisition.actPushRfqFull') }}
               </el-dropdown-item>
               <el-dropdown-item v-if="canUnaudit" command="unaudit">
-                反审核
+                {{ t('pur.common.actions.unaudit') }}
               </el-dropdown-item>
               <el-dropdown-item
                 v-if="canClose && hasPerm('pur:requisition:close')"
                 command="close"
               >
-                关闭申请
+                {{ t('pur.requisition.actCloseReq') }}
               </el-dropdown-item>
               <el-dropdown-item
                 v-if="doc.status === 'closed' && hasPerm('pur:requisition:reopen')"
                 command="reopen"
               >
-                重新打开
+                {{ t('pur.common.actions.reopen') }}
               </el-dropdown-item>
               <el-dropdown-item
                 v-if="canDelete"
@@ -412,7 +420,7 @@ onBeforeRouteLeave(async () => {
                 divided
                 class="!text-red-600"
               >
-                删除单据
+                {{ t('pur.common.actions.deleteDoc') }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -423,7 +431,7 @@ onBeforeRouteLeave(async () => {
           size="small"
           @click="handleSwitchToEdit"
         >
-          编辑
+          {{ t('pur.common.actions.edit') }}
         </el-button>
 
         <el-button
@@ -432,7 +440,7 @@ onBeforeRouteLeave(async () => {
           type="primary"
           @click="handleSubmitFromView"
         >
-          提交审批
+          {{ t('pur.common.actions.submit') }}
         </el-button>
 
         <el-button
@@ -441,12 +449,12 @@ onBeforeRouteLeave(async () => {
           type="primary"
           @click="openPushOrder"
         >
-          <span>下推采购订单</span>
+          <span>{{ t('pur.requisition.actPushPoFull') }}</span>
           <span
             v-if="pendingRowCount > 0"
             class="ml-1.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[11px] font-medium leading-none"
           >
-            {{ pendingRowCount }} 行待转
+            {{ t('pur.requisition.pendingRowsBadge', { count: pendingRowCount }) }}
           </span>
         </el-button>
       </template>
@@ -461,33 +469,33 @@ onBeforeRouteLeave(async () => {
       @dirty-change="(v) => (dirty = v)"
     />
 
-    <el-dialog v-model="pushVisible" title="下推生成采购订单" width="500px" destroy-on-close>
+    <el-dialog v-model="pushVisible" :title="t('pur.requisition.pushPoDialogTitle')" width="500px" destroy-on-close>
       <el-form :model="pushForm" label-width="95px">
-        <el-form-item label="来源申请单">
+        <el-form-item :label="t('pur.requisition.sourceReqLabel')">
           <el-input :model-value="doc?.billNo" disabled />
         </el-form-item>
-        <el-form-item label="需求方信息">
+        <el-form-item :label="t('pur.requisition.requesterInfoLabel')">
           <el-input
-            :model-value="`${doc?.deptName || '未指定部门'} / ${doc?.applicantName || '未指定需求人'}`"
+            :model-value="`${doc?.deptName || t('pur.requisition.unspecifiedDept')} / ${doc?.applicantName || t('pur.requisition.unspecifiedApplicant')}`"
             disabled
           />
-          <div class="mt-0.5 text-xs text-gray-400">下推生成的采购订单将自动携带需求部门与需求人信息</div>
+          <div class="mt-0.5 text-xs text-gray-400">{{ t('pur.requisition.pushPoCarryHint') }}</div>
         </el-form-item>
-        <el-form-item label="供应商" required>
-          <el-select v-model="pushForm.supplierId" filterable placeholder="选择供应商" style="width: 100%">
+        <el-form-item :label="t('pur.common.fields.supplier')" required>
+          <el-select v-model="pushForm.supplierId" filterable :placeholder="t('pur.priceList.selectSupplierPlaceholder')" style="width: 100%">
             <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="预计交期">
+        <el-form-item :label="t('pur.requisition.expectedDateLabel')">
           <el-date-picker v-model="pushForm.expectedDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('pur.common.fields.remark')">
           <el-input v-model="pushForm.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="pushVisible = false">取消</el-button>
-        <el-button type="primary" :loading="pushing" @click="handlePushOrder">确认生成采购订单</el-button>
+        <el-button @click="pushVisible = false">{{ t('pur.common.actions.cancel') }}</el-button>
+        <el-button type="primary" :loading="pushing" @click="handlePushOrder">{{ t('pur.requisition.confirmPushPoBtn') }}</el-button>
       </template>
     </el-dialog>
   </DocFormPage>

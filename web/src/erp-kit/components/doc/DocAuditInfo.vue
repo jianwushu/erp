@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { formatDateTime } from '../../utils/date'
 
 export interface AuditInfoDoc {
@@ -23,42 +24,44 @@ withDefaults(
     variant: 'table',
   },
 )
+
+const { t } = useI18n()
 </script>
 
 <template>
   <template v-if="doc">
     <div v-if="variant === 'strip'" class="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-slate-600">
       <span class="inline-flex items-center gap-1.5">
-        <span class="text-slate-500">创建</span>
+        <span class="text-slate-500">{{ t('erpKit.audit.created') }}</span>
         <strong class="font-semibold text-slate-900">{{ doc.createdByName || '-' }}</strong>
         <time class="erp-num text-slate-500">{{ formatDateTime(doc.createdAt) }}</time>
       </span>
       <span class="h-3 w-px bg-slate-200" />
       <span class="inline-flex items-center gap-1.5">
-        <span class="text-slate-500">审核</span>
+        <span class="text-slate-500">{{ t('erpKit.audit.approved') }}</span>
         <template v-if="doc.approvedAt || doc.approvedByName">
           <strong class="font-semibold text-slate-900">{{ doc.approvedByName || '-' }}</strong>
           <time class="erp-num text-slate-500">{{ formatDateTime(doc.approvedAt) }}</time>
         </template>
-        <span v-else class="text-slate-400">未审核</span>
+        <span v-else class="text-slate-400">{{ t('erpKit.audit.unapproved') }}</span>
       </span>
       <span class="h-3 w-px bg-slate-200" />
       <span class="inline-flex items-center gap-1.5">
-        <span class="text-slate-500">最后修改</span>
+        <span class="text-slate-500">{{ t('erpKit.audit.lastUpdated') }}</span>
         <strong class="font-semibold text-slate-900">{{ doc.updatedByName || doc.createdByName || '-' }}</strong>
         <time class="erp-num text-slate-500">{{ formatDateTime(doc.updatedAt || doc.createdAt) }}</time>
       </span>
     </div>
 
     <div v-else class="mt-4">
-      <div class="mb-2 text-xs font-medium text-gray-500">{{ title || '操作与审计信息' }}</div>
+      <div class="mb-2 text-xs font-medium text-gray-500">{{ title || t('erpKit.audit.defaultTitle') }}</div>
       <el-descriptions :column="3" border size="small">
-        <el-descriptions-item label="创建人">{{ doc.createdByName || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="所属部门">{{ doc.deptName || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="创建时间">{{ formatDateTime(doc.createdAt) }}</el-descriptions-item>
-        <el-descriptions-item label="最后修改人">{{ doc.updatedByName || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="最后修改时间">{{ formatDateTime(doc.updatedAt) }}</el-descriptions-item>
-        <el-descriptions-item label="审核人 / 审核时间">
+        <el-descriptions-item :label="t('erpKit.audit.createdBy')">{{ doc.createdByName || '-' }}</el-descriptions-item>
+        <el-descriptions-item :label="t('erpKit.audit.dept')">{{ doc.deptName || '-' }}</el-descriptions-item>
+        <el-descriptions-item :label="t('erpKit.audit.createdAt')">{{ formatDateTime(doc.createdAt) }}</el-descriptions-item>
+        <el-descriptions-item :label="t('erpKit.audit.updatedBy')">{{ doc.updatedByName || '-' }}</el-descriptions-item>
+        <el-descriptions-item :label="t('erpKit.audit.updatedAt')">{{ formatDateTime(doc.updatedAt) }}</el-descriptions-item>
+        <el-descriptions-item :label="t('erpKit.audit.approvedByAt')">
           <span v-if="doc.approvedAt || doc.approvedByName">
             {{ doc.approvedByName || '-' }} · {{ formatDateTime(doc.approvedAt) }}
           </span>

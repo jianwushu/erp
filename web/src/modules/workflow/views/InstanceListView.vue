@@ -14,7 +14,7 @@ import {
   listBizObjectOptions,
   type BizObjectOption,
   type WfInstance,
-} from '../api'
+} from '@/modules/workflow/api'
 import InstanceDetailDrawer from '../components/InstanceDetailDrawer.vue'
 
 const { t } = useI18n()

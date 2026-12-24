@@ -1,0 +1,14 @@
+menu:
+  root: 生产管理
+  order: 生产订单
+  pick: 生产领料
+  return: 生产退料
+  receipt: 生产入库
+  cost: 工单成本
+err:
+  orderNotFound: 生产订单不存在
+  docNotEditable: 当前单据状态不允许编辑或删除
+  notApproved: 生产订单尚未审核通过，无法下达
+  alreadyReleased: 生产订单已下达
+  cannotUnrelease: 仅已下达且未领料的生产订单允许反下达
+  strictShortage: 严格预扣模式下存在缺料，禁止下达

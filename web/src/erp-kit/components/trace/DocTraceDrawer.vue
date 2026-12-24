@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { FullScreen } from '@element-plus/icons-vue'
 import type { TraceNode } from '@/modules/bill/api'
 import DocTraceGraph from './DocTraceGraph.vue'
@@ -20,6 +21,8 @@ const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
   (e: 'navigate', node: TraceNode): void
 }>()
+
+const { t } = useI18n()
 
 const visible = computed({
   get: () => props.modelValue,
@@ -60,11 +63,11 @@ function handleNavigate(node: TraceNode) {
     <template #header>
       <div class="flex items-center justify-between pr-2">
         <div class="flex items-center gap-2">
-          <span class="text-base font-semibold text-slate-800">单据全链路上下游追溯</span>
-          <span class="text-xs text-slate-400">脑图视图 · 层层递进</span>
+          <span class="text-base font-semibold text-slate-800">{{ t('erpKit.trace.drawerTitle') }}</span>
+          <span class="text-xs text-slate-400">{{ t('erpKit.trace.drawerSubtitle') }}</span>
         </div>
         <el-button size="small" :icon="FullScreen" plain @click="toggleFullscreen">
-          {{ isFullscreen ? '退出全屏' : '全屏查看' }}
+          {{ isFullscreen ? t('erpKit.trace.exitFullscreen') : t('erpKit.trace.fullscreen') }}
         </el-button>
       </div>
     </template>

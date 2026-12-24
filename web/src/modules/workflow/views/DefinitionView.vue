@@ -24,7 +24,7 @@ import {
   type FormField,
   type WfDefinition,
   type WorkflowGraph,
-} from '../api'
+} from '@/modules/workflow/api'
 import { createDefaultGraph, resolveDefinitionGraph } from '../utils/graph'
 import SimulateDialog from '../components/SimulateDialog.vue'
 import DefinitionImportDialog from '../components/DefinitionImportDialog.vue'

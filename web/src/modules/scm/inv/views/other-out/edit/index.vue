@@ -6,6 +6,7 @@
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -16,10 +17,11 @@ import {
   deleteOtherOutDoc,
   unauditOtherOutDoc,
   type InvOtherOutDoc,
-} from '../../../api'
+} from '@/modules/scm/inv/api'
 
 const LIST_PATH = '/inv/other-out'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
@@ -57,8 +59,8 @@ const hasMoreActions = computed(() => canUnauditInView.value || canDeleteInView.
 function checkPerm(): boolean {
   const perm = mode.value === 'create' ? 'inv:other_out:add' : mode.value === 'view' ? 'inv:other_out:list' : 'inv:other_out:edit'
   if (hasPerm(perm)) return true
-  const actionLabel = mode.value === 'create' ? '新增' : mode.value === 'view' ? '查看' : '编辑'
-  ElMessage.warning(`当前角色无其他出库单${actionLabel}权限`)
+  const actionLabel = mode.value === 'create' ? t('inv.common.create') : mode.value === 'view' ? t('inv.common.view') : t('inv.common.edit')
+  ElMessage.warning(t('inv.otherOut.noPerm', { action: actionLabel }))
   return false
 }
 
@@ -87,10 +89,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('inv.common.discardConfirmMsg'), t('inv.common.discardConfirmTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('inv.common.discardConfirmBtn'),
+        cancelButtonText: t('inv.common.continueEditBtn'),
       })
     } catch {
       return
@@ -123,9 +125,9 @@ function handleSwitchToEdit() {
 
 async function handleAudit() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认审核过账其他出库单「${doc.value.billNo}」？审核后将立即扣减库存并计算成本。`, '审核过账确认')
+  await ElMessageBox.confirm(t('inv.otherOut.auditPostConfirmMsg', { billNo: doc.value.billNo }), t('inv.common.auditPostConfirmTitle'))
   await auditOtherOutDoc(doc.value.id)
-  ElMessage.success('已审核过账')
+  ElMessage.success(t('inv.common.auditedPosted'))
   await formRef.value?.reload()
 }
 
@@ -133,15 +135,15 @@ async function handleMoreCommand(cmd: string) {
   if (!doc.value) return
   switch (cmd) {
     case 'unaudit':
-      await ElMessageBox.confirm(`确认反审核其他出库单「${doc.value.billNo}」？`, '反审核确认', { type: 'warning' })
+      await ElMessageBox.confirm(t('inv.otherOut.unauditConfirmMsg', { billNo: doc.value.billNo }), t('inv.common.unauditConfirmTitle'), { type: 'warning' })
       await unauditOtherOutDoc(doc.value.id)
-      ElMessage.success('已反审核')
+      ElMessage.success(t('inv.common.unaudited'))
       await formRef.value?.reload()
       break
     case 'delete':
-      await ElMessageBox.confirm(`确认删除草稿其他出库单「${doc.value.billNo}」？`, '删除确认', { type: 'warning' })
+      await ElMessageBox.confirm(t('inv.otherOut.deleteDraftConfirmMsg', { billNo: doc.value.billNo }), t('inv.common.deleteConfirmTitle'), { type: 'warning' })
       await deleteOtherOutDoc(doc.value.id)
-      ElMessage.success('已删除')
+      ElMessage.success(t('inv.common.deleted'))
       leaveToList()
       break
   }
@@ -161,10 +163,10 @@ onBeforeRouteLeave(async () => {
   if (leavingAfterSave || mode.value === 'view') return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前其他出库单有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('inv.otherOut.leaveConfirmMsg'), t('inv.common.leaveConfirmTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('inv.common.leaveConfirmBtn'),
+      cancelButtonText: t('inv.common.stayHereBtn'),
     })
     return true
   } catch {
@@ -176,7 +178,7 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="其他出库单"
+    :title="t('inv.otherOut.title')"
     :mode="mode"
     :loading="loading"
     :bill-no="doc?.billNo || ''"
@@ -186,21 +188,21 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button size="small" @click="handleCancelEdit">取消</el-button>
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
+        <el-button size="small" @click="handleCancelEdit">{{ t('inv.common.cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('inv.common.save') }}</el-button>
       </template>
       <template v-else>
-        <el-button v-if="canSwitchToEdit" size="small" @click="handleSwitchToEdit">编辑</el-button>
-        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">审核过账</el-button>
+        <el-button v-if="canSwitchToEdit" size="small" @click="handleSwitchToEdit">{{ t('inv.common.edit') }}</el-button>
+        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">{{ t('inv.common.auditPost') }}</el-button>
         <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
           <el-button size="small">
-            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+            {{ t('inv.common.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canUnauditInView" command="unaudit">反审核</el-dropdown-item>
+              <el-dropdown-item v-if="canUnauditInView" command="unaudit">{{ t('inv.common.unaudit') }}</el-dropdown-item>
               <el-dropdown-item v-if="canDeleteInView" command="delete" divided class="!text-red-600">
-                删除草稿
+                {{ t('inv.common.deleteDraft') }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>

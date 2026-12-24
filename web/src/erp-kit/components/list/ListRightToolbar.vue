@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Grid, Refresh, Search } from '@element-plus/icons-vue'
 import type { ColumnDef, ColumnPreset } from '../../composables/useColumnConfig'
 
@@ -44,6 +45,8 @@ const emit = defineEmits<{
   (e: 'refresh'): void
 }>()
 
+const { t } = useI18n()
+
 const hasColumns = computed(() => props.columns.length > 0)
 
 const lockedSet = computed(
@@ -79,7 +82,7 @@ const hasGroups = computed(() => props.columns.some((c) => Boolean(c.group)))
 const groupedColumns = computed(() => {
   const map = new Map<string, ColumnDef[]>()
   for (const col of props.columns) {
-    const g = col.group || '通用字段'
+    const g = col.group || t('erpKit.columns.commonGroup')
     if (!map.has(g)) map.set(g, [])
     map.get(g)!.push(col)
   }
@@ -125,7 +128,7 @@ function handleToggleColumn(key: string, checked: boolean) {
 
     <el-tooltip
       v-if="enableSearchToggle"
-      :content="showSearch ? '隐藏搜索' : '显示搜索'"
+      :content="showSearch ? t('erpKit.columns.hideSearch') : t('erpKit.columns.showSearch')"
       placement="top"
     >
       <el-button
@@ -137,14 +140,14 @@ function handleToggleColumn(key: string, checked: boolean) {
       />
     </el-tooltip>
 
-    <el-tooltip v-if="showRefresh" content="刷新" placement="top">
+    <el-tooltip v-if="showRefresh" :content="t('erpKit.columns.refresh')" placement="top">
       <el-button circle :icon="Refresh" :loading="loading" @click="handleRefresh" />
     </el-tooltip>
 
     <el-popover v-if="hasColumns" trigger="click" placement="bottom-end" :width="260">
       <template #reference>
         <span class="erp-col-trigger">
-          <el-tooltip content="列显示设置" placement="top">
+          <el-tooltip :content="t('erpKit.columns.columnSettings')" placement="top">
             <el-badge :is-dot="hiddenCount > 0" type="warning">
               <el-button circle :icon="Grid" />
             </el-badge>
@@ -160,10 +163,10 @@ function handleToggleColumn(key: string, checked: boolean) {
             size="small"
             @change="handleCheckAll"
           >
-            <span class="text-xs font-medium text-slate-700">列显示设置</span>
+            <span class="text-xs font-medium text-slate-700">{{ t('erpKit.columns.columnSettings') }}</span>
           </el-checkbox>
           <el-button link type="primary" size="small" @click="emit('resetColumns')">
-            恢复默认
+            {{ t('erpKit.columns.resetDefault') }}
           </el-button>
         </div>
 

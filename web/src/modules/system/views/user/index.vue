@@ -10,9 +10,9 @@ import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
-import { createUser, deleteUser, listUsers, resetUserPwd, updateUser, type SysUser } from '../../api/user'
-import type { SysDept } from '../../api/dept'
-import { getSystemOptions, type RoleOption } from '../../api/options'
+import { createUser, deleteUser, listUsers, resetUserPwd, updateUser, type SysUser } from '@/modules/system/api'
+import type { SysDept } from '@/modules/system/api'
+import { getSystemOptions, type RoleOption } from '@/modules/system/api'
 
 const { t } = useI18n()
 const statusDict = useDict('sys_common_status')

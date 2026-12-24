@@ -4,6 +4,7 @@
  * 支持正式收料 / 零散采购双模式与行级「需入库」开关。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { CopyDocument, Delete, Plus } from '@element-plus/icons-vue'
 import {
@@ -38,7 +39,7 @@ import {
   type PurReceive,
   type PurSupplierOption,
   type PurWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 
 const props = withDefaults(
   defineProps<{
@@ -56,6 +57,7 @@ const emit = defineEmits<{
   (e: 'dirtyChange', dirty: boolean): void
 }>()
 
+const { t } = useI18n()
 const { canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -101,15 +103,15 @@ const {
   isVisible: isColVisible,
   resetColumns: resetLineColumns,
 } = useColumnConfig('pur_receive_lines_v2', [
-  { key: 'item', label: '物料', group: '核心字段', locked: true },
-  { key: 'needStock', label: '需入库', group: '核心字段', locked: true },
-  { key: 'qty', label: '收料数量', group: '核心字段', locked: true },
-  { key: 'dest', label: '建议仓库 / 领用部门', group: '仓储与领用', defaultVisible: true },
-  { key: 'price', label: '单价', group: '价税财务', locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'taxRate', label: '税率', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'amountWithTax', label: '含税金额', group: '价税财务', locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'productUrl', label: '商品链接', group: '其他信息', defaultVisible: false },
-  { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+  { key: 'item', label: t('pur.common.fields.item'), group: t('pur.receive.colGroupCore'), locked: true },
+  { key: 'needStock', label: t('pur.receive.colNeedStock'), group: t('pur.receive.colGroupCore'), locked: true },
+  { key: 'qty', label: t('pur.receive.colQty'), group: t('pur.receive.colGroupCore'), locked: true },
+  { key: 'dest', label: t('pur.receive.colDest'), group: t('pur.receive.colGroupDest'), defaultVisible: true },
+  { key: 'price', label: t('pur.receive.colUnitPrice'), group: t('pur.receive.colGroupFinance'), locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'taxRate', label: t('pur.receive.colTaxRate'), group: t('pur.receive.colGroupFinance'), defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'amountWithTax', label: t('pur.common.fields.amountWithTax'), group: t('pur.receive.colGroupFinance'), locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'productUrl', label: t('pur.receive.colProductUrl'), group: t('pur.receive.colGroupOther'), defaultVisible: false },
+  { key: 'remark', label: t('pur.receive.colLineRemark'), group: t('pur.receive.colGroupOther'), defaultVisible: false },
 ])
 
 interface ReceiveFormLine {
@@ -425,25 +427,25 @@ async function loadDoc(id: string) {
 
 async function handleSave(): Promise<boolean> {
   if (form.purchaseMode === 'formal' && !form.supplierId) {
-    ElMessage.warning('正式采购收料单必须选择供应商')
+    ElMessage.warning(t('pur.receive.formalSupplierRequired'))
     return false
   }
   if (form.purchaseMode === 'sporadic' && !form.supplierId && !form.platformType && !form.shopName.trim()) {
-    ElMessage.warning('零散采购未选择供应商时，请至少填写采购渠道或店铺/门店名称')
+    ElMessage.warning(t('pur.receive.sporadicSourceRequired'))
     return false
   }
   if (!form.items.length) {
-    ElMessage.warning('请至少添加一条收料明细')
+    ElMessage.warning(t('pur.receive.itemsRequired'))
     return false
   }
   for (let i = 0; i < form.items.length; i++) {
     const l = form.items[i]
     if (!l.itemId) {
-      ElMessage.warning(`第 ${i + 1} 行请选择物料`)
+      ElMessage.warning(t('pur.receive.lineItemRequired', { row: i + 1 }))
       return false
     }
     if (!(Number(l.qty) > 0)) {
-      ElMessage.warning(`第 ${i + 1} 行收料数量必须大于 0`)
+      ElMessage.warning(t('pur.receive.lineQtyRequired', { row: i + 1 }))
       return false
     }
   }
@@ -486,7 +488,7 @@ async function handleSave(): Promise<boolean> {
   saving.value = true
   try {
     const saved = form.id ? await updateReceive(form.id, payload) : await createReceive(payload)
-    ElMessage.success(form.id ? '收料单已更新' : '收料单已创建')
+    ElMessage.success(form.id ? t('pur.receive.updatedSuccess') : t('pur.receive.createdSuccess'))
     currentDoc.value = saved
     initialSnapshot = takeSnapshot()
     emit('dirtyChange', false)
@@ -527,7 +529,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
   <div v-loading="loading" class="space-y-3.5">
     <!-- ==================== 卡 1：表头卡片 ==================== -->
     <DocHeaderCard :audit-doc="currentDoc">
-      <DocKvField label="采购模式" required :readonly="readonly" :value="purchaseModeDisplay">
+      <DocKvField :label="t('pur.receive.purchaseModeLabel')" required :readonly="readonly" :value="purchaseModeDisplay">
         <el-radio-group
           v-model="form.purchaseMode"
           size="small"
@@ -540,21 +542,21 @@ defineExpose({ handleSave, isDirty, reload, saving })
         </el-radio-group>
       </DocKvField>
 
-      <DocKvField label="供应商" :required="!isSporadic" :readonly="readonly" :value="supplierDisplay">
+      <DocKvField :label="t('pur.common.fields.supplier')" :required="!isSporadic" :readonly="readonly" :value="supplierDisplay">
         <el-select
           v-model="form.supplierId"
           filterable
           size="small"
           :disabled="hasLinkedOrder"
           :clearable="isSporadic && !hasLinkedOrder"
-          :placeholder="isSporadic ? '可选（未选时填渠道/店铺）' : '请选择供应商'"
+          :placeholder="isSporadic ? t('pur.receive.supplierOptionalPlaceholder') : t('pur.receive.supplierRequiredPlaceholder')"
           style="width: 100%"
         >
           <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="收料日期" required num :readonly="readonly" :value="form.billDate">
+      <DocKvField :label="t('pur.receive.colBillDate')" required num :readonly="readonly" :value="form.billDate">
         <el-date-picker
           v-model="form.billDate"
           type="date"
@@ -564,60 +566,62 @@ defineExpose({ handleSave, isDirty, reload, saving })
         />
       </DocKvField>
 
-      <DocKvField label="建议入库仓" :readonly="readonly" :value="warehouseDisplay">
-        <el-select
-          v-model="form.warehouseId"
-          filterable
-          clearable
-          size="small"
-          placeholder="可选（仅需入库行使用）"
-          style="width: 100%"
-        >
-          <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
-        </el-select>
+      <DocKvField :label="t('pur.receive.suggestedWarehouseLabel')" :readonly="readonly" :value="warehouseDisplay">
+        <div class="flex w-full items-center gap-2">
+          <el-select
+            v-model="form.warehouseId"
+            filterable
+            clearable
+            size="small"
+            :placeholder="t('pur.receive.suggestedWarehousePlaceholder')"
+            style="width: 100%"
+          >
+            <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
+          </el-select>
+        </div>
       </DocKvField>
 
-      <DocKvField label="采购人" :readonly="readonly" :value="buyerDisplay">
+      <DocKvField :label="t('pur.receive.buyerLabel')" :readonly="readonly" :value="buyerDisplay">
         <el-select
           v-model="form.buyerId"
           filterable
           clearable
           size="small"
-          placeholder="经办/实际购买人"
+          :placeholder="t('pur.receive.buyerPlaceholder')"
           style="width: 100%"
         >
           <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="领用部门" :readonly="readonly" :value="receiveDeptDisplay">
+      <DocKvField :label="t('pur.receive.receiveDeptLabel')" :readonly="readonly" :value="receiveDeptDisplay">
         <el-select
           v-model="form.receiveDeptId"
           filterable
           clearable
           size="small"
-          placeholder="非入库物料领用部门"
+          :placeholder="t('pur.receive.receiveDeptPlaceholder')"
           style="width: 100%"
         >
           <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="收料/使用人" :readonly="readonly" :value="receiverDisplay">
+      <DocKvField :label="t('pur.receive.receiverLabel')" :readonly="readonly" :value="receiverDisplay">
         <el-select
           v-model="form.receiverId"
           filterable
           clearable
           size="small"
-          placeholder="收料人或使用人"
+          :placeholder="t('pur.receive.receiverPlaceholder')"
           style="width: 100%"
         >
           <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="快递单号" mono :readonly="readonly" :value="form.trackingNo">
-        <el-input v-model="form.trackingNo" size="small" placeholder="物流/快递单号（可选）" />
+      <DocKvField :label="t('pur.receive.trackingNoLabel')" mono :readonly="readonly" :value="form.trackingNo">
+        <el-input v-model="form.trackingNo" size="small" :placeholder="t('pur.receive.trackingNoPlaceholder')" />
       </DocKvField>
 
       <template v-if="isSporadic">
@@ -625,39 +629,39 @@ defineExpose({ handleSave, isDirty, reload, saving })
           class="span-4 rounded-lg border border-amber-200/80 bg-amber-50/40 px-3 py-2.5"
         >
           <div class="mb-2 flex items-center justify-between text-xs font-medium text-amber-800">
-            <span>零散采购来源信息（非入库物料审核即完结，无需选仓入库）</span>
+            <span>{{ t('pur.receive.sporadicSourceBanner') }}</span>
             <span v-if="extOrderMatches.length" class="text-red-600">
-              注意：外部订单号已存在于 {{ extOrderMatches.map((m) => m.billNo).join('、') }}
+              {{ t('pur.receive.extOrderDuplicateWarn', { bills: extOrderMatches.map((m) => m.billNo).join(', ') }) }}
             </span>
           </div>
           <div class="grid grid-cols-1 gap-x-6 gap-y-2 md:grid-cols-3">
             <DocKvField
-              label="采购渠道"
+              :label="t('pur.receive.platformTypeLabel')"
               :required="!form.supplierId && !form.shopName.trim()"
               :readonly="readonly"
               :value="form.platformType ? metaOf(PLATFORM_TYPE_OPTIONS, form.platformType).label : ''"
             >
-              <el-select v-model="form.platformType" clearable size="small" placeholder="淘宝/京东/实体店等" style="width: 100%">
+              <el-select v-model="form.platformType" clearable size="small" :placeholder="t('pur.receive.platformTypePlaceholder')" style="width: 100%">
                 <el-option v-for="o in PLATFORM_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
             </DocKvField>
-            <DocKvField label="店铺/门店" :readonly="readonly" :value="form.shopName">
-              <el-input v-model="form.shopName" size="small" placeholder="店铺或门店名称" />
+            <DocKvField :label="t('pur.receive.shopNameLabel')" :readonly="readonly" :value="form.shopName">
+              <el-input v-model="form.shopName" size="small" :placeholder="t('pur.receive.shopNamePlaceholder')" />
             </DocKvField>
-            <DocKvField label="平台单号" mono :readonly="readonly" :value="form.extOrderNo">
-              <el-input v-model="form.extOrderNo" size="small" placeholder="电商订单号/小票号（失焦防重）" @blur="handleExtOrderNoBlur" />
+            <DocKvField :label="t('pur.receive.extOrderNoLabel')" mono :readonly="readonly" :value="form.extOrderNo">
+              <el-input v-model="form.extOrderNo" size="small" :placeholder="t('pur.receive.extOrderNoPlaceholder')" @blur="handleExtOrderNoBlur" />
             </DocKvField>
           </div>
         </div>
       </template>
 
-      <DocKvField label="整单备注" :span="4" multiline :readonly="readonly" :value="form.remark">
+      <DocKvField :label="t('pur.receive.headerRemarkLabel')" :span="4" multiline :readonly="readonly" :value="form.remark">
         <el-input
           v-model="form.remark"
           type="textarea"
           size="small"
           :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="整单备注"
+          :placeholder="t('pur.receive.headerRemarkLabel')"
         />
       </DocKvField>
     </DocHeaderCard>
@@ -665,7 +669,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
     <!-- ==================== 卡 2：明细与关联页签卡片 ==================== -->
     <DocBodyCard
       v-model="activeTab"
-      items-label="收料明细"
+      :items-label="t('pur.receive.itemsCardTitle')"
       :items-count="form.items.length"
       bill-type="pur_receive"
       :bill-id="form.id"
@@ -690,7 +694,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             :icon="Plus"
             @click="addLine"
           >
-            新增明细行
+            {{ t('pur.receive.addLineBtn') }}
           </el-button>
           <DocColumnSelector
             v-model="lineVisibleKeys"
@@ -704,14 +708,14 @@ defineExpose({ handleSave, isDirty, reload, saving })
       <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
 
-        <el-table-column label="物料" min-width="230" fixed="left">
+        <el-table-column :label="t('pur.common.fields.item')" min-width="230" fixed="left">
           <template #default="{ row }">
             <el-select
               v-if="!readonly && !row.poItemId"
               v-model="row.itemId"
               filterable
               size="small"
-              placeholder="选择物料"
+              :placeholder="t('pur.receive.selectItemPlaceholder')"
               class="erp-cell-select w-full"
               @change="onSelectItem(row)"
             >
@@ -734,23 +738,23 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column label="需入库" width="90" align="center">
+        <el-table-column :label="t('pur.receive.colNeedStock')" width="90" align="center">
           <template #default="{ row }">
             <el-switch v-if="!readonly" v-model="row.needStock" size="small" />
             <span v-else class="erp-status-badge" :class="row.needStock ? 'is-primary' : 'is-nonstock'">
-              {{ row.needStock ? '需入库' : '非入库' }}
+              {{ row.needStock ? t('pur.receive.tagNeedStock') : t('pur.receive.tagNonStock') }}
             </span>
           </template>
         </el-table-column>
 
-        <el-table-column label="收料数量" width="108" align="right">
+        <el-table-column :label="t('pur.receive.colQty')" width="108" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.qty" size="small" class="erp-cell-input is-num" />
             <strong v-else class="erp-num font-semibold text-slate-900">{{ formatQty(row.qty) }}</strong>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('dest')" label="建议仓库 / 领用部门" min-width="156">
+        <el-table-column v-if="isColVisible('dest')" :label="t('pur.receive.colDest')" min-width="156">
           <template #default="{ row }">
             <template v-if="row.needStock">
               <el-select
@@ -759,7 +763,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
                 clearable
                 filterable
                 size="small"
-                placeholder="建议仓库"
+                :placeholder="t('pur.receive.suggestedWarehouseLabel')"
                 class="erp-cell-select w-full"
               >
                 <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
@@ -773,17 +777,17 @@ defineExpose({ handleSave, isDirty, reload, saving })
                 clearable
                 filterable
                 size="small"
-                placeholder="领用部门"
+                :placeholder="t('pur.receive.receiveDeptLabel')"
                 class="erp-cell-select w-full"
               >
                 <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
               </el-select>
-              <span v-else class="text-slate-600">{{ depts.find((d) => d.id === row.receiveDeptId)?.name || '直接领用' }}</span>
+              <span v-else class="text-slate-600">{{ depts.find((d) => d.id === row.receiveDeptId)?.name || t('pur.receive.directIssue') }}</span>
             </template>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" :label="form.taxIncluded ? '含税单价' : '未税单价'" width="115" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="form.taxIncluded ? t('pur.common.fields.priceWithTax') : t('pur.common.fields.price')" width="115" align="right">
           <template #default="{ row }">
             <template v-if="!readonly">
               <el-input v-if="form.taxIncluded" v-model="row.priceWithTax" size="small" class="erp-cell-input is-num" />
@@ -793,35 +797,35 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" label="税率" width="76" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" :label="t('pur.receive.colTaxRate')" width="76" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.taxRate" size="small" class="erp-cell-input is-num" />
             <span v-else class="erp-num text-slate-500">{{ row.taxRate }}%</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="含税金额" width="118" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.amountWithTax')" width="118" align="right">
           <template #default="{ $index }">
             <strong class="erp-num font-semibold text-slate-900">{{ formatMoney(docTotals.lines[$index]?.amountWithTax) }}</strong>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isSporadic || isColVisible('productUrl')" label="商品链接" min-width="140">
+        <el-table-column v-if="isSporadic || isColVisible('productUrl')" :label="t('pur.receive.colProductUrl')" min-width="140">
           <template #default="{ row }">
-            <el-input v-if="!readonly" v-model="row.productUrl" size="small" placeholder="商品 URL" class="erp-cell-input" />
-            <el-link v-else-if="row.productUrl" :href="row.productUrl" target="_blank" type="primary" :underline="false">查看商品</el-link>
+            <el-input v-if="!readonly" v-model="row.productUrl" size="small" :placeholder="t('pur.receive.productUrlPlaceholder')" class="erp-cell-input" />
+            <el-link v-else-if="row.productUrl" :href="row.productUrl" target="_blank" type="primary" :underline="false">{{ t('pur.receive.viewProductLink') }}</el-link>
             <span v-else class="text-slate-400">—</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="120">
+        <el-table-column v-if="isColVisible('remark')" :label="t('pur.receive.colLineRemark')" min-width="120">
           <template #default="{ row }">
-            <el-input v-if="!readonly" v-model="row.remark" size="small" placeholder="行备注" class="erp-cell-input" />
+            <el-input v-if="!readonly" v-model="row.remark" size="small" :placeholder="t('pur.receive.colLineRemark')" class="erp-cell-input" />
             <span v-else class="text-slate-600">{{ row.remark || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="!readonly" label="操作" width="76" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('pur.common.fields.operation')" width="76" align="center" fixed="right">
           <template #default="{ $index }">
             <div class="inline-flex items-center gap-0.5">
               <el-button
@@ -829,7 +833,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
                 link
                 size="small"
                 :icon="CopyDocument"
-                title="复制该行"
+                :title="t('pur.receive.copyLineTitle')"
                 class="!text-slate-500 hover:!text-slate-900"
                 @click="copyLine($index)"
               />
@@ -837,7 +841,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
                 link
                 size="small"
                 :icon="Delete"
-                title="删除该行"
+                :title="t('pur.receive.removeLineTitle')"
                 :disabled="form.items.length <= 1"
                 class="!text-slate-500 hover:!text-red-600"
                 @click="removeLine($index)"
@@ -848,20 +852,20 @@ defineExpose({ handleSave, isDirty, reload, saving })
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> 行明细</span>
+        <span>{{ t('pur.receive.footerCountPrefix') }} <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> {{ t('pur.receive.footerCountSuffix') }}</span>
         <span class="text-slate-300">·</span>
-        <span>需入库 {{ qtySummary.stockRows }} 行 / 非入库 {{ qtySummary.nonStockRows }} 行</span>
+        <span>{{ t('pur.receive.footerStockSummary', { stock: qtySummary.stockRows, nonStock: qtySummary.nonStockRows }) }}</span>
       </template>
 
       <template v-if="canViewPurPrice" #footer-right>
         <span class="erp-summary-item">
-          未税金额<strong>¥{{ formatMoney(docTotals.amount) }}</strong>
+          {{ t('pur.receive.footerTaxExcludedAmount') }}<strong>¥{{ formatMoney(docTotals.amount) }}</strong>
         </span>
         <span class="erp-summary-item">
-          税额<strong>¥{{ formatMoney(docTotals.taxAmount) }}</strong>
+          {{ t('pur.receive.footerTaxAmount') }}<strong>¥{{ formatMoney(docTotals.taxAmount) }}</strong>
         </span>
         <span class="erp-summary-item is-total">
-          含税总额<strong>¥{{ formatMoney(docTotals.amountWithTax) }}</strong>
+          {{ t('pur.receive.footerTotalAmountWithTax') }}<strong>¥{{ formatMoney(docTotals.amountWithTax) }}</strong>
         </span>
       </template>
     </DocBodyCard>

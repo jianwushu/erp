@@ -55,6 +55,7 @@ export default {
   copyToken: 'Copy Token',
   copyConfig: 'Copy MCP Client Config',
   copied: 'Copied to clipboard',
+  copyFailed: 'Automatic copy is not supported here, please copy manually',
   savedAck: 'I have saved it',
   maxSensitivity: 'Max Sensitivity',
   sensitivityS0: 'S0 — Public basic data (codes / names / specs)',

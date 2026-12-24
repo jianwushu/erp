@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, type UploadRequestOptions } from 'element-plus'
 import {
   deleteFile,
@@ -50,6 +51,8 @@ const emit = defineEmits<{
   (e: 'uploaded', meta: FileMeta): void
 }>()
 
+const { t } = useI18n()
+
 const activeTag = ref('all')
 const uploadTag = ref(props.tags[0] || 'appearance')
 const uploading = ref(false)
@@ -60,11 +63,9 @@ const previewTitle = ref('')
 const previewUrl = ref('')
 const previewIsPdf = ref(false)
 
-const tagLabelMap: Record<string, string> = {
-  appearance: '外观图',
-  drawing: '工程图纸',
-  spec: '规格书',
-  attachment: '附件',
+function tagLabel(tag: string): string {
+  const key = `erpKit.gallery.tags.${tag}`
+  return t(key) !== key ? t(key) : tag
 }
 
 const filteredItems = computed(() =>
@@ -127,7 +128,7 @@ async function handleCustomUpload(opts: UploadRequestOptions) {
     ]
     emit('update:modelValue', next)
     emit('uploaded', meta)
-    ElMessage.success('上传成功')
+    ElMessage.success(t('erpKit.gallery.uploadSuccess'))
   } finally {
     uploading.value = false
   }
@@ -171,15 +172,15 @@ async function handleRemove(item: GalleryItem) {
   <div class="erp-image-gallery space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <el-radio-group v-model="activeTag" size="small">
-        <el-radio-button value="all">全部 ({{ modelValue.length }})</el-radio-button>
-        <el-radio-button v-for="t in tags" :key="t" :value="t">
-          {{ tagLabelMap[t] || t }}
+        <el-radio-button value="all">{{ t('erpKit.gallery.all', { count: modelValue.length }) }}</el-radio-button>
+        <el-radio-button v-for="tag in tags" :key="tag" :value="tag">
+          {{ tagLabel(tag) }}
         </el-radio-button>
       </el-radio-group>
 
       <div v-if="!readonly && canUpload" class="flex items-center gap-2">
         <el-select v-model="uploadTag" size="small" style="width: 110px">
-          <el-option v-for="t in tags" :key="t" :label="tagLabelMap[t] || t" :value="t" />
+          <el-option v-for="tag in tags" :key="tag" :label="tagLabel(tag)" :value="tag" />
         </el-select>
         <el-upload
           action=""
@@ -187,12 +188,12 @@ async function handleRemove(item: GalleryItem) {
           :http-request="handleCustomUpload"
           accept="image/*,.pdf"
         >
-          <el-button type="primary" size="small" :loading="uploading">上传图片 / 图纸</el-button>
+          <el-button type="primary" size="small" :loading="uploading">{{ t('erpKit.gallery.uploadBtn') }}</el-button>
         </el-upload>
       </div>
     </div>
 
-    <el-empty v-if="filteredItems.length === 0" description="暂无图片或图纸" :image-size="60" />
+    <el-empty v-if="filteredItems.length === 0" :description="t('erpKit.gallery.empty')" :image-size="60" />
 
     <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
       <div
@@ -211,7 +212,7 @@ async function handleRemove(item: GalleryItem) {
             class="h-full w-full object-cover"
           />
           <div v-else class="px-2 text-center text-xs text-gray-500">
-            <div class="font-semibold">{{ item.mimeType === 'application/pdf' ? 'PDF 图纸' : '文件' }}</div>
+            <div class="font-semibold">{{ item.mimeType === 'application/pdf' ? t('erpKit.gallery.pdfDrawing') : t('erpKit.gallery.file') }}</div>
             <div class="mt-1 truncate">{{ item.origName }}</div>
           </div>
         </div>
@@ -223,7 +224,7 @@ async function handleRemove(item: GalleryItem) {
           effect="dark"
           class="absolute left-1.5 top-1.5"
         >
-          主图
+          {{ t('erpKit.gallery.cover') }}
         </el-tag>
 
         <div class="p-2 text-xs">
@@ -238,7 +239,7 @@ async function handleRemove(item: GalleryItem) {
                 size="small"
                 @click="setCover(item.fileId)"
               >
-                主图
+                {{ t('erpKit.gallery.cover') }}
               </el-button>
               <el-button
                 link
@@ -246,7 +247,7 @@ async function handleRemove(item: GalleryItem) {
                 size="small"
                 @click="downloadFileBlob(item.fileId, item.origName)"
               >
-                下载
+                {{ t('erpKit.gallery.download') }}
               </el-button>
               <el-button
                 v-if="!readonly && canDelete"
@@ -255,7 +256,7 @@ async function handleRemove(item: GalleryItem) {
                 size="small"
                 @click="handleRemove(item)"
               >
-                删
+                {{ t('erpKit.gallery.remove') }}
               </el-button>
             </div>
           </div>

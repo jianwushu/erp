@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -26,9 +27,10 @@ import {
   RETURN_TYPE_OPTIONS,
   unauditMfgReturn,
   type MfgReturnView,
-} from '../../api'
+} from '@/modules/scm/mfg/api'
 
 const router = useRouter()
+const { t } = useI18n()
 const { canViewInvCost } = useFieldPerm()
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } = useTable<MfgReturnView>(
@@ -59,27 +61,33 @@ function openDetail(row: MfgReturnView, mode: 'edit' | 'view') {
 
 async function handleAudit(row: MfgReturnView) {
   await ElMessageBox.confirm(
-    `确认审核生产退料单「${row.billNo}」？审核将立即增加退入仓库存并冲减工单材料成本。`,
-    '审核过账确认',
+    t('mfg.return.confirm.audit', { billNo: row.billNo }),
+    t('mfg.common.confirm.auditPostTitle'),
   )
   await auditMfgReturn(row.id)
-  ElMessage.success('退料过账成功，已冲减工单材料成本')
+  ElMessage.success(t('mfg.return.messages.audited'))
   refresh()
 }
 
 async function handleUnaudit(row: MfgReturnView) {
-  await ElMessageBox.confirm(`确认反审核生产退料单「${row.billNo}」？将自动红字冲销库存流水与成本冲减。`, '反审核确认', {
-    type: 'warning',
-  })
+  await ElMessageBox.confirm(
+    t('mfg.return.confirm.unaudit', { billNo: row.billNo }),
+    t('mfg.common.confirm.unauditTitle'),
+    { type: 'warning' },
+  )
   await unauditMfgReturn(row.id)
-  ElMessage.success('已反审核冲销')
+  ElMessage.success(t('mfg.common.messages.unauditedReversal'))
   refresh()
 }
 
 async function handleDelete(row: MfgReturnView) {
-  await ElMessageBox.confirm(`确认删除生产退料单草稿「${row.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(
+    t('mfg.return.confirm.delete', { billNo: row.billNo }),
+    t('mfg.common.confirm.deleteTitle'),
+    { type: 'warning' },
+  )
   await deleteMfgReturn(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mfg.common.messages.deleted'))
   refresh()
 }
 
@@ -91,14 +99,14 @@ function openTrace(row: MfgReturnView) {
 }
 
 const allListColumns: ColumnDef[] = [
-  { key: 'billNo', label: '退料单号', locked: true },
-  { key: 'billDate', label: '退料日期' },
-  { key: 'orderBillNo', label: '生产单号' },
-  { key: 'returnType', label: '退料类型' },
-  { key: 'totalQty', label: '退料总量' },
-  { key: 'totalCostAmount', label: '冲减成本金额(未税)' },
-  { key: 'returnReason', label: '退料原因' },
-  { key: 'docStatus', label: '状态' },
+  { key: 'billNo', get label() { return t('mfg.return.columns.billNo') }, locked: true },
+  { key: 'billDate', get label() { return t('mfg.return.columns.billDate') } },
+  { key: 'orderBillNo', get label() { return t('mfg.common.fields.orderBillNo') } },
+  { key: 'returnType', get label() { return t('mfg.return.columns.returnType') } },
+  { key: 'totalQty', get label() { return t('mfg.return.columns.totalQty') } },
+  { key: 'totalCostAmount', get label() { return t('mfg.return.columns.totalCostAmount') } },
+  { key: 'returnReason', get label() { return t('mfg.return.columns.returnReason') } },
+  { key: 'docStatus', get label() { return t('mfg.common.fields.status') } },
 ]
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
@@ -128,17 +136,17 @@ function getRowActionLayout(row: MfgReturnView): {
 } {
   const candidates: RowActionItem[] = []
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('mfg:return:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('mfg.common.actions.edit'), type: 'primary' })
   }
   if (row.docStatus === 'draft' && hasPerm('mfg:return:audit')) {
-    candidates.push({ key: 'audit', label: '审核过账', type: 'success' })
+    candidates.push({ key: 'audit', label: t('mfg.common.actions.auditPost'), type: 'success' })
   }
   if (row.docStatus === 'approved' && row.canUnaudit !== false && hasPerm('mfg:return:unaudit')) {
-    candidates.push({ key: 'unaudit', label: '反审核', type: 'warning' })
+    candidates.push({ key: 'unaudit', label: t('mfg.common.actions.unaudit'), type: 'warning' })
   }
-  candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
+  candidates.push({ key: 'trace', label: t('mfg.common.actions.trace'), type: 'primary' })
   if (row.docStatus === 'draft' && hasPerm('mfg:return:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('mfg.common.actions.delete'), type: 'danger', danger: true, divided: true })
   }
 
   const primaryOrder: RowActionKey[] = ['edit', 'audit', 'unaudit']
@@ -202,60 +210,60 @@ function handleMoreCommand(row: MfgReturnView, cmd: string | number | Record<str
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="退料单号">
-          <el-input v-model="query.billNo" placeholder="MRT 单号 / 生产单号" clearable style="width: 200px" @keyup.enter="search" />
+        <el-form-item :label="t('mfg.return.search.billNo')">
+          <el-input v-model="query.billNo" :placeholder="t('mfg.return.search.billNoPlaceholder')" clearable style="width: 200px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.docStatus" placeholder="全部" clearable style="width: 120px">
+        <el-form-item :label="t('mfg.common.fields.status')">
+          <el-select v-model="query.docStatus" :placeholder="t('mfg.common.placeholders.all')" clearable style="width: 120px">
             <el-option v-for="o in DOC_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('mfg.common.actions.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('mfg.common.actions.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'mfg:return:add'" type="primary" :icon="Plus" @click="openCreate">新建生产退料</el-button>
+      <el-button v-perm="'mfg:return:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('mfg.return.createBtn') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="退料单号" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('mfg.return.columns.billNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" label="退料日期" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" :label="t('mfg.return.columns.billDate')" width="110">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" label="生产单号" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('returnType')" label="退料类型" width="120" align="center">
+      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" :label="t('mfg.common.fields.orderBillNo')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('returnType')" :label="t('mfg.return.columns.returnType')" width="120" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(RETURN_TYPE_OPTIONS, row.returnType || 'surplus').tagType" size="small">
             {{ metaOf(RETURN_TYPE_OPTIONS, row.returnType || 'surplus').label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" label="退料总量" width="105" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" :label="t('mfg.return.columns.totalQty')" width="105" align="right">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" label="冲减成本金额(未税)" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" :label="t('mfg.return.columns.totalCostAmount')" width="125" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.totalCostAmount) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('returnReason')" prop="returnReason" label="退料原因" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('returnReason')" prop="returnReason" :label="t('mfg.return.columns.returnReason')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('docStatus')" :label="t('mfg.common.fields.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
             {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('mfg.common.fields.operation')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row, 'view')">详情</el-button>
+            <el-button link type="primary" @click="openDetail(row, 'view')">{{ t('mfg.common.actions.detail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -278,7 +286,7 @@ function handleMoreCommand(row: MfgReturnView, cmd: string | number | Record<str
               @command="handleMoreCommand(row, $event)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('mfg.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>

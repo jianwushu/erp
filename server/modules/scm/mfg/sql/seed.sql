@@ -74,19 +74,19 @@ VALUES
   ('00000000-0000-7000-8000-000000007104', 'mfg_return_type', '生产退料类型', 1, '')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO sys_dict_data (id, dict_code, label, value, sort, status, remark)
+INSERT INTO sys_dict_data (id, dict_code, label, label_i18n, value, sort, status, remark)
 VALUES
-  ('00000000-0000-7000-8000-000000007111', 'mfg_status', '计划中', 'planned', 1, 1, ''),
-  ('00000000-0000-7000-8000-000000007112', 'mfg_status', '已下达', 'released', 2, 1, ''),
-  ('00000000-0000-7000-8000-000000007113', 'mfg_status', '已开工', 'started', 3, 1, ''),
-  ('00000000-0000-7000-8000-000000007114', 'mfg_status', '已完工', 'finished', 4, 1, ''),
-  ('00000000-0000-7000-8000-000000007115', 'mfg_status', '已结案', 'closed', 5, 1, ''),
-  ('00000000-0000-7000-8000-000000007131', 'mfg_pick_type', '配套领料', 'kit', 1, 1, ''),
-  ('00000000-0000-7000-8000-000000007132', 'mfg_pick_type', '按行领料', 'line', 2, 1, ''),
-  ('00000000-0000-7000-8000-000000007133', 'mfg_pick_type', '超领', 'over', 3, 1, ''),
-  ('00000000-0000-7000-8000-000000007141', 'mfg_return_type', '余料退库', 'surplus', 1, 1, ''),
-  ('00000000-0000-7000-8000-000000007142', 'mfg_return_type', '来料不良退库', 'defect', 2, 1, '')
-ON CONFLICT (id) DO NOTHING;
+  ('00000000-0000-7000-8000-000000007111', 'mfg_status', '计划中', '{"en-US":"Planned"}'::jsonb, 'planned', 1, 1, ''),
+  ('00000000-0000-7000-8000-000000007112', 'mfg_status', '已下达', '{"en-US":"Released"}'::jsonb, 'released', 2, 1, ''),
+  ('00000000-0000-7000-8000-000000007113', 'mfg_status', '已开工', '{"en-US":"Started"}'::jsonb, 'started', 3, 1, ''),
+  ('00000000-0000-7000-8000-000000007114', 'mfg_status', '已完工', '{"en-US":"Finished"}'::jsonb, 'finished', 4, 1, ''),
+  ('00000000-0000-7000-8000-000000007115', 'mfg_status', '已结案', '{"en-US":"Closed"}'::jsonb, 'closed', 5, 1, ''),
+  ('00000000-0000-7000-8000-000000007131', 'mfg_pick_type', '配套领料', '{"en-US":"Kit Pick"}'::jsonb, 'kit', 1, 1, ''),
+  ('00000000-0000-7000-8000-000000007132', 'mfg_pick_type', '按行领料', '{"en-US":"Line Pick"}'::jsonb, 'line', 2, 1, ''),
+  ('00000000-0000-7000-8000-000000007133', 'mfg_pick_type', '超领', '{"en-US":"Over Pick"}'::jsonb, 'over', 3, 1, ''),
+  ('00000000-0000-7000-8000-000000007141', 'mfg_return_type', '余料退库', '{"en-US":"Surplus Return"}'::jsonb, 'surplus', 1, 1, ''),
+  ('00000000-0000-7000-8000-000000007142', 'mfg_return_type', '来料不良退库', '{"en-US":"Defective Return"}'::jsonb, 'defect', 2, 1, '')
+ON CONFLICT (id) DO UPDATE SET label_i18n = EXCLUDED.label_i18n;
 
 -- 生产单据专属新建/编辑/查看页（隐藏路由，不出现在侧边栏；perms 留空，权限由页面内 add/edit/list 权限码校验）
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)

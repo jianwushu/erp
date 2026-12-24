@@ -3,6 +3,7 @@
  * 采购发运表单主体（新建 / 编辑 / 查看共用，风格 A+ 双卡布局）。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
@@ -24,7 +25,7 @@ import {
   type PurReceipt,
   type PurShipment,
   type PurSupplierOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 
 const props = withDefaults(
   defineProps<{
@@ -44,6 +45,7 @@ const emit = defineEmits<{
   (e: 'dirtyChange', dirty: boolean): void
 }>()
 
+const { t } = useI18n()
 const { canViewPartnerContact, canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -211,7 +213,7 @@ watch(
 
 async function handleSave(): Promise<boolean> {
   if (!form.supplierId) {
-    ElMessage.warning('请选择供应商')
+    ElMessage.warning(t('pur.shipment.supplierRequired'))
     return false
   }
   saving.value = true
@@ -233,10 +235,10 @@ async function handleSave(): Promise<boolean> {
     let res: PurShipment
     if (props.docId) {
       res = await updateShipment(props.docId, payload)
-      ElMessage.success('采购发运记录已更新')
+      ElMessage.success(t('pur.shipment.updatedSuccess'))
     } else {
       res = await createShipment(payload)
-      ElMessage.success('采购发运记录创建成功')
+      ElMessage.success(t('pur.shipment.createdSuccess'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -258,32 +260,32 @@ defineExpose({ handleSave, isDirty, reload, saving })
   <div v-loading="loading" class="space-y-3.5">
     <!-- ==================== 卡 1：物流与收发货主卡 ==================== -->
     <DocHeaderCard :audit-doc="currentDetail">
-      <DocKvField label="供应商" required :readonly="readonly" :value="supplierDisplay">
-        <el-select v-model="form.supplierId" filterable size="small" placeholder="选择供应商" style="width: 100%">
+      <DocKvField :label="t('pur.common.fields.supplier')" required :readonly="readonly" :value="supplierDisplay">
+        <el-select v-model="form.supplierId" filterable size="small" :placeholder="t('pur.shipment.selectSupplierPlaceholder')" style="width: 100%">
           <el-option v-for="s in suppliers" :key="s.id" :label="s.supplierName" :value="s.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="承运商" :readonly="readonly" :value="form.carrier">
-        <el-input v-model="form.carrier" size="small" placeholder="如 顺丰 / 德邦 / 专车物流" />
+      <DocKvField :label="t('pur.shipment.colCarrier')" :readonly="readonly" :value="form.carrier">
+        <el-input v-model="form.carrier" size="small" :placeholder="t('pur.shipment.carrierPlaceholder')" />
       </DocKvField>
 
-      <DocKvField label="运单号" mono :readonly="readonly" :value="form.trackingNo">
-        <el-input v-model="form.trackingNo" size="small" placeholder="物流运单号 / 快递单号" />
+      <DocKvField :label="t('pur.shipment.colTrackingNo')" mono :readonly="readonly" :value="form.trackingNo">
+        <el-input v-model="form.trackingNo" size="small" :placeholder="t('pur.shipment.trackingPlaceholder')" />
       </DocKvField>
 
-      <DocKvField label="预计到货日" num :readonly="readonly" :value="form.expectedArrivalAt">
+      <DocKvField :label="t('pur.shipment.colExpectedArrivalAt')" num :readonly="readonly" :value="form.expectedArrivalAt">
         <el-date-picker
           v-model="form.expectedArrivalAt"
           type="date"
           size="small"
           value-format="YYYY-MM-DD"
-          placeholder="选择预计到货日"
+          :placeholder="t('pur.shipment.etaPlaceholder')"
           style="width: 100%"
         />
       </DocKvField>
 
-      <DocKvField label="关联采购订单" :span="2" mono :readonly="readonly" :value="orderNosDisplay">
+      <DocKvField :label="t('pur.shipment.linkedOrdersLabel')" :span="2" mono :readonly="readonly" :value="orderNosDisplay">
         <el-select
           v-model="form.orderIds"
           multiple
@@ -291,7 +293,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
           collapse-tags
           collapse-tags-tooltip
           size="small"
-          placeholder="可多选采购订单"
+          :placeholder="t('pur.shipment.linkedOrdersPlaceholder')"
           style="width: 100%"
         >
           <el-option
@@ -303,7 +305,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         </el-select>
       </DocKvField>
 
-      <DocKvField label="关联采购入库" :span="2" mono :readonly="readonly" :value="receiptNosDisplay">
+      <DocKvField :label="t('pur.shipment.linkedReceiptsLabel')" :span="2" mono :readonly="readonly" :value="receiptNosDisplay">
         <el-select
           v-model="form.receiptIds"
           multiple
@@ -311,7 +313,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
           collapse-tags
           collapse-tags-tooltip
           size="small"
-          placeholder="选填，关联对应采购入库单"
+          :placeholder="t('pur.shipment.linkedReceiptsPlaceholder')"
           style="width: 100%"
         >
           <el-option
@@ -325,7 +327,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
 
       <DocKvField
         v-if="canViewPurPrice"
-        label="运费(含税)"
+        :label="t('pur.shipment.freightWithTaxLabel')"
         num
         :readonly="readonly"
         :value="`¥${formatMoney(form.freightAmount || 0)}`"
@@ -336,44 +338,44 @@ defineExpose({ handleSave, isDirty, reload, saving })
       </DocKvField>
 
       <DocKvField
-        label="运费承担方"
+        :label="t('pur.shipment.freightPayerLabel')"
         :readonly="readonly"
-        :value="form.freightPayer === 'buyer' ? '我方承担' : '供方承担'"
+        :value="form.freightPayer === 'buyer' ? t('pur.shipment.payerBuyer') : t('pur.shipment.payerSupplier')"
       >
         <el-radio-group v-model="form.freightPayer" size="small">
-          <el-radio value="supplier">供方承担</el-radio>
-          <el-radio value="buyer">我方承担</el-radio>
+          <el-radio value="supplier">{{ t('pur.shipment.payerSupplier') }}</el-radio>
+          <el-radio value="buyer">{{ t('pur.shipment.payerBuyer') }}</el-radio>
         </el-radio-group>
       </DocKvField>
 
-      <DocKvField label="供方发货人" :readonly="readonly" :value="form.senderName">
-        <el-input v-model="form.senderName" size="small" placeholder="选填" />
+      <DocKvField :label="t('pur.shipment.senderNameLabel')" :readonly="readonly" :value="form.senderName">
+        <el-input v-model="form.senderName" size="small" :placeholder="t('pur.shipment.optionalPlaceholder')" />
       </DocKvField>
 
       <DocKvField
-        label="发货人电话"
+        :label="t('pur.shipment.senderPhoneLabel')"
         num
         :readonly="readonly"
         :locked="!readonly && !canViewPartnerContact"
-        :value="canViewPartnerContact ? form.senderPhone : '无权查看'"
+        :value="canViewPartnerContact ? form.senderPhone : t('pur.shipment.noViewPerm')"
       >
-        <el-input v-model="form.senderPhone" size="small" placeholder="选填" />
+        <el-input v-model="form.senderPhone" size="small" :placeholder="t('pur.shipment.optionalPlaceholder')" />
       </DocKvField>
 
-      <DocKvField label="收货地址" :span="2" :readonly="readonly" :value="form.shippingAddress">
-        <el-input v-model="form.shippingAddress" size="small" placeholder="收货仓库地址或交货地点" />
+      <DocKvField :label="t('pur.shipment.shippingAddressLabel')" :span="2" :readonly="readonly" :value="form.shippingAddress">
+        <el-input v-model="form.shippingAddress" size="small" :placeholder="t('pur.shipment.shippingAddressPlaceholder')" />
       </DocKvField>
 
       <DocKvField
         v-if="currentDetail?.receiptNote"
-        label="签收回执备注"
+        :label="t('pur.shipment.receiptNoteLabel')"
         :span="2"
         readonly
         :value="currentDetail.receiptNote"
       />
 
       <DocKvField
-        label="备注"
+        :label="t('pur.common.fields.remark')"
         :span="currentDetail?.receiptNote ? 4 : 2"
         multiline
         :readonly="readonly"
@@ -384,7 +386,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
           type="textarea"
           size="small"
           :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="备注说明"
+          :placeholder="t('pur.shipment.remarkPlaceholder')"
         />
       </DocKvField>
     </DocHeaderCard>

@@ -5,7 +5,7 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
-import { forceLogout, listOnline, type OnlineSession } from '../../api/online'
+import { forceLogout, listOnline, type OnlineSession } from '@/modules/system/api'
 
 const { t } = useI18n()
 const loading = ref(false)

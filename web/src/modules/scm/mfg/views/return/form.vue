@@ -4,6 +4,7 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
   DocHeaderCard,
@@ -37,7 +38,7 @@ import {
   type MfgOrderView,
   type MfgReturnView,
   type MfgWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/mfg/api'
 
 const props = withDefaults(
   defineProps<{
@@ -55,6 +56,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const { t } = useI18n()
 const { canViewInvCost } = useFieldPerm()
 
 // ==================== 引用选项 ====================
@@ -112,20 +114,20 @@ const {
 } = useColumnConfig(
   'mfg_return_lines',
   [
-    { key: 'item', label: '子件物料', group: '核心字段', locked: true },
-    { key: 'qty', label: '本次退料量', group: '核心字段', locked: true },
-    { key: 'issuedQty', label: '已领量', group: '需求与执行', defaultVisible: true },
-    { key: 'warehouse', label: '退入仓库', group: '仓储与追溯', defaultVisible: true },
-    { key: 'batchNo', label: '批次号', group: '仓储与追溯', defaultVisible: true },
-    { key: 'serialNos', label: '序列号', group: '仓储与追溯', defaultVisible: true },
-    { key: 'costUnitPrice', label: '成本单价', group: '成本核算', defaultVisible: true },
-    { key: 'costAmount', label: '成本金额', group: '成本核算', defaultVisible: true },
-    { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+    { key: 'item', get label() { return t('mfg.common.fields.childItem') }, get group() { return t('mfg.common.columnGroups.core') }, locked: true },
+    { key: 'qty', get label() { return t('mfg.return.columns.qty') }, get group() { return t('mfg.common.columnGroups.core') }, locked: true },
+    { key: 'issuedQty', get label() { return t('mfg.return.columns.issuedQty') }, get group() { return t('mfg.common.columnGroups.demandExec') }, defaultVisible: true },
+    { key: 'warehouse', get label() { return t('mfg.return.columns.returnWh') }, get group() { return t('mfg.common.columnGroups.warehouseTrace') }, defaultVisible: true },
+    { key: 'batchNo', get label() { return t('mfg.common.fields.batchNo') }, get group() { return t('mfg.common.columnGroups.warehouseTrace') }, defaultVisible: true },
+    { key: 'serialNos', get label() { return t('mfg.common.fields.serialNos') }, get group() { return t('mfg.common.columnGroups.warehouseTrace') }, defaultVisible: true },
+    { key: 'costUnitPrice', get label() { return t('mfg.common.fields.costUnitPrice') }, get group() { return t('mfg.common.columnGroups.costing') }, defaultVisible: true },
+    { key: 'costAmount', get label() { return t('mfg.common.fields.costAmount') }, get group() { return t('mfg.common.columnGroups.costing') }, defaultVisible: true },
+    { key: 'remark', get label() { return t('mfg.common.fields.lineRemark') }, get group() { return t('mfg.common.columnGroups.other') }, defaultVisible: false },
   ],
   [
-    { key: 'all', label: '全部', keys: '*' },
-    { key: 'compact', label: '精简', keys: ['item', 'qty', 'warehouse', 'batchNo', 'serialNos'] },
-    { key: 'cost', label: '成本核算', keys: ['item', 'qty', 'costUnitPrice', 'costAmount'] },
+    { key: 'all', get label() { return t('mfg.common.presets.all') }, keys: '*' },
+    { key: 'compact', get label() { return t('mfg.common.presets.compact') }, keys: ['item', 'qty', 'warehouse', 'batchNo', 'serialNos'] },
+    { key: 'cost', get label() { return t('mfg.common.presets.cost') }, keys: ['item', 'qty', 'costUnitPrice', 'costAmount'] },
   ],
 )
 
@@ -318,12 +320,12 @@ const totalQty = computed(() => form.items.reduce((acc, l) => acc + (Number(l.qt
 
 const totalBarItems = computed<DocTotalItem[]>(() => {
   const arr: DocTotalItem[] = [
-    { label: '明细行数', value: form.items.length },
-    { label: '退料总量', value: formatQty(totalQty.value) },
+    { label: t('mfg.common.fields.lineCount'), value: form.items.length },
+    { label: t('mfg.return.columns.totalQty'), value: formatQty(totalQty.value) },
   ]
   if (canViewInvCost.value && currentDoc.value?.totalCostAmount != null) {
     arr.push({
-      label: '冲减成本金额(未税)',
+      label: t('mfg.return.columns.totalCostAmount'),
       value: `¥${formatMoney(currentDoc.value.totalCostAmount)}`,
       highlight: true,
     })
@@ -333,41 +335,41 @@ const totalBarItems = computed<DocTotalItem[]>(() => {
 
 async function handleSave(): Promise<boolean> {
   if (!form.orderId) {
-    ElMessage.warning('请选择生产订单')
+    ElMessage.warning(t('mfg.common.messages.selectOrderFirst'))
     return false
   }
   const validLines = form.items.filter((l) => l.itemId && Number(l.qty) > 0)
   if (!validLines.length) {
-    ElMessage.warning('请填写退料数量')
+    ElMessage.warning(t('mfg.return.messages.fillQty'))
     return false
   }
   if (validLines.some((l) => !l.warehouseId)) {
-    ElMessage.warning('请为每条明细选择退入仓库')
+    ElMessage.warning(t('mfg.return.messages.selectReturnWh'))
     return false
   }
   for (let i = 0; i < validLines.length; i += 1) {
     const line = validLines[i]
     if (isLocationEnabled(line.warehouseId) && !normalizeLocationId(line.locationId)) {
-      ElMessage.warning(`第 ${i + 1} 行：所选退入仓库已启用库位管理，请选择退入库位`)
+      ElMessage.warning(t('mfg.return.messages.locationRequired', { line: i + 1 }))
       return false
     }
     const qty = Number(line.qty)
     const serialCnt = line.serialPoolId ? Number(line.serialCount || 0) : (line.serialNos || []).length
     if (line.trackMode === 'batch' && !String(line.batchNo || '').trim()) {
-      ElMessage.warning(`第 ${i + 1} 行物料为批次管理，请填写批次号`)
+      ElMessage.warning(t('mfg.common.messages.batchRequired', { line: i + 1 }))
       return false
     }
     if (line.trackMode === 'serial') {
       if (!serialCnt) {
-        ElMessage.warning(`第 ${i + 1} 行物料为序列号管理，请录入序列号`)
+        ElMessage.warning(t('mfg.common.messages.serialRequired', { line: i + 1 }))
         return false
       }
       if (serialCnt !== qty) {
-        ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与退料量（${qty}）不一致`)
+        ElMessage.warning(t('mfg.return.messages.serialQtyMismatch', { line: i + 1, serialCount: serialCnt, qty }))
         return false
       }
     } else if (serialCnt && serialCnt !== qty) {
-      ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与退料量（${qty}）不一致`)
+      ElMessage.warning(t('mfg.return.messages.serialQtyMismatch', { line: i + 1, serialCount: serialCnt, qty }))
       return false
     }
   }
@@ -394,10 +396,10 @@ async function handleSave(): Promise<boolean> {
     }
     if (isCreate.value) {
       await createMfgReturn(payload)
-      ElMessage.success('生产退料单创建成功')
+      ElMessage.success(t('mfg.return.messages.created'))
     } else {
       await updateMfgReturn(props.docId, payload)
-      ElMessage.success('生产退料单已更新')
+      ElMessage.success(t('mfg.return.messages.updated'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -439,7 +441,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
 <template>
   <div v-loading="loading" class="space-y-3">
     <DocHeaderCard :audit-doc="currentDoc">
-      <DocKvField label="生产订单" required :readonly="readonly" :locked="!readonly && !isCreate" :value="orderViewLabel">
+      <DocKvField :label="t('mfg.common.fields.order')" required :readonly="readonly" :locked="!readonly && !isCreate" :value="orderViewLabel">
         <template v-if="readonly && currentDoc?.orderBillNo" #view>
           <el-link
             type="primary"
@@ -452,7 +454,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         <el-select
           v-model="form.orderId"
           filterable
-          placeholder="选择生产订单"
+          :placeholder="t('mfg.common.placeholders.selectOrder')"
           style="width: 100%"
           :disabled="!isCreate"
           @change="loadOrderBoms"
@@ -466,23 +468,23 @@ defineExpose({ handleSave, isDirty, reload, saving })
         </el-select>
       </DocKvField>
       <DocKvField
-        label="退料类型"
+        :label="t('mfg.return.columns.returnType')"
         :readonly="readonly"
-        :value="form.returnType === 'surplus' ? '余料退库' : '来料不良退库'"
+        :value="form.returnType === 'surplus' ? t('mfg.common.returnType.surplus') : t('mfg.common.returnType.defect')"
       >
         <el-radio-group v-model="form.returnType">
-          <el-radio value="surplus">余料退库</el-radio>
-          <el-radio value="defect">来料不良退库</el-radio>
+          <el-radio value="surplus">{{ t('mfg.common.returnType.surplus') }}</el-radio>
+          <el-radio value="defect">{{ t('mfg.common.returnType.defect') }}</el-radio>
         </el-radio-group>
       </DocKvField>
-      <DocKvField label="退料日期" :readonly="readonly" mono :value="form.billDate">
+      <DocKvField :label="t('mfg.return.columns.billDate')" :readonly="readonly" mono :value="form.billDate">
         <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
-      <DocKvField label="退料原因" :readonly="readonly" :value="form.returnReason">
-        <el-input v-model="form.returnReason" placeholder="填写退料说明" />
+      <DocKvField :label="t('mfg.return.columns.returnReason')" :readonly="readonly" :value="form.returnReason">
+        <el-input v-model="form.returnReason" :placeholder="t('mfg.return.header.returnReasonPlaceholder')" />
       </DocKvField>
-      <DocKvField label="整单备注" :span="4" :readonly="readonly" :value="form.remark">
-        <el-input v-model="form.remark" placeholder="备注说明" />
+      <DocKvField :label="t('mfg.common.fields.headerRemark')" :span="4" :readonly="readonly" :value="form.remark">
+        <el-input v-model="form.remark" :placeholder="t('mfg.common.placeholders.remark')" />
       </DocKvField>
     </DocHeaderCard>
 
@@ -492,11 +494,11 @@ defineExpose({ handleSave, isDirty, reload, saving })
       :bill-id="currentDoc?.id"
       :bill-no="currentDoc?.billNo"
       :readonly="readonly"
-      items-label="退料明细"
+      :items-label="t('mfg.return.body.itemsTab')"
       :items-count="form.items.length"
     >
       <template #toolbar>
-        <span class="text-xs text-gray-500">仅展示已领料子件；可点行内「拆行」分别录入不同批次 / 序列号</span>
+        <span class="text-xs text-gray-500">{{ t('mfg.return.body.toolbarHint') }}</span>
         <DocColumnSelector
           v-model="lineVisibleKeys"
           compact
@@ -508,23 +510,23 @@ defineExpose({ handleSave, isDirty, reload, saving })
         />
       </template>
 
-      <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%" empty-text="请选择生产订单后加载已领料子件">
+      <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%" :empty-text="t('mfg.return.body.emptyText')">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
-        <el-table-column label="子件物料" min-width="210" fixed="left">
+        <el-table-column :label="t('mfg.common.fields.childItem')" min-width="210" fixed="left">
           <template #default="{ row }">
             <div class="font-medium text-gray-900">{{ row.itemCode }} {{ row.itemName }}</div>
-            <div v-if="row.trackMode === 'batch'" class="text-xs text-orange-600">批次管理</div>
-            <div v-else-if="row.trackMode === 'serial'" class="text-xs text-blue-600">序列号管理</div>
+            <div v-if="row.trackMode === 'batch'" class="text-xs text-orange-600">{{ t('mfg.common.trackMode.batch') }}</div>
+            <div v-else-if="row.trackMode === 'serial'" class="text-xs text-blue-600">{{ t('mfg.common.trackMode.serial') }}</div>
           </template>
         </el-table-column>
-        <el-table-column v-if="isCreate && isColVisible('issuedQty')" prop="issuedQty" label="已领量" width="85" align="right" />
-        <el-table-column label="本次退料量" width="115" align="right">
+        <el-table-column v-if="isCreate && isColVisible('issuedQty')" prop="issuedQty" :label="t('mfg.return.columns.issuedQty')" width="85" align="right" />
+        <el-table-column :label="t('mfg.return.columns.qty')" width="115" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.qty" size="small" />
             <span v-else class="tabular-nums font-semibold">{{ formatQty(row.qty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('warehouse')" label="退入仓库" width="150">
+        <el-table-column v-if="isColVisible('warehouse')" :label="t('mfg.return.columns.returnWh')" width="150">
           <template #default="{ row }">
             <el-select
               v-if="!readonly"
@@ -538,7 +540,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             <span v-else>{{ warehouseNameOf(row.warehouseId) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('warehouse') && anyLineLocEnabled" label="库位" width="165">
+        <el-table-column v-if="isColVisible('warehouse') && anyLineLocEnabled" :label="t('mfg.common.fields.location')" width="165">
           <template #default="{ row }">
             <span v-if="readonly || !isLocationEnabled(row.warehouseId)" class="text-gray-500">
               {{ formatLocation(row.locationId) }}
@@ -548,7 +550,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
               v-model="row.locationId"
               filterable
               clearable
-              placeholder="选择库位"
+              :placeholder="t('mfg.common.placeholders.selectLocation')"
               size="small"
               style="width: 100%"
             >
@@ -561,7 +563,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('batchNo')" label="批次号" width="190">
+        <el-table-column v-if="isColVisible('batchNo')" :label="t('mfg.common.fields.batchNo')" width="190">
           <template #default="{ row }">
             <BatchSerialInput
               field="batch"
@@ -575,7 +577,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             />
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="200">
+        <el-table-column v-if="isColVisible('serialNos')" :label="t('mfg.common.fields.serialNos')" min-width="200">
           <template #default="{ row, $index }">
             <BatchSerialInput
               field="serial"
@@ -597,7 +599,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         </el-table-column>
         <el-table-column
           v-if="readonly && canViewInvCost && isColVisible('costUnitPrice')"
-          label="成本单价(未税)"
+          :label="t('mfg.common.fields.costUnitPriceExclTax')"
           width="110"
           align="right"
         >
@@ -605,7 +607,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         </el-table-column>
         <el-table-column
           v-if="readonly && canViewInvCost && isColVisible('costAmount')"
-          label="成本金额(未税)"
+          :label="t('mfg.common.fields.costAmountExclTax')"
           width="110"
           align="right"
         >
@@ -613,29 +615,31 @@ defineExpose({ handleSave, isDirty, reload, saving })
             <span class="font-medium tabular-nums">{{ formatMoney(row.costAmount) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="120">
+        <el-table-column v-if="isColVisible('remark')" :label="t('mfg.common.fields.lineRemark')" min-width="120">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.remark" size="small" />
             <span v-else>{{ row.remark || '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="!readonly" label="操作" width="100" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('mfg.common.fields.operation')" width="100" align="center" fixed="right">
           <template #default="{ $index }">
-            <el-button link type="primary" size="small" @click="splitRow($index)">拆行</el-button>
+            <el-button link type="primary" size="small" @click="splitRow($index)">{{ t('mfg.common.actions.splitRow') }}</el-button>
             <el-button link type="danger" size="small" :disabled="form.items.length <= 1" @click="removeRow($index)">
-              删
+              {{ t('mfg.common.actions.removeShort') }}
             </el-button>
           </template>
         </el-table-column>
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> 行明细 · 退料总量 <strong class="erp-num font-semibold text-slate-900">{{ formatQty(totalQty) }}</strong></span>
+        <span>
+          {{ t('mfg.common.footer.totalLinesPrefix') }}<strong class="font-semibold text-slate-900">{{ form.items.length }}</strong>{{ t('mfg.common.footer.totalLinesSuffix') }} · {{ t('mfg.return.body.footerTotalQty') }} <strong class="erp-num font-semibold text-slate-900">{{ formatQty(totalQty) }}</strong>
+        </span>
       </template>
 
       <template #footer-right>
         <span
-          v-for="(item, idx) in totalBarItems.filter((x) => x.label !== '明细行数' && x.label !== '退料总量')"
+          v-for="(item, idx) in totalBarItems.filter((x) => x.label !== t('mfg.common.fields.lineCount') && x.label !== t('mfg.return.columns.totalQty'))"
           :key="idx"
           class="erp-summary-item"
           :class="{ 'is-total': item.highlight }"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -18,7 +19,9 @@ import {
   WH_TYPE_OPTIONS,
   type MdmLocation,
   type MdmWarehouse,
-} from '../../api'
+} from '@/modules/mdm/api'
+
+const { t } = useI18n()
 
 const whLoading = ref(false)
 const whKeyword = ref('')
@@ -161,7 +164,7 @@ function openEditWh(row: MdmWarehouse) {
 
 async function saveWh() {
   if (!whForm.whCode.trim() || !whForm.whName.trim()) {
-    ElMessage.warning('请填写仓库编码与名称')
+    ElMessage.warning(t('mdm.warehouse.whRequiredMsg'))
     return
   }
   whSaving.value = true
@@ -178,10 +181,10 @@ async function saveWh() {
     }
     if (whIsEdit.value) {
       await updateWarehouse(whForm.id, payload)
-      ElMessage.success('仓库已更新')
+      ElMessage.success(t('mdm.warehouse.whUpdated'))
     } else {
       await createWarehouse(payload)
-      ElMessage.success('仓库已创建')
+      ElMessage.success(t('mdm.warehouse.whCreated'))
     }
     whDialogVisible.value = false
     await loadWarehouses()
@@ -191,16 +194,16 @@ async function saveWh() {
 }
 
 async function handleDeleteWh(row: MdmWarehouse) {
-  await ElMessageBox.confirm(`确认删除仓库「${row.whName}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('mdm.warehouse.whDeleteConfirm', { name: row.whName }), t('mdm.common.deleteConfirmTitle'), { type: 'warning' })
   await deleteWarehouse(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mdm.common.deleted'))
   if (selectedWh.value?.id === row.id) selectedWh.value = null
   await loadWarehouses()
 }
 
 function openCreateLoc() {
   if (!selectedWh.value) {
-    ElMessage.warning('请先选择左侧仓库')
+    ElMessage.warning(t('mdm.warehouse.selectWhFirstMsg'))
     return
   }
   locIsEdit.value = false
@@ -232,7 +235,7 @@ function openEditLoc(row: MdmLocation) {
 
 async function saveLoc() {
   if (!locForm.locCode.trim() || !locForm.locName.trim()) {
-    ElMessage.warning('请填写库位编码与名称')
+    ElMessage.warning(t('mdm.warehouse.locRequiredMsg'))
     return
   }
   locSaving.value = true
@@ -247,10 +250,10 @@ async function saveLoc() {
     }
     if (locIsEdit.value) {
       await updateLocation(locForm.id, payload)
-      ElMessage.success('库位已更新')
+      ElMessage.success(t('mdm.warehouse.locUpdated'))
     } else {
       await createLocation(payload)
-      ElMessage.success('库位已创建')
+      ElMessage.success(t('mdm.warehouse.locCreated'))
     }
     locDialogVisible.value = false
     if (selectedWh.value) await loadLocations(selectedWh.value.id)
@@ -260,9 +263,9 @@ async function saveLoc() {
 }
 
 async function handleDeleteLoc(row: MdmLocation) {
-  await ElMessageBox.confirm(`确认删除库位「${row.locName}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('mdm.warehouse.locDeleteConfirm', { name: row.locName }), t('mdm.common.deleteConfirmTitle'), { type: 'warning' })
   await deleteLocation(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mdm.common.deleted'))
   if (selectedWh.value) await loadLocations(selectedWh.value.id)
 }
 
@@ -273,19 +276,19 @@ async function handleExport() {
       keyword: whKeyword.value || undefined,
       whType: whTypeFilter.value || undefined,
     })
-    if (res.async) ElMessage.info('导出任务已提交，完成后可在「附件管理」下载')
+    if (res.async) ElMessage.info(t('mdm.common.exportSubmitted'))
   } finally {
     exporting.value = false
   }
 }
 
 const listColumnDefs: ColumnDef[] = [
-  { key: 'whCode', label: '编码', locked: true },
-  { key: 'whName', label: '仓库名称' },
-  { key: 'whType', label: '类型' },
-  { key: 'allowNegative', label: '负库存' },
-  { key: 'enableLocation', label: '库位' },
-  { key: 'status', label: '状态' },
+  { key: 'whCode', get label() { return t('mdm.common.code') }, locked: true },
+  { key: 'whName', get label() { return t('mdm.warehouse.whName') } },
+  { key: 'whType', get label() { return t('mdm.warehouse.typeShort') } },
+  { key: 'allowNegative', get label() { return t('mdm.warehouse.allowNegativeShort') } },
+  { key: 'enableLocation', get label() { return t('mdm.warehouse.locationShort') } },
+  { key: 'status', get label() { return t('mdm.common.status') } },
 ]
 
 const {
@@ -312,17 +315,17 @@ onMounted(loadWarehouses)
   >
     <template #search>
       <el-form :inline="true" @submit.prevent="loadWarehouses">
-        <el-form-item label="关键词">
+        <el-form-item :label="t('mdm.common.keyword')">
           <el-input
             v-model="whKeyword"
-            placeholder="仓库编码 / 名称"
+            :placeholder="t('mdm.warehouse.keywordPlaceholder')"
             clearable
             style="width: 200px"
             @keyup.enter="loadWarehouses"
           />
         </el-form-item>
-        <el-form-item label="仓库类型">
-          <el-select v-model="whTypeFilter" placeholder="全部" clearable style="width: 130px">
+        <el-form-item :label="t('mdm.warehouse.whType')">
+          <el-select v-model="whTypeFilter" :placeholder="t('mdm.common.all')" clearable style="width: 130px">
             <el-option
               v-for="opt in WH_TYPE_OPTIONS"
               :key="opt.value"
@@ -332,18 +335,18 @@ onMounted(loadWarehouses)
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="loadWarehouses">查询</el-button>
-          <el-button :icon="Refresh" @click="resetWhSearch">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="loadWarehouses">{{ t('mdm.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="resetWhSearch">{{ t('mdm.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
       <el-button v-perm="'mdm:warehouse:add'" type="primary" :icon="Plus" @click="openCreateWh">
-        新增仓库
+        {{ t('mdm.warehouse.addWh') }}
       </el-button>
       <el-button v-perm="'mdm:warehouse:import'" :icon="Upload" @click="importVisible = true">
-        导入
+        {{ t('mdm.common.import') }}
       </el-button>
       <el-button
         v-perm="'mdm:warehouse:export'"
@@ -351,7 +354,7 @@ onMounted(loadWarehouses)
         :loading="exporting"
         @click="handleExport"
       >
-        导出
+        {{ t('mdm.common.export') }}
       </el-button>
     </template>
 
@@ -368,15 +371,15 @@ onMounted(loadWarehouses)
           stripe
           @current-change="handleSelectWarehouse"
         >
-          <el-table-column v-if="isListColVisible('whCode')" prop="whCode" label="编码" width="110" />
+          <el-table-column v-if="isListColVisible('whCode')" prop="whCode" :label="t('mdm.common.code')" width="110" />
           <el-table-column
             v-if="isListColVisible('whName')"
             prop="whName"
-            label="仓库名称"
+            :label="t('mdm.warehouse.whName')"
             min-width="140"
             show-overflow-tooltip
           />
-          <el-table-column v-if="isListColVisible('whType')" label="类型" width="90" align="center">
+          <el-table-column v-if="isListColVisible('whType')" :label="t('mdm.warehouse.typeShort')" width="90" align="center">
             <template #default="{ row }">
               <el-tag :type="(whTypeMeta(row.whType).tagType || undefined) as any" size="small">
                 {{ whTypeMeta(row.whType).label }}
@@ -385,36 +388,36 @@ onMounted(loadWarehouses)
           </el-table-column>
           <el-table-column
             v-if="isListColVisible('allowNegative')"
-            label="负库存"
+            :label="t('mdm.warehouse.allowNegativeShort')"
             width="75"
             align="center"
           >
             <template #default="{ row }">
               <el-tag :type="row.allowNegative ? 'danger' : 'info'" size="small">
-                {{ row.allowNegative ? '允许' : '禁止' }}
+                {{ row.allowNegative ? t('mdm.common.allowed') : t('mdm.common.forbidden') }}
               </el-tag>
             </template>
           </el-table-column>
           <el-table-column
             v-if="isListColVisible('enableLocation')"
-            label="库位"
+            :label="t('mdm.warehouse.locationShort')"
             width="75"
             align="center"
           >
             <template #default="{ row }">
               <el-tag :type="row.enableLocation ? 'success' : 'info'" size="small">
-                {{ row.enableLocation ? '启用' : '关闭' }}
+                {{ row.enableLocation ? t('mdm.common.enabled') : t('mdm.common.closed') }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column v-if="isListColVisible('status')" label="状态" width="75" align="center">
+          <el-table-column v-if="isListColVisible('status')" :label="t('mdm.common.status')" width="75" align="center">
             <template #default="{ row }">
               <el-tag :type="row.status === 'active' ? 'success' : 'info'" size="small">
-                {{ row.status === 'active' ? '启用' : '停用' }}
+                {{ row.status === 'active' ? t('mdm.common.enabled') : t('mdm.common.disabled') }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="110" fixed="right">
+          <el-table-column :label="t('mdm.common.actions')" width="110" fixed="right">
             <template #default="{ row }">
               <div class="erp-row-actions">
                 <el-button
@@ -423,7 +426,7 @@ onMounted(loadWarehouses)
                   type="primary"
                   @click.stop="openEditWh(row)"
                 >
-                  编辑
+                  {{ t('mdm.common.edit') }}
                 </el-button>
                 <el-button
                   v-perm="'mdm:warehouse:remove'"
@@ -431,7 +434,7 @@ onMounted(loadWarehouses)
                   type="danger"
                   @click.stop="handleDeleteWh(row)"
                 >
-                  删除
+                  {{ t('mdm.common.delete') }}
                 </el-button>
               </div>
             </template>
@@ -443,11 +446,11 @@ onMounted(loadWarehouses)
       <div class="flex h-full min-h-0 flex-col rounded border border-gray-200 p-3 lg:col-span-5">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2.5">
           <div class="min-w-0 truncate">
-            <span class="text-sm font-medium text-gray-800">库位列表</span>
+            <span class="text-sm font-medium text-gray-800">{{ t('mdm.warehouse.locListTitle') }}</span>
             <span v-if="selectedWh" class="ml-2 text-xs text-gray-500">
               {{ selectedWh.whCode }} - {{ selectedWh.whName }}
               <el-tag v-if="!selectedWh.enableLocation" size="small" type="info" class="ml-1">
-                未启用库位
+                {{ t('mdm.warehouse.locNotEnabled') }}
               </el-tag>
             </span>
           </div>
@@ -458,14 +461,14 @@ onMounted(loadWarehouses)
             :disabled="!selectedWh"
             @click="openCreateLoc"
           >
-            新增库位
+            {{ t('mdm.warehouse.addLoc') }}
           </el-button>
         </div>
 
         <div class="mb-3 flex items-center gap-2">
           <el-input
             v-model="locKeyword"
-            placeholder="搜索库位编码 / 名称 / 区域"
+            :placeholder="t('mdm.warehouse.locSearchPlaceholder')"
             clearable
             class="flex-1"
           />
@@ -474,29 +477,29 @@ onMounted(loadWarehouses)
             :disabled="!selectedWh"
             @click="selectedWh && loadLocations(selectedWh.id)"
           >
-            刷新
+            {{ t('mdm.common.refresh') }}
           </el-button>
         </div>
 
         <div class="min-h-0 flex-1">
-          <el-empty v-if="!selectedWh" description="请点击左侧仓库查看库位" :image-size="60" />
+          <el-empty v-if="!selectedWh" :description="t('mdm.warehouse.locEmptyHint')" :image-size="60" />
           <el-table v-else v-loading="locLoading" :data="filteredLocations" height="100%" border stripe>
-            <el-table-column prop="locCode" label="库位编码" width="110" />
+            <el-table-column prop="locCode" :label="t('mdm.warehouse.locCode')" width="110" />
             <el-table-column
               prop="locName"
-              label="库位名称"
+              :label="t('mdm.warehouse.locName')"
               min-width="120"
               show-overflow-tooltip
             />
-            <el-table-column prop="zone" label="库区" width="85" show-overflow-tooltip />
-            <el-table-column label="状态" width="75" align="center">
+            <el-table-column prop="zone" :label="t('mdm.warehouse.zone')" width="85" show-overflow-tooltip />
+            <el-table-column :label="t('mdm.common.status')" width="75" align="center">
               <template #default="{ row }">
                 <el-tag :type="row.status === 'active' ? 'success' : 'info'" size="small">
-                  {{ row.status === 'active' ? '启用' : '停用' }}
+                  {{ row.status === 'active' ? t('mdm.common.enabled') : t('mdm.common.disabled') }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="110" fixed="right">
+            <el-table-column :label="t('mdm.common.actions')" width="110" fixed="right">
               <template #default="{ row }">
                 <div class="erp-row-actions">
                   <el-button
@@ -505,7 +508,7 @@ onMounted(loadWarehouses)
                     type="primary"
                     @click="openEditLoc(row)"
                   >
-                    编辑
+                    {{ t('mdm.common.edit') }}
                   </el-button>
                   <el-button
                     v-perm="'mdm:location:remove'"
@@ -513,7 +516,7 @@ onMounted(loadWarehouses)
                     type="danger"
                     @click="handleDeleteLoc(row)"
                   >
-                    删除
+                    {{ t('mdm.common.delete') }}
                   </el-button>
                 </div>
               </template>
@@ -525,15 +528,15 @@ onMounted(loadWarehouses)
 
     <template #extra>
       <!-- 仓库弹窗 -->
-      <el-dialog v-model="whDialogVisible" :title="whIsEdit ? '编辑仓库' : '新增仓库'" width="540px">
+      <el-dialog v-model="whDialogVisible" :title="whIsEdit ? t('mdm.warehouse.editWhTitle') : t('mdm.warehouse.createWhTitle')" width="540px">
       <el-form label-width="100px" size="small">
-        <el-form-item label="仓库编码" required>
-          <el-input v-model="whForm.whCode" :disabled="whIsEdit" placeholder="如 WH-MAIN" />
+        <el-form-item :label="t('mdm.warehouse.whCode')" required>
+          <el-input v-model="whForm.whCode" :disabled="whIsEdit" :placeholder="t('mdm.warehouse.whCodePlaceholder')" />
         </el-form-item>
-        <el-form-item label="仓库名称" required>
-          <el-input v-model="whForm.whName" placeholder="如 原材料主仓" />
+        <el-form-item :label="t('mdm.warehouse.whName')" required>
+          <el-input v-model="whForm.whName" :placeholder="t('mdm.warehouse.whNamePlaceholder')" />
         </el-form-item>
-        <el-form-item label="仓库类型">
+        <el-form-item :label="t('mdm.warehouse.whType')">
           <el-select v-model="whForm.whType" style="width: 100%">
             <el-option
               v-for="opt in WH_TYPE_OPTIONS"
@@ -544,67 +547,67 @@ onMounted(loadWarehouses)
           </el-select>
         </el-form-item>
         <div class="grid grid-cols-2 gap-2">
-          <el-form-item label="允许负库存">
+          <el-form-item :label="t('mdm.warehouse.allowNegative')">
             <el-switch v-model="whForm.allowNegative" />
           </el-form-item>
-          <el-form-item label="启用库位">
+          <el-form-item :label="t('mdm.warehouse.enableLocation')">
             <el-switch v-model="whForm.enableLocation" />
           </el-form-item>
         </div>
-        <el-form-item label="状态">
+        <el-form-item :label="t('mdm.common.status')">
           <el-radio-group v-model="whForm.status">
-            <el-radio value="active">启用</el-radio>
-            <el-radio value="disabled">停用</el-radio>
+            <el-radio value="active">{{ t('mdm.common.enabled') }}</el-radio>
+            <el-radio value="disabled">{{ t('mdm.common.disabled') }}</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item label="仓库地址">
+        <el-form-item :label="t('mdm.warehouse.whAddress')">
           <el-input v-model="whForm.address" />
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('mdm.common.remark')">
           <el-input v-model="whForm.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="whDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="whSaving" @click="saveWh">保存</el-button>
+        <el-button @click="whDialogVisible = false">{{ t('mdm.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="whSaving" @click="saveWh">{{ t('mdm.common.save') }}</el-button>
       </template>
     </el-dialog>
 
     <!-- 库位弹窗 -->
-    <el-dialog v-model="locDialogVisible" :title="locIsEdit ? '编辑库位' : '新增库位'" width="460px">
+    <el-dialog v-model="locDialogVisible" :title="locIsEdit ? t('mdm.warehouse.editLocTitle') : t('mdm.warehouse.createLocTitle')" width="460px">
       <el-form label-width="90px" size="small">
-        <el-form-item label="所属仓库">
+        <el-form-item :label="t('mdm.warehouse.belongWh')">
           <el-input :model-value="selectedWh ? `${selectedWh.whCode} - ${selectedWh.whName}` : ''" disabled />
         </el-form-item>
-        <el-form-item label="库位编码" required>
-          <el-input v-model="locForm.locCode" :disabled="locIsEdit" placeholder="如 A-01-01" />
+        <el-form-item :label="t('mdm.warehouse.locCode')" required>
+          <el-input v-model="locForm.locCode" :disabled="locIsEdit" :placeholder="t('mdm.warehouse.locCodePlaceholder')" />
         </el-form-item>
-        <el-form-item label="库位名称" required>
-          <el-input v-model="locForm.locName" placeholder="如 A区1排1层" />
+        <el-form-item :label="t('mdm.warehouse.locName')" required>
+          <el-input v-model="locForm.locName" :placeholder="t('mdm.warehouse.locNamePlaceholder')" />
         </el-form-item>
-        <el-form-item label="所属库区">
-          <el-input v-model="locForm.zone" placeholder="如 A区 / 恒温区" />
+        <el-form-item :label="t('mdm.warehouse.belongZone')">
+          <el-input v-model="locForm.zone" :placeholder="t('mdm.warehouse.zonePlaceholder')" />
         </el-form-item>
-        <el-form-item label="状态">
+        <el-form-item :label="t('mdm.common.status')">
           <el-radio-group v-model="locForm.status">
-            <el-radio value="active">启用</el-radio>
-            <el-radio value="disabled">停用</el-radio>
+            <el-radio value="active">{{ t('mdm.common.enabled') }}</el-radio>
+            <el-radio value="disabled">{{ t('mdm.common.disabled') }}</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('mdm.common.remark')">
           <el-input v-model="locForm.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="locDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="locSaving" @click="saveLoc">保存</el-button>
+        <el-button @click="locDialogVisible = false">{{ t('mdm.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="locSaving" @click="saveLoc">{{ t('mdm.common.save') }}</el-button>
       </template>
     </el-dialog>
 
       <ImpExpDialog
         v-model="importVisible"
         provider-key="mdm.warehouse"
-        title="导入仓库档案"
+        :title="t('mdm.warehouse.importTitle')"
         @imported="loadWarehouses"
       />
     </template>

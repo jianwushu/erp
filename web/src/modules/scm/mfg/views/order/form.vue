@@ -6,6 +6,7 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Plus } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/kernel/stores/auth'
@@ -44,7 +45,7 @@ import {
   type MfgOrgUser,
   type MfgWarehouseOption,
   type SubstituteCandidate,
-} from '../../api'
+} from '@/modules/scm/mfg/api'
 
 const props = withDefaults(
   defineProps<{
@@ -64,6 +65,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const { t } = useI18n()
 const authStore = useAuthStore()
 const { canViewInvCost } = useFieldPerm()
 
@@ -90,25 +92,42 @@ const addDaysStr = (days: number) => {
 }
 
 const DOC_STATUS_OPTIONS = [
-  { value: 'draft', label: '草稿', type: 'info' as const },
-  { value: 'pending', label: '审批中', type: 'warning' as const },
-  { value: 'approved', label: '已审核', type: 'success' as const },
-  { value: 'rejected', label: '已驳回', type: 'danger' as const },
-  { value: 'voided', label: '已作废', type: 'info' as const },
+  { value: 'draft', get label() { return t('mfg.common.docStatus.draft') }, type: 'info' as const },
+  { value: 'pending', get label() { return t('mfg.common.docStatus.pending') }, type: 'warning' as const },
+  { value: 'approved', get label() { return t('mfg.common.docStatus.approved') }, type: 'success' as const },
+  { value: 'rejected', get label() { return t('mfg.common.docStatus.rejected') }, type: 'danger' as const },
+  { value: 'voided', get label() { return t('mfg.common.docStatus.voided') }, type: 'info' as const },
 ]
 const docStatusMetaOf = (s?: string) =>
   DOC_STATUS_OPTIONS.find((o) => o.value === s) || { value: s || '', label: s || '-', type: 'info' as const }
 const sourceChannelLabel = (s?: string) =>
-  ({ manual: '人工录入', push: '上游下推', import: 'Excel 导入', mcp: 'AI/MCP', system: '系统自动' }[s || ''] ||
+  ({
+    manual: t('mfg.common.sourceChannel.manual'),
+    push: t('mfg.common.sourceChannel.push'),
+    import: t('mfg.common.sourceChannel.import'),
+    mcp: t('mfg.common.sourceChannel.mcp'),
+    system: t('mfg.common.sourceChannel.system'),
+  })[s || ''] ||
   s ||
-  '-')
-const supplyTypeLabel = (t?: string) => ({ make: '自制', buy: '外购', outsource: '委外' }[t || ''] || '外购')
-const supplyTypeTag = (t?: string): any => ({ make: 'warning', buy: 'success', outsource: 'info' }[t || ''] || 'info')
-const docTypeLabel = (t: string) => (t === 'mfg_order' ? '生产订单' : '采购申请')
+  '-'
+const supplyTypeLabel = (type?: string) =>
+  ({
+    make: t('mfg.common.supplyType.make'),
+    buy: t('mfg.common.supplyType.buy'),
+    outsource: t('mfg.common.supplyType.outsource'),
+  })[type || ''] || t('mfg.common.supplyType.buy')
+const supplyTypeTag = (type?: string): any => ({ make: 'warning', buy: 'success', outsource: 'info' }[type || ''] || 'info')
+const docTypeLabel = (type: string) =>
+  type === 'mfg_order' ? t('mfg.common.docType.mfgOrder') : t('mfg.common.docType.purRequisition')
 const docStatusLabel = (s: string) =>
-  ({ draft: '草稿', pending: '审批中', approved: '已审核', rejected: '已驳回', voided: '已作废', deleted: '已删除' }[
-    s
-  ] || s)
+  ({
+    draft: t('mfg.common.docStatus.draft'),
+    pending: t('mfg.common.docStatus.pending'),
+    approved: t('mfg.common.docStatus.approved'),
+    rejected: t('mfg.common.docStatus.rejected'),
+    voided: t('mfg.common.docStatus.voided'),
+    deleted: t('mfg.common.docStatus.deleted'),
+  })[s] || s
 const docTagType = (doc: { docType: string; docStatus: string }): any =>
   doc.docStatus === 'approved' ? (doc.docType === 'mfg_order' ? 'warning' : 'success') : 'info'
 
@@ -175,17 +194,29 @@ function orderStockSummary(row?: MfgOrderDetailResp | null): StockSummary {
 }
 
 function stockStatusMetaOf(summary: StockSummary) {
-  if (!summary.total) return { label: '—', tag: 'info' as any, detail: '未展开用料' }
+  if (!summary.total) return { label: '—', tag: 'info' as any, detail: t('mfg.order.stockStatus.notExpanded') }
   if (summary.shortageCount === 0) {
-    return { label: '齐备', tag: 'success' as any, detail: `${summary.ready}/${summary.total} 项满足` }
+    return {
+      label: t('mfg.order.stockStatus.ready'),
+      tag: 'success' as any,
+      detail: t('mfg.order.stockStatus.readyDetail', { ready: summary.ready, total: summary.total }),
+    }
   }
   if (summary.ready === 0) {
-    return { label: '缺料', tag: 'danger' as any, detail: `${summary.shortageCount}/${summary.total} 项缺料` }
+    return {
+      label: t('mfg.order.stockStatus.shortage'),
+      tag: 'danger' as any,
+      detail: t('mfg.order.stockStatus.shortageDetail', { shortage: summary.shortageCount, total: summary.total }),
+    }
   }
   return {
-    label: '部分缺料',
+    label: t('mfg.order.stockStatus.partial'),
     tag: 'warning' as any,
-    detail: `${summary.ready}/${summary.total} 项满足 · 缺 ${summary.shortageCount} 项`,
+    detail: t('mfg.order.stockStatus.partialDetail', {
+      ready: summary.ready,
+      total: summary.total,
+      shortage: summary.shortageCount,
+    }),
   }
 }
 
@@ -236,28 +267,28 @@ const {
 } = useColumnConfig(
   'mfg_order_boms',
   [
-    { key: 'item', label: '子件物料', group: '核心字段', locked: true },
-    { key: 'supplyType', label: '补货方式', group: '核心字段', defaultVisible: true },
-    { key: 'demand', label: '需求量', group: '核心字段', locked: true },
-    { key: 'stock', label: '可用库存', group: '库存与缺料', defaultVisible: true },
-    { key: 'shortage', label: '缺料', group: '库存与缺料', defaultVisible: true },
-    { key: 'warehouse', label: '发料仓', group: '库存与缺料', defaultVisible: false },
-    { key: 'issuedQty', label: '已领料', group: '执行进度', defaultVisible: false },
-    { key: 'reservedQty', label: '已预扣', group: '执行进度', defaultVisible: false },
-    { key: 'relatedDocs', label: '补料安排', group: '执行进度', defaultVisible: false },
-    { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+    { key: 'item', get label() { return t('mfg.common.fields.childItem') }, get group() { return t('mfg.common.columnGroups.core') }, locked: true },
+    { key: 'supplyType', get label() { return t('mfg.order.columns.supplyType') }, get group() { return t('mfg.common.columnGroups.core') }, defaultVisible: true },
+    { key: 'demand', get label() { return t('mfg.order.columns.demand') }, get group() { return t('mfg.common.columnGroups.core') }, locked: true },
+    { key: 'stock', get label() { return t('mfg.order.columns.availableStock') }, get group() { return t('mfg.common.columnGroups.stockShortage') }, defaultVisible: true },
+    { key: 'shortage', get label() { return t('mfg.order.columns.shortage') }, get group() { return t('mfg.common.columnGroups.stockShortage') }, defaultVisible: true },
+    { key: 'warehouse', get label() { return t('mfg.order.columns.issueWh') }, get group() { return t('mfg.common.columnGroups.stockShortage') }, defaultVisible: false },
+    { key: 'issuedQty', get label() { return t('mfg.order.columns.issuedQty') }, get group() { return t('mfg.common.columnGroups.progress') }, defaultVisible: false },
+    { key: 'reservedQty', get label() { return t('mfg.order.columns.reservedQty') }, get group() { return t('mfg.common.columnGroups.progress') }, defaultVisible: false },
+    { key: 'relatedDocs', get label() { return t('mfg.order.columns.relatedDocs') }, get group() { return t('mfg.common.columnGroups.progress') }, defaultVisible: false },
+    { key: 'remark', get label() { return t('mfg.common.fields.lineRemark') }, get group() { return t('mfg.common.columnGroups.other') }, defaultVisible: false },
   ],
   [
-    { key: 'all', label: '全部', keys: '*' },
-    { key: 'compact', label: '精简', keys: ['item', 'demand', 'stock', 'shortage'] },
+    { key: 'all', get label() { return t('mfg.common.presets.all') }, keys: '*' },
+    { key: 'compact', get label() { return t('mfg.common.presets.compact') }, keys: ['item', 'demand', 'stock', 'shortage'] },
     {
       key: 'stock',
-      label: '备料状态',
+      get label() { return t('mfg.common.presets.stock') },
       keys: ['item', 'supplyType', 'demand', 'stock', 'shortage', 'relatedDocs'],
     },
     {
       key: 'progress',
-      label: '执行进度',
+      get label() { return t('mfg.common.presets.progress') },
       keys: ['item', 'demand', 'issuedQty', 'reservedQty', 'relatedDocs'],
     },
   ],
@@ -329,19 +360,26 @@ const currentStockMeta = computed(() => stockStatusMetaOf(orderStockSummary(curr
 const totalBarItems = computed<DocTotalItem[]>(() => {
   const arr: DocTotalItem[] = []
   if (props.readonly && currentOrder.value) {
-    arr.push({ label: '用料行数', value: currentOrder.value.boms?.length || 0 })
+    arr.push({ label: t('mfg.order.body.bomLineCountLabel'), value: currentOrder.value.boms?.length || 0 })
     const sm = orderStockSummary(currentOrder.value)
     if (sm.total > 0) {
-      arr.push({ label: '库存状态', value: `${currentStockMeta.value.label}（${currentStockMeta.value.detail}）` })
+      arr.push({
+        label: t('mfg.order.columns.stockStatus'),
+        value: `${currentStockMeta.value.label} (${currentStockMeta.value.detail})`,
+      })
     }
     if (canViewInvCost.value) {
-      arr.push({ label: '预计总成本(未税)', value: `¥${fmtMoney(currentOrder.value.estTotalCost)}`, highlight: true })
+      arr.push({
+        label: t('mfg.order.body.estTotalCostLabel'),
+        value: `¥${fmtMoney(currentOrder.value.estTotalCost)}`,
+        highlight: true,
+      })
     }
     return arr
   }
-  arr.push({ label: '用料行数', value: form.boms.length })
+  arr.push({ label: t('mfg.order.body.bomLineCountLabel'), value: form.boms.length })
   const totalNeed = form.boms.reduce((sum, l) => sum + Number(l.requiredQty || 0), 0)
-  arr.push({ label: '需求总量', value: fmtQty(totalNeed) })
+  arr.push({ label: t('mfg.order.body.totalDemandLabel'), value: fmtQty(totalNeed) })
   return arr
 })
 
@@ -518,7 +556,7 @@ function onBomChange(bomId: string) {
   form.boms = []
   const bom = itemBoms.value.find((b) => b.id === bomId)
   if (bom && form.planQty && Number(form.planQty) > 0) {
-    ElMessage.info(`已选择 BOM ${bom.version}，保存时按该版本展开用料`)
+    ElMessage.info(t('mfg.order.messages.bomSelectedInfo', { version: bom.version }))
   }
 }
 
@@ -555,21 +593,21 @@ function jumpRelatedDoc(doc: { docType: string; billNo: string }) {
 
 async function save(): Promise<boolean> {
   if (!form.itemId) {
-    ElMessage.warning('请选择产成品')
+    ElMessage.warning(t('mfg.order.messages.selectItem'))
     return false
   }
   if (!(Number(form.planQty) > 0)) {
-    ElMessage.warning('计划产量必须大于 0')
+    ElMessage.warning(t('mfg.order.messages.planQtyPositive'))
     return false
   }
   for (let i = 0; i < form.boms.length; i++) {
     const l = form.boms[i]
     if (!l.childItemId) {
-      ElMessage.warning(`第 ${i + 1} 行请选择子件物料`)
+      ElMessage.warning(t('mfg.order.messages.lineChildItemRequired', { line: i + 1 }))
       return false
     }
     if (!(Number(l.requiredQty) > 0)) {
-      ElMessage.warning(`第 ${i + 1} 行需求量必须大于 0`)
+      ElMessage.warning(t('mfg.order.messages.lineRequiredQtyPositive', { line: i + 1 }))
       return false
     }
   }
@@ -602,10 +640,10 @@ async function save(): Promise<boolean> {
     }
     if (!props.docId) {
       await createMfgOrder(payload)
-      ElMessage.success('生产订单草稿已创建')
+      ElMessage.success(t('mfg.order.messages.created'))
     } else {
       await updateMfgOrder(props.docId, payload)
-      ElMessage.success('生产订单已更新')
+      ElMessage.success(t('mfg.order.messages.updated'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -625,15 +663,19 @@ async function handleSave(): Promise<boolean> {
 async function handleSubmit(): Promise<boolean> {
   if (!props.docId || !currentOrder.value) return false
   await ElMessageBox.confirm(
-    `确认提交生产订单「${currentOrder.value.billNo}」审批？提交后将按审批流规则流转给对应审批人。`,
-    '提交审批',
+    t('mfg.order.confirm.submit', { billNo: currentOrder.value.billNo }),
+    t('mfg.common.confirm.submitTitle'),
   )
   if (!props.readonly) {
     const ok = await save()
     if (!ok) return false
   }
   const res = await submitMfgOrder(props.docId)
-  ElMessage.success(res.docStatus === 'pending' ? '已提交审批，等待审批人处理' : '无审批流，已直接审核通过')
+  ElMessage.success(
+    res.docStatus === 'pending'
+      ? t('mfg.order.messages.submittedPending')
+      : t('mfg.order.messages.submittedDirectApproved'),
+  )
   emit('saved', currentOrder.value)
   return true
 }
@@ -666,13 +708,23 @@ const bomFilterChips = computed(() => {
   if (!props.readonly || bomFilterStats.value.all <= 1) return []
   const subs: Array<{ key: 'all' | 'shortage' | 'ready'; label: string; count: number; dotClass?: string }> = []
   if (bomFilterStats.value.shortage > 0) {
-    subs.push({ key: 'shortage', label: '缺料', count: bomFilterStats.value.shortage, dotClass: 'is-amber' })
+    subs.push({
+      key: 'shortage',
+      label: t('mfg.order.stockStatus.shortage'),
+      count: bomFilterStats.value.shortage,
+      dotClass: 'is-amber',
+    })
   }
   if (bomFilterStats.value.ready > 0) {
-    subs.push({ key: 'ready', label: '充足', count: bomFilterStats.value.ready, dotClass: 'is-green' })
+    subs.push({
+      key: 'ready',
+      label: t('mfg.order.stockStatus.sufficient'),
+      count: bomFilterStats.value.ready,
+      dotClass: 'is-green',
+    })
   }
   if (subs.length < 2) return []
-  return [{ key: 'all' as const, label: '全部', count: bomFilterStats.value.all }, ...subs]
+  return [{ key: 'all' as const, label: t('mfg.common.fields.all'), count: bomFilterStats.value.all }, ...subs]
 })
 
 watch(bomFilterChips, (chips) => {
@@ -687,10 +739,10 @@ const filteredBoms = computed(() => {
 })
 
 const extraTabs = computed<DocBodyTabDef[]>(() => [
-  { name: 'variance', label: '成本对比', visible: Boolean(currentOrder.value && canViewInvCost.value) },
+  { name: 'variance', label: t('mfg.order.variance.tabLabel'), visible: Boolean(currentOrder.value && canViewInvCost.value) },
   {
     name: 'changes',
-    label: '变更记录',
+    label: t('mfg.order.changes.tabLabel'),
     count: orderChanges.value.length || undefined,
     visible: Boolean(currentOrder.value),
   },
@@ -707,7 +759,7 @@ const itemViewLabel = computed(() => {
 const bomViewLabel = computed(() => {
   if (currentOrder.value?.bomVersion) return currentOrder.value.bomVersion
   const b = itemBoms.value.find((x) => x.id === form.bomId)
-  return b ? b.version : '默认 BOM'
+  return b ? b.version : t('mfg.order.header.defaultBom')
 })
 
 const deptViewLabel = computed(() => orgDepts.value.find((d) => d.id === form.deptId)?.name || '')
@@ -787,7 +839,7 @@ async function reloadShortage() {
 
 async function handleMergePurchase() {
   if (!shortageDetail.value || !selectedPurchaseBoms.value.length) {
-    return ElMessage.warning('请勾选需要采购补料的用料行')
+    return ElMessage.warning(t('mfg.order.messages.selectShortageLine'))
   }
   mergingPr.value = true
   try {
@@ -797,8 +849,11 @@ async function handleMergePurchase() {
     )
     ElMessage.success(
       res.generatedPrNo
-        ? `已合并生成采购申请 ${res.generatedPrNo}（${res.shortageCount || selectedPurchaseBoms.value.length} 行）`
-        : res.message || '当前无新增缺口，已发送缺料提醒',
+        ? t('mfg.order.messages.mergedPrSuccess', {
+            billNo: res.generatedPrNo,
+            count: res.shortageCount || selectedPurchaseBoms.value.length,
+          })
+        : res.message || t('mfg.order.messages.noNewShortageNotified'),
     )
     await reloadShortage()
   } finally {
@@ -811,7 +866,11 @@ async function handleLinePurchase(row: MfgOrderBomView) {
   pendingBomId.value = row.id
   try {
     const res = await triggerShortagePr(shortageDetail.value.id, [row.id])
-    ElMessage.success(res.generatedPrNo ? `已生成采购申请 ${res.generatedPrNo}` : '当前无新增缺口，已发送缺料提醒')
+    ElMessage.success(
+      res.generatedPrNo
+        ? t('mfg.order.messages.linePrSuccess', { billNo: res.generatedPrNo })
+        : t('mfg.order.messages.noNewShortageNotified'),
+    )
     await reloadShortage()
   } finally {
     pendingBomId.value = ''
@@ -823,7 +882,7 @@ async function handleLineMake(row: MfgOrderBomView) {
   pendingBomId.value = row.id
   try {
     const res = await createSubOrderFromShortage(shortageDetail.value.id, row.id)
-    ElMessage.success(`已生成下级生产订单 ${res.billNo}`)
+    ElMessage.success(t('mfg.order.messages.subOrderSuccess', { billNo: res.billNo }))
     await reloadShortage()
   } finally {
     pendingBomId.value = ''
@@ -842,7 +901,7 @@ async function openSubstitutes(id?: string) {
   subOrderId.value = targetId
   substitutes.value = (await listMfgSubstitutes(targetId)) || []
   if (!substitutes.value.length) {
-    ElMessage.info('当前缺料行暂未配置可用替代料')
+    ElMessage.info(t('mfg.order.messages.noSubstitutes'))
     return
   }
   subVisible.value = true
@@ -850,7 +909,7 @@ async function openSubstitutes(id?: string) {
 
 async function handleApplySub(row: SubstituteCandidate) {
   await applyMfgSubstitute(subOrderId.value, { orderBomId: row.orderBomId, subItemId: row.subItemId })
-  ElMessage.success(`已替换为替代料 ${row.subItemCode} 并重新预扣`)
+  ElMessage.success(t('mfg.order.messages.substituteApplied', { code: row.subItemCode }))
   subVisible.value = false
   if (props.docId === subOrderId.value) {
     await loadOrder(subOrderId.value)
@@ -875,7 +934,7 @@ defineExpose({
       :close-reason="currentOrder?.closeReason"
       :audit-doc="currentOrder"
       :show-progress="execProgress.show"
-      progress-label="完工进度"
+      :progress-label="t('mfg.order.header.completionProgress')"
       :progress-current="execProgress.completed"
       :progress-total="execProgress.total"
     >
@@ -895,21 +954,21 @@ defineExpose({
       >
         <div class="flex flex-wrap items-center gap-3">
           <span>
-            单据来源：<b class="font-medium text-gray-800">{{ sourceChannelLabel(currentOrder.sourceChannel || 'manual') }}</b>
+            {{ t('mfg.order.header.sourceChannel') }}<b class="font-medium text-gray-800">{{ sourceChannelLabel(currentOrder.sourceChannel || 'manual') }}</b>
           </span>
           <span v-if="Number(currentOrder.scrapQty || 0) > 0">
-            不良报废：<b class="tabular-nums font-medium text-red-600">{{ fmtQty(currentOrder.scrapQty) }}</b>
+            {{ t('mfg.order.header.scrapQty') }}<b class="tabular-nums font-medium text-red-600">{{ fmtQty(currentOrder.scrapQty) }}</b>
           </span>
         </div>
         <div class="flex items-center gap-2">
-          <span>库存齐套：</span>
+          <span>{{ t('mfg.order.header.stockKitting') }}</span>
           <el-tag :type="currentStockMeta.tag" size="small">{{ currentStockMeta.label }}</el-tag>
           <span>{{ currentStockMeta.detail }}</span>
         </div>
       </div>
 
       <DocKvField
-        label="产成品"
+        :label="t('mfg.order.header.item')"
         required
         :readonly="readonly"
         :locked="!readonly && Boolean(currentOrder?.srcLineId || currentOrder?.srcId)"
@@ -919,61 +978,61 @@ defineExpose({
           v-model="form.itemId"
           filterable
           :disabled="Boolean(currentOrder?.srcLineId || currentOrder?.srcId)"
-          :title="currentOrder?.srcLineId || currentOrder?.srcId ? '关联上游销售订单，禁止更换产成品物料' : undefined"
-          placeholder="选择产成品"
+          :title="currentOrder?.srcLineId || currentOrder?.srcId ? t('mfg.order.header.itemLockedTitle') : undefined"
+          :placeholder="t('mfg.order.header.itemPlaceholder')"
           style="width: 100%"
           @change="onOrderItemChange"
         >
           <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
         </el-select>
       </DocKvField>
-      <DocKvField label="计划产量" required :readonly="readonly" num :value="fmtQty(form.planQty)">
-        <el-input v-model="form.planQty" placeholder="计划生产数量" />
+      <DocKvField :label="t('mfg.order.header.planQty')" required :readonly="readonly" num :value="fmtQty(form.planQty)">
+        <el-input v-model="form.planQty" :placeholder="t('mfg.order.header.planQtyPlaceholder')" />
       </DocKvField>
-      <DocKvField label="BOM 版本" :readonly="readonly" :value="bomViewLabel">
+      <DocKvField :label="t('mfg.order.header.bomVersion')" :readonly="readonly" :value="bomViewLabel">
         <el-select
           v-model="form.bomId"
           filterable
           clearable
           :loading="bomOptionsLoading"
-          placeholder="默认 BOM（可改选）"
+          :placeholder="t('mfg.order.header.bomPlaceholder')"
           style="width: 100%"
           @change="onBomChange"
         >
           <el-option
             v-for="b in itemBoms"
             :key="b.id"
-            :label="`${b.version}${b.isDefault ? '（默认）' : ''}${b.docStatus === 'approved' ? '' : '（未审核）'}`"
+            :label="`${b.version}${b.isDefault ? t('mfg.order.header.defaultTag') : ''}${b.docStatus === 'approved' ? '' : t('mfg.order.header.unapprovedTag')}`"
             :value="b.id"
           />
         </el-select>
       </DocKvField>
-      <DocKvField label="完工入库仓" :readonly="readonly" :value="currentOrder?.targetWhName || warehouseNameOf(form.targetWhId)">
-        <el-select v-model="form.targetWhId" filterable clearable placeholder="选择仓库" style="width: 100%">
+      <DocKvField :label="t('mfg.order.header.targetWh')" :readonly="readonly" :value="currentOrder?.targetWhName || warehouseNameOf(form.targetWhId)">
+        <el-select v-model="form.targetWhId" filterable clearable :placeholder="t('mfg.order.header.targetWhPlaceholder')" style="width: 100%">
           <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="计划开工日" :readonly="readonly" mono :value="form.planStartDate">
+      <DocKvField :label="t('mfg.order.header.planStartDate')" :readonly="readonly" mono :value="form.planStartDate">
         <el-date-picker v-model="form.planStartDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
-      <DocKvField label="计划完工日" :readonly="readonly" mono :value="form.planEndDate">
+      <DocKvField :label="t('mfg.order.header.planEndDate')" :readonly="readonly" mono :value="form.planEndDate">
         <el-date-picker v-model="form.planEndDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
-      <DocKvField label="优先级" :readonly="readonly" num :value="form.priority">
+      <DocKvField :label="t('mfg.order.header.priority')" :readonly="readonly" num :value="form.priority">
         <el-input-number v-model="form.priority" :min="1" :max="9" style="width: 100%" />
       </DocKvField>
-      <DocKvField label="跟踪号" :readonly="readonly" mono :value="form.planTrackNo">
-        <el-input v-model="form.planTrackNo" placeholder="MTO 计划跟踪号" />
+      <DocKvField :label="t('mfg.order.header.trackNo')" :readonly="readonly" mono :value="form.planTrackNo">
+        <el-input v-model="form.planTrackNo" :placeholder="t('mfg.order.header.trackNoPlaceholder')" />
       </DocKvField>
 
-      <DocKvField label="归属部门" :readonly="readonly" :value="deptViewLabel">
-        <el-select v-model="form.deptId" filterable clearable placeholder="选择部门" style="width: 100%">
+      <DocKvField :label="t('mfg.order.header.dept')" :readonly="readonly" :value="deptViewLabel">
+        <el-select v-model="form.deptId" filterable clearable :placeholder="t('mfg.order.header.deptPlaceholder')" style="width: 100%">
           <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
         </el-select>
       </DocKvField>
-      <DocKvField label="生产负责人" :readonly="readonly" :value="ownerViewLabel">
-        <el-select v-model="form.ownerId" filterable clearable placeholder="默认当前用户" style="width: 100%">
+      <DocKvField :label="t('mfg.order.header.owner')" :readonly="readonly" :value="ownerViewLabel">
+        <el-select v-model="form.ownerId" filterable clearable :placeholder="t('mfg.order.header.ownerPlaceholder')" style="width: 100%">
           <el-option
             v-for="u in orgUsers"
             :key="u.id"
@@ -982,8 +1041,8 @@ defineExpose({
           />
         </el-select>
       </DocKvField>
-      <DocKvField label="整单备注" :span="2" :readonly="readonly" :value="form.remark">
-        <el-input v-model="form.remark" placeholder="备注说明" />
+      <DocKvField :label="t('mfg.common.fields.headerRemark')" :span="2" :readonly="readonly" :value="form.remark">
+        <el-input v-model="form.remark" :placeholder="t('mfg.common.placeholders.remark')" />
       </DocKvField>
     </DocHeaderCard>
 
@@ -993,7 +1052,7 @@ defineExpose({
       :bill-id="currentOrder?.id"
       :bill-no="currentOrder?.billNo"
       :readonly="readonly"
-      items-label="用料明细"
+      :items-label="t('mfg.order.body.itemsTab')"
       :items-count="displayBoms.length"
       :extra-tabs="extraTabs"
     >
@@ -1013,11 +1072,11 @@ defineExpose({
               <b>{{ c.count }}</b>
             </button>
           </div>
-          <span v-if="!readonly" class="text-xs text-slate-400">未手工添加用料行时，保存将按产成品默认 BOM 自动展开</span>
+          <span v-if="!readonly" class="text-xs text-slate-400">{{ t('mfg.order.body.autoExpandHint') }}</span>
         </div>
         <div class="ml-auto flex items-center gap-2">
           <el-button v-if="!readonly" size="small" class="!border-dashed" :icon="Plus" @click="addBomLine">
-            添加用料行
+            {{ t('mfg.order.actions.addBomLine') }}
           </el-button>
           <DocColumnSelector
             v-model="lineVisibleKeys"
@@ -1033,12 +1092,12 @@ defineExpose({
 
       <el-table :data="filteredBoms" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
-        <el-table-column label="子件物料" min-width="230" fixed="left">
+        <el-table-column :label="t('mfg.common.fields.childItem')" min-width="230" fixed="left">
           <template #default="{ row }">
             <div v-if="readonly" class="min-w-0 py-0.5">
               <div class="flex items-center gap-1.5">
                 <span class="font-mono text-xs font-semibold leading-snug text-slate-900">{{ row.itemCode }}</span>
-                <el-tag v-if="row.isSubstituted" size="small" type="warning">已替代</el-tag>
+                <el-tag v-if="row.isSubstituted" size="small" type="warning">{{ t('mfg.order.stockStatus.substitutedTag') }}</el-tag>
               </div>
               <div class="mt-0.5 line-clamp-2 text-xs leading-snug text-slate-500">
                 {{ row.itemName }}<span v-if="row.spec"> · {{ row.spec }}</span>
@@ -1048,7 +1107,7 @@ defineExpose({
               v-else
               v-model="row.childItemId"
               filterable
-              placeholder="选择子件物料"
+              :placeholder="t('mfg.order.body.selectChildItem')"
               size="small"
               class="erp-cell-select w-full"
               @change="onBomItemChange(row)"
@@ -1057,33 +1116,41 @@ defineExpose({
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('supplyType')" label="补货方式" width="86" align="center">
+        <el-table-column v-if="isColVisible('supplyType')" :label="t('mfg.order.columns.supplyType')" width="86" align="center">
           <template #default="{ row }">
             <el-tag size="small" :type="supplyTypeTag(row.supplyType || itemInfoOf(row.childItemId)?.supplyType)">
               {{ supplyTypeLabel(row.supplyType || itemInfoOf(row.childItemId)?.supplyType) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="需求量" width="110" align="right">
+        <el-table-column :label="t('mfg.order.columns.demand')" width="110" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.requiredQty" size="small" class="erp-cell-input is-num" />
             <strong v-else class="erp-num font-semibold text-slate-900">{{ fmtQty(row.requiredQty) }}</strong>
           </template>
         </el-table-column>
-        <el-table-column v-if="readonly && isColVisible('stock')" label="备货 / 库存" width="146" align="right">
+        <el-table-column v-if="readonly && isColVisible('stock')" :label="t('mfg.order.columns.stockDetail')" width="146" align="right">
           <template #default="{ row }">
             <el-tooltip
               placement="top"
-              :content="`现存 ${fmtQty(row.onHandQty)} / 可用 ${fmtQty(row.availableQty)} / 在途 ${fmtQty(row.inTransitQty)} / 本单已预扣 ${fmtQty(row.reservedQty)}`"
+              :content="
+                t('mfg.order.stockStatus.stockTooltip', {
+                  onHand: fmtQty(row.onHandQty),
+                  available: fmtQty(row.availableQty),
+                  inTransit: fmtQty(row.inTransitQty),
+                  reserved: fmtQty(row.reservedQty),
+                })
+              "
             >
               <div class="flex flex-col items-end gap-0.5">
                 <template v-if="Number(row.reservedQty || 0) > 0 && calcShortageQty(row) <= 0">
                   <span class="erp-status-badge is-primary !py-0 !text-[11px]">
                     <i class="dot" />
-                    已预扣 {{ fmtQty(row.reservedQty) }}
+                    {{ t('mfg.order.stockStatus.reservedTag', { qty: fmtQty(row.reservedQty) }) }}
                   </span>
                   <div class="text-[11px] leading-none text-slate-400">
-                    可用 {{ fmtQty(row.availableQty) }} · 现存 {{ fmtQty(row.onHandQty) }}
+                    {{ t('mfg.order.stockStatus.availableLabel', { qty: fmtQty(row.availableQty) }) }} ·
+                    {{ t('mfg.order.stockStatus.onHandLabel', { qty: fmtQty(row.onHandQty) }) }}
                   </div>
                 </template>
                 <template v-else>
@@ -1091,38 +1158,41 @@ defineExpose({
                     class="erp-num font-medium"
                     :class="calcShortageQty(row) > 0 ? 'text-red-600' : 'text-emerald-700'"
                   >
-                    可用 {{ fmtQty(row.availableQty) }}
+                    {{ t('mfg.order.stockStatus.availableLabel', { qty: fmtQty(row.availableQty) }) }}
                   </span>
                   <div v-if="Number(row.reservedQty || 0) > 0" class="text-[11px] leading-none text-slate-400">
-                    已预扣 {{ fmtQty(row.reservedQty) }} · 现存 {{ fmtQty(row.onHandQty) }}
+                    {{ t('mfg.order.stockStatus.reservedTag', { qty: fmtQty(row.reservedQty) }) }} ·
+                    {{ t('mfg.order.stockStatus.onHandLabel', { qty: fmtQty(row.onHandQty) }) }}
                   </div>
                   <div v-else class="text-[11px] leading-none text-slate-400">
-                    现存 {{ fmtQty(row.onHandQty) }}
-                    <span v-if="Number(row.inTransitQty || 0) > 0"> · 在途 {{ fmtQty(row.inTransitQty) }}</span>
+                    {{ t('mfg.order.stockStatus.onHandLabel', { qty: fmtQty(row.onHandQty) }) }}
+                    <span v-if="Number(row.inTransitQty || 0) > 0">
+                      · {{ t('mfg.order.stockStatus.inTransitLabel', { qty: fmtQty(row.inTransitQty) }) }}
+                    </span>
                   </div>
                 </template>
               </div>
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column v-if="readonly && isColVisible('shortage')" label="齐套状态" width="102" align="center">
+        <el-table-column v-if="readonly && isColVisible('shortage')" :label="t('mfg.order.columns.kittingStatus')" width="102" align="center">
           <template #default="{ row }">
-            <el-tooltip content="缺料 = 剩余需求量 − 可用库存 − 本单已预扣（前台实时计算）" placement="top">
+            <el-tooltip :content="t('mfg.order.stockStatus.shortageFormulaTooltip')" placement="top">
               <el-tag v-if="calcShortageQty(row) > 0" type="danger" size="small" effect="plain">
-                缺 {{ fmtQty(calcShortageQty(row)) }}
+                {{ t('mfg.order.stockStatus.shortagePrefix', { qty: fmtQty(calcShortageQty(row)) }) }}
               </el-tag>
-              <el-tag v-else type="success" size="small" effect="plain">充足</el-tag>
+              <el-tag v-else type="success" size="small" effect="plain">{{ t('mfg.order.stockStatus.sufficient') }}</el-tag>
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column v-if="!readonly || isColVisible('warehouse')" label="发料仓" width="140">
+        <el-table-column v-if="!readonly || isColVisible('warehouse')" :label="t('mfg.order.columns.issueWh')" width="140">
           <template #default="{ row }">
             <el-select
               v-if="!readonly"
               v-model="row.issueWhId"
               filterable
               clearable
-              placeholder="自动选仓"
+              :placeholder="t('mfg.order.body.autoSelectWh')"
               size="small"
               class="erp-cell-select w-full"
             >
@@ -1131,17 +1201,17 @@ defineExpose({
             <span v-else class="text-xs text-slate-700">{{ row.issueWhName || warehouseNameOf(row.issueWhId) || '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="readonly && isColVisible('issuedQty')" label="领料进度" width="150">
+        <el-table-column v-if="readonly && isColVisible('issuedQty')" :label="t('mfg.order.columns.pickProgress')" width="150">
           <template #default="{ row }">
             <DocProgressCell :current="row.issuedQty || 0" :total="row.requiredQty" />
           </template>
         </el-table-column>
-        <el-table-column v-if="readonly && isColVisible('reservedQty')" label="已预扣" width="90" align="right">
+        <el-table-column v-if="readonly && isColVisible('reservedQty')" :label="t('mfg.order.columns.reservedQty')" width="90" align="right">
           <template #default="{ row }">
             <span class="erp-num text-blue-700">{{ fmtQty(row.reservedQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="readonly && isColVisible('relatedDocs')" label="补料安排" min-width="200">
+        <el-table-column v-if="readonly && isColVisible('relatedDocs')" :label="t('mfg.order.columns.relatedDocs')" min-width="200">
           <template #default="{ row }">
             <template v-if="row.relatedDocs && row.relatedDocs.length">
               <el-tag
@@ -1153,28 +1223,28 @@ defineExpose({
                 @click="jumpRelatedDoc(doc)"
               >
                 {{ docTypeLabel(doc.docType) }} {{ doc.billNo }}
-                <span v-if="!doc.active">（{{ docStatusLabel(doc.docStatus) }}）</span>
+                <span v-if="!doc.active">({{ docStatusLabel(doc.docStatus) }})</span>
               </el-tag>
             </template>
-            <span v-else class="text-xs text-slate-400">未发起补料</span>
+            <span v-else class="text-xs text-slate-400">{{ t('mfg.order.body.notTriggered') }}</span>
             <div v-if="Number(row.pendingQty || 0) > 0" class="text-[11px] text-amber-600">
-              待安排 {{ fmtQty(row.pendingQty) }}
+              {{ t('mfg.order.body.pendingQty', { qty: fmtQty(row.pendingQty) }) }}
             </div>
           </template>
         </el-table-column>
-        <el-table-column v-if="!readonly || isColVisible('remark')" label="行备注" min-width="120">
+        <el-table-column v-if="!readonly || isColVisible('remark')" :label="t('mfg.common.fields.lineRemark')" min-width="120">
           <template #default="{ row }">
-            <el-input v-if="!readonly" v-model="row.remark" size="small" placeholder="备注" class="erp-cell-input" />
+            <el-input v-if="!readonly" v-model="row.remark" size="small" :placeholder="t('mfg.common.placeholders.lineRemark')" class="erp-cell-input" />
             <span v-else class="text-slate-600">{{ row.remark || '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="!readonly" label="操作" width="60" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('mfg.common.fields.operation')" width="60" align="center" fixed="right">
           <template #default="{ $index }">
             <el-button
               link
               size="small"
               :icon="Delete"
-              title="删除该行"
+              :title="t('mfg.order.actions.deleteRowTitle')"
               class="!text-slate-500 hover:!text-red-600"
               @click="removeBomLine($index)"
             />
@@ -1183,16 +1253,18 @@ defineExpose({
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ displayBoms.length }}</strong> 项用料</span>
+        <span>
+          {{ t('mfg.order.body.footerTotalPrefix') }}<strong class="font-semibold text-slate-900">{{ displayBoms.length }}</strong>{{ t('mfg.order.body.footerTotalSuffix') }}
+        </span>
         <template v-if="bomStatusFilter !== 'all'">
           <span class="text-slate-300">·</span>
-          <span>当前显示 {{ filteredBoms.length }} 项</span>
+          <span>{{ t('mfg.order.body.footerShowing', { count: filteredBoms.length }) }}</span>
         </template>
       </template>
 
       <template #footer-right>
         <span
-          v-for="(item, idx) in totalBarItems.filter((x) => x.label !== '用料行数')"
+          v-for="(item, idx) in totalBarItems.filter((x) => x.label !== t('mfg.order.body.bomLineCountLabel'))"
           :key="idx"
           class="erp-summary-item"
           :class="{ 'is-total': item.highlight }"
@@ -1204,28 +1276,36 @@ defineExpose({
       <template #tab-variance>
         <div v-if="currentOrder" class="erp-kpi-grid">
           <div class="erp-kpi-card">
-            <div class="erp-kpi-card__label">预估材料成本(未税)</div>
+            <div class="erp-kpi-card__label">{{ t('mfg.order.variance.estMaterial') }}</div>
             <div class="erp-kpi-card__value tabular-nums">¥{{ fmtMoney(currentOrder.estMaterialCost) }}</div>
           </div>
           <div class="erp-kpi-card">
-            <div class="erp-kpi-card__label">预估人工 / 制造费用(未税)</div>
+            <div class="erp-kpi-card__label">{{ t('mfg.order.variance.estLaborOverhead') }}</div>
             <div class="erp-kpi-card__value tabular-nums text-blue-700">
               ¥{{ fmtMoney(currentOrder.estLaborCost) }} / ¥{{ fmtMoney(currentOrder.estOverheadCost) }}
             </div>
           </div>
           <div class="erp-kpi-card">
-            <div class="erp-kpi-card__label">预估总成本 / 单位成本(未税)</div>
+            <div class="erp-kpi-card__label">{{ t('mfg.order.variance.estTotalUnit') }}</div>
             <div class="erp-kpi-card__value tabular-nums text-blue-700">
               ¥{{ fmtMoney(currentOrder.estTotalCost) }} / ¥{{ fmtMoney(currentOrder.estUnitCost) }}
             </div>
           </div>
           <div class="erp-kpi-card">
-            <div class="erp-kpi-card__label">实际已归集总成本(未税)</div>
+            <div class="erp-kpi-card__label">{{ t('mfg.order.variance.actualTotal') }}</div>
             <div class="erp-kpi-card__value tabular-nums text-amber-700">¥{{ fmtMoney(currentOrder.actualTotalCost) }}</div>
             <div class="erp-kpi-card__sub">
-              材料 ¥{{ fmtMoney(currentOrder.actualMaterialCost) }} · 人工 ¥{{ fmtMoney(currentOrder.actualLaborCost) }} · 制费 ¥{{ fmtMoney(currentOrder.actualOverheadCost) }}
+              {{
+                t('mfg.order.variance.actualBreakdown', {
+                  material: fmtMoney(currentOrder.actualMaterialCost),
+                  labor: fmtMoney(currentOrder.actualLaborCost),
+                  overhead: fmtMoney(currentOrder.actualOverheadCost),
+                })
+              }}
             </div>
-            <div class="erp-kpi-card__sub">实际入库成本 ¥{{ fmtMoney(currentOrder.actualReceiptCost) }}</div>
+            <div class="erp-kpi-card__sub">
+              {{ t('mfg.order.variance.actualReceipt', { amount: fmtMoney(currentOrder.actualReceiptCost) }) }}
+            </div>
           </div>
         </div>
       </template>
@@ -1233,7 +1313,7 @@ defineExpose({
       <template #tab-changes>
         <template v-if="currentOrder">
           <div class="mb-3 flex items-center justify-between text-xs text-slate-500">
-            <span>共关联 {{ orderChanges.length }} 张生产订单变更单</span>
+            <span>{{ t('mfg.order.changes.summary', { count: orderChanges.length }) }}</span>
             <el-button
               v-if="canContinueOrder(currentOrder)"
               v-perm="'mfg:order_change:add'"
@@ -1242,18 +1322,18 @@ defineExpose({
               :icon="Plus"
               @click="goOrderChange(currentOrder.id)"
             >
-              发起新变更
+              {{ t('mfg.order.actions.createChange') }}
             </el-button>
           </div>
-          <el-empty v-if="!orderChanges.length" description="本订单暂无变更记录" :image-size="60" />
+          <el-empty v-if="!orderChanges.length" :description="t('mfg.order.changes.empty')" :image-size="60" />
           <div v-else class="overflow-hidden rounded-[10px] border border-slate-200">
             <el-table :data="orderChanges" class="erp-bill-table" size="small">
-              <el-table-column label="次序" width="76" align="center">
+              <el-table-column :label="t('mfg.order.changes.seqCol')" width="76" align="center">
                 <template #default="{ row }">
-                  <span class="text-slate-500">第 {{ row.changeSeq }} 次</span>
+                  <span class="text-slate-500">{{ t('mfg.order.changes.seqFormat', { seq: row.changeSeq }) }}</span>
                 </template>
               </el-table-column>
-              <el-table-column prop="billNo" label="变更单号" width="170">
+              <el-table-column prop="billNo" :label="t('mfg.order.changes.billNoCol')" width="170">
                 <template #default="{ row }">
                   <el-link
                     type="primary"
@@ -1264,18 +1344,18 @@ defineExpose({
                   </el-link>
                 </template>
               </el-table-column>
-              <el-table-column label="变更日期" width="110">
+              <el-table-column :label="t('mfg.order.changes.billDateCol')" width="110">
                 <template #default="{ row }">
                   <span class="erp-num">{{ fmtDate(row.billDate) }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="计划产量变化" width="145" align="right">
+              <el-table-column :label="t('mfg.order.changes.planQtyCol')" width="145" align="right">
                 <template #default="{ row }">
                   <span class="erp-num">{{ fmtQty(row.oldPlanQty) }} → {{ fmtQty(row.newPlanQty) }}</span>
                 </template>
               </el-table-column>
-              <el-table-column prop="changeReason" label="变更原因" min-width="160" show-overflow-tooltip />
-              <el-table-column label="状态" width="96" align="center">
+              <el-table-column prop="changeReason" :label="t('mfg.order.changes.reasonCol')" min-width="160" show-overflow-tooltip />
+              <el-table-column :label="t('mfg.common.fields.status')" width="96" align="center">
                 <template #default="{ row }">
                   <el-tag :type="docStatusMetaOf(row.docStatus).type" size="small">
                     {{ docStatusMetaOf(row.docStatus).label }}
@@ -1289,9 +1369,9 @@ defineExpose({
     </DocBodyCard>
 
     <!-- 缺料补料处理：外购走采购申请、自制走下级生产订单 -->
-    <el-dialog v-model="shortageVisible" title="缺料补料处理（按用料行）" width="1040px" @opened="selectAllPurchasable">
+    <el-dialog v-model="shortageVisible" :title="t('mfg.order.shortageDialog.title')" width="1040px" @opened="selectAllPurchasable">
       <div class="mb-2 text-xs text-gray-500">
-        缺口量只有「再预扣」扣到库存或领料后才会减少；这里只是安排补料：外购/委外生成采购申请草稿（尚未到货，不算补齐），自制生成下级生产订单草稿。关联单据被删除或作废后，可在此再次发起。
+        {{ t('mfg.order.shortageDialog.hint') }}
       </div>
       <div class="mb-2 flex flex-wrap items-center gap-2">
         <el-button
@@ -1302,10 +1382,10 @@ defineExpose({
           :loading="mergingPr"
           @click="handleMergePurchase"
         >
-          合并生成采购申请（{{ selectedPurchaseBoms.length }} 行）
+          {{ t('mfg.order.shortageDialog.mergePrBtn', { count: selectedPurchaseBoms.length }) }}
         </el-button>
         <span class="text-xs text-gray-500">
-          已选待安排缺口合计 {{ selectedPurchaseShortage }}；合并后只生成一张采购申请草稿
+          {{ t('mfg.order.shortageDialog.mergeSummary', { qty: selectedPurchaseShortage }) }}
         </span>
       </div>
       <el-table
@@ -1314,24 +1394,24 @@ defineExpose({
         border
         stripe
         size="small"
-        empty-text="该工单当前无缺料"
+        :empty-text="t('mfg.order.shortageDialog.emptyText')"
         @selection-change="onShortageSelect"
       >
         <el-table-column type="selection" width="46" :selectable="canLinePurchase" />
         <el-table-column prop="lineNo" label="#" width="50" />
-        <el-table-column label="子件物料" min-width="190">
+        <el-table-column :label="t('mfg.common.fields.childItem')" min-width="190">
           <template #default="{ row }">{{ row.itemCode }} {{ row.itemName }}</template>
         </el-table-column>
-        <el-table-column label="补货方式" width="90" align="center">
+        <el-table-column :label="t('mfg.order.columns.supplyType')" width="90" align="center">
           <template #default="{ row }">
             <el-tag size="small" :type="supplyTypeTag(row.supplyType)">
               {{ supplyTypeLabel(row.supplyType) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="shortageQty" label="缺口量" width="85" align="right" />
-        <el-table-column prop="pendingQty" label="待安排" width="85" align="right" />
-        <el-table-column label="关联单据" min-width="240">
+        <el-table-column prop="shortageQty" :label="t('mfg.order.shortageDialog.shortageQty')" width="85" align="right" />
+        <el-table-column prop="pendingQty" :label="t('mfg.order.shortageDialog.pendingQty')" width="85" align="right" />
+        <el-table-column :label="t('mfg.order.shortageDialog.relatedDocs')" min-width="240">
           <template #default="{ row }">
             <template v-if="row.relatedDocs && row.relatedDocs.length">
               <el-tag
@@ -1343,13 +1423,13 @@ defineExpose({
                 @click="jumpRelatedDoc(doc)"
               >
                 {{ docTypeLabel(doc.docType) }} {{ doc.billNo }}
-                <span v-if="!doc.active">（{{ docStatusLabel(doc.docStatus) }}）</span>
+                <span v-if="!doc.active">({{ docStatusLabel(doc.docStatus) }})</span>
               </el-tag>
             </template>
-            <span v-else class="text-xs text-gray-400">未发起补料</span>
+            <span v-else class="text-xs text-gray-400">{{ t('mfg.order.body.notTriggered') }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" align="center">
+        <el-table-column :label="t('mfg.common.fields.operation')" width="120" align="center">
           <template #default="{ row }">
             <el-button
               v-if="canLinePurchase(row)"
@@ -1359,7 +1439,7 @@ defineExpose({
               :loading="pendingBomId === row.id"
               @click="handleLinePurchase(row)"
             >
-              采购补料
+              {{ t('mfg.order.shortageDialog.purchaseAction') }}
             </el-button>
             <el-button
               v-else-if="canLineMake(row)"
@@ -1369,35 +1449,39 @@ defineExpose({
               :loading="pendingBomId === row.id"
               @click="handleLineMake(row)"
             >
-              下达生产
+              {{ t('mfg.order.shortageDialog.makeAction') }}
             </el-button>
-            <span v-else class="text-xs text-gray-400">已安排</span>
+            <span v-else class="text-xs text-gray-400">{{ t('mfg.order.shortageDialog.arranged') }}</span>
           </template>
         </el-table-column>
       </el-table>
       <template #footer>
-        <el-button @click="shortageVisible = false">关闭</el-button>
+        <el-button @click="shortageVisible = false">{{ t('mfg.common.actions.close') }}</el-button>
       </template>
     </el-dialog>
 
     <!-- 替代料一键替换弹窗 -->
-    <el-dialog v-model="subVisible" title="缺料替代料方案（一键替换并预扣）" width="700px">
+    <el-dialog v-model="subVisible" :title="t('mfg.order.substituteDialog.title')" width="700px">
       <div class="mb-2 text-xs text-gray-500">
-        每个缺料行只列出该用料行在 BOM 中声明过的替代料；如需换用其他 BOM 的结构，请改选 BOM 版本而非混搭用料。
+        {{ t('mfg.order.substituteDialog.hint') }}
       </div>
       <el-table :data="substitutes" border stripe size="small">
-        <el-table-column label="缺料主件" min-width="140">
-          <template #default="{ row }">{{ row.mainItemCode }} {{ row.mainItemName }} (缺 {{ row.shortageQty }})</template>
+        <el-table-column :label="t('mfg.order.substituteDialog.mainItem')" min-width="140">
+          <template #default="{ row }">
+            {{ row.mainItemCode }} {{ row.mainItemName }} {{ t('mfg.order.substituteDialog.mainItemShortage', { qty: row.shortageQty }) }}
+          </template>
         </el-table-column>
-        <el-table-column label="推荐替代料" min-width="150">
+        <el-table-column :label="t('mfg.order.substituteDialog.subItem')" min-width="150">
           <template #default="{ row }">{{ row.subItemCode }} {{ row.subItemName }}</template>
         </el-table-column>
-        <el-table-column prop="conversionRate" label="换算比" width="75" align="right" />
-        <el-table-column prop="subRequiredQty" label="需替代量" width="90" align="right" />
-        <el-table-column prop="subAvailable" label="替代料可用" width="95" align="right" />
-        <el-table-column label="操作" width="100" align="center">
+        <el-table-column prop="conversionRate" :label="t('mfg.order.substituteDialog.conversionRate')" width="75" align="right" />
+        <el-table-column prop="subRequiredQty" :label="t('mfg.order.substituteDialog.subRequiredQty')" width="90" align="right" />
+        <el-table-column prop="subAvailable" :label="t('mfg.order.substituteDialog.subAvailable')" width="95" align="right" />
+        <el-table-column :label="t('mfg.common.fields.operation')" width="100" align="center">
           <template #default="{ row }">
-            <el-button v-perm="'mfg:order:substitute'" type="primary" size="small" @click="handleApplySub(row)">一键替换</el-button>
+            <el-button v-perm="'mfg:order:substitute'" type="primary" size="small" @click="handleApplySub(row)">
+              {{ t('mfg.order.substituteDialog.applyBtn') }}
+            </el-button>
           </template>
         </el-table-column>
       </el-table>

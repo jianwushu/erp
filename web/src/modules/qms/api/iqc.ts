@@ -1,4 +1,5 @@
 import { http, request } from '@/kernel/http'
+import { i18n } from '@/kernel/i18n'
 
 export interface IqcSupplierOption {
   id: string
@@ -139,7 +140,7 @@ export const deleteIqcTemplate = (itemCode: string) =>
   request<void>({ url: '/qms/iqc/template', method: 'delete', params: { itemCode } })
 
 export const downloadIqcTemplateFile = () =>
-  downloadBlob('/qms/iqc/template/import-template', {}, 'IQC检验项导入模板.xlsx')
+  downloadBlob('/qms/iqc/template/import-template', {}, i18n.global.t('qms.files.templateImportFilename'))
 
 export const importIqcTemplates = (file: File, updateSupport: boolean) => {
   const formData = new FormData()
@@ -167,9 +168,6 @@ export const deleteIqcRule = (id: string) =>
 export const listIqcOrders = (params?: Record<string, any>) =>
   request<PageResult<any>>({ url: '/qms/iqc/orders', method: 'get', params })
 
-export const getIqcOrder = (id: string) =>
-  request<any>({ url: `/qms/iqc/orders/${id}`, method: 'get' })
-
 export const createIqcOrder = (data: any) =>
   request<any>({ url: '/qms/iqc/orders', method: 'post', data })
 
@@ -180,7 +178,7 @@ export const deleteIqcOrder = (id: string) =>
   request<void>({ url: `/qms/iqc/orders/${id}`, method: 'delete' })
 
 export const exportIqcOrders = (params?: Record<string, any>) =>
-  downloadBlob('/qms/iqc/orders/export', { params }, 'IQC来料检验数据.xlsx')
+  downloadBlob('/qms/iqc/orders/export', { params }, i18n.global.t('qms.files.ordersExportFilename'))
 
 export const downloadIqcResultsTemplate = (spec: IqcResultsExcelSpec) => {
   const formData = new URLSearchParams()
@@ -188,7 +186,7 @@ export const downloadIqcResultsTemplate = (spec: IqcResultsExcelSpec) => {
   return downloadBlob(
     '/qms/iqc/orders/inspect/excel/template',
     { data: formData, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
-    'IQC抽样检验结果模板.xlsx',
+    i18n.global.t('qms.files.resultsTemplateFilename'),
   )
 }
 

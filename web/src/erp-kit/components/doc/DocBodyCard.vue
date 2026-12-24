@@ -4,6 +4,7 @@
  * 统一承载明细页签、业务扩展页签，以及已有单据的「附件 / 关联追溯 / 操作日志」内置页签。
  */
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { countVouchers } from '@/modules/bill/api'
 import DocAttachmentsPanel from './DocAttachmentsPanel.vue'
 import DocTraceGraph from '../trace/DocTraceGraph.vue'
@@ -43,7 +44,7 @@ const props = withDefaults(
   {
     modelValue: 'items',
     showItems: true,
-    itemsLabel: '单据明细',
+    itemsLabel: '',
     itemsCount: null,
     extraTabs: () => [],
     billType: '',
@@ -60,6 +61,9 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'update:modelValue', v: string): void
 }>()
+
+const { t } = useI18n()
+const resolvedItemsLabel = computed(() => props.itemsLabel || t('erpKit.body.defaultItemsLabel'))
 
 const innerTab = ref(props.modelValue || 'items')
 const attachCount = ref<number | null>(null)
@@ -129,7 +133,7 @@ watch(
     <el-tabs v-model="activeTab">
       <el-tab-pane v-if="showItems" name="items">
         <template #label>
-          <span>{{ itemsLabel }}</span>
+          <span>{{ resolvedItemsLabel }}</span>
           <span v-if="itemsCount !== null && itemsCount !== undefined" class="erp-tab-count">
             {{ itemsCount }}
           </span>
@@ -167,7 +171,7 @@ watch(
 
       <el-tab-pane v-if="hasDoc && showAttachments" name="attachments">
         <template #label>
-          <span>附件</span>
+          <span>{{ t('erpKit.body.attachments') }}</span>
           <span v-if="attachCount !== null" class="erp-tab-count">{{ attachCount }}</span>
         </template>
         <div class="erp-sub-panel">
@@ -183,7 +187,7 @@ watch(
 
       <el-tab-pane v-if="hasDoc && showTrace" name="trace">
         <template #label>
-          <span>关联追溯</span>
+          <span>{{ t('erpKit.body.trace') }}</span>
           <span v-if="relatedTraceCount !== null" class="erp-tab-count">{{ relatedTraceCount }}</span>
         </template>
         <div class="erp-sub-panel">
@@ -196,7 +200,7 @@ watch(
         </div>
       </el-tab-pane>
 
-      <el-tab-pane v-if="hasDoc && showLogs" label="操作日志" name="logs">
+      <el-tab-pane v-if="hasDoc && showLogs" :label="t('erpKit.body.logs')" name="logs">
         <div class="erp-sub-panel">
           <DocLogsPanel
             v-if="activeTab === 'logs'"

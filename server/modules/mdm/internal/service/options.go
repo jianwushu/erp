@@ -32,7 +32,7 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 	if err := db.Select(
 		"id", "item_code", "item_name", "spec", "model", "item_type", "need_stock", "supply_type",
 		"category_id", "base_unit_id", "track_mode", "need_inspect", "lead_time_days",
-		"default_tax_rate_id", "default_wh_id", "ref_pur_price", "ref_sal_price",
+		"default_tax_rate_id", "default_wh_id", "cover_file_id", "ref_pur_price", "ref_sal_price",
 	).
 		Order("item_code ASC").
 		Limit(limit).
@@ -46,10 +46,39 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 			unitMap[u.ID] = u.UnitName
 		}
 	}
+	// 对 cover_file_id 为空的物料，兜底取 mdm_item_image 的首张图
+	fallbackCover := make(map[uuid.UUID]uuid.UUID)
+	var missingCoverIDs []uuid.UUID
+	for _, r := range rows {
+		if r.CoverFileID == nil || *r.CoverFileID == uuid.Nil {
+			missingCoverIDs = append(missingCoverIDs, r.ID)
+		}
+	}
+	if len(missingCoverIDs) > 0 {
+		var imgs []model.ItemImage
+		if err := pgdb.DB(ctx).
+			Select("item_id", "file_id").
+			Where("item_id IN ?", missingCoverIDs).
+			Order("is_cover DESC, sort ASC, created_at ASC").
+			Find(&imgs).Error; err == nil {
+			for _, img := range imgs {
+				if _, exists := fallbackCover[img.ItemID]; !exists {
+					fallbackCover[img.ItemID] = img.FileID
+				}
+			}
+		}
+	}
 	out := make([]mdmapi.ItemOption, 0, len(rows))
 	for _, r := range rows {
 		purP := r.RefPurPrice
 		salP := r.RefSalPrice
+		coverID := r.CoverFileID
+		if coverID == nil || *coverID == uuid.Nil {
+			if fid, ok := fallbackCover[r.ID]; ok {
+				cp := fid
+				coverID = &cp
+			}
+		}
 		out = append(out, mdmapi.ItemOption{
 			ID:               r.ID,
 			ItemCode:         r.ItemCode,
@@ -67,6 +96,7 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 			LeadTimeDays:     r.LeadTimeDays,
 			DefaultTaxRateID: r.DefaultTaxRateID,
 			DefaultWhID:      r.DefaultWhID,
+			CoverFileID:      coverID,
 			RefPurPrice:      &purP,
 			RefSalPrice:      &salP,
 		})

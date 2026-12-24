@@ -4,6 +4,7 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Plus } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -25,7 +26,7 @@ import {
   type PurRFQ,
   type PurSupplierOption,
   type PurTaxRateOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 import { type MdmItem } from '@/modules/mdm/api'
 import {
   DocBodyCard,
@@ -91,6 +92,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const { t } = useI18n()
 const { canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -166,7 +168,7 @@ async function confirmAddSuppliers() {
       remark: s.remark.trim(),
     }))
   if (!valid.length) {
-    ElMessage.warning('请至少选择一家要增补的供应商')
+    ElMessage.warning(t('pur.rfq.addSuppliersRequired'))
     return
   }
   addSupSaving.value = true
@@ -175,7 +177,7 @@ async function confirmAddSuppliers() {
     applyDetail(updated)
     emit('loaded', updated)
     addSupDialogVisible.value = false
-    ElMessage.success(`已增补 ${valid.length} 家受邀供应商`)
+    ElMessage.success(t('pur.rfq.addedSuppliersSuccess', { count: valid.length }))
   } finally {
     addSupSaving.value = false
   }
@@ -185,15 +187,15 @@ async function handleRemoveSupplier(row: EditableRFQSupplier) {
   if (!currentDetail.value) return
   const sup = supplierMap.value.get(row.supplierId)
   const label = sup ? `${sup.supplierCode} ${sup.supplierName}` : row.supplierId
-  await ElMessageBox.confirm(`确认将「${label}」移出本次询价的受邀供应商名单？`, '移出受邀供应商', {
-    confirmButtonText: '确认移出',
-    cancelButtonText: '取消',
+  await ElMessageBox.confirm(t('pur.rfq.removeSupplierConfirm', { label }), t('pur.rfq.removeSupplierTitle'), {
+    confirmButtonText: t('pur.rfq.confirmRemoveBtn'),
+    cancelButtonText: t('pur.common.actions.cancel'),
     type: 'warning',
   })
   const updated = await removeRFQSupplier(currentDetail.value.id, row.supplierId)
   applyDetail(updated)
   emit('loaded', updated)
-  ElMessage.success('已移出受邀供应商')
+  ElMessage.success(t('pur.rfq.removedSupplierSuccess'))
 }
 
 const activeStep = computed(() => {
@@ -249,7 +251,7 @@ const currencyDisplay = computed(() => {
 const extraTabs = computed<DocBodyTabDef[]>(() => [
   {
     name: 'suppliers',
-    label: '受邀供应商',
+    label: t('pur.rfq.tabSuppliers'),
     count: form.suppliers.filter((s) => s.supplierId).length,
     visible: true,
   },
@@ -271,8 +273,8 @@ function onItemChange(line: EditableRFQItem) {
 
 function supplierQuoteStatusMeta(row: EditableRFQSupplier) {
   if (row.quoteStatus) return metaOf(QUOTE_STATUS_OPTIONS, row.quoteStatus)
-  if (row.inviteStatus === 'quoted') return { value: 'confirmed', label: '已报价', tagType: 'success' as const }
-  return { value: 'pending', label: '待报价', tagType: 'info' as const }
+  if (row.inviteStatus === 'quoted') return { value: 'confirmed', label: t('pur.rfq.quoteStatusQuoted'), tagType: 'success' as const }
+  return { value: 'pending', label: t('pur.rfq.quoteStatusPending'), tagType: 'info' as const }
 }
 
 function goOrderList(billNo?: string) {
@@ -367,7 +369,7 @@ async function loadDoc() {
 async function save(): Promise<PurRFQ | null> {
   const validItems = form.items.filter((i) => i.itemId)
   if (!validItems.length) {
-    ElMessage.warning('请至少填写一条询价物料')
+    ElMessage.warning(t('pur.rfq.itemsRequired'))
     return null
   }
   saving.value = true
@@ -400,7 +402,7 @@ async function save(): Promise<PurRFQ | null> {
         })),
     }
     const saved = props.docId ? await updateRFQ(props.docId, payload) : await createRFQ(payload)
-    ElMessage.success(props.docId ? '询价单已更新' : '询价单已创建')
+    ElMessage.success(t(props.docId ? 'pur.rfq.updatedSuccess' : 'pur.rfq.createdSuccess'))
     applyDetail(saved)
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -423,23 +425,23 @@ async function handleSubmit(): Promise<boolean> {
     const saved = await save()
     if (!saved) return false
     await ElMessageBox.confirm(
-      `确认发布采购询价单「${saved.billNo}」？发布后将直接进入询价中，可录入供应商报价。`,
-      '发布询价',
+      t('pur.rfq.publishConfirm', { billNo: saved.billNo }),
+      t('pur.rfq.publishTitle'),
     )
     await submitRFQ(saved.id)
-    ElMessage.success('询价单已发布，进入询价中')
+    ElMessage.success(t('pur.rfq.publishedSuccess'))
     emit('saved', saved)
     return true
   }
   if (!currentDetail.value) return false
   await ElMessageBox.confirm(
-    `确认发布采购询价单「${currentDetail.value.billNo}」？发布后将直接进入询价中，可录入供应商报价。`,
-    '发布询价',
+    t('pur.rfq.publishConfirm', { billNo: currentDetail.value.billNo }),
+    t('pur.rfq.publishTitle'),
   )
   const saved = await save()
   if (!saved) return false
   await submitRFQ(saved.id)
-  ElMessage.success('询价单已发布，进入询价中')
+  ElMessage.success(t('pur.rfq.publishedSuccess'))
   emit('saved', saved)
   return true
 }
@@ -475,13 +477,13 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
     <DocHeaderCard :audit-doc="currentDetail">
       <div v-if="readonly && currentDetail" class="span-4 mb-1 rounded-lg bg-slate-50 px-4 py-2.5">
         <el-steps :active="activeStep" finish-status="success" simple>
-          <el-step title="发布询价" />
-          <el-step title="收集报价" />
-          <el-step title="比价定标" />
-          <el-step title="下推订单" />
+          <el-step :title="t('pur.rfq.stepPublish')" />
+          <el-step :title="t('pur.rfq.stepCollectQuotes')" />
+          <el-step :title="t('pur.rfq.stepCompareAward')" />
+          <el-step :title="t('pur.rfq.stepPushOrder')" />
         </el-steps>
         <div v-if="currentDetail.pushedOrderNos?.length" class="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-          <span>已生成采购订单：</span>
+          <span>{{ t('pur.rfq.generatedOrdersLabel') }}</span>
           <el-link
             v-for="no in currentDetail.pushedOrderNos"
             :key="no"
@@ -495,35 +497,35 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
         </div>
       </div>
 
-      <DocKvField label="询价主题" :span="2" required :readonly="readonly" :value="form.title">
-        <el-input v-model="form.title" size="small" placeholder="如：2026Q2 不锈钢板集中询价" />
+      <DocKvField :label="t('pur.rfq.colTitle')" :span="2" required :readonly="readonly" :value="form.title">
+        <el-input v-model="form.title" size="small" :placeholder="t('pur.rfq.titlePlaceholder')" />
       </DocKvField>
 
-      <DocKvField label="询价日期" required num :readonly="readonly" :value="form.billDate">
+      <DocKvField :label="t('pur.rfq.colBillDate')" required num :readonly="readonly" :value="form.billDate">
         <el-date-picker v-model="form.billDate" type="date" size="small" value-format="YYYY-MM-DD" style="width: 100%" />
       </DocKvField>
 
-      <DocKvField label="报价截止" num :readonly="readonly" :value="form.deadlineAt">
+      <DocKvField :label="t('pur.rfq.colDeadlineAt')" num :readonly="readonly" :value="form.deadlineAt">
         <el-date-picker v-model="form.deadlineAt" type="datetime" size="small" value-format="YYYY-MM-DD HH:mm" style="width: 100%" />
       </DocKvField>
 
-      <DocKvField v-if="canViewPurPrice" label="币别" :readonly="readonly" :value="currencyDisplay">
+      <DocKvField v-if="canViewPurPrice" :label="t('pur.common.fields.currency')" :readonly="readonly" :value="currencyDisplay">
         <el-select v-model="form.currencyCode" size="small" style="width: 100%">
           <el-option v-for="c in currencies" :key="c.currencyCode" :label="`${c.currencyCode} ${c.currencyName}`" :value="c.currencyCode" />
         </el-select>
       </DocKvField>
 
-      <DocKvField v-if="canViewPurPrice" label="含税口径" :readonly="readonly" :value="form.taxIncluded ? '含税' : '未税'">
-        <el-switch v-model="form.taxIncluded" active-text="含税" inactive-text="未税" />
+      <DocKvField v-if="canViewPurPrice" :label="t('pur.priceList.taxIncludedMode')" :readonly="readonly" :value="t(form.taxIncluded ? 'pur.common.fields.taxIncluded' : 'pur.common.fields.taxExcluded')">
+        <el-switch v-model="form.taxIncluded" :active-text="t('pur.common.fields.taxIncluded')" :inactive-text="t('pur.common.fields.taxExcluded')" />
       </DocKvField>
 
-      <DocKvField label="备注" :span="canViewPurPrice ? 2 : 4" multiline :readonly="readonly" :value="form.remark">
+      <DocKvField :label="t('pur.common.fields.remark')" :span="canViewPurPrice ? 2 : 4" multiline :readonly="readonly" :value="form.remark">
         <el-input
           v-model="form.remark"
           type="textarea"
           size="small"
           :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="交货要求、质保要求等"
+          :placeholder="t('pur.rfq.remarkPlaceholder')"
         />
       </DocKvField>
     </DocHeaderCard>
@@ -531,7 +533,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
     <!-- ==================== 卡 2：明细与关联页签卡片 ==================== -->
     <DocBodyCard
       v-model="activeTab"
-      items-label="询价物料明细"
+      :items-label="t('pur.rfq.itemsCardTitle')"
       :items-count="form.items.length"
       :extra-tabs="extraTabs"
       bill-type="pur_rfq"
@@ -548,7 +550,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
             :icon="Plus"
             @click="form.items.push(emptyItem())"
           >
-            新增询价物料
+            {{ t('pur.rfq.addItemBtn') }}
           </el-button>
         </div>
       </template>
@@ -556,14 +558,14 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
       <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
 
-        <el-table-column label="物料" min-width="230" fixed="left">
+        <el-table-column :label="t('pur.common.fields.item')" min-width="230" fixed="left">
           <template #default="{ row }">
             <el-select
               v-if="!readonly && !row.srcLineId"
               v-model="row.itemId"
               filterable
               size="small"
-              placeholder="选择物料"
+              :placeholder="t('pur.priceList.selectItemPlaceholder')"
               class="erp-cell-select w-full"
               @change="onItemChange(row)"
             >
@@ -581,34 +583,34 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column label="单位" width="60" align="center">
+        <el-table-column :label="t('pur.common.fields.unit')" width="60" align="center">
           <template #default="{ row }">
             <span class="text-slate-500">{{ itemMap.get(row.itemId)?.baseUnitName || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="询价数量" width="110" align="right">
+        <el-table-column :label="t('pur.quickQuote.rfqQty')" width="110" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.qty" size="small" class="erp-cell-input is-num" />
             <strong v-else class="erp-num font-semibold text-slate-900">{{ formatQty(row.qty) }}</strong>
           </template>
         </el-table-column>
 
-        <el-table-column label="需求日期" width="132">
+        <el-table-column :label="t('pur.requisition.colRequiredDate')" width="132">
           <template #default="{ row }">
             <el-date-picker v-if="!readonly" v-model="row.requiredDate" type="date" value-format="YYYY-MM-DD" size="small" class="erp-cell-input" style="width: 118px" />
             <span v-else class="erp-num">{{ formatDate(row.requiredDate) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="目标价(含税)" width="118" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.quickQuote.targetPriceWithTax')" width="118" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.targetPrice" size="small" class="erp-cell-input is-num" />
             <span v-else class="erp-num text-slate-800">{{ formatPrice(row.targetPrice) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="readonly" label="中标供应商 / 中标价(含税)" min-width="190">
+        <el-table-column v-if="readonly" :label="t('pur.rfq.colAwardedSupplierPrice')" min-width="190">
           <template #default="{ row }">
             <template v-if="row.awardedSupplierName">
               <span class="erp-status-badge is-success"><i class="dot" />{{ row.awardedSupplierName }}</span>
@@ -616,18 +618,18 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
                 {{ formatPrice(row.awardedPrice) }}
               </span>
             </template>
-            <span v-else class="text-slate-400">待定标</span>
+            <span v-else class="text-slate-400">{{ t('pur.rfq.pendingAward') }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="备注" min-width="130">
+        <el-table-column :label="t('pur.common.fields.remark')" min-width="130">
           <template #default="{ row }">
-            <el-input v-if="!readonly" v-model="row.remark" size="small" placeholder="备注" class="erp-cell-input" />
+            <el-input v-if="!readonly" v-model="row.remark" size="small" :placeholder="t('pur.common.fields.remark')" class="erp-cell-input" />
             <span v-else class="text-slate-600">{{ row.remark || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="!readonly" label="操作" width="58" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('pur.common.fields.operation')" width="58" align="center" fixed="right">
           <template #default="{ $index }">
             <el-button link size="small" :icon="Delete" class="!text-slate-500 hover:!text-red-600" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)" />
           </template>
@@ -635,34 +637,34 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ form.items.filter((i) => i.itemId).length }}</strong> 行询价物料</span>
+        <span>{{ t('pur.rfq.footerItemsPrefix') }} <strong class="font-semibold text-slate-900">{{ form.items.filter((i) => i.itemId).length }}</strong> {{ t('pur.rfq.footerItemsSuffix') }}</span>
         <span class="text-slate-300">·</span>
-        <span>受邀供应商 <strong class="font-semibold text-slate-900">{{ form.suppliers.filter((s) => s.supplierId).length }}</strong> 家</span>
+        <span>{{ t('pur.rfq.footerSuppliersPrefix') }} <strong class="font-semibold text-slate-900">{{ form.suppliers.filter((s) => s.supplierId).length }}</strong> {{ t('pur.rfq.footerSuppliersUnit') }}</span>
       </template>
 
       <template v-if="canViewPurPrice" #footer-right>
         <span class="erp-summary-item">
-          计价口径<strong>{{ form.taxIncluded ? '含税' : '未税' }}</strong>
+          {{ t('pur.rfq.pricingTaxBasis') }}<strong>{{ t(form.taxIncluded ? 'pur.common.fields.taxIncluded' : 'pur.common.fields.taxExcluded') }}</strong>
         </span>
       </template>
 
       <!-- ==================== 扩展页签：受邀供应商 ==================== -->
       <template #tab-suppliers>
         <div class="mb-3 flex items-center justify-between text-xs text-slate-500">
-          <span>受邀供应商与报价进度（{{ form.suppliers.filter((s) => s.supplierId).length }} 家）</span>
+          <span>{{ t('pur.rfq.suppliersTabHeader', { count: form.suppliers.filter((s) => s.supplierId).length }) }}</span>
           <el-button v-if="!readonly" size="small" class="!border-dashed" :icon="Plus" @click="form.suppliers.push(emptySupplier())">
-            添加受邀供应商
+            {{ t('pur.rfq.addInvitedSupplierBtn') }}
           </el-button>
           <el-button v-else-if="canManagePublishedSuppliers" size="small" class="!border-dashed" :icon="Plus" @click="openAddSuppliersDialog">
-            增补供应商
+            {{ t('pur.rfq.supplementSupplierBtn') }}
           </el-button>
         </div>
 
         <div class="overflow-hidden rounded-[10px] border border-slate-200">
-          <el-table :data="form.suppliers" class="erp-bill-table" size="small" empty-text="暂未指定受邀供应商">
-            <el-table-column label="供应商" min-width="210">
+          <el-table :data="form.suppliers" class="erp-bill-table" size="small" :empty-text="t('pur.rfq.noInvitedSuppliers')">
+            <el-table-column :label="t('pur.common.fields.supplier')" min-width="210">
               <template #default="{ row }">
-                <el-select v-if="!readonly" v-model="row.supplierId" filterable placeholder="选择供应商" class="erp-cell-select w-full">
+                <el-select v-if="!readonly" v-model="row.supplierId" filterable :placeholder="t('pur.priceList.selectSupplierPlaceholder')" class="erp-cell-select w-full">
                   <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
                 </el-select>
                 <span v-else class="font-medium text-slate-900">
@@ -670,26 +672,26 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="联系人" width="120">
+            <el-table-column :label="t('pur.rfq.colContactName')" width="120">
               <template #default="{ row }">
                 <el-input v-if="!readonly" v-model="row.contactName" size="small" class="erp-cell-input" />
                 <span v-else>{{ row.contactName || '—' }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="联系电话" width="140">
+            <el-table-column :label="t('pur.rfq.colContactPhone')" width="140">
               <template #default="{ row }">
                 <el-input v-if="!readonly" v-model="row.contactPhone" size="small" class="erp-cell-input" />
                 <span v-else class="erp-num">{{ row.contactPhone || '—' }}</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="readonly" label="报价状态" width="100" align="center">
+            <el-table-column v-if="readonly" :label="t('pur.rfq.colQuoteStatus')" width="100" align="center">
               <template #default="{ row }">
                 <el-tag :type="supplierQuoteStatusMeta(row).tagType" size="small">
                   {{ supplierQuoteStatusMeta(row).label }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="readonly && canViewPurPrice" label="含税报价总额" width="136" align="right">
+            <el-table-column v-if="readonly && canViewPurPrice" :label="t('pur.rfq.colQuoteAmountWithTax')" width="136" align="right">
               <template #default="{ row }">
                 <span v-if="row.quoteAmountWithTax != null" class="erp-num font-semibold text-slate-900">
                   {{ form.currencyCode }} {{ formatPrice(row.quoteAmountWithTax) }}
@@ -697,7 +699,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
                 <span v-else class="text-slate-400">—</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="readonly" label="报价单 / 操作" width="175" align="center">
+            <el-table-column v-if="readonly" :label="t('pur.rfq.colQuoteAction')" width="175" align="center">
               <template #default="{ row }">
                 <template v-if="row.quoteId">
                   <el-link
@@ -706,7 +708,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
                     class="font-mono text-xs"
                     @click="emit('open-quote', { rfqId: currentDetail!.id, supplierId: row.supplierId, quoteId: row.quoteId })"
                   >
-                    {{ row.quoteBillNo || '查看报价' }}
+                    {{ row.quoteBillNo || t('pur.rfq.viewQuoteLink') }}
                   </el-link>
                   <el-button
                     v-if="(row.quoteStatus === 'draft' || row.quoteStatus === 'rejected') && canQuoteCurrent"
@@ -716,7 +718,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
                     class="ml-2"
                     @click="emit('open-quote', { rfqId: currentDetail!.id, supplierId: row.supplierId, quoteId: row.quoteId })"
                   >
-                    去确认
+                    {{ t('pur.rfq.goConfirmBtn') }}
                   </el-button>
                 </template>
                 <template v-else>
@@ -728,7 +730,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
                     size="small"
                     @click="emit('open-quote', { rfqId: currentDetail!.id, supplierId: row.supplierId })"
                   >
-                    录入报价
+                    {{ t('pur.rfq.actEnterQuote') }}
                   </el-button>
                   <el-button
                     v-if="canManagePublishedSuppliers && row.inviteStatus !== 'quoted'"
@@ -738,15 +740,15 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
                     class="ml-2"
                     @click="handleRemoveSupplier(row)"
                   >
-                    移出
+                    {{ t('pur.rfq.removeBtn') }}
                   </el-button>
                   <span v-if="!canQuoteCurrent && !canManagePublishedSuppliers" class="text-xs text-slate-400">
-                    {{ currentDetail?.docStatus !== 'approved' ? '发布后可录' : '—' }}
+                    {{ currentDetail?.docStatus !== 'approved' ? t('pur.rfq.publishBeforeQuote') : '—' }}
                   </span>
                 </template>
               </template>
             </el-table-column>
-            <el-table-column v-if="!readonly" label="操作" width="58" align="center">
+            <el-table-column v-if="!readonly" :label="t('pur.common.fields.operation')" width="58" align="center">
               <template #default="{ $index }">
                 <el-button link size="small" :icon="Delete" class="!text-slate-500 hover:!text-red-600" @click="form.suppliers.splice($index, 1)" />
               </template>
@@ -756,44 +758,44 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
       </template>
     </DocBodyCard>
 
-    <el-dialog v-model="addSupDialogVisible" title="增补受邀供应商" width="680px" destroy-on-close append-to-body>
+    <el-dialog v-model="addSupDialogVisible" :title="t('pur.rfq.addSupDialogTitle')" width="680px" destroy-on-close append-to-body>
       <div class="mb-2.5 flex items-center justify-between text-xs text-gray-500">
-        <span>询价发布后物料明细已冻结，可在定标前中途增补受邀供应商参与报价。</span>
-        <el-button type="primary" plain size="small" @click="addSupRows.push(emptySupplier())">+ 添加一行</el-button>
+        <span>{{ t('pur.rfq.addSupDialogHint') }}</span>
+        <el-button type="primary" plain size="small" @click="addSupRows.push(emptySupplier())">{{ t('pur.rfq.addRowBtn') }}</el-button>
       </div>
       <el-table :data="addSupRows" border size="small">
-        <el-table-column label="供应商" min-width="220">
+        <el-table-column :label="t('pur.common.fields.supplier')" min-width="220">
           <template #default="{ row, $index }">
-            <el-select v-model="row.supplierId" filterable placeholder="选择供应商" style="width: 100%">
+            <el-select v-model="row.supplierId" filterable :placeholder="t('pur.priceList.selectSupplierPlaceholder')" style="width: 100%">
               <el-option
                 v-for="s in suppliers"
                 :key="s.id"
-                :label="`${s.supplierCode} ${s.supplierName}${invitedSupplierIds.has(s.id) ? ' (已受邀)' : ''}`"
+                :label="`${s.supplierCode} ${s.supplierName}${invitedSupplierIds.has(s.id) ? t('pur.rfq.invitedSuffix') : ''}`"
                 :value="s.id"
                 :disabled="isSupplierOptionDisabledInAddDialog(s.id, $index)"
               />
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="联系人" width="110">
+        <el-table-column :label="t('pur.rfq.colContactName')" width="110">
           <template #default="{ row }">
-            <el-input v-model="row.contactName" size="small" placeholder="可选" />
+            <el-input v-model="row.contactName" size="small" :placeholder="t('pur.rfq.optionalPlaceholder')" />
           </template>
         </el-table-column>
-        <el-table-column label="联系电话" width="130">
+        <el-table-column :label="t('pur.rfq.colContactPhone')" width="130">
           <template #default="{ row }">
-            <el-input v-model="row.contactPhone" size="small" placeholder="可选" />
+            <el-input v-model="row.contactPhone" size="small" :placeholder="t('pur.rfq.optionalPlaceholder')" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="55" align="center">
+        <el-table-column :label="t('pur.common.fields.operation')" width="55" align="center">
           <template #default="{ $index }">
-            <el-button link type="danger" size="small" :disabled="addSupRows.length <= 1" @click="addSupRows.splice($index, 1)">删</el-button>
+            <el-button link type="danger" size="small" :disabled="addSupRows.length <= 1" @click="addSupRows.splice($index, 1)">{{ t('pur.common.actions.removeRow') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
       <template #footer>
-        <el-button @click="addSupDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="addSupSaving" @click="confirmAddSuppliers">确认增补</el-button>
+        <el-button @click="addSupDialogVisible = false">{{ t('pur.common.actions.cancel') }}</el-button>
+        <el-button type="primary" :loading="addSupSaving" @click="confirmAddSuppliers">{{ t('pur.rfq.confirmAddSupBtn') }}</el-button>
       </template>
     </el-dialog>
   </div>

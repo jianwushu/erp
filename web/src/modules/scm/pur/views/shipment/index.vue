@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
+import { currentLocale } from '@/kernel/i18n'
 import { useTable } from '@/kernel/composables/useTable'
 import {
   buildUnifiedStatusOptions,
@@ -24,24 +26,31 @@ import {
   listShipments,
   type PurShipment,
   type PurSupplierOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 
+const { t } = useI18n()
 const router = useRouter()
 
-const STATUS_OPTIONS = buildUnifiedStatusOptions(
-  { approved: '待发运', in_progress: '在途', done: '已签收', voided: '已取消' },
-  ['approved', 'in_progress', 'done', 'voided'],
+const STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions(
+    {
+      approved: t('pur.shipment.statusApproved'),
+      in_progress: t('pur.shipment.statusInProgress'),
+      done: t('pur.shipment.statusDone'),
+      voided: t('pur.shipment.statusVoided'),
+    },
+    ['approved', 'in_progress', 'done', 'voided'],
+  ),
 )
 
-const FREIGHT_PAYER_MAP: Record<string, string> = {
-  supplier: '供方承担',
-  buyer: '我方承担',
+function freightPayerLabel(payer?: string): string {
+  return payer === 'buyer' ? t('pur.shipment.payerBuyer') : t('pur.shipment.payerSupplier')
 }
 
 function formatMoney(v?: string | number | null): string {
   if (v === undefined || v === null || v === '') return '0.00'
   const n = Number(v)
-  return Number.isFinite(n) ? n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v)
+  return Number.isFinite(n) ? n.toLocaleString(currentLocale.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v)
 }
 
 const { canViewPurPrice } = useFieldPerm()
@@ -68,25 +77,25 @@ function openDetail(row: PurShipment) {
 }
 
 async function handleDispatch(row: PurShipment) {
-  await ElMessageBox.confirm(`确认将采购发运单「${row.shipmentNo}」标记为供应商已发货（在途）？`, '发运确认')
+  await ElMessageBox.confirm(t('pur.shipment.dispatchConfirm', { billNo: row.shipmentNo }), t('pur.shipment.actDispatch'))
   await dispatchShipment(row.id)
-  ElMessage.success('已标记发运在途')
+  ElMessage.success(t('pur.shipment.dispatchedSuccess'))
   refresh()
 }
 
 async function handleDeliver(row: PurShipment) {
-  const { value } = await ElMessageBox.prompt('请输入到货签收回执备注（可选）', '确认到货签收', {
-    inputValue: '仓库已清点签收',
+  const { value } = await ElMessageBox.prompt(t('pur.shipment.deliverPrompt'), t('pur.shipment.deliverTitle'), {
+    inputValue: t('pur.shipment.deliverDefaultNote'),
   })
   await deliverShipment(row.id, value || '')
-  ElMessage.success('已确认签收')
+  ElMessage.success(t('pur.shipment.deliveredSuccess'))
   refresh()
 }
 
 async function handleDelete(row: PurShipment) {
-  await ElMessageBox.confirm(`确认删除采购发运记录「${row.shipmentNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.shipment.deleteConfirm', { billNo: row.shipmentNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deleteShipment(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   refresh()
 }
 
@@ -97,24 +106,24 @@ function openTrace(row: PurShipment) {
   traceVisible.value = true
 }
 
-const listColumnDefs: ColumnDef[] = [
-  { key: 'shipmentNo', label: '发运单号', locked: true },
-  { key: 'supplierName', label: '供应商' },
-  { key: 'orderNos', label: '关联采购订单' },
-  { key: 'receiptNos', label: '关联入库单' },
-  { key: 'carrier', label: '承运商' },
-  { key: 'trackingNo', label: '运单号' },
-  { key: 'expectedArrivalAt', label: '预计到货日' },
-  { key: 'freightAmount', label: '运费', perm: 'erp:field:pur_price' },
-  { key: 'shipStatus', label: '物流状态' },
-  { key: 'shipDate', label: '发运/签收日' },
-]
+const listColumnDefs = computed<ColumnDef[]>(() => [
+  { key: 'shipmentNo', label: t('pur.shipment.colShipmentNo'), locked: true },
+  { key: 'supplierName', label: t('pur.common.fields.supplier') },
+  { key: 'orderNos', label: t('pur.shipment.colOrderNos') },
+  { key: 'receiptNos', label: t('pur.shipment.colReceiptNos') },
+  { key: 'carrier', label: t('pur.shipment.colCarrier') },
+  { key: 'trackingNo', label: t('pur.shipment.colTrackingNo') },
+  { key: 'expectedArrivalAt', label: t('pur.shipment.colExpectedArrivalAt') },
+  { key: 'freightAmount', label: t('pur.shipment.colFreightAmount'), perm: 'erp:field:pur_price' },
+  { key: 'shipStatus', label: t('pur.shipment.colShipStatus') },
+  { key: 'shipDate', label: t('pur.shipment.colShipDate') },
+])
 
 const {
   visibleKeys: listVisibleKeys,
   isVisible: isListColVisible,
   resetColumns: resetListColumns,
-} = useColumnConfig('pur.shipment.list', listColumnDefs)
+} = useColumnConfig('pur.shipment.list', listColumnDefs.value)
 
 type RowActionKey = 'edit' | 'dispatch' | 'deliver' | 'trace' | 'delete'
 
@@ -133,17 +142,17 @@ function getRowActionLayout(row: PurShipment): {
 } {
   const candidates: RowActionItem[] = []
   if (row.shipStatus !== 'delivered' && hasPerm('pur:shipment:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('pur.common.actions.edit'), type: 'primary' })
   }
   if (row.shipStatus === 'pending' && hasPerm('pur:shipment:dispatch')) {
-    candidates.push({ key: 'dispatch', label: '确认发货', type: 'primary' })
+    candidates.push({ key: 'dispatch', label: t('pur.shipment.actDispatch'), type: 'primary' })
   }
   if ((row.shipStatus === 'shipped' || row.shipStatus === 'pending') && hasPerm('pur:shipment:deliver')) {
-    candidates.push({ key: 'deliver', label: '到货签收', type: 'success' })
+    candidates.push({ key: 'deliver', label: t('pur.shipment.actDeliver'), type: 'success' })
   }
-  candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
+  candidates.push({ key: 'trace', label: t('pur.shipment.actTrace'), type: 'primary' })
   if (row.shipStatus === 'pending' && hasPerm('pur:shipment:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('pur.common.actions.delete'), type: 'danger', danger: true, divided: true })
   }
 
   const primaryOrder: RowActionKey[] = ['dispatch', 'deliver', 'edit']
@@ -223,77 +232,77 @@ onActivated(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="关键词">
+        <el-form-item :label="t('pur.shipment.keywordLabel')">
           <el-input
             v-model="query.keyword"
-            placeholder="发运单/运单号/承运商/采购订单"
+            :placeholder="t('pur.shipment.keywordPlaceholder')"
             clearable
             style="width: 220px"
             @keyup.enter="search"
           />
         </el-form-item>
-        <el-form-item label="供应商">
-          <el-select v-model="query.supplierId" clearable filterable placeholder="全部供应商" style="width: 180px">
+        <el-form-item :label="t('pur.common.fields.supplier')">
+          <el-select v-model="query.supplierId" clearable filterable :placeholder="t('pur.shipment.allSuppliersPlaceholder')" style="width: 180px">
             <el-option v-for="s in suppliers" :key="s.id" :label="s.supplierName" :value="s.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" clearable placeholder="全部" style="width: 120px">
+        <el-form-item :label="t('pur.common.fields.status')">
+          <el-select v-model="query.status" clearable :placeholder="t('pur.shipment.allPlaceholder')" style="width: 120px">
             <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('pur.common.actions.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('pur.common.actions.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'pur:shipment:add'" type="primary" :icon="Plus" @click="openCreate">新增发运</el-button>
+      <el-button v-perm="'pur:shipment:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('pur.shipment.createBtn') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('shipmentNo')" prop="shipmentNo" label="发运单号" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('shipmentNo')" prop="shipmentNo" :label="t('pur.shipment.colShipmentNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.shipmentNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" label="供应商" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('orderNos')" prop="orderNos" label="关联采购订单" min-width="180" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="150" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('orderNos')" prop="orderNos" :label="t('pur.shipment.colOrderNos')" min-width="180" show-overflow-tooltip>
         <template #default="{ row }">{{ row.orderNos || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('receiptNos')" prop="receiptNos" label="关联入库单" min-width="160" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('receiptNos')" prop="receiptNos" :label="t('pur.shipment.colReceiptNos')" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ row.receiptNos || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('carrier')" prop="carrier" label="承运商" min-width="110" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('trackingNo')" prop="trackingNo" label="运单号" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('expectedArrivalAt')" label="预计到货日" width="110">
+      <el-table-column v-if="isListColVisible('carrier')" prop="carrier" :label="t('pur.shipment.colCarrier')" min-width="110" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('trackingNo')" prop="trackingNo" :label="t('pur.shipment.colTrackingNo')" min-width="140" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('expectedArrivalAt')" :label="t('pur.shipment.colExpectedArrivalAt')" width="110">
         <template #default="{ row }">{{ row.expectedArrivalAt ? formatDate(row.expectedArrivalAt) : '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('freightAmount')" label="运费" width="135" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('freightAmount')" :label="t('pur.shipment.colFreightAmount')" width="135" align="right">
         <template #default="{ row }">
           <span v-if="row.freightAmount !== null && row.freightAmount !== undefined">
             ¥{{ formatMoney(row.freightAmount) }}
-            <span class="ml-1 text-[11px] text-gray-400">({{ FREIGHT_PAYER_MAP[row.freightPayer] || '供方' }})</span>
+            <span class="ml-1 text-[11px] text-gray-400">({{ freightPayerLabel(row.freightPayer) }})</span>
           </span>
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('shipStatus')" label="状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('shipStatus')" :label="t('pur.common.fields.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('shipDate')" label="发运/签收日" width="115">
+      <el-table-column v-if="isListColVisible('shipDate')" :label="t('pur.shipment.colShipDate')" width="115">
         <template #default="{ row }">{{ formatDate(row.deliveredAt || row.shippedAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('pur.common.fields.operation')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button link type="primary" @click="openDetail(row)">{{ t('erpKit.actions.detail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -316,7 +325,7 @@ onActivated(() => {
               @command="handleMoreCommand(row, $event)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('pur.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>

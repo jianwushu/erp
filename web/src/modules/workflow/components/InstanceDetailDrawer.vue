@@ -14,7 +14,7 @@ import {
   transferTask,
   type InstanceDetail,
   type UserOption,
-} from '../api'
+} from '@/modules/workflow/api'
 import { ensureGraphLayout } from '../utils/graph'
 import FlowCanvas from './FlowCanvas.vue'
 import FormDataView from './FormDataView.vue'

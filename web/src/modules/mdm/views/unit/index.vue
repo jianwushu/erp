@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { ImpExpDialog, ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
@@ -11,7 +12,9 @@ import {
   unwrapList,
   updateUnit,
   type MdmUnit,
-} from '../../api'
+} from '@/modules/mdm/api'
+
+const { t } = useI18n()
 
 const loading = ref(false)
 const keyword = ref('')
@@ -74,7 +77,7 @@ function openEdit(row: MdmUnit) {
 
 async function save() {
   if (!form.unitCode.trim() || !form.unitName.trim()) {
-    ElMessage.warning('请填写单位编码与单位名称')
+    ElMessage.warning(t('mdm.unit.requiredMsg'))
     return
   }
   saving.value = true
@@ -87,10 +90,10 @@ async function save() {
     }
     if (isEdit.value) {
       await updateUnit(form.id, payload)
-      ElMessage.success('单位已更新')
+      ElMessage.success(t('mdm.unit.updated'))
     } else {
       await createUnit(payload)
-      ElMessage.success('单位已创建')
+      ElMessage.success(t('mdm.unit.created'))
     }
     dialogVisible.value = false
     await load()
@@ -100,11 +103,11 @@ async function save() {
 }
 
 async function handleDelete(row: MdmUnit) {
-  await ElMessageBox.confirm(`确认删除计量单位「${row.unitName}」？`, '删除确认', {
+  await ElMessageBox.confirm(t('mdm.unit.deleteConfirm', { name: row.unitName }), t('mdm.common.deleteConfirmTitle'), {
     type: 'warning',
   })
   await deleteUnit(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mdm.common.deleted'))
   await load()
 }
 
@@ -112,17 +115,17 @@ async function handleExport() {
   exporting.value = true
   try {
     const res = await exportProvider('mdm.unit', { keyword: keyword.value || undefined })
-    if (res.async) ElMessage.info('导出任务已提交，完成后可在「附件管理」下载')
+    if (res.async) ElMessage.info(t('mdm.common.exportSubmitted'))
   } finally {
     exporting.value = false
   }
 }
 
 const listColumnDefs: ColumnDef[] = [
-  { key: 'unitCode', label: '单位编码', locked: true },
-  { key: 'unitName', label: '单位名称' },
-  { key: 'precision', label: '小数精度' },
-  { key: 'remark', label: '备注' },
+  { key: 'unitCode', get label() { return t('mdm.unit.code') }, locked: true },
+  { key: 'unitName', get label() { return t('mdm.unit.name') } },
+  { key: 'precision', get label() { return t('mdm.unit.precision') } },
+  { key: 'remark', get label() { return t('mdm.common.remark') } },
 ]
 
 const {
@@ -148,28 +151,28 @@ onMounted(load)
   >
     <template #search>
       <el-form :inline="true" @submit.prevent="load">
-        <el-form-item label="关键词">
+        <el-form-item :label="t('mdm.common.keyword')">
           <el-input
             v-model="keyword"
-            placeholder="单位编码 / 名称"
+            :placeholder="t('mdm.unit.keywordPlaceholder')"
             clearable
             style="width: 220px"
             @keyup.enter="load"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="load">查询</el-button>
-          <el-button :icon="Refresh" @click="resetSearch">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="load">{{ t('mdm.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="resetSearch">{{ t('mdm.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
       <el-button v-perm="'mdm:unit:add'" type="primary" :icon="Plus" @click="openCreate">
-        新增单位
+        {{ t('mdm.unit.add') }}
       </el-button>
       <el-button v-perm="'mdm:unit:import'" :icon="Upload" @click="importVisible = true">
-        导入
+        {{ t('mdm.common.import') }}
       </el-button>
       <el-button
         v-perm="'mdm:unit:export'"
@@ -177,45 +180,45 @@ onMounted(load)
         :loading="exporting"
         @click="handleExport"
       >
-        导出
+        {{ t('mdm.common.export') }}
       </el-button>
     </template>
 
     <el-table v-loading="loading" :data="filtered" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('unitCode')" prop="unitCode" label="单位编码" width="160" />
+      <el-table-column v-if="isListColVisible('unitCode')" prop="unitCode" :label="t('mdm.unit.code')" width="160" />
       <el-table-column
         v-if="isListColVisible('unitName')"
         prop="unitName"
-        label="单位名称"
+        :label="t('mdm.unit.name')"
         min-width="180"
         show-overflow-tooltip
       />
       <el-table-column
         v-if="isListColVisible('precision')"
         prop="precision"
-        label="小数精度"
+        :label="t('mdm.unit.precision')"
         width="110"
         align="center"
       >
         <template #default="{ row }">
-          <el-tag size="small" type="info">{{ row.precision }} 位</el-tag>
+          <el-tag size="small" type="info">{{ t('mdm.unit.precisionDigits', { n: row.precision }) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column
         v-if="isListColVisible('remark')"
         prop="remark"
-        label="备注"
+        :label="t('mdm.common.remark')"
         min-width="220"
         show-overflow-tooltip
       />
-      <el-table-column label="操作" width="120" fixed="right">
+      <el-table-column :label="t('mdm.common.actions')" width="120" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button v-perm="'mdm:unit:edit'" link type="primary" @click="openEdit(row)">
-              编辑
+              {{ t('mdm.common.edit') }}
             </el-button>
             <el-button v-perm="'mdm:unit:remove'" link type="danger" @click="handleDelete(row)">
-              删除
+              {{ t('mdm.common.delete') }}
             </el-button>
           </div>
         </template>
@@ -223,32 +226,32 @@ onMounted(load)
     </el-table>
 
     <template #extra>
-      <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑计量单位' : '新增计量单位'" width="460px">
+      <el-dialog v-model="dialogVisible" :title="isEdit ? t('mdm.unit.editTitle') : t('mdm.unit.createTitle')" width="460px">
       <el-form label-width="90px" size="small">
-        <el-form-item label="单位编码" required>
-          <el-input v-model="form.unitCode" :disabled="isEdit" placeholder="如 PCS / KG / M" />
+        <el-form-item :label="t('mdm.unit.code')" required>
+          <el-input v-model="form.unitCode" :disabled="isEdit" :placeholder="t('mdm.unit.codePlaceholder')" />
         </el-form-item>
-        <el-form-item label="单位名称" required>
-          <el-input v-model="form.unitName" placeholder="如 个 / 千克 / 米" />
+        <el-form-item :label="t('mdm.unit.name')" required>
+          <el-input v-model="form.unitName" :placeholder="t('mdm.unit.namePlaceholder')" />
         </el-form-item>
-        <el-form-item label="小数精度" required>
+        <el-form-item :label="t('mdm.unit.precision')" required>
           <el-input-number v-model="form.precision" :min="0" :max="6" />
-          <span class="ml-2 text-xs text-gray-400">数量截位存储精度（0~6 位）</span>
+          <span class="ml-2 text-xs text-gray-400">{{ t('mdm.unit.precisionHint') }}</span>
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('mdm.common.remark')">
           <el-input v-model="form.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        <el-button @click="dialogVisible = false">{{ t('mdm.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="save">{{ t('mdm.common.save') }}</el-button>
       </template>
     </el-dialog>
 
       <ImpExpDialog
         v-model="importVisible"
         provider-key="mdm.unit"
-        title="导入计量单位"
+        :title="t('mdm.unit.importTitle')"
         @imported="load"
       />
     </template>

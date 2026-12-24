@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { createConfig, deleteConfig, listConfigs, updateConfig, type SysConfig } from '../../api/config'
+import { createConfig, deleteConfig, listConfigs, updateConfig, type SysConfig } from '@/modules/system/api'
 
 const { t } = useI18n()
 const loading = ref(false)

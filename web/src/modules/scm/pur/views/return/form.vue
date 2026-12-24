@@ -4,6 +4,7 @@
  * 通过 defineExpose 暴露 handleSave / isDirty / reload / saving。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { CopyDocument, Delete, Plus } from '@element-plus/icons-vue'
 import {
@@ -40,7 +41,7 @@ import {
   type PurReturn,
   type PurSupplierOption,
   type PurWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 
 const props = withDefaults(
   defineProps<{
@@ -57,6 +58,7 @@ const emit = defineEmits<{
   (e: 'dirtyChange', dirty: boolean): void
 }>()
 
+const { t } = useI18n()
 const { canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -109,17 +111,17 @@ const {
   isVisible: isColVisible,
   resetColumns: resetLineColumns,
 } = useColumnConfig('pur_return_lines_v2', [
-  { key: 'item', label: '物料', group: '核心字段', locked: true },
-  { key: 'qty', label: '退料数量', group: '核心字段', locked: true },
-  { key: 'batchNo', label: '批次号', group: '仓储信息', defaultVisible: true },
-  { key: 'serialNos', label: '序列号', group: '仓储信息', defaultVisible: true },
-  { key: 'price', label: '未税单价', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'priceWithTax', label: '含税单价', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'taxRate', label: '税率', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'amount', label: '未税金额', group: '价税财务', defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'taxAmount', label: '税额', group: '价税财务', defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'amountWithTax', label: '含税金额', group: '价税财务', locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-  { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+  { key: 'item', label: t('pur.common.fields.item'), group: t('pur.return.colGroupCore'), locked: true },
+  { key: 'qty', label: t('pur.return.colQty'), group: t('pur.return.colGroupCore'), locked: true },
+  { key: 'batchNo', label: t('pur.return.colBatchNo'), group: t('pur.return.colGroupStorage'), defaultVisible: true },
+  { key: 'serialNos', label: t('pur.return.colSerialNos'), group: t('pur.return.colGroupStorage'), defaultVisible: true },
+  { key: 'price', label: t('pur.common.fields.price'), group: t('pur.return.colGroupPriceFinance'), defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'priceWithTax', label: t('pur.common.fields.priceWithTax'), group: t('pur.return.colGroupPriceFinance'), defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'taxRate', label: t('pur.common.fields.taxRate'), group: t('pur.return.colGroupPriceFinance'), defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'amount', label: t('pur.common.fields.amount'), group: t('pur.return.colGroupPriceFinance'), defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'taxAmount', label: t('pur.common.fields.taxAmount'), group: t('pur.return.colGroupPriceFinance'), defaultVisible: false, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'amountWithTax', label: t('pur.common.fields.amountWithTax'), group: t('pur.return.colGroupPriceFinance'), locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'remark', label: t('pur.return.colLineRemark'), group: t('pur.return.colGroupOther'), defaultVisible: false },
 ])
 
 interface ReturnFormLine {
@@ -225,7 +227,7 @@ function applyDefaultWhToAllLines() {
       handleLineWhChange(row)
     }
   }
-  ElMessage.success('已将默认退料仓应用到全部明细行')
+  ElMessage.success(t('pur.return.appliedWhToLines'))
 }
 
 function emptyLine(): ReturnFormLine {
@@ -416,38 +418,38 @@ const localPricing = computed(() => {
 
 async function handleSave(): Promise<boolean> {
   if (!form.supplierId && !form.receiptId && !currentDoc.value?.receiptId) {
-    ElMessage.warning('请选择供应商')
+    ElMessage.warning(t('pur.return.supplierRequired'))
     return false
   }
   const validLines = form.items.filter((l) => l.itemId && Number(l.qty) > 0)
   if (!validLines.length) {
-    ElMessage.warning('请至少录入一条有效退料明细')
+    ElMessage.warning(t('pur.return.validLinesRequired'))
     return false
   }
   for (let i = 0; i < validLines.length; i += 1) {
     const line = validLines[i]
     if (!line.warehouseId) {
-      ElMessage.warning(`第 ${i + 1} 行：请选择退料仓库`)
+      ElMessage.warning(t('pur.return.lineWhRequired', { row: i + 1 }))
       return false
     }
     const mode = itemTrackMode(line.itemId)
     const qty = Number(line.qty)
     const serialCnt = line.serialPoolId ? line.serialCount : line.serialNos.length
     if (mode === 'batch' && !String(line.batchNo || '').trim()) {
-      ElMessage.warning(`第 ${i + 1} 行物料为批次管理，请填写批次号`)
+      ElMessage.warning(t('pur.return.lineBatchRequired', { row: i + 1 }))
       return false
     }
     if (mode === 'serial') {
       if (!serialCnt) {
-        ElMessage.warning(`第 ${i + 1} 行物料为序列号管理，请录入序列号`)
+        ElMessage.warning(t('pur.return.lineSerialRequired', { row: i + 1 }))
         return false
       }
       if (serialCnt !== qty) {
-        ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`)
+        ElMessage.warning(t('pur.return.lineSerialMismatch', { row: i + 1, cnt: serialCnt, qty }))
         return false
       }
     } else if (serialCnt && serialCnt !== qty) {
-      ElMessage.warning(`第 ${i + 1} 行序列号数量（${serialCnt}）与数量（${qty}）不一致`)
+      ElMessage.warning(t('pur.return.lineSerialMismatch', { row: i + 1, cnt: serialCnt, qty }))
       return false
     }
   }
@@ -487,10 +489,10 @@ async function handleSave(): Promise<boolean> {
     let res: PurReturn
     if (!props.docId) {
       res = await createReturn(payload)
-      ElMessage.success('采购退料单创建成功')
+      ElMessage.success(t('pur.return.createdSuccess'))
     } else {
       res = await updateReturn(props.docId, payload)
-      ElMessage.success('采购退料单已更新')
+      ElMessage.success(t('pur.return.updatedSuccess'))
     }
     initialSnapshot = snapshot()
     emit('dirtyChange', false)
@@ -512,28 +514,28 @@ defineExpose({ handleSave, isDirty, reload, saving })
   <div v-loading="loading" class="space-y-3.5">
     <!-- ==================== 卡 1：表头卡片 ==================== -->
     <DocHeaderCard :audit-doc="currentDoc">
-      <DocKvField label="供应商" :required="!currentDoc?.receiptId" :readonly="readonly" :value="supplierDisplay">
+      <DocKvField :label="t('pur.common.fields.supplier')" :required="!currentDoc?.receiptId" :readonly="readonly" :value="supplierDisplay">
         <el-select
           v-model="form.supplierId"
           filterable
           size="small"
           :disabled="hasLinkedReceipt"
           :clearable="Boolean(currentDoc?.receiptId) && !form.items.some((l) => Boolean(l.receiptItemId))"
-          placeholder="零散入库退料可为空"
+          :placeholder="t('pur.return.supplierPlaceholder')"
           style="width: 100%"
         >
           <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
         </el-select>
       </DocKvField>
 
-      <DocKvField label="默认退料仓" :readonly="readonly" :value="warehouseDisplay">
+      <DocKvField :label="t('pur.return.defaultWhLabel')" :readonly="readonly" :value="warehouseDisplay">
         <div class="flex w-full items-center gap-2">
           <el-select
             v-model="form.warehouseId"
             filterable
             clearable
             size="small"
-            placeholder="可选，作空行兜底"
+            :placeholder="t('pur.return.defaultWhPlaceholder')"
             class="min-w-0 flex-1"
             @change="handleFormWhChange"
           >
@@ -546,12 +548,12 @@ defineExpose({ handleSave, isDirty, reload, saving })
             size="small"
             @click="applyDefaultWhToAllLines"
           >
-            应用全行
+            {{ t('pur.return.applyAllBtn') }}
           </el-button>
         </div>
       </DocKvField>
 
-      <DocKvField label="退料日期" required num :readonly="readonly" :value="form.billDate">
+      <DocKvField :label="t('pur.return.returnDateLabel')" required num :readonly="readonly" :value="form.billDate">
         <el-date-picker
           v-model="form.billDate"
           type="date"
@@ -561,21 +563,21 @@ defineExpose({ handleSave, isDirty, reload, saving })
         />
       </DocKvField>
 
-      <DocKvField label="退料原因" :readonly="readonly" :value="form.returnReason">
-        <el-input v-model="form.returnReason" size="small" placeholder="退料原因" />
+      <DocKvField :label="t('pur.return.returnReasonLabel')" :readonly="readonly" :value="form.returnReason">
+        <el-input v-model="form.returnReason" size="small" :placeholder="t('pur.return.returnReasonLabel')" />
       </DocKvField>
 
-      <DocKvField label="质量问题退货" :readonly="readonly" :value="form.isQualityIssue ? '是' : '否'">
-        <el-switch v-model="form.isQualityIssue" active-text="是" inactive-text="否" />
+      <DocKvField :label="t('pur.return.isQualityIssueLabel')" :readonly="readonly" :value="form.isQualityIssue ? t('pur.return.yesText') : t('pur.return.noText')">
+        <el-switch v-model="form.isQualityIssue" :active-text="t('pur.return.yesText')" :inactive-text="t('pur.return.noText')" />
       </DocKvField>
 
-      <DocKvField label="整单备注" :span="3" multiline :readonly="readonly" :value="form.remark">
+      <DocKvField :label="t('pur.return.headerRemarkLabel')" :span="3" multiline :readonly="readonly" :value="form.remark">
         <el-input
           v-model="form.remark"
           type="textarea"
           size="small"
           :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="整单备注"
+          :placeholder="t('pur.return.headerRemarkLabel')"
         />
       </DocKvField>
     </DocHeaderCard>
@@ -583,7 +585,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
     <!-- ==================== 卡 2：明细与关联页签卡片 ==================== -->
     <DocBodyCard
       v-model="activeTab"
-      items-label="退料明细"
+      :items-label="t('pur.return.itemsCardTitle')"
       :items-count="form.items.length"
       bill-type="pur_return"
       :bill-id="currentDoc?.id || ''"
@@ -608,7 +610,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
             :icon="Plus"
             @click="form.items.push(emptyLine())"
           >
-            新增明细行
+            {{ t('pur.return.addLineBtn') }}
           </el-button>
           <DocColumnSelector
             v-model="lineVisibleKeys"
@@ -622,14 +624,14 @@ defineExpose({ handleSave, isDirty, reload, saving })
       <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
 
-        <el-table-column label="物料" min-width="230" fixed="left">
+        <el-table-column :label="t('pur.common.fields.item')" min-width="230" fixed="left">
           <template #default="{ row }">
             <el-select
               v-if="!readonly && !row.receiptItemId"
               v-model="row.itemId"
               filterable
               size="small"
-              placeholder="选择物料"
+              :placeholder="t('pur.return.selectItemPlaceholder')"
               class="erp-cell-select w-full"
               @change="onItemChange(row)"
             >
@@ -647,14 +649,14 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column label="退料仓库" width="144">
+        <el-table-column :label="t('pur.return.colWarehouse')" width="144">
           <template #default="{ row }">
             <span v-if="readonly" class="text-slate-800">{{ warehouseNameOf(row.warehouseId) }}</span>
             <el-select
               v-else
               v-model="row.warehouseId"
               filterable
-              placeholder="选择仓库"
+              :placeholder="t('pur.return.selectWhPlaceholder')"
               size="small"
               class="erp-cell-select w-full"
               @change="handleLineWhChange(row)"
@@ -664,7 +666,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="anyLineLocEnabled || readonly" label="库位" width="156">
+        <el-table-column v-if="anyLineLocEnabled || readonly" :label="t('pur.common.fields.location')" width="156">
           <template #default="{ row }">
             <span v-if="readonly" class="text-slate-700">{{ formatLocation(row.locationId) }}</span>
             <el-select
@@ -672,7 +674,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
               v-model="row.locationId"
               filterable
               clearable
-              placeholder="自动匹配或指定"
+              :placeholder="t('pur.return.locPlaceholder')"
               size="small"
               class="erp-cell-select w-full"
             >
@@ -687,14 +689,14 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column label="退料数量" width="100" align="right">
+        <el-table-column :label="t('pur.return.colQty')" width="100" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.qty" size="small" class="erp-cell-input is-num" />
             <strong v-else class="erp-num font-semibold text-slate-900">{{ formatQty(row.qty) }}</strong>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('batchNo')" label="批次号" width="180">
+        <el-table-column v-if="isColVisible('batchNo')" :label="t('pur.return.colBatchNo')" width="180">
           <template #default="{ row }">
             <BatchSerialInput
               field="batch"
@@ -709,7 +711,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="200">
+        <el-table-column v-if="isColVisible('serialNos')" :label="t('pur.return.colSerialNos')" min-width="200">
           <template #default="{ row, $index }">
             <BatchSerialInput
               field="serial"
@@ -730,7 +732,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('price')" label="未税单价" width="110" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('price')" :label="t('pur.common.fields.price')" width="110" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!readonly && !form.taxIncluded" v-model="row.price" size="small" class="erp-cell-input is-num" />
             <span v-else class="erp-num" :class="readonly ? 'text-slate-800' : 'text-slate-400'">
@@ -739,7 +741,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('priceWithTax')" label="含税单价" width="110" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('priceWithTax')" :label="t('pur.common.fields.priceWithTax')" width="110" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!readonly && form.taxIncluded" v-model="row.priceWithTax" size="small" class="erp-cell-input is-num" />
             <span v-else class="erp-num" :class="readonly ? 'text-slate-800' : 'text-slate-400'">
@@ -748,35 +750,35 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" label="税率" width="74" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" :label="t('pur.common.fields.taxRate')" width="74" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.taxRate" size="small" class="erp-cell-input is-num" />
             <span v-else class="erp-num text-slate-500">{{ row.taxRate }}%</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('amount')" label="未税金额" width="108" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('amount')" :label="t('pur.common.fields.amount')" width="108" align="right">
           <template #default="{ $index }"><span class="erp-num">{{ formatMoney(localPricing?.lines[$index]?.amount) }}</span></template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('taxAmount')" label="税额" width="94" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('taxAmount')" :label="t('pur.common.fields.taxAmount')" width="94" align="right">
           <template #default="{ $index }"><span class="erp-num text-slate-500">{{ formatMoney(localPricing?.lines[$index]?.taxAmount) }}</span></template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" label="含税金额" width="118" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.amountWithTax')" width="118" align="right">
           <template #default="{ $index }">
             <strong class="erp-num font-semibold text-slate-900">{{ formatMoney(localPricing?.lines[$index]?.amountWithTax) }}</strong>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="120">
+        <el-table-column v-if="isColVisible('remark')" :label="t('pur.return.colLineRemark')" min-width="120">
           <template #default="{ row }">
-            <el-input v-if="!readonly" v-model="row.remark" size="small" placeholder="备注" class="erp-cell-input" />
+            <el-input v-if="!readonly" v-model="row.remark" size="small" :placeholder="t('pur.return.lineRemarkPlaceholder')" class="erp-cell-input" />
             <span v-else class="text-slate-600">{{ row.remark || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column v-if="!readonly" label="操作" width="76" align="center" fixed="right">
+        <el-table-column v-if="!readonly" :label="t('pur.common.fields.operation')" width="76" align="center" fixed="right">
           <template #default="{ $index }">
             <div class="inline-flex items-center gap-0.5">
               <el-button
@@ -784,7 +786,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
                 link
                 size="small"
                 :icon="CopyDocument"
-                title="复制该行"
+                :title="t('pur.return.copyLineTitle')"
                 class="!text-slate-500 hover:!text-slate-900"
                 @click="copyLine($index)"
               />
@@ -792,7 +794,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
                 link
                 size="small"
                 :icon="Delete"
-                title="删除该行"
+                :title="t('pur.return.removeLineTitle')"
                 :disabled="form.items.length <= 1"
                 class="!text-slate-500 hover:!text-red-600"
                 @click="form.items.splice($index, 1)"
@@ -803,18 +805,18 @@ defineExpose({ handleSave, isDirty, reload, saving })
       </el-table>
 
       <template #footer-left>
-        <span>共 <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> 行明细</span>
+        <span>{{ t('pur.return.footerCountPrefix') }} <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> {{ t('pur.return.footerCountSuffix') }}</span>
       </template>
 
       <template v-if="canViewPurPrice && localPricing" #footer-right>
         <span class="erp-summary-item">
-          未税金额<strong>¥{{ formatMoney(localPricing.amount) }}</strong>
+          {{ t('pur.return.footerTaxExcludedAmount') }}<strong>¥{{ formatMoney(localPricing.amount) }}</strong>
         </span>
         <span class="erp-summary-item">
-          税额<strong>¥{{ formatMoney(localPricing.taxAmount) }}</strong>
+          {{ t('pur.return.footerTaxAmount') }}<strong>¥{{ formatMoney(localPricing.taxAmount) }}</strong>
         </span>
         <span class="erp-summary-item is-total">
-          退料价税合计<strong>¥{{ formatMoney(localPricing.amountWithTax) }}</strong>
+          {{ t('pur.return.footerTotalReturnWithTax') }}<strong>¥{{ formatMoney(localPricing.amountWithTax) }}</strong>
         </span>
       </template>
     </DocBodyCard>

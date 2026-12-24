@@ -1,24 +1,25 @@
+import { i18n } from '@/kernel/i18n'
+
+const t = (key: string) => String(i18n.global.t(key))
+
 /**
- * ERP 全模块业务生命周期按钮统一文案规范：
- * - 有审批流单据（支持 submit + audit）：提交审批 / 直审 / 反审核
- * - 无审批流过账类单据（仅支持 audit + unaudit）：审核过账 / 反审核
- * - 通用基础动作：详情 / 编辑 / 单据追溯 / 关闭 / 反关闭 / 删除
+ * ERP 全模块业务生命周期按钮统一文案规范
  */
 export const ERP_ACTION_LABELS = {
-  detail: '详情',
-  edit: '编辑',
-  submit: '提交审批',
-  directAudit: '直审',
-  postAudit: '审核过账',
-  unaudit: '反审核',
-  trace: '单据追溯',
-  close: '关闭',
-  reopen: '反关闭',
-  delete: '删除',
-} as const
+  get detail() { return t('erpKit.actions.detail') },
+  get edit() { return t('erpKit.actions.edit') },
+  get submit() { return t('erpKit.actions.submit') },
+  get directAudit() { return t('erpKit.actions.directAudit') },
+  get postAudit() { return t('erpKit.actions.postAudit') },
+  get unaudit() { return t('erpKit.actions.unaudit') },
+  get trace() { return t('erpKit.actions.trace') },
+  get close() { return t('erpKit.actions.close') },
+  get reopen() { return t('erpKit.actions.reopen') },
+  get delete() { return t('erpKit.actions.delete') },
+}
 
 export function submitResultMessage(docStatus?: string): string {
   return docStatus === 'pending'
-    ? '已提交审批，等待审批人处理'
-    : '当前未配置审批流，已自动审核通过'
+    ? t('erpKit.actions.submittedPending')
+    : t('erpKit.actions.submittedAutoApproved')
 }

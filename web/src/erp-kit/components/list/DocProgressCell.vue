@@ -4,6 +4,7 @@
  * - 迷你进度条（0% 不画填充，部分执行为青色，100% 为绿色）+ `已执行 / 总量`
  */
 import { computed } from 'vue'
+import { currentLocale } from '@/kernel/i18n'
 
 const props = withDefaults(
   defineProps<{
@@ -16,8 +17,8 @@ const props = withDefaults(
   {
     current: 0,
     total: 0,
-    doneText: '已完成',
-    remainPrefix: '待执行',
+    doneText: '',
+    remainPrefix: '',
     tooltip: '',
   },
 )
@@ -27,7 +28,7 @@ const currNum = computed(() => Math.min(Math.max(0, Number(props.current) || 0),
 const pct = computed(() => (totalNum.value > 0 ? Math.min(100, Math.round((currNum.value / totalNum.value) * 100)) : 0))
 
 function fmtNum(n: number): string {
-  return n.toLocaleString('zh-CN', { maximumFractionDigits: 4 })
+  return n.toLocaleString(currentLocale.value, { maximumFractionDigits: 4 })
 }
 </script>
 

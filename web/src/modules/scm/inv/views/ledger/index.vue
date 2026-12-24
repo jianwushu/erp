@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
 import { ERP_FIELD_PERMS, ListPageLayout, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
@@ -20,8 +21,9 @@ import {
   type InvLocationOption,
   type InvWarehouseOption,
   type LedgerView,
-} from '../../api'
+} from '@/modules/scm/inv/api'
 
+const { t } = useI18n()
 const { canViewInvCost } = useFieldPerm()
 
 const warehouses = ref<InvWarehouseOption[]>([])
@@ -107,26 +109,26 @@ onMounted(async () => {
 })
 
 const allListColumns: ColumnDef[] = [
-  { key: 'ledgerNo', label: '流水号', locked: true },
-  { key: 'postedAt', label: '过账时间' },
-  { key: 'postedByName', label: '过账人' },
-  { key: 'warehouse', label: '仓库' },
-  { key: 'location', label: '库位' },
-  { key: 'item', label: '物料' },
-  { key: 'billType', label: '单据类型' },
-  { key: 'billNo', label: '单据编号' },
-  { key: 'direction', label: '方向' },
-  { key: 'qty', label: '变动数量' },
-  { key: 'beforeQty', label: '变动前' },
-  { key: 'afterQty', label: '变动后' },
-  { key: 'unitCost', label: '单位成本(未税)', perm: ERP_FIELD_PERMS.INV_COST },
-  { key: 'amount', label: '变动金额(未税成本)', perm: ERP_FIELD_PERMS.INV_COST },
-  { key: 'taxRate', label: '税率(%)', defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
-  { key: 'unitCostWithTax', label: '含税单位成本', defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
-  { key: 'taxAmount', label: '变动税额', defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
-  { key: 'amountWithTax', label: '变动含税金额', defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
-  { key: 'reversal', label: '红冲' },
-  { key: 'remark', label: '备注' },
+  { key: 'ledgerNo', get label() { return t('inv.ledger.ledgerNo') }, locked: true },
+  { key: 'postedAt', get label() { return t('inv.ledger.postedAt') } },
+  { key: 'postedByName', get label() { return t('inv.ledger.postedBy') } },
+  { key: 'warehouse', get label() { return t('inv.common.warehouse') } },
+  { key: 'location', get label() { return t('inv.common.location') } },
+  { key: 'item', get label() { return t('inv.common.item') } },
+  { key: 'billType', get label() { return t('inv.common.billType') } },
+  { key: 'billNo', get label() { return t('inv.common.billNo') } },
+  { key: 'direction', get label() { return t('inv.ledger.direction') } },
+  { key: 'qty', get label() { return t('inv.ledger.changeQty') } },
+  { key: 'beforeQty', get label() { return t('inv.ledger.beforeQty') } },
+  { key: 'afterQty', get label() { return t('inv.ledger.afterQty') } },
+  { key: 'unitCost', get label() { return t('inv.ledger.unitCostExclTax') }, perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'amount', get label() { return t('inv.ledger.changeAmountExclTax') }, perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'taxRate', get label() { return t('inv.common.taxRate') }, defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'unitCostWithTax', get label() { return t('inv.ledger.unitCostInclTax') }, defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'taxAmount', get label() { return t('inv.ledger.changeTaxAmount') }, defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'amountWithTax', get label() { return t('inv.ledger.changeAmountInclTax') }, defaultVisible: false, perm: ERP_FIELD_PERMS.INV_COST },
+  { key: 'reversal', get label() { return t('inv.ledger.reversal') } },
+  { key: 'remark', get label() { return t('inv.common.remark') } },
 ]
 
 const {
@@ -151,12 +153,12 @@ const {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="仓库">
+        <el-form-item :label="t('inv.common.warehouse')">
           <el-select
             v-model="query.warehouseId"
             clearable
             filterable
-            placeholder="全部仓库"
+            :placeholder="t('inv.common.allWarehouses')"
             style="width: 170px"
             @change="handleFilterWhChange"
           >
@@ -168,12 +170,12 @@ const {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="库位">
+        <el-form-item :label="t('inv.common.location')">
           <el-select
             v-model="query.locationId"
             clearable
             filterable
-            placeholder="全部库位"
+            :placeholder="t('inv.common.allLocations')"
             style="width: 170px"
           >
             <el-option
@@ -184,12 +186,12 @@ const {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="物料">
+        <el-form-item :label="t('inv.common.item')">
           <el-select
             v-model="query.itemId"
             clearable
             filterable
-            placeholder="全部物料"
+            :placeholder="t('inv.common.allItems')"
             style="width: 200px"
           >
             <el-option
@@ -200,12 +202,12 @@ const {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="单据类型">
+        <el-form-item :label="t('inv.common.billType')">
           <el-select
             v-model="query.billType"
             clearable
             filterable
-            placeholder="全部类型"
+            :placeholder="t('inv.common.allTypes')"
             style="width: 150px"
           >
             <el-option
@@ -216,8 +218,8 @@ const {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="方向">
-          <el-select v-model="query.direction" clearable placeholder="全部" style="width: 100px">
+        <el-form-item :label="t('inv.ledger.direction')">
+          <el-select v-model="query.direction" clearable :placeholder="t('inv.common.all')" style="width: 100px">
             <el-option
               v-for="opt in DIRECTION_OPTIONS"
               :key="opt.value"
@@ -226,67 +228,67 @@ const {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="单号">
+        <el-form-item :label="t('inv.common.billNoShort')">
           <el-input
             v-model="query.billNo"
             clearable
-            placeholder="单据编号"
+            :placeholder="t('inv.common.billNo')"
             style="width: 150px"
             @keyup.enter="search"
           />
         </el-form-item>
-        <el-form-item label="日期">
+        <el-form-item :label="t('inv.common.date')">
           <el-date-picker
             v-model="dateRange"
             type="daterange"
             value-format="YYYY-MM-DD"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
+            :start-placeholder="t('inv.common.startDate')"
+            :end-placeholder="t('inv.common.endDate')"
             style="width: 240px"
             @change="handleDateChange"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('inv.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="handleReset">{{ t('inv.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <el-table v-loading="loading" :data="list" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('ledgerNo')" prop="ledgerNo" label="流水号" width="160" fixed="left" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('postedAt')" label="过账时间" width="155" align="center">
+      <el-table-column v-if="isListColVisible('ledgerNo')" prop="ledgerNo" :label="t('inv.ledger.ledgerNo')" width="160" fixed="left" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('postedAt')" :label="t('inv.ledger.postedAt')" width="155" align="center">
         <template #default="{ row }">{{ formatDateTime(row.postedAt) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('postedByName')" label="过账人" width="110" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('postedByName')" :label="t('inv.ledger.postedBy')" width="110" show-overflow-tooltip>
         <template #default="{ row }">{{ row.postedByName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('warehouse')" label="仓库" min-width="130" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ row.whName || row.warehouseId }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('location')" label="库位" min-width="140" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('location')" :label="t('inv.common.location')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">{{ formatLocation(row.locationId, row.locCode, row.locName) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('item')" label="物料" min-width="180" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('item')" :label="t('inv.common.item')" min-width="180" show-overflow-tooltip>
         <template #default="{ row }">
           <div class="font-medium">{{ row.itemName || row.itemId }}</div>
           <div v-if="row.itemCode" class="text-xs text-gray-400">{{ row.itemCode }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billType')" label="单据类型" width="115">
+      <el-table-column v-if="isListColVisible('billType')" :label="t('inv.common.billType')" width="115">
         <template #default="{ row }">
           {{ metaOf(BILL_TYPE_OPTIONS, row.billType).label }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="单据编号" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('direction')" label="方向" width="80" align="center">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('inv.common.billNo')" min-width="150" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('direction')" :label="t('inv.ledger.direction')" width="80" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DIRECTION_OPTIONS, row.direction).tagType" size="small">
             {{ metaOf(DIRECTION_OPTIONS, row.direction).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('qty')" label="变动数量" width="100" align="right">
+      <el-table-column v-if="isListColVisible('qty')" :label="t('inv.ledger.changeQty')" width="100" align="right">
         <template #default="{ row }">
           <span
             class="tabular-nums font-semibold"
@@ -296,53 +298,53 @@ const {
           </span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('beforeQty')" label="变动前" width="90" align="right">
+      <el-table-column v-if="isListColVisible('beforeQty')" :label="t('inv.ledger.beforeQty')" width="90" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-gray-500">{{ formatQty(row.beforeQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('afterQty')" label="变动后" width="90" align="right">
+      <el-table-column v-if="isListColVisible('afterQty')" :label="t('inv.ledger.afterQty')" width="90" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatQty(row.afterQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('unitCost')" label="单位成本(未税)" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('unitCost')" :label="t('inv.ledger.unitCostExclTax')" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.unitCost) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('amount')" label="变动金额(未税成本)" width="145" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('amount')" :label="t('inv.ledger.changeAmountExclTax')" width="145" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.amount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('taxRate')" label="税率(%)" width="85" align="right">
+      <el-table-column v-if="isListColVisible('taxRate')" :label="t('inv.common.taxRate')" width="85" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ row.taxRate != null ? `${Number(row.taxRate)}%` : '0%' }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('unitCostWithTax')" label="含税单位成本" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('unitCostWithTax')" :label="t('inv.ledger.unitCostInclTax')" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.unitCostWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('taxAmount')" label="变动税额" width="105" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('taxAmount')" :label="t('inv.ledger.changeTaxAmount')" width="105" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-gray-500">{{ formatMoney(row.taxAmount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('amountWithTax')" label="变动含税金额" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('amountWithTax')" :label="t('inv.ledger.changeAmountInclTax')" width="125" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.amountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('reversal')" label="红冲" width="70" align="center">
+      <el-table-column v-if="isListColVisible('reversal')" :label="t('inv.ledger.reversal')" width="70" align="center">
         <template #default="{ row }">
-          <el-tag v-if="row.reversalOf" type="danger" size="small">冲销</el-tag>
+          <el-tag v-if="row.reversalOf" type="danger" size="small">{{ t('inv.ledger.reversedTag') }}</el-tag>
           <span v-else class="text-gray-300">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('remark')" prop="remark" label="备注" min-width="140" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('remark')" prop="remark" :label="t('inv.common.remark')" min-width="140" show-overflow-tooltip />
     </el-table>
   </ListPageLayout>
 </template>

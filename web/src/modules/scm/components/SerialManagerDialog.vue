@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   appendSerialPool,
@@ -12,7 +13,7 @@ import {
   validateSerialPool,
   type InStockSerialOption,
   type SerialValidationIssue,
-} from '../inv/api'
+} from '@/modules/scm/inv/api'
 
 const props = withDefaults(
   defineProps<{
@@ -46,6 +47,8 @@ const emit = defineEmits<{
   'update:visible': [val: boolean]
   change: [payload: { poolId: string | null; count: number; preview: string[]; migratedLegacy?: boolean }]
 }>()
+
+const { t } = useI18n()
 
 function createUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -126,8 +129,10 @@ const otherSerialSet = computed(
 
 function formatConflictSuffix(res: { conflicts?: number; conflictPreview?: string[] }): string {
   if (!res.conflicts) return ''
-  const previewStr = res.conflictPreview?.length ? `（${res.conflictPreview.join(', ')}）` : ''
-  return `，与同单其他行重复跳过 ${res.conflicts} 个${previewStr}`
+  const previewStr = res.conflictPreview?.length
+    ? t('scm.serialManager.previewWrap', { list: res.conflictPreview.join(', ') })
+    : ''
+  return t('scm.serialManager.conflictSuffix', { count: res.conflicts, preview: previewStr })
 }
 
 function notifyParent(migratedLegacy = false) {
@@ -250,7 +255,7 @@ async function handleScanEnter() {
   const code = scanCode.value.trim()
   if (!code || submitting.value) return
   if (otherSerialSet.value.has(code)) {
-    ElMessage.warning(`序列号 ${code} 已被本单其他明细行录入，已跳过`)
+    ElMessage.warning(t('scm.serialManager.msgConflictSkipped', { code }))
     scanCode.value = ''
     await nextTick()
     scanInputRef.value?.focus?.()
@@ -267,13 +272,13 @@ async function handleScanEnter() {
     preview.value = res.preview || []
     notifyParent(false)
     if (res.added > 0) {
-      ElMessage.success(`已录入 ${code}（当前共 ${res.total} 个）`)
+      ElMessage.success(t('scm.serialManager.msgScanAdded', { code, total: res.total }))
     } else if (res.conflicts && res.conflicts > 0) {
-      ElMessage.warning(`序列号 ${code} 已被本单其他明细行录入，已自动跳过`)
+      ElMessage.warning(t('scm.serialManager.msgConflictAutoSkipped', { code }))
     } else if (res.duplicates > 0) {
-      ElMessage.warning(`序列号 ${code} 已存在，已自动跳过`)
+      ElMessage.warning(t('scm.serialManager.msgDuplicateAutoSkipped', { code }))
     } else if (res.invalid > 0) {
-      ElMessage.warning(`序列号长度超过 80 字符，已忽略`)
+      ElMessage.warning(t('scm.serialManager.msgTooLongIgnored'))
     }
     scanCode.value = ''
     listPage.value = 1
@@ -302,7 +307,7 @@ async function handlePasteAppend() {
     const allowedTokens = excluded.size ? rawTokens.filter((s) => !excluded.has(s)) : rawTokens
     const localConflicts = rawTokens.length - allowedTokens.length
     if (!allowedTokens.length) {
-      ElMessage.warning(`输入的 ${localConflicts} 个序列号均已被本单其他明细行录入`)
+      ElMessage.warning(t('scm.serialManager.msgAllConflicts', { count: localConflicts }))
       pasteText.value = ''
       return
     }
@@ -318,7 +323,12 @@ async function handlePasteAppend() {
       ? formatConflictSuffix({ conflicts: totalConflicts, conflictPreview: res.conflictPreview })
       : ''
     ElMessage.success(
-      `批量追加完成：新增 ${res.added} 个${res.duplicates ? `，重复跳过 ${res.duplicates} 个` : ''}${conflictSuffix}${res.invalid ? `，超长忽略 ${res.invalid} 个` : ''}`,
+      t('scm.serialManager.msgPasteDone', {
+        added: res.added,
+        dup: res.duplicates ? t('scm.serialManager.dupSkippedSuffix', { count: res.duplicates }) : '',
+        conflict: conflictSuffix,
+        invalid: res.invalid ? t('scm.serialManager.invalidIgnoredSuffix', { count: res.invalid }) : '',
+      }),
     )
     pasteText.value = ''
     listPage.value = 1
@@ -352,7 +362,12 @@ async function handleFileChange(e: Event) {
     preview.value = res.preview || []
     notifyParent(false)
     ElMessage.success(
-      `文件导入完成：新增 ${res.added} 个${res.duplicates ? `，重复跳过 ${res.duplicates} 个` : ''}${formatConflictSuffix(res)}${res.invalid ? `，超长忽略 ${res.invalid} 个` : ''}`,
+      t('scm.serialManager.msgImportDone', {
+        added: res.added,
+        dup: res.duplicates ? t('scm.serialManager.dupSkippedSuffix', { count: res.duplicates }) : '',
+        conflict: formatConflictSuffix(res),
+        invalid: res.invalid ? t('scm.serialManager.invalidIgnoredSuffix', { count: res.invalid }) : '',
+      }),
     )
     listPage.value = 1
     await loadPoolPage()
@@ -365,12 +380,12 @@ async function handleFileChange(e: Event) {
 }
 
 function downloadImportTemplate() {
-  const content = '\uFEFF序列号\nSN2026000001\nSN2026000002\nSN2026000003\n'
+  const content = `\uFEFF${t('scm.serialManager.csvHeader')}\nSN2026000001\nSN2026000002\nSN2026000003\n`
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = '序列号导入模板.csv'
+  a.download = t('scm.serialManager.templateFileName')
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -387,7 +402,9 @@ async function handlePickSelectedStock() {
     poolTotal.value = res.total
     preview.value = res.preview || []
     notifyParent(false)
-    ElMessage.success(`已选入 ${res.added} 个在库序列号${formatConflictSuffix(res)}`)
+    ElMessage.success(
+      t('scm.serialManager.msgPickedStock', { added: res.added, conflict: formatConflictSuffix(res) }),
+    )
     stockSelected.value = []
     listPage.value = 1
     await Promise.all([loadPoolPage(), loadStockOptions()])
@@ -398,12 +415,12 @@ async function handlePickSelectedStock() {
 
 async function handleAutoPickFifo() {
   if (!props.warehouseId || !props.itemId) {
-    ElMessage.warning('请先选择仓库和物料')
+    ElMessage.warning(t('scm.serialManager.msgSelectWhAndItem'))
     return
   }
   const cnt = Number(fifoCount.value || 0)
   if (!Number.isInteger(cnt) || cnt <= 0) {
-    ElMessage.warning('请输入大于 0 的挑号数量')
+    ElMessage.warning(t('scm.serialManager.msgInvalidFifoCount'))
     return
   }
   submitting.value = true
@@ -420,9 +437,9 @@ async function handleAutoPickFifo() {
     preview.value = res.preview || []
     notifyParent(false)
     if (res.added === 0) {
-      ElMessage.warning('当前条件下暂无可挑选的在库序列号')
+      ElMessage.warning(t('scm.serialManager.msgNoStockSerials'))
     } else {
-      ElMessage.success(`按先进先出自动选入 ${res.added} 个在库序列号`)
+      ElMessage.success(t('scm.serialManager.msgFifoPicked', { added: res.added }))
     }
     listPage.value = 1
     await Promise.all([loadPoolPage(), loadStockOptions()])
@@ -441,7 +458,7 @@ async function handleRemoveSelected(target?: string[]) {
   preview.value = res.preview || []
   selectedRows.value = []
   notifyParent(false)
-  ElMessage.success(`已移除 ${sns.length} 个序列号`)
+  ElMessage.success(t('scm.serialManager.msgRemoved', { count: sns.length }))
   await loadPoolPage()
   if (props.direction === 'out') {
     await loadStockOptions()
@@ -450,9 +467,13 @@ async function handleRemoveSelected(target?: string[]) {
 
 async function handleClearAll() {
   if (poolTotal.value === 0) return
-  await ElMessageBox.confirm(`确认清空当前已录的全部 ${poolTotal.value} 个序列号吗？`, '清空确认', {
-    type: 'warning',
-  })
+  await ElMessageBox.confirm(
+    t('scm.serialManager.confirmClearMessage', { total: poolTotal.value }),
+    t('scm.serialManager.confirmClearTitle'),
+    {
+      type: 'warning',
+    },
+  )
   const pid = await ensurePoolId()
   const res = await removeSerialPoolItems(pid, { clearAll: true })
   poolTotal.value = res.total
@@ -460,7 +481,7 @@ async function handleClearAll() {
   selectedRows.value = []
   validationResult.value = null
   notifyParent(false)
-  ElMessage.success('已清空序列号')
+  ElMessage.success(t('scm.serialManager.msgCleared'))
   await loadPoolPage()
   if (props.direction === 'out') {
     await loadStockOptions()
@@ -469,7 +490,7 @@ async function handleClearAll() {
 
 async function handleValidate() {
   if (poolTotal.value === 0) {
-    ElMessage.warning('请先录入序列号')
+    ElMessage.warning(t('scm.serialManager.msgEnterSerialsFirst'))
     return
   }
   validating.value = true
@@ -482,9 +503,9 @@ async function handleValidate() {
       excludePoolIds: otherPoolIds.value.length ? otherPoolIds.value : undefined,
     })
     if (validationResult.value.valid) {
-      ElMessage.success(`预校验通过：共 ${validationResult.value.total} 个序列号全部合规`)
+      ElMessage.success(t('scm.serialManager.msgValidatePassed', { total: validationResult.value.total }))
     } else {
-      ElMessage.warning(`发现 ${validationResult.value.errorCount} 个异常序列号，请查看下方明细`)
+      ElMessage.warning(t('scm.serialManager.msgValidateFailed', { count: validationResult.value.errorCount }))
     }
   } finally {
     validating.value = false
@@ -493,11 +514,11 @@ async function handleValidate() {
 
 async function handleExportCsv() {
   if (poolTotal.value === 0) {
-    ElMessage.warning('暂无可导出的序列号')
+    ElMessage.warning(t('scm.serialManager.msgNoExportSerials'))
     return
   }
   if (isLegacyOnly.value) {
-    const csv = '\uFEFF序列号\n' + props.legacySerialNos.join('\n') + '\n'
+    const csv = `\uFEFF${t('scm.serialManager.csvHeader')}\n${props.legacySerialNos.join('\n')}\n`
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -536,7 +557,13 @@ const listTableData = computed(() =>
 <template>
   <el-dialog
     :model-value="visible"
-    :title="readonly ? '查看序列号明细' : direction === 'out' ? '出库序列号管理' : '入库序列号管理'"
+    :title="
+      readonly
+        ? t('scm.serialManager.titleReadonly')
+        : direction === 'out'
+          ? t('scm.serialManager.titleOut')
+          : t('scm.serialManager.titleIn')
+    "
     width="860px"
     destroy-on-close
     append-to-body
@@ -546,10 +573,10 @@ const listTableData = computed(() =>
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
       <div class="flex items-center gap-4">
         <span>
-          应录数量：<strong class="tabular-nums">{{ qtyNum }}</strong>
+          {{ t('scm.serialManager.expectedQty') }}<strong class="tabular-nums">{{ qtyNum }}</strong>
         </span>
         <span>
-          已录数量：
+          {{ t('scm.serialManager.enteredQty') }}
           <strong
             class="tabular-nums"
             :class="isCountMatched ? 'text-green-600' : 'text-orange-500'"
@@ -557,17 +584,23 @@ const listTableData = computed(() =>
             {{ poolTotal }}
           </strong>
         </span>
-        <el-tag v-if="qtyNum > 0 && isCountMatched" type="success" size="small">数量匹配</el-tag>
+        <el-tag v-if="qtyNum > 0 && isCountMatched" type="success" size="small">
+          {{ t('scm.serialManager.qtyMatched') }}
+        </el-tag>
         <el-tag v-else-if="qtyNum > 0" type="warning" size="small">
-          {{ poolTotal < qtyNum ? `还差 ${qtyNum - poolTotal} 个` : `超出 ${poolTotal - qtyNum} 个` }}
+          {{
+            poolTotal < qtyNum
+              ? t('scm.serialManager.qtyShort', { count: qtyNum - poolTotal })
+              : t('scm.serialManager.qtyExcess', { count: poolTotal - qtyNum })
+          }}
         </el-tag>
       </div>
       <div class="flex items-center gap-2">
         <el-button v-if="!readonly" size="small" :loading="validating" @click="handleValidate">
-          过账前预校验
+          {{ t('scm.serialManager.btnPreValidate') }}
         </el-button>
         <el-button size="small" :disabled="poolTotal === 0" @click="handleExportCsv">
-          导出 CSV
+          {{ t('scm.serialManager.btnExportCsv') }}
         </el-button>
         <el-button
           v-if="!readonly"
@@ -577,7 +610,7 @@ const listTableData = computed(() =>
           :disabled="poolTotal === 0"
           @click="handleClearAll"
         >
-          清空全部
+          {{ t('scm.serialManager.btnClearAll') }}
         </el-button>
       </div>
     </div>
@@ -591,30 +624,37 @@ const listTableData = computed(() =>
       @close="validationResult = null"
     >
       <template #title>
-        共发现 {{ validationResult.errorCount }} 个异常序列号（展示前 {{ validationResult.errors.length }} 条）
+        {{
+          t('scm.serialManager.validateErrorTitle', {
+            errorCount: validationResult.errorCount,
+            shownCount: validationResult.errors.length,
+          })
+        }}
       </template>
       <div class="mt-1 max-h-28 overflow-auto text-xs">
         <div v-for="err in validationResult.errors" :key="err.serialNo">
-          <span class="font-mono font-medium">{{ err.serialNo }}</span>：{{ err.reason }}
+          <span class="font-mono font-medium">{{ err.serialNo }}</span>: {{ err.reason }}
         </div>
       </div>
     </el-alert>
 
     <!-- 编辑态录入区 -->
     <el-tabs v-if="!readonly" v-model="activeTab" class="mb-3">
-      <el-tab-pane v-if="direction === 'out'" label="在库选号" name="stock">
+      <el-tab-pane v-if="direction === 'out'" :label="t('scm.serialManager.tabStock')" name="stock">
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <el-input
               v-model="stockKeyword"
               size="small"
               clearable
-              placeholder="搜索在库序列号前缀/关键字"
+              :placeholder="t('scm.serialManager.stockSearchPlaceholder')"
               style="width: 220px"
               @keyup.enter="stockPage = 1; loadStockOptions()"
               @clear="stockPage = 1; loadStockOptions()"
             />
-            <el-button size="small" @click="stockPage = 1; loadStockOptions()">查询</el-button>
+            <el-button size="small" @click="stockPage = 1; loadStockOptions()">
+              {{ t('scm.serialManager.btnSearch') }}
+            </el-button>
             <el-button
               size="small"
               type="primary"
@@ -622,14 +662,14 @@ const listTableData = computed(() =>
               :loading="submitting"
               @click="handlePickSelectedStock"
             >
-              加入已选（{{ stockSelected.length }}）
+              {{ t('scm.serialManager.btnAddSelected', { count: stockSelected.length }) }}
             </el-button>
           </div>
           <div class="flex items-center gap-2">
-            <span class="text-xs text-gray-500">按先进先出挑取</span>
+            <span class="text-xs text-gray-500">{{ t('scm.serialManager.fifoLabel') }}</span>
             <el-input-number v-model="fifoCount" :min="1" :max="100000" size="small" style="width: 110px" />
             <el-button size="small" type="success" plain :loading="submitting" @click="handleAutoPickFifo">
-              一键挑号
+              {{ t('scm.serialManager.btnFifoPick') }}
             </el-button>
           </div>
         </div>
@@ -642,12 +682,12 @@ const listTableData = computed(() =>
           @selection-change="handleStockSelectionChange"
         >
           <el-table-column type="selection" width="44" />
-          <el-table-column prop="serialNo" label="在库序列号" min-width="220">
+          <el-table-column prop="serialNo" :label="t('scm.serialManager.colInStockSerial')" min-width="220">
             <template #default="{ row }">
               <span class="font-mono">{{ row.serialNo }}</span>
             </template>
           </el-table-column>
-          <el-table-column prop="createdAt" label="入库建档时间" width="180">
+          <el-table-column prop="createdAt" :label="t('scm.serialManager.colInboundTime')" width="180">
             <template #default="{ row }">
               <span class="tabular-nums text-xs text-gray-500">
                 {{ String(row.createdAt || '').replace('T', ' ').slice(0, 19) }}
@@ -669,40 +709,40 @@ const listTableData = computed(() =>
         </div>
       </el-tab-pane>
 
-      <el-tab-pane label="扫码 / 批量粘贴" name="scan">
+      <el-tab-pane :label="t('scm.serialManager.tabScan')" name="scan">
         <div class="mb-2 flex items-center gap-2">
           <el-input
             ref="scanInputRef"
             v-model="scanCode"
             size="small"
             clearable
-            placeholder="扫码枪连续扫码或输入单个序列号后按回车"
+            :placeholder="t('scm.serialManager.scanPlaceholder')"
             @keyup.enter="handleScanEnter"
           />
           <el-button size="small" type="primary" :loading="submitting" @click="handleScanEnter">
-            录入
+            {{ t('scm.serialManager.btnEnter') }}
           </el-button>
         </div>
         <el-input
           v-model="pasteText"
           type="textarea"
           :rows="4"
-          placeholder="支持批量粘贴多条序列号（换行、逗号、分号或制表符分隔），提交后自动去重入库池"
+          :placeholder="t('scm.serialManager.pastePlaceholder')"
         />
         <div class="mt-2 flex items-center justify-between">
           <span class="text-xs text-gray-400">
-            超大批量（数千至十万级）建议使用「文件导入」直接上传 Excel / CSV / TXT。
+            {{ t('scm.serialManager.pasteHint') }}
           </span>
           <el-button size="small" type="primary" :loading="submitting" :disabled="!pasteText.trim()" @click="handlePasteAppend">
-            批量追加
+            {{ t('scm.serialManager.btnBatchAppend') }}
           </el-button>
         </div>
       </el-tab-pane>
 
-      <el-tab-pane label="文件导入（支持 10w+）" name="import">
+      <el-tab-pane :label="t('scm.serialManager.tabImport')" name="import">
         <div class="flex flex-col items-center justify-center rounded-md border border-dashed border-gray-300 bg-gray-50 p-6 text-center">
           <p class="mb-2 text-sm text-gray-700">
-            支持上传 <strong>.xlsx / .csv / .txt</strong> 文件（默认读取第一列，自动跳过表头并去重，单文件上限 25MB）
+            {{ t('scm.serialManager.importDescPrefix') }}<strong>.xlsx / .csv / .txt</strong>{{ t('scm.serialManager.importDescSuffix') }}
           </p>
           <div class="flex items-center gap-3">
             <input
@@ -713,10 +753,10 @@ const listTableData = computed(() =>
               @change="handleFileChange"
             />
             <el-button type="primary" size="small" :loading="importing" @click="triggerFilePick">
-              选择文件并导入
+              {{ t('scm.serialManager.btnSelectAndImport') }}
             </el-button>
             <el-button size="small" @click="downloadImportTemplate">
-              下载 CSV 模板
+              {{ t('scm.serialManager.btnDownloadTemplate') }}
             </el-button>
           </div>
         </div>
@@ -726,17 +766,19 @@ const listTableData = computed(() =>
     <!-- 已录序列号列表（后端分页，任意规模流畅查看） -->
     <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <span class="text-sm font-medium text-gray-700">已录序列号列表</span>
+        <span class="text-sm font-medium text-gray-700">{{ t('scm.serialManager.enteredListTitle') }}</span>
         <el-input
           v-model="listKeyword"
           size="small"
           clearable
-          placeholder="搜索已录序列号"
+          :placeholder="t('scm.serialManager.listSearchPlaceholder')"
           style="width: 220px"
           @keyup.enter="listPage = 1; loadPoolPage()"
           @clear="listPage = 1; loadPoolPage()"
         />
-        <el-button size="small" @click="listPage = 1; loadPoolPage()">筛选</el-button>
+        <el-button size="small" @click="listPage = 1; loadPoolPage()">
+          {{ t('scm.serialManager.btnFilter') }}
+        </el-button>
       </div>
       <el-button
         v-if="!readonly"
@@ -746,7 +788,7 @@ const listTableData = computed(() =>
         :disabled="!selectedRows.length"
         @click="handleRemoveSelected()"
       >
-        删除已选（{{ selectedRows.length }}）
+        {{ t('scm.serialManager.btnDeleteSelected', { count: selectedRows.length }) }}
       </el-button>
     </div>
 
@@ -760,15 +802,15 @@ const listTableData = computed(() =>
     >
       <el-table-column v-if="!readonly" type="selection" width="44" />
       <el-table-column prop="index" label="#" width="68" align="center" />
-      <el-table-column prop="serialNo" label="序列号" min-width="260">
+      <el-table-column prop="serialNo" :label="t('scm.serialManager.colSerialNo')" min-width="260">
         <template #default="{ row }">
           <span class="font-mono">{{ row.serialNo }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="!readonly" label="操作" width="84" align="center">
+      <el-table-column v-if="!readonly" :label="t('scm.serialManager.colAction')" width="84" align="center">
         <template #default="{ row }">
           <el-button link type="danger" size="small" @click="handleRemoveSelected([row.serialNo])">
-            移除
+            {{ t('scm.serialManager.btnRemove') }}
           </el-button>
         </template>
       </el-table-column>
@@ -788,7 +830,9 @@ const listTableData = computed(() =>
     </div>
 
     <template #footer>
-      <el-button type="primary" @click="emit('update:visible', false)">完成</el-button>
+      <el-button type="primary" @click="emit('update:visible', false)">
+        {{ t('scm.serialManager.btnDone') }}
+      </el-button>
     </template>
   </el-dialog>
 </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm, useTable } from '@/kernel'
@@ -45,8 +46,9 @@ import {
   type InvItemOption,
   type InvLocationOption,
   type InvWarehouseOption,
-} from '../../api'
+} from '@/modules/scm/inv/api'
 
+const { t } = useI18n()
 const { canViewInvCost } = useFieldPerm()
 
 const activeTab = ref<'plan' | 'count' | 'diff'>('plan')
@@ -169,7 +171,7 @@ function openCreatePlan() {
 
 async function handleCreatePlan() {
   if (!planForm.warehouseId) {
-    ElMessage.warning('请选择盘点仓库')
+    ElMessage.warning(t('inv.count.selectWarehouseWarn'))
     return
   }
   planSaving.value = true
@@ -194,7 +196,7 @@ async function handleCreatePlan() {
       filterConfig,
       remark: planForm.remark,
     })
-    ElMessage.success('盘点方案已创建')
+    ElMessage.success(t('inv.count.planCreated'))
     planDialogVisible.value = false
     await planTable.load()
   } finally {
@@ -203,14 +205,14 @@ async function handleCreatePlan() {
 }
 
 async function handleStartPlan(row: InvCountPlan) {
-  const freezeTip = row.freezeStock ? '并冻结范围内库存' : '（不停产动态盘点）'
+  const freezeTip = row.freezeStock ? t('inv.count.freezeTipFrozen') : t('inv.count.freezeTipDynamic')
   await ElMessageBox.confirm(
-    `确认启动盘点方案「${row.planNo}」？系统将生成账面快照盘点单${freezeTip}。`,
-    '启动盘点确认',
+    t('inv.count.startPlanConfirmMsg', { planNo: row.planNo, freezeTip }),
+    t('inv.count.startPlanConfirmTitle'),
     { type: 'warning' },
   )
   await startCountPlan(row.id)
-  ElMessage.success('盘点已启动，已生成盘点单')
+  ElMessage.success(t('inv.count.planStarted'))
   await Promise.all([planTable.load(), countTable.load()])
   activeTab.value = 'count'
 }
@@ -259,7 +261,11 @@ async function handleSaveCountItems() {
     const serialCnt = it.serialPoolId ? Number(it.serialCount || 0) : (it.serialNos || []).length
     if (Math.abs(diff) !== serialCnt) {
       ElMessage.warning(
-        `物料 ${it.itemCode || it.itemName || it.itemId} 差异 ${Math.abs(diff)} 与已录序列号 ${serialCnt} 个不一致`,
+        t('inv.count.serialDiffMismatch', {
+          item: it.itemCode || it.itemName || it.itemId,
+          diff: Math.abs(diff),
+          count: serialCnt,
+        }),
       )
       return
     }
@@ -277,7 +283,7 @@ async function handleSaveCountItems() {
         remark: it.remark || '',
       })),
     )
-    ElMessage.success('实盘数据已保存')
+    ElMessage.success(t('inv.count.countSaved'))
     const refreshed = await getCount(currentCount.value.id)
     currentCount.value = refreshed
     countItems.value = (refreshed.items || []).map((it) => ({
@@ -297,12 +303,12 @@ async function handleSaveCountItems() {
 
 async function handleGenerateDiff(row: InvCountDoc) {
   await ElMessageBox.confirm(
-    `确认根据盘点单「${row.billNo}」的差异行生成盘盈盘亏单？`,
-    '生成盈亏单确认',
+    t('inv.count.generateDiffConfirmMsg', { billNo: row.billNo }),
+    t('inv.count.generateDiffConfirmTitle'),
     { type: 'warning' },
   )
   await generateCountDiff(row.id)
-  ElMessage.success('盘盈盘亏单已生成')
+  ElMessage.success(t('inv.count.diffGenerated'))
   countDialogVisible.value = false
   await Promise.all([countTable.load(), diffTable.load()])
   activeTab.value = 'diff'
@@ -315,12 +321,12 @@ async function openDiffDetail(row: InvCountDiffDoc) {
 
 async function handleAuditDiff(row: InvCountDiffDoc) {
   await ElMessageBox.confirm(
-    `确认审核盘盈盘亏单「${row.billNo}」？将自动过账调整库存并解除该盘点方案的库存冻结。`,
-    '审核过账确认',
+    t('inv.count.auditDiffConfirmMsg', { billNo: row.billNo }),
+    t('inv.common.auditPostConfirmTitle'),
     { type: 'warning' },
   )
   await auditCountDiff(row.id)
-  ElMessage.success('审核过账成功，已自动解冻')
+  ElMessage.success(t('inv.count.auditDiffSuccess'))
   await Promise.all([diffTable.load(), countTable.load(), planTable.load()])
 }
 
@@ -340,34 +346,34 @@ onMounted(async () => {
 // ==================== 列显隐配置（按 Tab 分离） ====================
 
 const planColumnDefs: ColumnDef[] = [
-  { key: 'planNo', label: '方案编号', locked: true },
-  { key: 'planName', label: '方案名称' },
-  { key: 'warehouse', label: '盘点仓库' },
-  { key: 'countType', label: '盘点类型' },
-  { key: 'blindMode', label: '盲盘' },
-  { key: 'freezeStock', label: '冻结库存' },
-  { key: 'status', label: '状态' },
-  { key: 'createdAt', label: '创建时间' },
+  { key: 'planNo', get label() { return t('inv.count.planNo') }, locked: true },
+  { key: 'planName', get label() { return t('inv.count.planName') } },
+  { key: 'warehouse', get label() { return t('inv.count.countWarehouse') } },
+  { key: 'countType', get label() { return t('inv.count.countType') } },
+  { key: 'blindMode', get label() { return t('inv.count.blindMode') } },
+  { key: 'freezeStock', get label() { return t('inv.count.freezeStock') } },
+  { key: 'status', get label() { return t('inv.common.status') } },
+  { key: 'createdAt', get label() { return t('inv.common.createdAt') } },
 ]
 
 const countColumnDefs: ColumnDef[] = [
-  { key: 'billNo', label: '盘点单号', locked: true },
-  { key: 'planNo', label: '来源方案' },
-  { key: 'warehouse', label: '仓库' },
-  { key: 'mode', label: '模式' },
-  { key: 'snapshotAt', label: '快照时间' },
-  { key: 'status', label: '状态' },
+  { key: 'billNo', get label() { return t('inv.count.countBillNo') }, locked: true },
+  { key: 'planNo', get label() { return t('inv.count.sourcePlan') } },
+  { key: 'warehouse', get label() { return t('inv.common.warehouse') } },
+  { key: 'mode', get label() { return t('inv.count.mode') } },
+  { key: 'snapshotAt', get label() { return t('inv.count.snapshotAt') } },
+  { key: 'status', get label() { return t('inv.common.status') } },
 ]
 
 const allDiffColumnDefs: ColumnDef[] = [
-  { key: 'billNo', label: '盈亏单号', locked: true },
-  { key: 'countBillNo', label: '来源盘点单' },
-  { key: 'warehouse', label: '仓库' },
-  { key: 'docStatus', label: '状态' },
-  { key: 'gainQty', label: '盘盈数量' },
-  { key: 'lossQty', label: '盘亏数量' },
-  { key: 'netAmount', label: '净盈亏金额(未税成本)' },
-  { key: 'createdAt', label: '创建时间' },
+  { key: 'billNo', get label() { return t('inv.count.diffBillNo') }, locked: true },
+  { key: 'countBillNo', get label() { return t('inv.count.sourceCountBill') } },
+  { key: 'warehouse', get label() { return t('inv.common.warehouse') } },
+  { key: 'docStatus', get label() { return t('inv.common.status') } },
+  { key: 'gainQty', get label() { return t('inv.count.gainQty') } },
+  { key: 'lossQty', get label() { return t('inv.count.lossQty') } },
+  { key: 'netAmount', get label() { return t('inv.count.netAmount') } },
+  { key: 'createdAt', get label() { return t('inv.common.createdAt') } },
 ]
 
 const diffColumnDefs = computed<ColumnDef[]>(() =>
@@ -383,24 +389,24 @@ const diffCols = useColumnConfig('inv.count.diff.list', allDiffColumnDefs)
 
 const planActionColWidth = useActionColWidth(planTable.list, (row) => {
   if (row.status === 'draft') {
-    return hasPerm('inv:count:freeze') ? ['启动盘点'] : []
+    return hasPerm('inv:count:freeze') ? [t('inv.count.startCount')] : []
   }
-  return ['已启动']
+  return [t('inv.count.started')]
 })
 
 const countActionColWidth = useActionColWidth(countTable.list, (row) => {
   const labels: string[] = []
   if (hasPerm('inv:count:edit')) {
-    labels.push('实盘/复盘录入')
-    if (row.status === 'counting') labels.push('生成盈亏单')
+    labels.push(t('inv.count.entryAction'))
+    if (row.status === 'counting') labels.push(t('inv.count.generateDiffAction'))
   }
   return labels
 })
 
 const diffActionColWidth = useActionColWidth(diffTable.list, (row) => {
-  const labels = ['查看明细']
+  const labels = [t('inv.common.viewDetail')]
   if ((row.docStatus === 'draft' || row.docStatus === 'pending') && hasPerm('inv:count:audit')) {
-    labels.push('审核过账')
+    labels.push(t('inv.common.auditPost'))
   }
   return labels
 })
@@ -489,12 +495,12 @@ function resetActiveColumns() {
   >
     <template #search>
       <el-form v-if="activeTab === 'plan'" :inline="true" :model="planTable.query" @submit.prevent="planTable.search">
-        <el-form-item label="仓库">
+        <el-form-item :label="t('inv.common.warehouse')">
           <el-select
             v-model="planTable.query.warehouseId"
             clearable
             filterable
-            placeholder="全部仓库"
+            :placeholder="t('inv.common.allWarehouses')"
             style="width: 165px"
           >
             <el-option
@@ -505,11 +511,11 @@ function resetActiveColumns() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="盘点类型">
+        <el-form-item :label="t('inv.count.countType')">
           <el-select
             v-model="planTable.query.countType"
             clearable
-            placeholder="全部类型"
+            :placeholder="t('inv.common.allTypes')"
             style="width: 145px"
           >
             <el-option
@@ -521,18 +527,18 @@ function resetActiveColumns() {
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="planTable.search">查询</el-button>
-          <el-button :icon="Refresh" @click="planTable.reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="planTable.search">{{ t('inv.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="planTable.reset">{{ t('inv.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
 
       <el-form v-else-if="activeTab === 'count'" :inline="true" :model="countTable.query" @submit.prevent="countTable.search">
-        <el-form-item label="仓库">
+        <el-form-item :label="t('inv.common.warehouse')">
           <el-select
             v-model="countTable.query.warehouseId"
             clearable
             filterable
-            placeholder="全部仓库"
+            :placeholder="t('inv.common.allWarehouses')"
             style="width: 165px"
           >
             <el-option
@@ -543,28 +549,28 @@ function resetActiveColumns() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="盘点单号">
+        <el-form-item :label="t('inv.count.countBillNo')">
           <el-input
             v-model="countTable.query.billNo"
             clearable
-            placeholder="单号关键字"
+            :placeholder="t('inv.common.billNoKeyword')"
             style="width: 160px"
             @keyup.enter="countTable.search"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="countTable.search">查询</el-button>
-          <el-button :icon="Refresh" @click="countTable.reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="countTable.search">{{ t('inv.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="countTable.reset">{{ t('inv.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
 
       <el-form v-else :inline="true" :model="diffTable.query" @submit.prevent="diffTable.search">
-        <el-form-item label="仓库">
+        <el-form-item :label="t('inv.common.warehouse')">
           <el-select
             v-model="diffTable.query.warehouseId"
             clearable
             filterable
-            placeholder="全部仓库"
+            :placeholder="t('inv.common.allWarehouses')"
             style="width: 165px"
           >
             <el-option
@@ -575,11 +581,11 @@ function resetActiveColumns() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
+        <el-form-item :label="t('inv.common.status')">
           <el-select
             v-model="diffTable.query.docStatus"
             clearable
-            placeholder="全部状态"
+            :placeholder="t('inv.common.allStatuses')"
             style="width: 120px"
           >
             <el-option
@@ -591,17 +597,17 @@ function resetActiveColumns() {
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="diffTable.search">查询</el-button>
-          <el-button :icon="Refresh" @click="diffTable.reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="diffTable.search">{{ t('inv.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="diffTable.reset">{{ t('inv.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #header>
       <el-tabs v-model="activeTab" class="inv-count-tabs">
-        <el-tab-pane label="1. 盘点方案" name="plan" />
-        <el-tab-pane label="2. 盘点单（实盘与复盘）" name="count" />
-        <el-tab-pane label="3. 盘盈盘亏单" name="diff" />
+        <el-tab-pane :label="t('inv.count.tabPlan')" name="plan" />
+        <el-tab-pane :label="t('inv.count.tabCount')" name="count" />
+        <el-tab-pane :label="t('inv.count.tabDiff')" name="diff" />
       </el-tabs>
     </template>
 
@@ -613,53 +619,53 @@ function resetActiveColumns() {
         :icon="Plus"
         @click="openCreatePlan"
       >
-        新建盘点方案
+        {{ t('inv.count.createPlanBtn') }}
       </el-button>
     </template>
 
     <!-- Tab 1: 盘点方案 -->
     <el-table v-if="activeTab === 'plan'" v-loading="planTable.loading.value" :data="planTable.list.value" height="100%" border stripe>
-      <el-table-column v-if="planCols.isVisible('planNo')" prop="planNo" label="方案编号" width="165" fixed="left" show-overflow-tooltip />
-      <el-table-column v-if="planCols.isVisible('planName')" prop="planName" label="方案名称" min-width="160" show-overflow-tooltip>
+      <el-table-column v-if="planCols.isVisible('planNo')" prop="planNo" :label="t('inv.count.planNo')" width="165" fixed="left" show-overflow-tooltip />
+      <el-table-column v-if="planCols.isVisible('planName')" prop="planName" :label="t('inv.count.planName')" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ row.planName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('warehouse')" label="盘点仓库" min-width="150" show-overflow-tooltip>
+      <el-table-column v-if="planCols.isVisible('warehouse')" :label="t('inv.count.countWarehouse')" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
           {{ row.whName || whMap.get(row.warehouseId) || row.warehouseId }}
         </template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('countType')" label="盘点类型" width="125" align="center">
+      <el-table-column v-if="planCols.isVisible('countType')" :label="t('inv.count.countType')" width="125" align="center">
         <template #default="{ row }">
           <el-tag size="small" type="info">
             {{ metaOf(COUNT_TYPE_OPTIONS, row.countType).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('blindMode')" label="盲盘" width="80" align="center">
+      <el-table-column v-if="planCols.isVisible('blindMode')" :label="t('inv.count.blindMode')" width="80" align="center">
         <template #default="{ row }">
           <el-tag :type="row.blindMode ? 'warning' : 'info'" size="small">
-            {{ row.blindMode ? '盲盘' : '明盘' }}
+            {{ row.blindMode ? t('inv.count.blindMode') : t('inv.count.openMode') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('freezeStock')" label="冻结库存" width="90" align="center">
+      <el-table-column v-if="planCols.isVisible('freezeStock')" :label="t('inv.count.freezeStock')" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="row.freezeStock ? 'danger' : 'success'" size="small">
-            {{ row.freezeStock ? '冻结' : '不停产' }}
+            {{ row.freezeStock ? t('inv.count.frozen') : t('inv.count.dynamic') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('status')" label="状态" width="95" align="center">
+      <el-table-column v-if="planCols.isVisible('status')" :label="t('inv.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(COUNT_PLAN_STATUS_OPTIONS, row.status).tagType" size="small">
             {{ metaOf(COUNT_PLAN_STATUS_OPTIONS, row.status).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('createdAt')" label="创建时间" width="160" align="center">
+      <el-table-column v-if="planCols.isVisible('createdAt')" :label="t('inv.common.createdAt')" width="160" align="center">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" :width="planActionColWidth" fixed="right" align="center">
+      <el-table-column :label="t('inv.common.actions')" :width="planActionColWidth" fixed="right" align="center">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button
@@ -669,9 +675,9 @@ function resetActiveColumns() {
               type="success"
               @click="handleStartPlan(row)"
             >
-              启动盘点
+              {{ t('inv.count.startCount') }}
             </el-button>
-            <span v-else class="text-xs text-gray-400">已启动</span>
+            <span v-else class="text-xs text-gray-400">{{ t('inv.count.started') }}</span>
           </div>
         </template>
       </el-table-column>
@@ -679,34 +685,34 @@ function resetActiveColumns() {
 
     <!-- Tab 2: 盘点单 -->
     <el-table v-else-if="activeTab === 'count'" v-loading="countTable.loading.value" :data="countTable.list.value" height="100%" border stripe>
-      <el-table-column v-if="countCols.isVisible('billNo')" prop="billNo" label="盘点单号" width="170" fixed="left" show-overflow-tooltip />
-      <el-table-column v-if="countCols.isVisible('planNo')" prop="planNo" label="来源方案" min-width="160" show-overflow-tooltip>
+      <el-table-column v-if="countCols.isVisible('billNo')" prop="billNo" :label="t('inv.count.countBillNo')" width="170" fixed="left" show-overflow-tooltip />
+      <el-table-column v-if="countCols.isVisible('planNo')" prop="planNo" :label="t('inv.count.sourcePlan')" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ row.planNo || row.planId }}</template>
       </el-table-column>
-      <el-table-column v-if="countCols.isVisible('warehouse')" label="仓库" min-width="150" show-overflow-tooltip>
+      <el-table-column v-if="countCols.isVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
           {{ row.whName || whMap.get(row.warehouseId) || row.warehouseId }}
         </template>
       </el-table-column>
-      <el-table-column v-if="countCols.isVisible('mode')" label="模式" width="130" align="center">
+      <el-table-column v-if="countCols.isVisible('mode')" :label="t('inv.count.mode')" width="130" align="center">
         <template #default="{ row }">
           <el-tag :type="row.blindMode ? 'warning' : 'info'" size="small" class="mr-1">
-            {{ row.blindMode ? '盲盘' : '明盘' }}
+            {{ row.blindMode ? t('inv.count.blindMode') : t('inv.count.openMode') }}
           </el-tag>
-          <el-tag v-if="row.freezeStock" type="danger" size="small">冻结</el-tag>
+          <el-tag v-if="row.freezeStock" type="danger" size="small">{{ t('inv.count.frozen') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="countCols.isVisible('snapshotAt')" label="快照时间" width="160" align="center">
+      <el-table-column v-if="countCols.isVisible('snapshotAt')" :label="t('inv.count.snapshotAt')" width="160" align="center">
         <template #default="{ row }">{{ formatDateTime(row.snapshotAt || row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column v-if="countCols.isVisible('status')" label="状态" width="120" align="center">
+      <el-table-column v-if="countCols.isVisible('status')" :label="t('inv.common.status')" width="120" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(COUNT_STATUS_OPTIONS, row.status).tagType" size="small">
             {{ metaOf(COUNT_STATUS_OPTIONS, row.status).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="countActionColWidth" fixed="right" align="center">
+      <el-table-column :label="t('inv.common.actions')" :width="countActionColWidth" fixed="right" align="center">
         <template #default="{ row }">
           <div class="erp-row-actions">
             <el-button
@@ -715,7 +721,7 @@ function resetActiveColumns() {
               type="primary"
               @click="openCountEntry(row)"
             >
-              实盘/复盘录入
+              {{ t('inv.count.entryAction') }}
             </el-button>
             <el-button
               v-if="row.status === 'counting'"
@@ -724,7 +730,7 @@ function resetActiveColumns() {
               type="success"
               @click="handleGenerateDiff(row)"
             >
-              生成盈亏单
+              {{ t('inv.count.generateDiffAction') }}
             </el-button>
           </div>
         </template>
@@ -733,44 +739,44 @@ function resetActiveColumns() {
 
     <!-- Tab 3: 盘盈盘亏单 -->
     <el-table v-else v-loading="diffTable.loading.value" :data="diffTable.list.value" height="100%" border stripe>
-      <el-table-column v-if="diffCols.isVisible('billNo')" prop="billNo" label="盈亏单号" width="170" fixed="left" show-overflow-tooltip />
-      <el-table-column v-if="diffCols.isVisible('countBillNo')" label="来源盘点单" min-width="165" show-overflow-tooltip>
+      <el-table-column v-if="diffCols.isVisible('billNo')" prop="billNo" :label="t('inv.count.diffBillNo')" width="170" fixed="left" show-overflow-tooltip />
+      <el-table-column v-if="diffCols.isVisible('countBillNo')" :label="t('inv.count.sourceCountBill')" min-width="165" show-overflow-tooltip>
         <template #default="{ row }">{{ row.countBillNo || row.countId }}</template>
       </el-table-column>
-      <el-table-column v-if="diffCols.isVisible('warehouse')" label="仓库" min-width="150" show-overflow-tooltip>
+      <el-table-column v-if="diffCols.isVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
           {{ row.whName || whMap.get(row.warehouseId) || row.warehouseId }}
         </template>
       </el-table-column>
-      <el-table-column v-if="diffCols.isVisible('docStatus')" label="状态" width="95" align="center">
+      <el-table-column v-if="diffCols.isVisible('docStatus')" :label="t('inv.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
             {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="diffCols.isVisible('gainQty')" label="盘盈数量" width="100" align="right">
+      <el-table-column v-if="diffCols.isVisible('gainQty')" :label="t('inv.count.gainQty')" width="100" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-emerald-700">+{{ formatQty(row.gainQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="diffCols.isVisible('lossQty')" label="盘亏数量" width="100" align="right">
+      <el-table-column v-if="diffCols.isVisible('lossQty')" :label="t('inv.count.lossQty')" width="100" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-red-600">-{{ formatQty(row.lossQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && diffCols.isVisible('netAmount')" label="净盈亏金额(未税成本)" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && diffCols.isVisible('netAmount')" :label="t('inv.count.netAmount')" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatMoney(row.netAmount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="diffCols.isVisible('createdAt')" label="创建时间" width="160" align="center">
+      <el-table-column v-if="diffCols.isVisible('createdAt')" :label="t('inv.common.createdAt')" width="160" align="center">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" :width="diffActionColWidth" fixed="right" align="center">
+      <el-table-column :label="t('inv.common.actions')" :width="diffActionColWidth" fixed="right" align="center">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDiffDetail(row)">查看明细</el-button>
+            <el-button link type="primary" @click="openDiffDetail(row)">{{ t('inv.common.viewDetail') }}</el-button>
             <el-button
               v-if="row.docStatus === 'draft' || row.docStatus === 'pending'"
               v-perm="'inv:count:audit'"
@@ -778,7 +784,7 @@ function resetActiveColumns() {
               type="success"
               @click="handleAuditDiff(row)"
             >
-              审核过账
+              {{ t('inv.common.auditPost') }}
             </el-button>
           </div>
         </template>
@@ -788,12 +794,12 @@ function resetActiveColumns() {
     <template #extra>
 
     <!-- 新建盘点方案弹窗 -->
-    <el-dialog v-model="planDialogVisible" title="新建盘点方案" width="540px">
+    <el-dialog v-model="planDialogVisible" :title="t('inv.count.planDialogTitle')" width="540px">
       <el-form :model="planForm" label-width="100px">
-        <el-form-item label="方案名称">
-          <el-input v-model="planForm.planName" placeholder="例如：2026年Q4主仓全盘" />
+        <el-form-item :label="t('inv.count.planName')">
+          <el-input v-model="planForm.planName" :placeholder="t('inv.count.planNamePlaceholder')" />
         </el-form-item>
-        <el-form-item label="盘点仓库" required>
+        <el-form-item :label="t('inv.count.countWarehouse')" required>
           <el-select
             v-model="planForm.warehouseId"
             filterable
@@ -808,7 +814,7 @@ function resetActiveColumns() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="盘点类型" required>
+        <el-form-item :label="t('inv.count.countType')" required>
           <el-select v-model="planForm.countType" class="w-full">
             <el-option
               v-for="opt in COUNT_TYPE_OPTIONS"
@@ -818,10 +824,10 @@ function resetActiveColumns() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="planForm.countType === 'moved'" label="近 N 天动碰">
+        <el-form-item v-if="planForm.countType === 'moved'" :label="t('inv.count.movedDays')">
           <el-input-number v-model="planForm.movedDays" :min="1" :max="365" />
         </el-form-item>
-        <el-form-item v-if="planForm.countType === 'category'" label="物料分类">
+        <el-form-item v-if="planForm.countType === 'category'" :label="t('inv.count.itemCategory')">
           <el-select v-model="planForm.categoryId" clearable filterable class="w-full">
             <el-option
               v-for="c in categories"
@@ -831,7 +837,7 @@ function resetActiveColumns() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="planForm.countType === 'spot'" label="抽盘物料">
+        <el-form-item v-if="planForm.countType === 'spot'" :label="t('inv.count.spotItems')">
           <el-select v-model="planForm.itemIds" multiple filterable class="w-full">
             <el-option
               v-for="it in items"
@@ -841,12 +847,12 @@ function resetActiveColumns() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="planForm.countType === 'location'" label="盘点库位">
+        <el-form-item v-if="planForm.countType === 'location'" :label="t('inv.count.countLocations')">
           <el-select
             v-model="planForm.locationIds"
             multiple
             filterable
-            placeholder="留空表示该仓全部库位"
+            :placeholder="t('inv.count.locationsPlaceholder')"
             class="w-full"
           >
             <el-option
@@ -857,35 +863,35 @@ function resetActiveColumns() {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="盘点模式">
+        <el-form-item :label="t('inv.count.countMode')">
           <div class="flex items-center gap-6">
-            <el-checkbox v-model="planForm.blindMode">盲盘（录入时隐藏账面数）</el-checkbox>
-            <el-checkbox v-model="planForm.freezeStock">冻结库存（盘点期间禁止出入库）</el-checkbox>
+            <el-checkbox v-model="planForm.blindMode">{{ t('inv.count.blindModeCheck') }}</el-checkbox>
+            <el-checkbox v-model="planForm.freezeStock">{{ t('inv.count.freezeStockCheck') }}</el-checkbox>
           </div>
         </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item :label="t('inv.common.remark')">
           <el-input v-model="planForm.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="planDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="planSaving" @click="handleCreatePlan">创建方案</el-button>
+        <el-button @click="planDialogVisible = false">{{ t('inv.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="planSaving" @click="handleCreatePlan">{{ t('inv.count.createPlanSubmit') }}</el-button>
       </template>
     </el-dialog>
 
     <!-- 实盘与复盘录入弹窗 -->
     <el-dialog
       v-model="countDialogVisible"
-      :title="`实盘与复盘录入 - ${currentCount?.billNo || ''}`"
+      :title="t('inv.count.entryDialogTitle', { billNo: currentCount?.billNo || '' })"
       width="920px"
     >
       <div v-if="currentCount" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded bg-gray-50 p-2.5 text-xs">
         <div>
-          <span>仓库：<strong>{{ currentCount.whName || whMap.get(currentCount.warehouseId) }}</strong></span>
+          <span>{{ t('inv.count.warehouseLabel') }}<strong>{{ currentCount.whName || whMap.get(currentCount.warehouseId) }}</strong></span>
           <el-tag :type="currentCount.blindMode ? 'warning' : 'info'" size="small" class="ml-3">
-            {{ currentCount.blindMode ? '盲盘模式（已隐藏账面数）' : '明盘模式' }}
+            {{ currentCount.blindMode ? t('inv.count.blindModeHidden') : t('inv.count.openModeLabel') }}
           </el-tag>
-          <span class="ml-3 text-gray-500">差异超过 5% 将自动标红提示复盘</span>
+          <span class="ml-3 text-gray-500">{{ t('inv.count.thresholdTip') }}</span>
         </div>
         <el-button
           v-if="currentCount.status === 'counting'"
@@ -894,26 +900,26 @@ function resetActiveColumns() {
           size="small"
           @click="handleGenerateDiff(currentCount)"
         >
-          一键生成盈亏单
+          {{ t('inv.count.oneClickGenerateDiff') }}
         </el-button>
       </div>
 
       <el-table :data="countItems" border size="small" max-height="420">
-        <el-table-column label="物料" min-width="190" show-overflow-tooltip>
+        <el-table-column :label="t('inv.common.item')" min-width="190" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="font-medium">{{ row.itemName || row.itemId }}</div>
             <div v-if="row.itemCode" class="text-xs text-gray-400">{{ row.itemCode }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="库位" width="135" show-overflow-tooltip>
+        <el-table-column :label="t('inv.common.location')" width="135" show-overflow-tooltip>
           <template #default="{ row }">{{ formatLocation(row.locationId, row.locCode, row.locName) }}</template>
         </el-table-column>
-        <el-table-column prop="batchNo" label="批次" width="110">
+        <el-table-column prop="batchNo" :label="t('inv.common.batch')" width="110">
           <template #default="{ row }">{{ row.batchNo || '-' }}</template>
         </el-table-column>
         <el-table-column
           v-if="currentCount && !currentCount.blindMode"
-          label="账面数量"
+          :label="t('inv.count.bookQty')"
           width="100"
           align="right"
         >
@@ -921,7 +927,7 @@ function resetActiveColumns() {
             <span class="tabular-nums">{{ formatQty(row.bookQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="序列号（序列号物料必录）" min-width="200">
+        <el-table-column :label="t('inv.count.serialRequiredCol')" min-width="200">
           <template #default="{ row }">
             <BatchSerialInput
               field="serial"
@@ -939,29 +945,29 @@ function resetActiveColumns() {
             />
           </template>
         </el-table-column>
-        <el-table-column label="一盘实盘数" width="120">
+        <el-table-column :label="t('inv.count.firstQty')" width="120">
           <template #default="{ row }">
             <el-input
               v-model="row.firstQty"
               :disabled="currentCount?.status !== 'counting'"
               size="small"
-              placeholder="实盘数"
+              :placeholder="t('inv.count.firstQtyPlaceholder')"
             />
           </template>
         </el-table-column>
-        <el-table-column label="复盘数（选填）" width="125">
+        <el-table-column :label="t('inv.count.recountQty')" width="125">
           <template #default="{ row }">
             <el-input
               v-model="row.recountQty"
               :disabled="currentCount?.status !== 'counting'"
               size="small"
-              placeholder="复盘覆盖"
+              :placeholder="t('inv.count.recountQtyPlaceholder')"
             />
           </template>
         </el-table-column>
         <el-table-column
           v-if="currentCount && !currentCount.blindMode"
-          label="差异"
+          :label="t('inv.count.diffCol')"
           width="105"
           align="right"
         >
@@ -984,7 +990,7 @@ function resetActiveColumns() {
             <span v-else class="text-gray-300">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="备注" min-width="120">
+        <el-table-column :label="t('inv.common.remark')" min-width="120">
           <template #default="{ row }">
             <el-input
               v-model="row.remark"
@@ -996,14 +1002,14 @@ function resetActiveColumns() {
       </el-table>
 
       <template #footer>
-        <el-button @click="countDialogVisible = false">关闭</el-button>
+        <el-button @click="countDialogVisible = false">{{ t('inv.common.close') }}</el-button>
         <el-button
           v-if="currentCount?.status === 'counting'"
           type="primary"
           :loading="countSaving"
           @click="handleSaveCountItems"
         >
-          保存实盘结果
+          {{ t('inv.count.saveCountResult') }}
         </el-button>
       </template>
     </el-dialog>
@@ -1011,38 +1017,38 @@ function resetActiveColumns() {
     <!-- 盘盈盘亏单明细抽屉 -->
     <el-drawer
       v-model="diffDrawerVisible"
-      :title="`盘盈盘亏单明细 - ${currentDiff?.billNo || ''}`"
+      :title="t('inv.count.diffDrawerTitle', { billNo: currentDiff?.billNo || '' })"
       size="720px"
     >
       <template v-if="currentDiff">
         <el-descriptions :column="2" border size="small" class="mb-4">
-          <el-descriptions-item label="盈亏单号">{{ currentDiff.billNo }}</el-descriptions-item>
-          <el-descriptions-item label="单据状态">
+          <el-descriptions-item :label="t('inv.count.diffBillNo')">{{ currentDiff.billNo }}</el-descriptions-item>
+          <el-descriptions-item :label="t('inv.common.docStatus')">
             <el-tag :type="metaOf(DOC_STATUS_OPTIONS, currentDiff.docStatus).tagType" size="small">
               {{ metaOf(DOC_STATUS_OPTIONS, currentDiff.docStatus).label }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="仓库">
+          <el-descriptions-item :label="t('inv.common.warehouse')">
             {{ currentDiff.whName || whMap.get(currentDiff.warehouseId) }}
           </el-descriptions-item>
-          <el-descriptions-item label="审核时间">
+          <el-descriptions-item :label="t('inv.common.auditedAt')">
             {{ formatDateTime(currentDiff.auditedAt) }}
           </el-descriptions-item>
         </el-descriptions>
 
         <el-table :data="currentDiff.items || []" border size="small">
-          <el-table-column label="物料" min-width="180" show-overflow-tooltip>
+          <el-table-column :label="t('inv.common.item')" min-width="180" show-overflow-tooltip>
             <template #default="{ row }">
               {{ row.itemCode }} {{ row.itemName || row.itemId }}
             </template>
           </el-table-column>
-          <el-table-column label="账面数" width="90" align="right">
+          <el-table-column :label="t('inv.count.bookQtyShort')" width="90" align="right">
             <template #default="{ row }">{{ formatQty(row.bookQty) }}</template>
           </el-table-column>
-          <el-table-column label="实盘数" width="90" align="right">
+          <el-table-column :label="t('inv.count.actualQtyShort')" width="90" align="right">
             <template #default="{ row }">{{ formatQty(row.actualQty) }}</template>
           </el-table-column>
-          <el-table-column label="差异数" width="95" align="right">
+          <el-table-column :label="t('inv.count.diffQtyShort')" width="95" align="right">
             <template #default="{ row }">
               <span
                 class="tabular-nums font-semibold"
@@ -1052,7 +1058,7 @@ function resetActiveColumns() {
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="序列号" min-width="180">
+          <el-table-column :label="t('inv.common.serialNo')" min-width="180">
             <template #default="{ row }">
               <BatchSerialInput
                 field="serial"
@@ -1068,7 +1074,7 @@ function resetActiveColumns() {
               />
             </template>
           </el-table-column>
-          <el-table-column v-if="canViewInvCost" label="差异金额(未税成本)" width="110" align="right">
+          <el-table-column v-if="canViewInvCost" :label="t('inv.count.diffAmount')" width="110" align="right">
             <template #default="{ row }">{{ formatMoney(row.diffAmount) }}</template>
           </el-table-column>
         </el-table>

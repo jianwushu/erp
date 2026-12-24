@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -22,9 +23,12 @@ import {
   listOrderChanges,
   submitOrderChange,
   type SalOrderChange,
-} from '../../api'
+} from '@/modules/scm/sal/api'
 
-const STATUS_OPTIONS = buildUnifiedStatusOptions({ done: '已生效' }, ['draft', 'pending', 'rejected', 'done'])
+const { t } = useI18n()
+const STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions({ done: t('sal.orderChange.statusEffective') }, ['draft', 'pending', 'rejected', 'done']),
+)
 
 const route = useRoute()
 const router = useRouter()
@@ -54,16 +58,16 @@ function openDetail(row: SalOrderChange) {
 }
 
 async function handleSubmit(row: SalOrderChange) {
-  await ElMessageBox.confirm(`确认提交销售订单变更单「${row.billNo}」审批？`, '提交审批')
+  await ElMessageBox.confirm(t('sal.orderChange.submitConfirm', { billNo: row.billNo }), t('sal.common.confirmSubmitTitle'))
   const res = await submitOrderChange(row.id)
-  ElMessage.success(res.docStatus === 'pending' ? '已提交审批' : '无审批流，已直接审核生效')
+  ElMessage.success(res.docStatus === 'pending' ? t('sal.common.submittedMsg') : t('sal.orderChange.effectiveDirectMsg'))
   refresh()
 }
 
 async function handleDelete(row: SalOrderChange) {
-  await ElMessageBox.confirm(`确认删除草稿变更单「${row.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('sal.orderChange.deleteConfirm', { billNo: row.billNo }), t('sal.common.confirmDeleteTitle'), { type: 'warning' })
   await deleteOrderChange(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('sal.common.deletedMsg'))
   refresh()
 }
 
@@ -75,14 +79,14 @@ function openTrace(row: SalOrderChange) {
 }
 
 const allListColumns: ColumnDef[] = [
-  { key: 'billNo', label: '变更单号', locked: true },
-  { key: 'orderBillNo', label: '原销售订单' },
-  { key: 'changeSeq', label: '变更次序' },
-  { key: 'customerName', label: '客户' },
-  { key: 'qtyChange', label: '数量变化' },
-  { key: 'amountChange', label: '含税总额变化' },
-  { key: 'changeReason', label: '变更原因' },
-  { key: 'docStatus', label: '审批状态' },
+  { key: 'billNo', get label() { return t('sal.orderChange.colBillNo') }, locked: true },
+  { key: 'orderBillNo', get label() { return t('sal.orderChange.colOrderBillNo') } },
+  { key: 'changeSeq', get label() { return t('sal.orderChange.colChangeSeq') } },
+  { key: 'customerName', get label() { return t('sal.common.customer') } },
+  { key: 'qtyChange', get label() { return t('sal.orderChange.colQtyChange') } },
+  { key: 'amountChange', get label() { return t('sal.orderChange.colAmountChange') } },
+  { key: 'changeReason', get label() { return t('sal.orderChange.colChangeReason') } },
+  { key: 'docStatus', get label() { return t('sal.common.approvalStatus') } },
 ]
 
 const listColumnDefs = computed<ColumnDef[]>(() =>
@@ -115,11 +119,11 @@ function getRowActionLayout(row: SalOrderChange): {
 } {
   const candidates: RowActionItem[] = []
   if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:order_change:submit')) {
-    candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
+    candidates.push({ key: 'submit', label: t('sal.common.submitApproval'), type: 'primary' })
   }
-  candidates.push({ key: 'trace', label: '追溯', type: 'primary' })
+  candidates.push({ key: 'trace', label: t('sal.common.trace'), type: 'primary' })
   if (row.docStatus === 'draft' && hasPerm('sal:order_change:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('sal.common.delete'), type: 'danger', danger: true, divided: true })
   }
 
   const primaryOrder: RowActionKey[] = ['submit', 'trace']
@@ -200,58 +204,58 @@ onActivated(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="search">
-        <el-form-item label="单号">
-          <el-input v-model="query.orderBillNo" placeholder="变更单号 / 原订单号" clearable style="width: 200px" @keyup.enter="search" />
+        <el-form-item :label="t('sal.common.billNo')">
+          <el-input v-model="query.orderBillNo" :placeholder="t('sal.orderChange.searchBillPlaceholder')" clearable style="width: 200px" @keyup.enter="search" />
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" placeholder="全部" clearable style="width: 120px">
+        <el-form-item :label="t('sal.common.status')">
+          <el-select v-model="query.status" :placeholder="t('sal.common.all')" clearable style="width: 120px">
             <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-          <el-button :icon="Refresh" @click="reset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">{{ t('sal.common.search') }}</el-button>
+          <el-button :icon="Refresh" @click="reset">{{ t('sal.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'sal:order_change:add'" type="primary" :icon="Plus" @click="openCreate">发起销售订单变更</el-button>
+      <el-button v-perm="'sal:order_change:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('sal.orderChange.createBtn') }}</el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="变更单号" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.orderChange.colBillNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" label="原销售订单" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('changeSeq')" prop="changeSeq" label="变更次序" width="85" align="center">
-        <template #default="{ row }">第 {{ row.changeSeq }} 次</template>
+      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" :label="t('sal.orderChange.colOrderBillNo')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('changeSeq')" prop="changeSeq" :label="t('sal.orderChange.colChangeSeq')" width="85" align="center">
+        <template #default="{ row }">{{ t('sal.common.changeSeqValue', { seq: row.changeSeq }) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" label="客户" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('qtyChange')" label="数量变化" width="145" align="right">
+      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="150" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('qtyChange')" :label="t('sal.orderChange.colQtyChange')" width="145" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatQty(row.oldTotalQty) }} → {{ formatQty(row.newTotalQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewSalPrice && isListColVisible('amountChange')" label="含税总额变化" width="185" align="right">
+      <el-table-column v-if="canViewSalPrice && isListColVisible('amountChange')" :label="t('sal.orderChange.colAmountChange')" width="185" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">¥{{ formatMoney(row.oldAmountWithTax) }} → ¥{{ formatMoney(row.newAmountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('changeReason')" prop="changeReason" label="变更原因" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="95" align="center">
+      <el-table-column v-if="isListColVisible('changeReason')" prop="changeReason" :label="t('sal.orderChange.colChangeReason')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('docStatus')" :label="t('sal.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('sal.common.action')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button link type="primary" @click="openDetail(row)">{{ t('sal.common.detail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -274,7 +278,7 @@ onActivated(() => {
               @command="handleMoreCommand(row, $event)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('sal.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>

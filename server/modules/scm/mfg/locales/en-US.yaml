@@ -1,0 +1,14 @@
+menu:
+  root: Manufacturing
+  order: Production Orders
+  pick: Material Picking
+  return: Material Return
+  receipt: Production Receipt
+  cost: Order Costing
+err:
+  orderNotFound: Production order not found
+  docNotEditable: Document cannot be edited or deleted in current status
+  notApproved: Production order must be approved before release
+  alreadyReleased: Production order is already released
+  cannotUnrelease: Only released orders without material issue can be unreleased
+  strictShortage: Strict reservation mode rejected release due to material shortage

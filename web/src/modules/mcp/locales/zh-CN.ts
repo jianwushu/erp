@@ -55,6 +55,7 @@ export default {
   copyToken: '复制令牌',
   copyConfig: '复制 MCP 客户端配置',
   copied: '已复制到剪贴板',
+  copyFailed: '当前环境不支持自动复制，请手动选中复制',
   savedAck: '我已保存',
   maxSensitivity: '敏感上限',
   sensitivityS0: 'S0 — 公开基础数据（物料编码/名称/规格）',

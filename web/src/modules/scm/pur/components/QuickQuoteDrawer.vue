@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
@@ -21,7 +22,7 @@ import {
   type PurRFQ,
   type PurSupplierOption,
   type PurTaxRateOption,
-} from '../api'
+} from '@/modules/scm/pur/api'
 import type { MdmItem } from '@/modules/mdm/api'
 import { ERP_FIELD_PERMS, TaxModeSwitch, calcDocPricing, roundPrice, syncPricesOnTaxModeChange, toDecimal, useFieldPerm } from '@/erp-kit'
 
@@ -57,6 +58,7 @@ const emit = defineEmits<{
   (e: 'go-compare', rfqId: string): void
 }>()
 
+const { t } = useI18n()
 const { canViewPurPrice } = useFieldPerm()
 
 const visible = computed({
@@ -201,9 +203,9 @@ const totalAmountWithTax = computed(() => {
 
 const drawerTitle = computed(() => {
   if (editingQuoteId.value && form.billNo) {
-    return `${readonlyMode.value ? '查看报价' : '编辑报价'} · ${form.billNo}`
+    return t(readonlyMode.value ? 'pur.quickQuote.viewTitle' : 'pur.quickQuote.editTitle', { billNo: form.billNo })
   }
-  return `录入供应商报价 · ${props.rfq?.billNo || ''}`
+  return t('pur.quickQuote.createTitle', { billNo: props.rfq?.billNo || '' })
 })
 
 const linePricing = computed(() =>
@@ -320,18 +322,18 @@ watch(
 async function submitQuote(autoConfirm: boolean, continueNext = false) {
   if (!props.rfq) return
   if (!form.supplierId) {
-    ElMessage.warning('请选择报价供应商')
+    ElMessage.warning(t('pur.quickQuote.selectSupplierRequired'))
     return
   }
   const validItems = form.items.filter((i) => i.itemId)
   if (!validItems.length) {
-    ElMessage.warning('报价明细不能为空')
+    ElMessage.warning(t('pur.quickQuote.emptyItemsRequired'))
     return
   }
   if (autoConfirm) {
     const hasZeroPrice = validItems.some((i) => Number(i.priceWithTax || 0) <= 0 && Number(i.price || 0) <= 0)
     if (hasZeroPrice) {
-      ElMessage.warning('存在单价为 0 的物料行，请填写有效报价后再确认')
+      ElMessage.warning(t('pur.quickQuote.zeroPriceWarning'))
       return
     }
   }
@@ -367,7 +369,9 @@ async function submitQuote(autoConfirm: boolean, continueNext = false) {
       ? await updateQuote(editingQuoteId.value, payload)
       : await createQuote(payload)
 
-    ElMessage.success(autoConfirm ? `报价单 ${saved.billNo} 已保存并确认，可直接参与比价` : `报价单 ${saved.billNo} 已暂存为草稿`)
+    ElMessage.success(
+      t(autoConfirm ? 'pur.quickQuote.savedAndConfirmed' : 'pur.quickQuote.savedDraft', { billNo: saved.billNo }),
+    )
     emit('saved', props.rfq.id)
 
     if (continueNext && nextSupId) {
@@ -387,7 +391,7 @@ async function handleConfirmOnly() {
     const saved = await confirmQuote(editingQuoteId.value)
     currentQuote.value = saved
     readonlyMode.value = true
-    ElMessage.success(`报价单 ${saved.billNo} 已确认`)
+    ElMessage.success(t('pur.quickQuote.confirmedSuccess', { billNo: saved.billNo }))
     emit('saved', props.rfq.id)
     visible.value = false
   } finally {
@@ -397,11 +401,14 @@ async function handleConfirmOnly() {
 
 async function handleReject() {
   if (!editingQuoteId.value || !props.rfq) return
-  const { value } = await ElMessageBox.prompt('请输入退回原因（可选）', `退回报价单 ${form.billNo}`)
+  const { value } = await ElMessageBox.prompt(
+    t('pur.quickQuote.rejectPrompt'),
+    t('pur.quickQuote.rejectTitle', { billNo: form.billNo }),
+  )
   saving.value = true
   try {
     await rejectQuote(editingQuoteId.value, value || '')
-    ElMessage.success('报价单已退回，可直接修改重报')
+    ElMessage.success(t('pur.quickQuote.rejectedSuccess'))
     await loadExistingQuote(editingQuoteId.value)
     emit('saved', props.rfq.id)
   } finally {
@@ -422,21 +429,21 @@ function handleGoCompare() {
       <!-- 顶部上下文栏 -->
       <div class="flex flex-wrap items-center justify-between gap-2 rounded bg-gray-50 px-3 py-2 text-sm">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="font-medium text-gray-800">关联询价单：{{ rfq?.billNo }}</span>
+          <span class="font-medium text-gray-800">{{ t('pur.quickQuote.linkedRfq', { billNo: rfq?.billNo || '' }) }}</span>
           <span v-if="rfq?.title" class="text-gray-500">{{ rfq.title }}</span>
           <el-tag v-if="currentQuote?.quoteStatus" size="small" :type="metaOf(QUOTE_STATUS_OPTIONS, currentQuote.quoteStatus).tagType">
             {{ metaOf(QUOTE_STATUS_OPTIONS, currentQuote.quoteStatus).label }}
           </el-tag>
         </div>
         <div v-if="canViewPurPrice" class="text-sm">
-          <span class="text-gray-500">含税报价总额：</span>
+          <span class="text-gray-500">{{ t('pur.quickQuote.totalAmountWithTax') }}</span>
           <span class="font-mono text-base font-semibold text-blue-600">{{ form.currencyCode }} {{ totalAmountWithTax }}</span>
         </div>
       </div>
 
       <!-- 受邀待报价供应商快捷切换（新增态展示） -->
       <div v-if="!editingQuoteId && pendingInvitedSuppliers.length > 0" class="flex flex-wrap items-center gap-2 text-xs">
-        <span class="text-gray-500">待报价受邀供应商：</span>
+        <span class="text-gray-500">{{ t('pur.quickQuote.pendingInvitedSuppliers') }}</span>
         <el-tag
           v-for="s in pendingInvitedSuppliers"
           :key="s.supplierId"
@@ -453,24 +460,24 @@ function handleGoCompare() {
       <!-- 表头 -->
       <el-form :model="form" label-width="85px" :disabled="readonlyMode" size="small">
         <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-          <el-form-item label="报价供应商" required>
-            <el-select v-model="form.supplierId" filterable :disabled="Boolean(editingQuoteId)" placeholder="选择供应商" style="width: 100%">
+          <el-form-item :label="t('pur.quickQuote.quoteSupplier')" required>
+            <el-select v-model="form.supplierId" filterable :disabled="Boolean(editingQuoteId)" :placeholder="t('pur.quickQuote.selectSupplierPlaceholder')" style="width: 100%">
               <el-option
                 v-for="s in suppliers"
                 :key="s.id"
-                :label="`${s.supplierCode} ${s.supplierName}${quotedSupplierIds.has(s.id) ? ' (已报价)' : ''}`"
+                :label="`${s.supplierCode} ${s.supplierName}${quotedSupplierIds.has(s.id) ? t('pur.quickQuote.quotedSuffix') : ''}`"
                 :value="s.id"
                 :disabled="quotedSupplierIds.has(s.id)"
               />
             </el-select>
           </el-form-item>
-          <el-form-item label="报价日期" required>
+          <el-form-item :label="t('pur.quickQuote.quoteDate')" required>
             <el-date-picker v-model="form.quoteDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
           </el-form-item>
-          <el-form-item label="有效期至">
-            <el-date-picker v-model="form.validTo" type="date" clearable value-format="YYYY-MM-DD" placeholder="长期有效可留空" style="width: 100%" />
+          <el-form-item :label="t('pur.quickQuote.validTo')">
+            <el-date-picker v-model="form.validTo" type="date" clearable value-format="YYYY-MM-DD" :placeholder="t('pur.quickQuote.validToPlaceholder')" style="width: 100%" />
           </el-form-item>
-          <el-form-item v-if="canViewPurPrice" label="币别 / 口径">
+          <el-form-item v-if="canViewPurPrice" :label="t('pur.quickQuote.currencyAndTax')">
             <div class="flex w-full items-center gap-2">
               <el-select v-model="form.currencyCode" style="width: 105px">
                 <el-option v-for="c in currencies" :key="c.currencyCode" :label="c.currencyCode" :value="c.currencyCode" />
@@ -478,8 +485,8 @@ function handleGoCompare() {
               <TaxModeSwitch v-model="form.taxIncluded" :perm="ERP_FIELD_PERMS.PUR_PRICE" :disabled="readonlyMode" label="" @change="onTaxModeChange" />
             </div>
           </el-form-item>
-          <el-form-item label="报价条款" class="md:col-span-2">
-            <el-input v-model="form.remark" placeholder="付款方式、含运费说明、质保条款等" />
+          <el-form-item :label="t('pur.quickQuote.quoteTerms')" class="md:col-span-2">
+            <el-input v-model="form.remark" :placeholder="t('pur.quickQuote.quoteTermsPlaceholder')" />
           </el-form-item>
         </div>
       </el-form>
@@ -487,93 +494,93 @@ function handleGoCompare() {
       <!-- 明细表（支持同一物料多档起订量阶梯报价） -->
       <el-table :data="form.items" border stripe size="small">
         <el-table-column type="index" label="#" width="42" align="center" />
-        <el-table-column label="物料" min-width="200">
+        <el-table-column :label="t('pur.common.fields.item')" min-width="200">
           <template #default="{ row, $index }">
             <div v-if="isTierSubRow($index)" class="pl-3 text-xs text-blue-600">
-              ↳ 阶梯报价档位
-              <el-tag v-if="row.isWinner" type="success" size="small" class="ml-1">中标</el-tag>
+              {{ t('pur.quickQuote.tierSubRow') }}
+              <el-tag v-if="row.isWinner" type="success" size="small" class="ml-1">{{ t('pur.quickQuote.winnerTag') }}</el-tag>
             </div>
             <template v-else>
               <div class="font-medium">
                 {{ itemMap.get(row.itemId)?.itemCode }} {{ itemMap.get(row.itemId)?.itemName }}
-                <el-tag v-if="row.isWinner" type="success" size="small" class="ml-1">中标</el-tag>
+                <el-tag v-if="row.isWinner" type="success" size="small" class="ml-1">{{ t('pur.quickQuote.winnerTag') }}</el-tag>
               </div>
               <div v-if="itemMap.get(row.itemId)?.spec" class="text-xs text-gray-400">{{ itemMap.get(row.itemId)?.spec }}</div>
             </template>
           </template>
         </el-table-column>
-        <el-table-column label="询价数量" width="90" align="right">
+        <el-table-column :label="t('pur.quickQuote.rfqQty')" width="90" align="right">
           <template #default="{ row, $index }">
             <span v-if="!isTierSubRow($index)" class="tabular-nums">{{ formatQty(row.qty) }} {{ itemMap.get(row.itemId)?.baseUnitName || '' }}</span>
-            <span v-else class="text-xs text-gray-400">同上</span>
+            <span v-else class="text-xs text-gray-400">{{ t('pur.quickQuote.sameAsAbove') }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="目标价(含税)" width="100" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.quickQuote.targetPriceWithTax')" width="100" align="right">
           <template #default="{ row, $index }">
             <span v-if="!isTierSubRow($index)" class="font-mono text-gray-400">{{ row.targetPrice ? formatPrice(row.targetPrice) : '-' }}</span>
             <span v-else class="text-xs text-gray-400">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="起订量(≥)" width="90" align="right">
+        <el-table-column :label="t('pur.quickQuote.minQty')" width="90" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonlyMode" v-model="row.minQty" size="small" />
             <span v-else class="tabular-nums">{{ formatQty(row.minQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="未税单价" width="105" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.price')" width="105" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!readonlyMode && !form.taxIncluded" v-model="row.price" size="small" @change="recalcLine(row, false)" />
             <span v-else class="font-mono text-gray-600">{{ formatPrice(linePricing.lines[$index]?.price ?? row.price) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="税率%" width="72" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.taxRate')" width="72" align="right">
           <template #default="{ row }">
             <el-input v-if="!readonlyMode" v-model="row.taxRate" size="small" @change="recalcLine(row, form.taxIncluded)" />
             <span v-else>{{ row.taxRate }}%</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="含税单价" width="110" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.priceWithTax')" width="110" align="right">
           <template #default="{ row, $index }">
             <el-input v-if="!readonlyMode && form.taxIncluded" v-model="row.priceWithTax" size="small" @change="recalcLine(row, true)" />
             <span v-else class="font-mono font-semibold text-blue-600">{{ formatPrice(linePricing.lines[$index]?.priceWithTax ?? row.priceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="未税金额" width="100" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.amount')" width="100" align="right">
           <template #default="{ $index }">
             <span class="font-mono">{{ formatMoney(linePricing.lines[$index]?.amount) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="税额" width="85" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.taxAmount')" width="85" align="right">
           <template #default="{ $index }">
             <span class="font-mono text-gray-500">{{ formatMoney(linePricing.lines[$index]?.taxAmount) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" label="含税金额" width="105" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.amountWithTax')" width="105" align="right">
           <template #default="{ $index }">
             <span class="font-mono font-semibold text-blue-600">{{ formatMoney(linePricing.lines[$index]?.amountWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="交期(天)" width="80" align="center">
+        <el-table-column :label="t('pur.quickQuote.leadTimeDays')" width="80" align="center">
           <template #default="{ row }">
             <el-input-number v-if="!readonlyMode" v-model="row.leadTimeDays" :min="0" :controls="false" size="small" style="width: 64px" />
-            <span v-else>{{ row.leadTimeDays }} 天</span>
+            <span v-else>{{ row.leadTimeDays }} {{ t('pur.common.fields.daysUnit') }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="备注" min-width="100">
+        <el-table-column :label="t('pur.common.fields.remark')" min-width="100">
           <template #default="{ row }">
             <el-input v-if="!readonlyMode" v-model="row.remark" size="small" />
             <span v-else>{{ row.remark || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="!readonlyMode" label="阶梯" width="92" align="center" fixed="right">
+        <el-table-column v-if="!readonlyMode" :label="t('pur.quickQuote.tierColumn')" width="92" align="center" fixed="right">
           <template #default="{ $index }">
-            <el-button link type="primary" size="small" @click="addTierAfter($index)">+阶梯</el-button>
-            <el-button v-if="canDeleteRow($index)" link type="danger" size="small" @click="form.items.splice($index, 1)">删</el-button>
+            <el-button link type="primary" size="small" @click="addTierAfter($index)">{{ t('pur.quickQuote.addTier') }}</el-button>
+            <el-button v-if="canDeleteRow($index)" link type="danger" size="small" @click="form.items.splice($index, 1)">{{ t('pur.common.actions.removeRow') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
       <div class="text-xs text-gray-400">
-        提示：同一物料可点击「+阶梯」维护多档起订量阶梯价；总额按当前询价数量命中的最优阶梯计算，中标沉淀价目表时将自动带入该物料全部阶梯档位。
+        {{ t('pur.quickQuote.tierTip') }}
       </div>
     </div>
 
@@ -587,7 +594,7 @@ function handleGoCompare() {
             :loading="saving"
             @click="handleReject"
           >
-            退回修改
+            {{ t('pur.quickQuote.rejectAndEdit') }}
           </el-button>
           <el-button
             v-if="rfq && (rfq.quotedCount || 0) > 0 && hasPerm('pur:rfq:award')"
@@ -595,14 +602,14 @@ function handleGoCompare() {
             link
             @click="handleGoCompare"
           >
-            去比价定标 →
+            {{ t('pur.quickQuote.goCompare') }}
           </el-button>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <el-button @click="visible = false">关闭</el-button>
+          <el-button @click="visible = false">{{ t('pur.common.actions.close') }}</el-button>
           <template v-if="!readonlyMode">
-            <el-button :loading="saving" @click="submitQuote(false, false)">暂存草稿</el-button>
+            <el-button :loading="saving" @click="submitQuote(false, false)">{{ t('pur.quickQuote.saveAsDraft') }}</el-button>
             <el-button
               v-if="hasPerm('pur:quote:confirm') && !editingQuoteId && nextPendingSupplier"
               type="success"
@@ -610,7 +617,7 @@ function handleGoCompare() {
               :loading="saving"
               @click="submitQuote(true, true)"
             >
-              确认并录下一家
+              {{ t('pur.quickQuote.confirmAndNext') }}
             </el-button>
             <el-button
               v-if="hasPerm('pur:quote:confirm')"
@@ -618,12 +625,12 @@ function handleGoCompare() {
               :loading="saving"
               @click="submitQuote(true, false)"
             >
-              保存并确认报价
+              {{ t('pur.quickQuote.saveAndConfirm') }}
             </el-button>
           </template>
           <template v-else-if="currentQuote && (currentQuote.quoteStatus === 'draft' || currentQuote.quoteStatus === 'rejected') && !rfqLocked">
             <el-button v-perm="'pur:quote:confirm'" type="primary" :loading="saving" @click="handleConfirmOnly">
-              确认报价
+              {{ t('pur.quickQuote.confirmQuote') }}
             </el-button>
           </template>
         </div>

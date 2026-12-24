@@ -10,7 +10,7 @@ import {
   createDictData, createDictType, deleteDictData, deleteDictType,
   listDictData, listDictTypes, updateDictData, updateDictType,
   type SysDictData, type SysDictType,
-} from '../../api/dict'
+} from '@/modules/system/api'
 
 const { t } = useI18n()
 const types = ref<SysDictType[]>([])

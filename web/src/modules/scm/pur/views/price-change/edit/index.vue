@@ -5,6 +5,7 @@
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -16,11 +17,12 @@ import {
   metaOf,
   submitPriceChange,
   type PurPriceChange,
-} from '../../../api'
+} from '@/modules/scm/pur/api'
 import PriceChangeForm from '../form.vue'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
@@ -48,8 +50,14 @@ function checkPerm(): boolean {
         ? 'pur:price_change:edit'
         : 'pur:price_change:list'
   if (hasPerm(perm)) return true
-  const label = mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '查看'
-  ElMessage.warning(`当前角色无采购价目变更单${label}权限`)
+  const action = t(
+    mode.value === 'create'
+      ? 'pur.common.actions.add'
+      : mode.value === 'edit'
+        ? 'pur.common.actions.edit'
+        : 'pur.common.actions.view',
+  )
+  ElMessage.warning(t('pur.common.messages.noPerm', { doc: t('pur.priceChange.docName'), action }))
   return false
 }
 
@@ -87,7 +95,7 @@ const badges = computed<DocFormPageBadge[]>(() => {
 const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   if (!doc.value?.priceListId || !doc.value?.priceListBillNo) return null
   return {
-    label: '源价目表',
+    label: t('pur.priceChange.colPriceList'),
     billNo: doc.value.priceListBillNo,
     onClick: () =>
       router.push({ path: '/pur/price-list/edit', query: { id: doc.value!.priceListId, mode: 'view' } }),
@@ -118,10 +126,10 @@ function leaveToList() {
 async function handleCancelEdit() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('pur.common.messages.discardConfirmText'), t('pur.common.messages.discardConfirmTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('pur.common.actions.discardChanges'),
+        cancelButtonText: t('pur.common.actions.continueEditing'),
       })
     } catch {
       return
@@ -162,11 +170,11 @@ async function handleSubmitFromEdit() {
 
 async function handleSubmitFromView() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认提交价目变更单「${doc.value.billNo}」进入审批？`, '提交审批', {
+  await ElMessageBox.confirm(t('pur.priceChange.submitConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.submitConfirmTitle'), {
     type: 'info',
   })
   await submitPriceChange(doc.value.id)
-  ElMessage.success('已提交审批')
+  ElMessage.success(t('pur.priceList.submittedSuccess'))
   await formRef.value?.reload()
 }
 
@@ -177,9 +185,9 @@ function handleSwitchToEdit() {
 
 async function handleDelete() {
   if (!doc.value) return
-  await ElMessageBox.confirm(`确认删除价目变更单「${doc.value.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.priceChange.deleteConfirm', { billNo: doc.value.billNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deletePriceChange(doc.value.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   leaveToList()
 }
 
@@ -191,10 +199,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前采购价目变更单有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('pur.common.messages.leaveConfirmText', { doc: t('pur.priceChange.docName') }), t('pur.common.messages.leaveConfirmTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('pur.common.actions.leave'),
+      cancelButtonText: t('pur.common.actions.stayOnPage'),
     })
     return true
   } catch {
@@ -206,13 +214,13 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    title="采购价目变更单"
+    :title="t('pur.priceChange.docName')"
     :mode="mode"
     :loading="loading"
     :dirty="dirty"
     :bill-no="doc?.billNo || ''"
     :doc-status="doc?.docStatus || ''"
-    :change-label="doc?.changeSeq ? `第 ${doc.changeSeq} 次变更` : ''"
+    :change-label="doc?.changeSeq ? t('pur.priceChange.changeSeqTitle', { seq: doc.changeSeq }) : ''"
     change-tag-type="warning"
     :badges="badges"
     :source-ref="sourceRef"
@@ -220,24 +228,24 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button text size="small" @click="handleCancelEdit">取消</el-button>
+        <el-button text size="small" @click="handleCancelEdit">{{ t('pur.common.actions.cancel') }}</el-button>
         <el-button size="small" :type="canSubmit ? 'default' : 'primary'" :loading="saving" @click="handleSave">
-          保存草稿
+          {{ t('pur.common.actions.saveDraft') }}
         </el-button>
         <el-button v-if="canSubmit" size="small" type="primary" :loading="saving" @click="handleSubmitFromEdit">
-          提交审批
+          {{ t('pur.common.actions.submit') }}
         </el-button>
       </template>
 
       <template v-else-if="doc">
         <el-dropdown v-if="canDelete" trigger="click" @command="(c: string) => c === 'delete' && handleDelete()">
           <el-button size="small">
-            <span>更多</span>
+            <span>{{ t('pur.common.actions.more') }}</span>
             <el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="delete" class="!text-red-600">删除单据</el-dropdown-item>
+              <el-dropdown-item command="delete" class="!text-red-600">{{ t('pur.common.actions.deleteDoc') }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -247,7 +255,7 @@ onBeforeRouteLeave(async () => {
           size="small"
           @click="handleSwitchToEdit"
         >
-          编辑
+          {{ t('pur.common.actions.edit') }}
         </el-button>
         <el-button
           v-if="isEditableStatus && hasPerm('pur:price_change:submit')"
@@ -255,7 +263,7 @@ onBeforeRouteLeave(async () => {
           type="primary"
           @click="handleSubmitFromView"
         >
-          提交审批
+          {{ t('pur.common.actions.submit') }}
         </el-button>
       </template>
     </template>

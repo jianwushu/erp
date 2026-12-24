@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
@@ -16,7 +17,7 @@ import {
   submitPriceChange,
   type PurPriceChange,
   type PurPriceList,
-} from '../../api'
+} from '@/modules/scm/pur/api'
 import {
   DocTraceDrawer,
   ListPageLayout,
@@ -29,6 +30,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 
 const loading = ref(false)
 const rows = ref<PurPriceChange[]>([])
@@ -36,9 +38,11 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 
-const PRICE_CHANGE_STATUS_OPTIONS = buildUnifiedStatusOptions(
-  { done: '已生效' },
-  ['draft', 'pending', 'rejected', 'done', 'voided'],
+const PRICE_CHANGE_STATUS_OPTIONS = computed(() =>
+  buildUnifiedStatusOptions(
+    { done: t('pur.priceChange.statusDone') },
+    ['draft', 'pending', 'rejected', 'done', 'voided'],
+  ),
 )
 
 const query = reactive({
@@ -111,31 +115,31 @@ function openDetail(row: PurPriceChange, editAfterLoad = false) {
 }
 
 async function handleSubmit(row: PurPriceChange) {
-  await ElMessageBox.confirm(`确认提交价目变更单「${row.billNo}」进入审批？`, '提交审批', {
+  await ElMessageBox.confirm(t('pur.priceChange.submitConfirm', { billNo: row.billNo }), t('pur.common.messages.submitConfirmTitle'), {
     type: 'info',
   })
   await submitPriceChange(row.id)
-  ElMessage.success('已提交审批')
+  ElMessage.success(t('pur.priceList.submittedSuccess'))
   await load()
 }
 
 async function handleDelete(row: PurPriceChange) {
-  await ElMessageBox.confirm(`确认删除价目变更单「${row.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('pur.priceChange.deleteConfirm', { billNo: row.billNo }), t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
   await deletePriceChange(row.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
   await load()
 }
 
 const listColumnDefs: ColumnDef[] = [
-  { key: 'billNo', label: '变更单号', locked: true },
-  { key: 'priceList', label: '源价目表' },
-  { key: 'scopeSupplier', label: '范围 / 供应商' },
-  { key: 'priceType', label: '价格类型' },
-  { key: 'billDate', label: '变更日期' },
-  { key: 'changeReason', label: '调价原因' },
-  { key: 'itemCount', label: '行数' },
-  { key: 'docStatus', label: '状态' },
-  { key: 'approvedAt', label: '生效时间' },
+  { key: 'billNo', get label() { return t('pur.priceChange.colBillNo') }, locked: true },
+  { key: 'priceList', get label() { return t('pur.priceChange.colPriceList') } },
+  { key: 'scopeSupplier', get label() { return t('pur.priceChange.colScopeSupplier') } },
+  { key: 'priceType', get label() { return t('pur.priceList.colPriceType') } },
+  { key: 'billDate', get label() { return t('pur.priceChange.colBillDate') } },
+  { key: 'changeReason', get label() { return t('pur.priceChange.colChangeReason') } },
+  { key: 'itemCount', get label() { return t('pur.priceList.colItemCount') } },
+  { key: 'docStatus', get label() { return t('pur.common.fields.status') } },
+  { key: 'approvedAt', get label() { return t('pur.priceChange.colEffectiveTime') } },
 ]
 
 const {
@@ -162,14 +166,14 @@ function getRowActionLayout(row: PurPriceChange): {
   const candidates: RowActionItem[] = []
   const editable = row.docStatus === 'draft' || row.docStatus === 'rejected'
   if (editable && hasPerm('pur:price_change:edit')) {
-    candidates.push({ key: 'edit', label: '编辑', type: 'primary' })
+    candidates.push({ key: 'edit', label: t('pur.common.actions.edit'), type: 'primary' })
   }
   if (editable && hasPerm('pur:price_change:submit')) {
-    candidates.push({ key: 'submit', label: '提交审批', type: 'primary' })
+    candidates.push({ key: 'submit', label: t('pur.common.actions.submit'), type: 'primary' })
   }
-  candidates.push({ key: 'trace', label: '单据追溯', type: 'info' })
+  candidates.push({ key: 'trace', label: t('pur.priceList.actTrace'), type: 'info' })
   if (editable && hasPerm('pur:price_change:remove')) {
-    candidates.push({ key: 'delete', label: '删除', type: 'danger', danger: true, divided: true })
+    candidates.push({ key: 'delete', label: t('pur.common.actions.delete'), type: 'danger', danger: true, divided: true })
   }
 
   const primaryOrder: RowActionKey[] = ['edit', 'submit']
@@ -253,12 +257,12 @@ onActivated(() => {
   >
     <template #search>
       <el-form :inline="true" :model="query" @submit.prevent="load">
-        <el-form-item label="主价目表">
+        <el-form-item :label="t('pur.priceChange.mainPriceListLabel')">
           <el-select
             v-model="query.priceListId"
             filterable
             clearable
-            placeholder="全部主价目表"
+            :placeholder="t('pur.priceChange.allMainPriceListsPlaceholder')"
             style="width: 220px"
             @change="load"
           >
@@ -270,18 +274,18 @@ onActivated(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="单号">
+        <el-form-item :label="t('pur.priceChange.billNoFilterLabel')">
           <el-input
             v-model="query.priceListBillNo"
             clearable
-            placeholder="变更单号 / 原价目表编号"
+            :placeholder="t('pur.priceChange.billNoFilterPlaceholder')"
             style="width: 210px"
             @keyup.enter="load"
             @clear="load"
           />
         </el-form-item>
-        <el-form-item label="价目范围">
-          <el-select v-model="query.scope" clearable placeholder="全部" style="width: 135px" @change="load">
+        <el-form-item :label="t('pur.priceList.scopeLabel')">
+          <el-select v-model="query.scope" clearable :placeholder="t('pur.priceList.allPlaceholder')" style="width: 135px" @change="load">
             <el-option
               v-for="opt in PRICE_SCOPE_OPTIONS"
               :key="opt.value"
@@ -290,8 +294,8 @@ onActivated(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="query.status" clearable placeholder="全部" style="width: 115px" @change="load">
+        <el-form-item :label="t('pur.common.fields.status')">
+          <el-select v-model="query.status" clearable :placeholder="t('pur.priceList.allPlaceholder')" style="width: 115px" @change="load">
             <el-option
               v-for="opt in PRICE_CHANGE_STATUS_OPTIONS"
               :key="opt.value"
@@ -301,28 +305,28 @@ onActivated(() => {
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="load">查询</el-button>
-          <el-button :icon="Refresh" @click="resetQuery">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="load">{{ t('pur.common.actions.search') }}</el-button>
+          <el-button :icon="Refresh" @click="resetQuery">{{ t('pur.common.actions.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
 
     <template #toolbar>
       <el-button v-perm="'pur:price_change:add'" type="primary" :icon="Plus" @click="openCreate()">
-        新增价目变更单
+        {{ t('pur.priceChange.createBtn') }}
       </el-button>
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" label="变更单号" width="185" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.priceChange.colBillNo')" width="185" fixed="left">
         <template #default="{ row }">
           <div class="flex items-center gap-1">
             <el-link type="primary" underline="never" @click="openDetail(row)">{{ row.billNo }}</el-link>
-            <el-tag size="small" type="warning" effect="plain">第{{ row.changeSeq }}次</el-tag>
+            <el-tag size="small" type="warning" effect="plain">{{ t('pur.priceList.changeSeqBadge', { seq: row.changeSeq }) }}</el-tag>
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('priceList')" label="源价目表" min-width="200" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('priceList')" :label="t('pur.priceChange.colPriceList')" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">
           <div>
             <el-link
@@ -336,43 +340,43 @@ onActivated(() => {
           <div v-if="row.priceListName" class="text-xs text-gray-400">{{ row.priceListName }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('scopeSupplier')" label="范围 / 供应商" min-width="190" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('scopeSupplier')" :label="t('pur.priceChange.colScopeSupplier')" min-width="190" show-overflow-tooltip>
         <template #default="{ row }">
           <div class="flex items-center gap-1.5">
             <el-tag :type="row.scope === 'general' ? 'success' : 'primary'" size="small" effect="plain">
               {{ metaOf(PRICE_SCOPE_OPTIONS, row.scope).label }}
             </el-tag>
-            <span v-if="row.scope === 'general'" class="text-emerald-700">全供应商通用</span>
+            <span v-if="row.scope === 'general'" class="text-emerald-700">{{ t('pur.priceList.allSuppliersGeneral') }}</span>
             <span v-else>{{ row.supplierName || '-' }}</span>
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('priceType')" label="价格类型" width="85" align="center">
+      <el-table-column v-if="isListColVisible('priceType')" :label="t('pur.priceList.colPriceType')" width="85" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(PRICE_TYPE_OPTIONS, row.priceType).tagType" size="small">
             {{ metaOf(PRICE_TYPE_OPTIONS, row.priceType).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" label="变更日期" width="105" align="center">
+      <el-table-column v-if="isListColVisible('billDate')" :label="t('pur.priceChange.colBillDate')" width="105" align="center">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('changeReason')" prop="changeReason" label="调价原因" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" label="行数" width="65" align="center" />
-      <el-table-column v-if="isListColVisible('docStatus')" label="状态" width="90" align="center">
+      <el-table-column v-if="isListColVisible('changeReason')" prop="changeReason" :label="t('pur.priceChange.colChangeReason')" min-width="180" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" :label="t('pur.priceList.colItemCount')" width="65" align="center" />
+      <el-table-column v-if="isListColVisible('docStatus')" :label="t('pur.common.fields.status')" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('approvedAt')" label="生效时间" width="155">
+      <el-table-column v-if="isListColVisible('approvedAt')" :label="t('pur.priceChange.colEffectiveTime')" width="155">
         <template #default="{ row }">{{ formatDateTime(row.approvedAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('pur.common.fields.operation')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
           <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button link type="primary" @click="openDetail(row)">{{ t('pur.priceList.actDetail') }}</el-button>
             <el-button
               v-if="rowActionsOf(row).primary"
               link
@@ -395,7 +399,7 @@ onActivated(() => {
               @command="handleMoreCommand(row, $event)"
             >
               <el-button link type="primary">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                {{ t('pur.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>

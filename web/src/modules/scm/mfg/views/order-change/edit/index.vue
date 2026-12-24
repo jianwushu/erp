@@ -7,15 +7,17 @@
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { DocFormPage, type DocFormPageSourceRef } from '@/erp-kit'
 import OrderChangeForm from '../form.vue'
-import { auditMfgOrderChange, deleteMfgOrderChange, type MfgOrderChange } from '../../../api'
+import { auditMfgOrderChange, deleteMfgOrderChange, type MfgOrderChange } from '@/modules/scm/mfg/api'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
@@ -37,7 +39,11 @@ let leavingAfterSave = false
 function checkPerm(): boolean {
   const perm = mode.value === 'create' ? 'mfg:order_change:add' : 'mfg:order_change:list'
   if (hasPerm(perm)) return true
-  ElMessage.warning(`当前角色无生产订单变更单${mode.value === 'create' ? '新增' : '查看'}权限`)
+  const action =
+    mode.value === 'create'
+      ? t('mfg.common.messages.permAction.create')
+      : t('mfg.common.messages.permAction.view')
+  ElMessage.warning(t('mfg.common.messages.noPerm', { doc: t('mfg.orderChange.title'), action }))
   return false
 }
 
@@ -58,7 +64,7 @@ const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   const d = currentDetail.value
   if (!d?.orderBillNo) return null
   return {
-    label: '生产订单',
+    label: t('mfg.common.fields.order'),
     billNo: d.orderBillNo,
     onClick: () => {
       if (d.orderId) {
@@ -89,10 +95,10 @@ function leaveToList() {
 async function handleCancelCreate() {
   if (formRef.value?.isDirty()) {
     try {
-      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并返回吗？', '放弃修改', {
+      await ElMessageBox.confirm(t('mfg.common.confirm.discardReturnMsg'), t('mfg.common.confirm.discardTitle'), {
         type: 'warning',
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+        confirmButtonText: t('mfg.common.confirm.discardConfirmBtn'),
+        cancelButtonText: t('mfg.common.confirm.continueEditBtn'),
       })
     } catch {
       return
@@ -116,20 +122,27 @@ async function handleSave() {
 async function handleAudit() {
   if (!currentDetail.value) return
   await ElMessageBox.confirm(
-    `确认审核生产订单变更单「${currentDetail.value.billNo}」？审核后将原子更新原工单「${currentDetail.value.orderBillNo}」产量与 BOM，并重新对齐库存预扣。`,
-    '审核确认',
+    t('mfg.orderChange.confirm.audit', {
+      billNo: currentDetail.value.billNo,
+      orderBillNo: currentDetail.value.orderBillNo,
+    }),
+    t('mfg.common.confirm.auditTitle'),
     { type: 'warning' },
   )
   await auditMfgOrderChange(currentDetail.value.id)
-  ElMessage.success('变更单已审核生效')
+  ElMessage.success(t('mfg.orderChange.messages.audited'))
   await formRef.value?.reload()
 }
 
 async function handleDelete() {
   if (!currentDetail.value) return
-  await ElMessageBox.confirm(`确认删除草稿变更单「${currentDetail.value.billNo}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(
+    t('mfg.orderChange.confirm.delete', { billNo: currentDetail.value.billNo }),
+    t('mfg.common.confirm.deleteTitle'),
+    { type: 'warning' },
+  )
   await deleteMfgOrderChange(currentDetail.value.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('mfg.common.messages.deleted'))
   leaveToList()
 }
 
@@ -147,10 +160,10 @@ onBeforeRouteLeave(async () => {
   if (mode.value === 'view' || leavingAfterSave) return true
   if (!formRef.value?.isDirty()) return true
   try {
-    await ElMessageBox.confirm('当前生产订单变更单有未保存的修改，确认离开？', '离开确认', {
+    await ElMessageBox.confirm(t('mfg.orderChange.confirm.leave'), t('mfg.common.confirm.leaveTitle'), {
       type: 'warning',
-      confirmButtonText: '离开',
-      cancelButtonText: '留在本页',
+      confirmButtonText: t('mfg.common.confirm.leaveBtn'),
+      cancelButtonText: t('mfg.common.confirm.stayBtn'),
     })
     return true
   } catch {
@@ -162,12 +175,12 @@ onBeforeRouteLeave(async () => {
 <template>
   <DocFormPage
     v-if="allowed"
-    :title="mode === 'create' ? '发起生产订单变更' : '生产订单变更单'"
+    :title="mode === 'create' ? t('mfg.orderChange.createTitle') : t('mfg.orderChange.title')"
     :mode="mode"
     :loading="loading"
     :bill-no="currentDetail?.billNo || ''"
     :doc-status="currentDetail?.docStatus || ''"
-    :change-label="currentDetail ? `第 ${currentDetail.changeSeq} 次变更` : ''"
+    :change-label="currentDetail ? t('mfg.orderChange.changeSeqBadge', { seq: currentDetail.changeSeq }) : ''"
     change-tag-type="warning"
     :dirty="dirty"
     :source-ref="sourceRef"
@@ -175,18 +188,18 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode === 'create'">
-        <el-button size="small" @click="handleCancelCreate">取消</el-button>
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
+        <el-button size="small" @click="handleCancelCreate">{{ t('mfg.common.actions.cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('mfg.common.actions.save') }}</el-button>
       </template>
       <template v-else>
-        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">直审</el-button>
+        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">{{ t('mfg.common.actions.directAudit') }}</el-button>
         <el-dropdown v-if="canDeleteInView" trigger="click" @command="(cmd: string) => cmd === 'delete' && handleDelete()">
           <el-button size="small">
-            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+            {{ t('mfg.common.actions.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="delete" class="!text-red-600">删除草稿</el-dropdown-item>
+              <el-dropdown-item command="delete" class="!text-red-600">{{ t('mfg.common.actions.deleteDraft') }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
