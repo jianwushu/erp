@@ -21,6 +21,26 @@ CREATE TABLE IF NOT EXISTS wf_definition (
     updated_at  timestamptz  NOT NULL DEFAULT now(),
     deleted_at  timestamptz
 );
+
+-- wf_definition 字段备注
+COMMENT ON COLUMN wf_definition.id          IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN wf_definition.code        IS '流程定义编码（唯一）';
+COMMENT ON COLUMN wf_definition.name        IS '流程名称';
+COMMENT ON COLUMN wf_definition.biz_type    IS '绑定业务对象标识（为空表示通用流程）';
+COMMENT ON COLUMN wf_definition.category    IS '流程分类';
+COMMENT ON COLUMN wf_definition.description IS '流程说明';
+COMMENT ON COLUMN wf_definition.nodes       IS '节点定义 JSON 数组';
+COMMENT ON COLUMN wf_definition.graph       IS '流程图 JSON（nodes/edges）';
+COMMENT ON COLUMN wf_definition.settings    IS '高级设置 JSON';
+COMMENT ON COLUMN wf_definition.form_schema IS '表单字段配置 JSON 数组';
+COMMENT ON COLUMN wf_definition.status      IS '启停状态：1启用 / 0停用';
+COMMENT ON COLUMN wf_definition.version     IS '乐观锁版本号';
+COMMENT ON COLUMN wf_definition.created_by  IS '创建人用户ID';
+COMMENT ON COLUMN wf_definition.created_at  IS '创建时间';
+COMMENT ON COLUMN wf_definition.updated_by  IS '更新人用户ID';
+COMMENT ON COLUMN wf_definition.updated_at  IS '更新时间';
+COMMENT ON COLUMN wf_definition.deleted_at  IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_wf_definition_code ON wf_definition (code) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_wf_definition_category ON wf_definition (category) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_wf_definition_biz ON wf_definition (biz_type) WHERE deleted_at IS NULL;
@@ -58,6 +78,36 @@ CREATE TABLE IF NOT EXISTS wf_instance (
     updated_at           timestamptz  NOT NULL DEFAULT now(),
     deleted_at           timestamptz
 );
+
+-- wf_instance 字段备注
+COMMENT ON COLUMN wf_instance.id                   IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN wf_instance.definition_id        IS '流程定义ID';
+COMMENT ON COLUMN wf_instance.definition_code      IS '流程定义编码快照';
+COMMENT ON COLUMN wf_instance.definition_name      IS '流程定义名称快照';
+COMMENT ON COLUMN wf_instance.definition_version   IS '发起时锁定的定义版本号';
+COMMENT ON COLUMN wf_instance.nodes_snapshot       IS '发起时节点定义快照 JSON';
+COMMENT ON COLUMN wf_instance.graph_snapshot       IS '发起时流程图快照 JSON';
+COMMENT ON COLUMN wf_instance.form_schema_snapshot IS '发起时表单配置快照 JSON';
+COMMENT ON COLUMN wf_instance.active_nodes         IS '当前激活节点 JSON 数组';
+COMMENT ON COLUMN wf_instance.biz_type             IS '业务对象标识';
+COMMENT ON COLUMN wf_instance.biz_id               IS '业务单据ID';
+COMMENT ON COLUMN wf_instance.title                IS '申请标题';
+COMMENT ON COLUMN wf_instance.summary              IS '申请摘要';
+COMMENT ON COLUMN wf_instance.form_data            IS '表单数据 JSON';
+COMMENT ON COLUMN wf_instance.initiator_id         IS '发起人用户ID';
+COMMENT ON COLUMN wf_instance.initiator_name       IS '发起人姓名快照';
+COMMENT ON COLUMN wf_instance.initiator_dept_id    IS '发起人部门ID';
+COMMENT ON COLUMN wf_instance.current_node_index   IS '当前节点索引';
+COMMENT ON COLUMN wf_instance.current_node_name    IS '当前待处理节点名称';
+COMMENT ON COLUMN wf_instance.status               IS '实例状态：pending审批中 / approved已通过 / rejected已驳回 / withdrawn已撤回';
+COMMENT ON COLUMN wf_instance.finished_at          IS '结束时间';
+COMMENT ON COLUMN wf_instance.version              IS '乐观锁版本号';
+COMMENT ON COLUMN wf_instance.created_by           IS '创建人用户ID';
+COMMENT ON COLUMN wf_instance.created_at           IS '创建时间';
+COMMENT ON COLUMN wf_instance.updated_by           IS '更新人用户ID';
+COMMENT ON COLUMN wf_instance.updated_at           IS '更新时间';
+COMMENT ON COLUMN wf_instance.deleted_at           IS '软删除时间，为空表示未删除';
+
 CREATE INDEX IF NOT EXISTS idx_wf_instance_initiator ON wf_instance (initiator_id, status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_wf_instance_biz       ON wf_instance (biz_type, biz_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_wf_instance_status    ON wf_instance (status, created_at DESC) WHERE deleted_at IS NULL;
@@ -89,6 +139,33 @@ CREATE TABLE IF NOT EXISTS wf_task (
     updated_at             timestamptz  NOT NULL DEFAULT now(),
     deleted_at             timestamptz
 );
+
+-- wf_task 字段备注
+COMMENT ON COLUMN wf_task.id                     IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN wf_task.instance_id            IS '流程实例ID';
+COMMENT ON COLUMN wf_task.node_index             IS '节点索引';
+COMMENT ON COLUMN wf_task.node_key               IS '节点键';
+COMMENT ON COLUMN wf_task.node_id                IS '节点ID';
+COMMENT ON COLUMN wf_task.node_name              IS '节点名称';
+COMMENT ON COLUMN wf_task.approve_mode           IS '审批模式：any或签 / all会签 / percent比例会签 / sequential依次审批';
+COMMENT ON COLUMN wf_task.approve_percent        IS '比例会签通过百分比';
+COMMENT ON COLUMN wf_task.seq_order              IS '依次审批顺序号';
+COMMENT ON COLUMN wf_task.parent_task_id         IS '父任务ID（加签来源）';
+COMMENT ON COLUMN wf_task.add_sign_type          IS '加签类型：空无加签 / before前加签 / after后加签';
+COMMENT ON COLUMN wf_task.assignee_id            IS '审批人用户ID';
+COMMENT ON COLUMN wf_task.assignee_name          IS '审批人姓名';
+COMMENT ON COLUMN wf_task.original_assignee_id   IS '原审批人用户ID（转办/代理前）';
+COMMENT ON COLUMN wf_task.original_assignee_name IS '原审批人姓名';
+COMMENT ON COLUMN wf_task.status                 IS '任务状态：pending待处理 / approved已通过 / rejected已驳回 / cancelled已取消 / transferred已转办 / returned已退回 / waiting等待中';
+COMMENT ON COLUMN wf_task.comment                IS '审批意见';
+COMMENT ON COLUMN wf_task.due_at                 IS '处理截止时间';
+COMMENT ON COLUMN wf_task.handled_at             IS '处理时间';
+COMMENT ON COLUMN wf_task.created_by             IS '创建人用户ID';
+COMMENT ON COLUMN wf_task.created_at             IS '创建时间';
+COMMENT ON COLUMN wf_task.updated_by             IS '更新人用户ID';
+COMMENT ON COLUMN wf_task.updated_at             IS '更新时间';
+COMMENT ON COLUMN wf_task.deleted_at             IS '软删除时间，为空表示未删除';
+
 ALTER TABLE wf_task ADD COLUMN IF NOT EXISTS node_id                varchar(64) NOT NULL DEFAULT '';
 ALTER TABLE wf_task ADD COLUMN IF NOT EXISTS approve_percent        int         NOT NULL DEFAULT 0;
 ALTER TABLE wf_task ADD COLUMN IF NOT EXISTS seq_order              int         NOT NULL DEFAULT 0;
@@ -114,6 +191,19 @@ CREATE TABLE IF NOT EXISTS wf_history (
     comment       varchar(500) NOT NULL DEFAULT '',
     created_at    timestamptz  NOT NULL DEFAULT now()
 );
+
+-- wf_history 字段备注
+COMMENT ON COLUMN wf_history.id            IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN wf_history.instance_id   IS '流程实例ID';
+COMMENT ON COLUMN wf_history.task_id       IS '关联任务ID';
+COMMENT ON COLUMN wf_history.node_key      IS '节点键';
+COMMENT ON COLUMN wf_history.node_name     IS '节点名称';
+COMMENT ON COLUMN wf_history.action        IS '动作：submit提交 / approve通过 / reject驳回 / withdraw撤回 / transfer转办 / auto_pass自动通过 / return_to退回 / add_sign加签 / cc抄送 / delegate代理 / timeout超时';
+COMMENT ON COLUMN wf_history.operator_id   IS '操作人用户ID';
+COMMENT ON COLUMN wf_history.operator_name IS '操作人姓名';
+COMMENT ON COLUMN wf_history.comment       IS '操作意见';
+COMMENT ON COLUMN wf_history.created_at    IS '创建时间';
+
 CREATE INDEX IF NOT EXISTS idx_wf_history_instance ON wf_history (instance_id, created_at ASC);
 
 -- 5. 审批抄送表
@@ -128,6 +218,18 @@ CREATE TABLE IF NOT EXISTS wf_cc (
     read_at     timestamptz,
     created_at  timestamptz  NOT NULL DEFAULT now()
 );
+
+-- wf_cc 字段备注
+COMMENT ON COLUMN wf_cc.id          IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN wf_cc.instance_id IS '流程实例ID';
+COMMENT ON COLUMN wf_cc.node_id     IS '抄送节点ID';
+COMMENT ON COLUMN wf_cc.node_name   IS '抄送节点名称';
+COMMENT ON COLUMN wf_cc.user_id     IS '抄送接收人用户ID';
+COMMENT ON COLUMN wf_cc.user_name   IS '抄送接收人姓名';
+COMMENT ON COLUMN wf_cc.is_read     IS '是否已读';
+COMMENT ON COLUMN wf_cc.read_at     IS '阅读时间';
+COMMENT ON COLUMN wf_cc.created_at  IS '创建时间';
+
 CREATE INDEX IF NOT EXISTS idx_wf_cc_user     ON wf_cc (user_id, is_read, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_wf_cc_instance ON wf_cc (instance_id);
 
@@ -149,4 +251,22 @@ CREATE TABLE IF NOT EXISTS wf_delegate (
     updated_at     timestamptz  NOT NULL DEFAULT now(),
     deleted_at     timestamptz
 );
+
+-- wf_delegate 字段备注
+COMMENT ON COLUMN wf_delegate.id             IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN wf_delegate.delegator_id   IS '委托人用户ID';
+COMMENT ON COLUMN wf_delegate.delegator_name IS '委托人姓名';
+COMMENT ON COLUMN wf_delegate.delegatee_id   IS '被委托人用户ID';
+COMMENT ON COLUMN wf_delegate.delegatee_name IS '被委托人姓名';
+COMMENT ON COLUMN wf_delegate.biz_type       IS '适用业务类型（空字符串表示全部流程）';
+COMMENT ON COLUMN wf_delegate.start_at       IS '代理开始时间';
+COMMENT ON COLUMN wf_delegate.end_at         IS '代理结束时间';
+COMMENT ON COLUMN wf_delegate.status         IS '启停状态：1启用 / 0停用';
+COMMENT ON COLUMN wf_delegate.remark         IS '备注';
+COMMENT ON COLUMN wf_delegate.created_by     IS '创建人用户ID';
+COMMENT ON COLUMN wf_delegate.created_at     IS '创建时间';
+COMMENT ON COLUMN wf_delegate.updated_by     IS '更新人用户ID';
+COMMENT ON COLUMN wf_delegate.updated_at     IS '更新时间';
+COMMENT ON COLUMN wf_delegate.deleted_at     IS '软删除时间，为空表示未删除';
+
 CREATE INDEX IF NOT EXISTS idx_wf_delegate_active ON wf_delegate (delegator_id, status, start_at, end_at) WHERE deleted_at IS NULL;

@@ -31,8 +31,11 @@ const props = withDefaults(
   defineProps<{
     docId?: string
     readonly?: boolean
+    initialSupplierId?: string
+    initialOrderId?: string
+    initialReceiptId?: string
   }>(),
-  { docId: '', readonly: false },
+  { docId: '', readonly: false, initialSupplierId: '', initialOrderId: '', initialReceiptId: '' },
 )
 
 const emit = defineEmits<{
@@ -88,10 +91,18 @@ function resetForCreate() {
   currentDetail.value = null
   activeTab.value = 'info'
   emit('loaded', null)
+  const matchedOrder = props.initialOrderId
+    ? orders.value.find((o) => o.id === props.initialOrderId)
+    : undefined
+  const matchedReceipt = props.initialReceiptId
+    ? receipts.value.find((r) => r.id === props.initialReceiptId)
+    : undefined
+  const supplierId =
+    props.initialSupplierId || matchedOrder?.supplierId || matchedReceipt?.supplierId || ''
   Object.assign(form, {
-    supplierId: '',
-    orderIds: [],
-    receiptIds: [],
+    supplierId,
+    orderIds: props.initialOrderId ? [props.initialOrderId] : [],
+    receiptIds: props.initialReceiptId ? [props.initialReceiptId] : [],
     carrier: '',
     trackingNo: '',
     expectedArrivalAt: null,

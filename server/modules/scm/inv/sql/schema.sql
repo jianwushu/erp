@@ -17,6 +17,19 @@ CREATE TABLE IF NOT EXISTS inv_stock (
     updated_at     timestamptz    NOT NULL DEFAULT now()
 );
 
+-- inv_stock 字段备注
+COMMENT ON COLUMN inv_stock.id             IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_stock.warehouse_id   IS '仓库ID';
+COMMENT ON COLUMN inv_stock.location_id    IS '库位ID（全零 UUID 表示未启用库位）';
+COMMENT ON COLUMN inv_stock.item_id        IS '物料ID';
+COMMENT ON COLUMN inv_stock.batch_id       IS '批次ID（全零 UUID 表示未启用批次）';
+COMMENT ON COLUMN inv_stock.stock_status   IS '库存状态：normal正常 / inspect待检 / frozen冻结';
+COMMENT ON COLUMN inv_stock.on_hand_qty    IS '现存量';
+COMMENT ON COLUMN inv_stock.reserved_qty   IS '预留量';
+COMMENT ON COLUMN inv_stock.in_transit_qty IS '在途量';
+COMMENT ON COLUMN inv_stock.version        IS '乐观锁版本号';
+COMMENT ON COLUMN inv_stock.updated_at     IS '更新时间';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_stock_dim
     ON inv_stock (warehouse_id, location_id, item_id, batch_id, stock_status);
 CREATE INDEX IF NOT EXISTS idx_inv_stock_item_wh
@@ -36,6 +49,19 @@ CREATE TABLE IF NOT EXISTS inv_cost (
     version                int            NOT NULL DEFAULT 1,
     updated_at             timestamptz    NOT NULL DEFAULT now()
 );
+
+-- inv_cost 字段备注
+COMMENT ON COLUMN inv_cost.id                      IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_cost.scope_id                IS '成本核算范围ID（全零 UUID 表示租户级，否则为仓库ID）';
+COMMENT ON COLUMN inv_cost.item_id                 IS '物料ID';
+COMMENT ON COLUMN inv_cost.qty                     IS '结存数量';
+COMMENT ON COLUMN inv_cost.amount                  IS '结存金额（未税）';
+COMMENT ON COLUMN inv_cost.tax_amount              IS '结存税额';
+COMMENT ON COLUMN inv_cost.amount_with_tax         IS '结存金额（含税）';
+COMMENT ON COLUMN inv_cost.last_unit_cost          IS '最近移动加权单位成本（未税）';
+COMMENT ON COLUMN inv_cost.last_unit_cost_with_tax IS '最近移动加权单位成本（含税）';
+COMMENT ON COLUMN inv_cost.version                 IS '乐观锁版本号';
+COMMENT ON COLUMN inv_cost.updated_at              IS '更新时间';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_cost_scope_item
     ON inv_cost (scope_id, item_id);
@@ -73,6 +99,37 @@ CREATE TABLE IF NOT EXISTS inv_ledger (
     posted_by     uuid
 );
 
+-- inv_ledger 字段备注
+COMMENT ON COLUMN inv_ledger.id                 IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_ledger.ledger_no          IS '库存流水号';
+COMMENT ON COLUMN inv_ledger.warehouse_id       IS '仓库ID';
+COMMENT ON COLUMN inv_ledger.location_id        IS '库位ID（全零 UUID 表示未启用库位）';
+COMMENT ON COLUMN inv_ledger.item_id            IS '物料ID';
+COMMENT ON COLUMN inv_ledger.batch_id           IS '批次ID（全零 UUID 表示未启用批次）';
+COMMENT ON COLUMN inv_ledger.stock_status       IS '库存状态：normal正常 / inspect待检 / frozen冻结';
+COMMENT ON COLUMN inv_ledger.bill_type          IS '来源单据类型';
+COMMENT ON COLUMN inv_ledger.bill_id            IS '来源单据ID';
+COMMENT ON COLUMN inv_ledger.bill_no            IS '来源单据编号';
+COMMENT ON COLUMN inv_ledger.bill_line_id       IS '来源单据行ID';
+COMMENT ON COLUMN inv_ledger.post_seq           IS '过账序号（同一单据多次过账时递增）';
+COMMENT ON COLUMN inv_ledger.direction          IS '出入库方向：in入库 / out出库';
+COMMENT ON COLUMN inv_ledger.qty                IS '数量';
+COMMENT ON COLUMN inv_ledger.before_qty         IS '变动前数量';
+COMMENT ON COLUMN inv_ledger.after_qty          IS '变动后数量';
+COMMENT ON COLUMN inv_ledger.unit_cost          IS '单位成本（未税）';
+COMMENT ON COLUMN inv_ledger.amount             IS '金额（未税）';
+COMMENT ON COLUMN inv_ledger.tax_rate           IS '税率';
+COMMENT ON COLUMN inv_ledger.unit_cost_with_tax IS '单位成本（含税）';
+COMMENT ON COLUMN inv_ledger.tax_amount         IS '税额';
+COMMENT ON COLUMN inv_ledger.amount_with_tax    IS '金额（含税）';
+COMMENT ON COLUMN inv_ledger.cost_method        IS '成本核算方法（mwa 移动加权平均）';
+COMMENT ON COLUMN inv_ledger.cost_scope_id      IS '成本核算范围ID（全零 UUID 表示租户级）';
+COMMENT ON COLUMN inv_ledger.reversal_of        IS '冲销的原流水ID';
+COMMENT ON COLUMN inv_ledger.reserve_meta       IS '预留冲销明细 JSON';
+COMMENT ON COLUMN inv_ledger.remark             IS '备注';
+COMMENT ON COLUMN inv_ledger.posted_at          IS '过账时间';
+COMMENT ON COLUMN inv_ledger.posted_by          IS '过账人用户ID';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_ledger_no
     ON inv_ledger (ledger_no);
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_ledger_idempotent
@@ -109,6 +166,27 @@ CREATE TABLE IF NOT EXISTS inv_reserve (
     updated_at    timestamptz    NOT NULL DEFAULT now()
 );
 
+-- inv_reserve 字段备注
+COMMENT ON COLUMN inv_reserve.id            IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_reserve.reserve_type  IS '预留类型：hard硬预留 / soft软预留';
+COMMENT ON COLUMN inv_reserve.bill_type     IS '来源单据类型';
+COMMENT ON COLUMN inv_reserve.bill_id       IS '来源单据ID';
+COMMENT ON COLUMN inv_reserve.bill_no       IS '来源单据编号';
+COMMENT ON COLUMN inv_reserve.bill_line_id  IS '来源单据行ID';
+COMMENT ON COLUMN inv_reserve.plan_track_no IS '计划跟踪号（MTO）';
+COMMENT ON COLUMN inv_reserve.warehouse_id  IS '仓库ID';
+COMMENT ON COLUMN inv_reserve.location_id   IS '库位ID（全零 UUID 表示未启用库位）';
+COMMENT ON COLUMN inv_reserve.item_id       IS '物料ID';
+COMMENT ON COLUMN inv_reserve.batch_id      IS '批次ID（全零 UUID 表示未启用批次）';
+COMMENT ON COLUMN inv_reserve.stock_status  IS '库存状态';
+COMMENT ON COLUMN inv_reserve.qty           IS '预留数量';
+COMMENT ON COLUMN inv_reserve.consumed_qty  IS '已消耗数量';
+COMMENT ON COLUMN inv_reserve.released_qty  IS '已释放数量';
+COMMENT ON COLUMN inv_reserve.status        IS '预留状态：active生效 / partial部分消耗 / consumed已消耗 / released已释放';
+COMMENT ON COLUMN inv_reserve.created_by    IS '创建人用户ID';
+COMMENT ON COLUMN inv_reserve.created_at    IS '创建时间';
+COMMENT ON COLUMN inv_reserve.updated_at    IS '更新时间';
+
 CREATE INDEX IF NOT EXISTS idx_inv_reserve_bill
     ON inv_reserve (bill_type, bill_id, status);
 CREATE INDEX IF NOT EXISTS idx_inv_reserve_dim
@@ -131,6 +209,19 @@ CREATE TABLE IF NOT EXISTS inv_batch (
     updated_at  timestamptz   NOT NULL DEFAULT now()
 );
 
+-- inv_batch 字段备注
+COMMENT ON COLUMN inv_batch.id          IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_batch.item_id     IS '物料ID';
+COMMENT ON COLUMN inv_batch.batch_no    IS '批次号';
+COMMENT ON COLUMN inv_batch.prod_date   IS '生产日期';
+COMMENT ON COLUMN inv_batch.expiry_date IS '有效期至';
+COMMENT ON COLUMN inv_batch.supplier_id IS '供应商ID';
+COMMENT ON COLUMN inv_batch.status      IS '批次状态：normal正常 / frozen冻结 / expired已过期';
+COMMENT ON COLUMN inv_batch.remark      IS '备注';
+COMMENT ON COLUMN inv_batch.created_by  IS '创建人用户ID';
+COMMENT ON COLUMN inv_batch.created_at  IS '创建时间';
+COMMENT ON COLUMN inv_batch.updated_at  IS '更新时间';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_batch_item_no
     ON inv_batch (item_id, batch_no);
 CREATE INDEX IF NOT EXISTS idx_inv_batch_expiry
@@ -151,6 +242,20 @@ CREATE TABLE IF NOT EXISTS inv_serial (
     created_at     timestamptz  NOT NULL DEFAULT now(),
     updated_at     timestamptz  NOT NULL DEFAULT now()
 );
+
+-- inv_serial 字段备注
+COMMENT ON COLUMN inv_serial.id             IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_serial.serial_no      IS '序列号';
+COMMENT ON COLUMN inv_serial.item_id        IS '物料ID';
+COMMENT ON COLUMN inv_serial.batch_id       IS '批次ID（全零 UUID 表示无批次）';
+COMMENT ON COLUMN inv_serial.warehouse_id   IS '当前仓库ID';
+COMMENT ON COLUMN inv_serial.location_id    IS '当前库位ID';
+COMMENT ON COLUMN inv_serial.status         IS '序列号状态：in_stock在库 / out_stock已出库 / in_transit在途 / scrapped已报废';
+COMMENT ON COLUMN inv_serial.last_bill_type IS '最近来源单据类型';
+COMMENT ON COLUMN inv_serial.last_bill_id   IS '最近来源单据ID';
+COMMENT ON COLUMN inv_serial.last_bill_no   IS '最近来源单据编号';
+COMMENT ON COLUMN inv_serial.created_at     IS '创建时间';
+COMMENT ON COLUMN inv_serial.updated_at     IS '更新时间';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_serial_no
     ON inv_serial (serial_no);
@@ -173,6 +278,20 @@ CREATE TABLE IF NOT EXISTS inv_serial_trace (
     operator_id  uuid
 );
 
+-- inv_serial_trace 字段备注
+COMMENT ON COLUMN inv_serial_trace.id           IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_serial_trace.serial_id    IS '序列号档案ID';
+COMMENT ON COLUMN inv_serial_trace.serial_no    IS '序列号';
+COMMENT ON COLUMN inv_serial_trace.item_id      IS '物料ID';
+COMMENT ON COLUMN inv_serial_trace.warehouse_id IS '仓库ID';
+COMMENT ON COLUMN inv_serial_trace.location_id  IS '库位ID';
+COMMENT ON COLUMN inv_serial_trace.bill_type    IS '单据类型';
+COMMENT ON COLUMN inv_serial_trace.bill_id      IS '单据ID';
+COMMENT ON COLUMN inv_serial_trace.bill_no      IS '单据编号';
+COMMENT ON COLUMN inv_serial_trace.action       IS '动作：in入库 / out出库 / reverse_in冲销入库 / reverse_out冲销出库';
+COMMENT ON COLUMN inv_serial_trace.occurred_at  IS '发生时间';
+COMMENT ON COLUMN inv_serial_trace.operator_id  IS '操作人用户ID';
+
 CREATE INDEX IF NOT EXISTS idx_inv_serial_trace_serial
     ON inv_serial_trace (serial_id, occurred_at ASC);
 CREATE INDEX IF NOT EXISTS idx_inv_serial_trace_no
@@ -188,6 +307,15 @@ CREATE TABLE IF NOT EXISTS inv_freeze (
     created_by   uuid,
     created_at   timestamptz  NOT NULL DEFAULT now()
 );
+
+-- inv_freeze 字段备注
+COMMENT ON COLUMN inv_freeze.id           IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_freeze.plan_id      IS '盘点方案ID';
+COMMENT ON COLUMN inv_freeze.warehouse_id IS '仓库ID';
+COMMENT ON COLUMN inv_freeze.location_id  IS '库位ID';
+COMMENT ON COLUMN inv_freeze.item_id      IS '物料ID';
+COMMENT ON COLUMN inv_freeze.created_by   IS '创建人用户ID';
+COMMENT ON COLUMN inv_freeze.created_at   IS '创建时间';
 
 CREATE INDEX IF NOT EXISTS idx_inv_freeze_plan
     ON inv_freeze (plan_id);
@@ -224,6 +352,29 @@ CREATE TABLE IF NOT EXISTS inv_init (
     deleted_at     timestamptz
 );
 
+-- inv_init 字段备注
+COMMENT ON COLUMN inv_init.id                    IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_init.bill_no               IS '单据编号';
+COMMENT ON COLUMN inv_init.bill_date             IS '单据日期';
+COMMENT ON COLUMN inv_init.warehouse_id          IS '仓库ID';
+COMMENT ON COLUMN inv_init.doc_status            IS '单据状态：draft草稿 / pending审批中 / rejected已驳回 / approved已审核 / voided已作废';
+COMMENT ON COLUMN inv_init.post_seq              IS '过账序号';
+COMMENT ON COLUMN inv_init.total_qty             IS '总数量';
+COMMENT ON COLUMN inv_init.total_amount          IS '总金额（未税）';
+COMMENT ON COLUMN inv_init.tax_included          IS '是否含税';
+COMMENT ON COLUMN inv_init.total_tax_amount      IS '总税额';
+COMMENT ON COLUMN inv_init.total_amount_with_tax IS '总金额（含税）';
+COMMENT ON COLUMN inv_init.source_channel        IS '来源渠道：manual手工 / push推送 / import导入 / mcp MCP / system系统';
+COMMENT ON COLUMN inv_init.remark                IS '备注';
+COMMENT ON COLUMN inv_init.version               IS '乐观锁版本号';
+COMMENT ON COLUMN inv_init.approved_by           IS '审核人用户ID';
+COMMENT ON COLUMN inv_init.approved_at           IS '审核时间';
+COMMENT ON COLUMN inv_init.created_by            IS '创建人用户ID';
+COMMENT ON COLUMN inv_init.updated_by            IS '更新人用户ID';
+COMMENT ON COLUMN inv_init.created_at            IS '创建时间';
+COMMENT ON COLUMN inv_init.updated_at            IS '更新时间';
+COMMENT ON COLUMN inv_init.deleted_at            IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_init_bill_no
     ON inv_init (bill_no) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_inv_init_wh_status
@@ -249,6 +400,26 @@ CREATE TABLE IF NOT EXISTS inv_init_item (
     serial_nos         jsonb          NOT NULL DEFAULT '[]'::jsonb,
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
+
+-- inv_init_item 字段备注
+COMMENT ON COLUMN inv_init_item.id                 IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_init_item.init_id            IS '期初库存单ID';
+COMMENT ON COLUMN inv_init_item.line_no            IS '行号';
+COMMENT ON COLUMN inv_init_item.item_id            IS '物料ID';
+COMMENT ON COLUMN inv_init_item.location_id        IS '库位ID（全零 UUID 表示未启用库位）';
+COMMENT ON COLUMN inv_init_item.batch_no           IS '批次号';
+COMMENT ON COLUMN inv_init_item.prod_date          IS '生产日期';
+COMMENT ON COLUMN inv_init_item.expiry_date        IS '有效期至';
+COMMENT ON COLUMN inv_init_item.stock_status       IS '库存状态：normal正常 / inspect待检 / frozen冻结';
+COMMENT ON COLUMN inv_init_item.qty                IS '数量';
+COMMENT ON COLUMN inv_init_item.unit_cost          IS '单位成本（未税）';
+COMMENT ON COLUMN inv_init_item.amount             IS '金额（未税）';
+COMMENT ON COLUMN inv_init_item.tax_rate           IS '税率';
+COMMENT ON COLUMN inv_init_item.unit_cost_with_tax IS '单位成本（含税）';
+COMMENT ON COLUMN inv_init_item.tax_amount         IS '税额';
+COMMENT ON COLUMN inv_init_item.amount_with_tax    IS '金额（含税）';
+COMMENT ON COLUMN inv_init_item.serial_nos         IS '序列号列表';
+COMMENT ON COLUMN inv_init_item.remark             IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_init_item_init ON inv_init_item (init_id, line_no);
 
@@ -280,6 +451,32 @@ CREATE TABLE IF NOT EXISTS inv_other_in (
     deleted_at     timestamptz
 );
 
+-- inv_other_in 字段备注
+COMMENT ON COLUMN inv_other_in.id                    IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_other_in.bill_no               IS '单据编号';
+COMMENT ON COLUMN inv_other_in.bill_date             IS '单据日期';
+COMMENT ON COLUMN inv_other_in.warehouse_id          IS '仓库ID';
+COMMENT ON COLUMN inv_other_in.reason_code           IS '其他入库原因编码';
+COMMENT ON COLUMN inv_other_in.dept_id               IS '经办部门ID';
+COMMENT ON COLUMN inv_other_in.handler_id            IS '经办人用户ID';
+COMMENT ON COLUMN inv_other_in.doc_status            IS '单据状态：draft草稿 / pending审批中 / rejected已驳回 / approved已审核 / voided已作废';
+COMMENT ON COLUMN inv_other_in.post_seq              IS '过账序号';
+COMMENT ON COLUMN inv_other_in.total_qty             IS '总数量';
+COMMENT ON COLUMN inv_other_in.total_amount          IS '总金额（未税）';
+COMMENT ON COLUMN inv_other_in.tax_included          IS '是否含税';
+COMMENT ON COLUMN inv_other_in.total_tax_amount      IS '总税额';
+COMMENT ON COLUMN inv_other_in.total_amount_with_tax IS '总金额（含税）';
+COMMENT ON COLUMN inv_other_in.source_channel        IS '来源渠道：manual手工 / push推送 / import导入 / mcp MCP / system系统';
+COMMENT ON COLUMN inv_other_in.remark                IS '备注';
+COMMENT ON COLUMN inv_other_in.version               IS '乐观锁版本号';
+COMMENT ON COLUMN inv_other_in.approved_by           IS '审核人用户ID';
+COMMENT ON COLUMN inv_other_in.approved_at           IS '审核时间';
+COMMENT ON COLUMN inv_other_in.created_by            IS '创建人用户ID';
+COMMENT ON COLUMN inv_other_in.updated_by            IS '更新人用户ID';
+COMMENT ON COLUMN inv_other_in.created_at            IS '创建时间';
+COMMENT ON COLUMN inv_other_in.updated_at            IS '更新时间';
+COMMENT ON COLUMN inv_other_in.deleted_at            IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_other_in_bill_no
     ON inv_other_in (bill_no) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_inv_other_in_wh_status
@@ -305,6 +502,26 @@ CREATE TABLE IF NOT EXISTS inv_other_in_item (
     serial_nos         jsonb          NOT NULL DEFAULT '[]'::jsonb,
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
+
+-- inv_other_in_item 字段备注
+COMMENT ON COLUMN inv_other_in_item.id                 IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_other_in_item.other_in_id        IS '其他入库单ID';
+COMMENT ON COLUMN inv_other_in_item.line_no            IS '行号';
+COMMENT ON COLUMN inv_other_in_item.item_id            IS '物料ID';
+COMMENT ON COLUMN inv_other_in_item.location_id        IS '库位ID（全零 UUID 表示未启用库位）';
+COMMENT ON COLUMN inv_other_in_item.batch_no           IS '批次号';
+COMMENT ON COLUMN inv_other_in_item.prod_date          IS '生产日期';
+COMMENT ON COLUMN inv_other_in_item.expiry_date        IS '有效期至';
+COMMENT ON COLUMN inv_other_in_item.stock_status       IS '库存状态：normal正常 / inspect待检 / frozen冻结';
+COMMENT ON COLUMN inv_other_in_item.qty                IS '数量';
+COMMENT ON COLUMN inv_other_in_item.unit_cost          IS '单位成本（未税）';
+COMMENT ON COLUMN inv_other_in_item.amount             IS '金额（未税）';
+COMMENT ON COLUMN inv_other_in_item.tax_rate           IS '税率';
+COMMENT ON COLUMN inv_other_in_item.unit_cost_with_tax IS '单位成本（含税）';
+COMMENT ON COLUMN inv_other_in_item.tax_amount         IS '税额';
+COMMENT ON COLUMN inv_other_in_item.amount_with_tax    IS '金额（含税）';
+COMMENT ON COLUMN inv_other_in_item.serial_nos         IS '序列号列表';
+COMMENT ON COLUMN inv_other_in_item.remark             IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_other_in_item_doc ON inv_other_in_item (other_in_id, line_no);
 
@@ -336,6 +553,32 @@ CREATE TABLE IF NOT EXISTS inv_other_out (
     deleted_at     timestamptz
 );
 
+-- inv_other_out 字段备注
+COMMENT ON COLUMN inv_other_out.id                    IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_other_out.bill_no               IS '单据编号';
+COMMENT ON COLUMN inv_other_out.bill_date             IS '单据日期';
+COMMENT ON COLUMN inv_other_out.warehouse_id          IS '仓库ID';
+COMMENT ON COLUMN inv_other_out.reason_code           IS '其他出库原因编码';
+COMMENT ON COLUMN inv_other_out.dept_id               IS '经办部门ID';
+COMMENT ON COLUMN inv_other_out.handler_id            IS '经办人用户ID';
+COMMENT ON COLUMN inv_other_out.doc_status            IS '单据状态：draft草稿 / pending审批中 / rejected已驳回 / approved已审核 / voided已作废';
+COMMENT ON COLUMN inv_other_out.post_seq              IS '过账序号';
+COMMENT ON COLUMN inv_other_out.total_qty             IS '总数量';
+COMMENT ON COLUMN inv_other_out.total_amount          IS '总金额（未税）';
+COMMENT ON COLUMN inv_other_out.tax_included          IS '是否含税';
+COMMENT ON COLUMN inv_other_out.total_tax_amount      IS '总税额';
+COMMENT ON COLUMN inv_other_out.total_amount_with_tax IS '总金额（含税）';
+COMMENT ON COLUMN inv_other_out.source_channel        IS '来源渠道：manual手工 / push推送 / import导入 / mcp MCP / system系统';
+COMMENT ON COLUMN inv_other_out.remark                IS '备注';
+COMMENT ON COLUMN inv_other_out.version               IS '乐观锁版本号';
+COMMENT ON COLUMN inv_other_out.approved_by           IS '审核人用户ID';
+COMMENT ON COLUMN inv_other_out.approved_at           IS '审核时间';
+COMMENT ON COLUMN inv_other_out.created_by            IS '创建人用户ID';
+COMMENT ON COLUMN inv_other_out.updated_by            IS '更新人用户ID';
+COMMENT ON COLUMN inv_other_out.created_at            IS '创建时间';
+COMMENT ON COLUMN inv_other_out.updated_at            IS '更新时间';
+COMMENT ON COLUMN inv_other_out.deleted_at            IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_other_out_bill_no
     ON inv_other_out (bill_no) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_inv_other_out_wh_status
@@ -360,6 +603,25 @@ CREATE TABLE IF NOT EXISTS inv_other_out_item (
     serial_nos         jsonb          NOT NULL DEFAULT '[]'::jsonb,
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
+
+-- inv_other_out_item 字段备注
+COMMENT ON COLUMN inv_other_out_item.id                 IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_other_out_item.other_out_id       IS '其他出库单ID';
+COMMENT ON COLUMN inv_other_out_item.line_no            IS '行号';
+COMMENT ON COLUMN inv_other_out_item.item_id            IS '物料ID';
+COMMENT ON COLUMN inv_other_out_item.location_id        IS '库位ID（全零 UUID 表示未启用库位）';
+COMMENT ON COLUMN inv_other_out_item.batch_id           IS '批次ID（全零 UUID 表示未启用批次）';
+COMMENT ON COLUMN inv_other_out_item.batch_no           IS '批次号';
+COMMENT ON COLUMN inv_other_out_item.stock_status       IS '库存状态：normal正常 / inspect待检 / frozen冻结';
+COMMENT ON COLUMN inv_other_out_item.qty                IS '数量';
+COMMENT ON COLUMN inv_other_out_item.unit_cost          IS '单位成本（未税）';
+COMMENT ON COLUMN inv_other_out_item.amount             IS '金额（未税）';
+COMMENT ON COLUMN inv_other_out_item.tax_rate           IS '税率';
+COMMENT ON COLUMN inv_other_out_item.unit_cost_with_tax IS '单位成本（含税）';
+COMMENT ON COLUMN inv_other_out_item.tax_amount         IS '税额';
+COMMENT ON COLUMN inv_other_out_item.amount_with_tax    IS '金额（含税）';
+COMMENT ON COLUMN inv_other_out_item.serial_nos         IS '序列号列表';
+COMMENT ON COLUMN inv_other_out_item.remark             IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_other_out_item_doc ON inv_other_out_item (other_out_id, line_no);
 
@@ -393,6 +655,34 @@ CREATE TABLE IF NOT EXISTS inv_transfer (
     deleted_at       timestamptz
 );
 
+-- inv_transfer 字段备注
+COMMENT ON COLUMN inv_transfer.id                    IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_transfer.bill_no               IS '调拨单编号';
+COMMENT ON COLUMN inv_transfer.bill_date             IS '单据日期';
+COMMENT ON COLUMN inv_transfer.from_wh_id            IS '调出仓库ID';
+COMMENT ON COLUMN inv_transfer.to_wh_id              IS '调入仓库ID';
+COMMENT ON COLUMN inv_transfer.transfer_mode         IS '调拨方式：one_step一步调拨 / two_step两步调拨';
+COMMENT ON COLUMN inv_transfer.in_status             IS '调入状态：none未调入 / in_transit在途 / received已接收';
+COMMENT ON COLUMN inv_transfer.doc_status            IS '单据状态：draft草稿 / pending审批中 / rejected已驳回 / approved已审核 / voided已作废';
+COMMENT ON COLUMN inv_transfer.post_seq              IS '调出过账序号';
+COMMENT ON COLUMN inv_transfer.receive_post_seq      IS '调入过账序号';
+COMMENT ON COLUMN inv_transfer.total_qty             IS '总数量';
+COMMENT ON COLUMN inv_transfer.total_amount          IS '总金额（未税）';
+COMMENT ON COLUMN inv_transfer.total_tax_amount      IS '总税额';
+COMMENT ON COLUMN inv_transfer.total_amount_with_tax IS '总金额（含税）';
+COMMENT ON COLUMN inv_transfer.source_channel        IS '来源渠道：manual手工 / push推送 / import导入 / mcp MCP / system系统';
+COMMENT ON COLUMN inv_transfer.remark                IS '备注';
+COMMENT ON COLUMN inv_transfer.version               IS '乐观锁版本号';
+COMMENT ON COLUMN inv_transfer.approved_by           IS '审核人用户ID';
+COMMENT ON COLUMN inv_transfer.approved_at           IS '审核时间';
+COMMENT ON COLUMN inv_transfer.received_by           IS '调入确认人用户ID';
+COMMENT ON COLUMN inv_transfer.received_at           IS '调入确认时间';
+COMMENT ON COLUMN inv_transfer.created_by            IS '创建人用户ID';
+COMMENT ON COLUMN inv_transfer.updated_by            IS '更新人用户ID';
+COMMENT ON COLUMN inv_transfer.created_at            IS '创建时间';
+COMMENT ON COLUMN inv_transfer.updated_at            IS '更新时间';
+COMMENT ON COLUMN inv_transfer.deleted_at            IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_transfer_bill_no
     ON inv_transfer (bill_no) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_inv_transfer_wh_status
@@ -414,6 +704,22 @@ CREATE TABLE IF NOT EXISTS inv_transfer_item (
     serial_nos       jsonb          NOT NULL DEFAULT '[]'::jsonb,
     remark           varchar(255)   NOT NULL DEFAULT ''
 );
+
+-- inv_transfer_item 字段备注
+COMMENT ON COLUMN inv_transfer_item.id               IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_transfer_item.transfer_id      IS '调拨单ID';
+COMMENT ON COLUMN inv_transfer_item.line_no          IS '行号';
+COMMENT ON COLUMN inv_transfer_item.item_id          IS '物料ID';
+COMMENT ON COLUMN inv_transfer_item.from_location_id IS '调出库位ID';
+COMMENT ON COLUMN inv_transfer_item.to_location_id   IS '调入库位ID';
+COMMENT ON COLUMN inv_transfer_item.batch_id         IS '批次ID（全零 UUID 表示未启用批次）';
+COMMENT ON COLUMN inv_transfer_item.batch_no         IS '批次号';
+COMMENT ON COLUMN inv_transfer_item.stock_status     IS '库存状态';
+COMMENT ON COLUMN inv_transfer_item.qty              IS '调拨数量';
+COMMENT ON COLUMN inv_transfer_item.unit_cost        IS '单位成本（未税）';
+COMMENT ON COLUMN inv_transfer_item.amount           IS '金额（未税）';
+COMMENT ON COLUMN inv_transfer_item.serial_nos       IS '序列号列表';
+COMMENT ON COLUMN inv_transfer_item.remark           IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_transfer_item_doc ON inv_transfer_item (transfer_id, line_no);
 
@@ -440,6 +746,27 @@ CREATE TABLE IF NOT EXISTS inv_count_plan (
     deleted_at             timestamptz
 );
 
+-- inv_count_plan 字段备注
+COMMENT ON COLUMN inv_count_plan.id                     IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_count_plan.plan_no                IS '盘点方案编号';
+COMMENT ON COLUMN inv_count_plan.plan_name              IS '盘点方案名称';
+COMMENT ON COLUMN inv_count_plan.warehouse_id           IS '仓库ID';
+COMMENT ON COLUMN inv_count_plan.count_type             IS '盘点类型：full全盘 / cycle循环盘点 / spot抽盘 / moved异动盘点 / location按库位 / category按分类';
+COMMENT ON COLUMN inv_count_plan.blind_mode             IS '是否盲盘';
+COMMENT ON COLUMN inv_count_plan.freeze_stock           IS '是否冻结库存';
+COMMENT ON COLUMN inv_count_plan.filter_config          IS '盘点范围过滤条件 JSON';
+COMMENT ON COLUMN inv_count_plan.recount_rate_threshold IS '复盘差异率阈值';
+COMMENT ON COLUMN inv_count_plan.recount_amt_threshold  IS '复盘差异金额阈值';
+COMMENT ON COLUMN inv_count_plan.status                 IS '方案状态：draft草稿 / counting盘点中 / recounting复盘中 / diff_generated已生成盈亏单 / completed已完成 / cancelled已取消';
+COMMENT ON COLUMN inv_count_plan.snapshot_at            IS '库存快照时间';
+COMMENT ON COLUMN inv_count_plan.remark                 IS '备注';
+COMMENT ON COLUMN inv_count_plan.version                IS '乐观锁版本号';
+COMMENT ON COLUMN inv_count_plan.created_by             IS '创建人用户ID';
+COMMENT ON COLUMN inv_count_plan.updated_by             IS '更新人用户ID';
+COMMENT ON COLUMN inv_count_plan.created_at             IS '创建时间';
+COMMENT ON COLUMN inv_count_plan.updated_at             IS '更新时间';
+COMMENT ON COLUMN inv_count_plan.deleted_at             IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_count_plan_no
     ON inv_count_plan (plan_no) WHERE deleted_at IS NULL;
 
@@ -464,6 +791,27 @@ CREATE TABLE IF NOT EXISTS inv_count (
     updated_at    timestamptz    NOT NULL DEFAULT now(),
     deleted_at    timestamptz
 );
+
+-- inv_count 字段备注
+COMMENT ON COLUMN inv_count.id            IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_count.count_no      IS '盘点单号';
+COMMENT ON COLUMN inv_count.plan_id       IS '盘点方案ID';
+COMMENT ON COLUMN inv_count.warehouse_id  IS '仓库ID';
+COMMENT ON COLUMN inv_count.count_type    IS '盘点类型';
+COMMENT ON COLUMN inv_count.blind_mode    IS '是否盲盘';
+COMMENT ON COLUMN inv_count.freeze_stock  IS '是否冻结库存';
+COMMENT ON COLUMN inv_count.snapshot_at   IS '库存快照时间';
+COMMENT ON COLUMN inv_count.status        IS '盘点单状态：counting盘点中 / recounting复盘中 / diff_generated已生成盈亏单 / completed已完成 / cancelled已取消';
+COMMENT ON COLUMN inv_count.total_items   IS '盘点物料项数';
+COMMENT ON COLUMN inv_count.diff_items    IS '存在差异的项数';
+COMMENT ON COLUMN inv_count.recount_items IS '需复盘的项数';
+COMMENT ON COLUMN inv_count.remark        IS '备注';
+COMMENT ON COLUMN inv_count.version       IS '乐观锁版本号';
+COMMENT ON COLUMN inv_count.created_by    IS '创建人用户ID';
+COMMENT ON COLUMN inv_count.updated_by    IS '更新人用户ID';
+COMMENT ON COLUMN inv_count.created_at    IS '创建时间';
+COMMENT ON COLUMN inv_count.updated_at    IS '更新时间';
+COMMENT ON COLUMN inv_count.deleted_at    IS '软删除时间，为空表示未删除';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_count_no
     ON inv_count (count_no) WHERE deleted_at IS NULL;
@@ -493,6 +841,30 @@ CREATE TABLE IF NOT EXISTS inv_count_item (
     serial_nos   text           NOT NULL DEFAULT '',
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
+
+-- inv_count_item 字段备注
+COMMENT ON COLUMN inv_count_item.id                   IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_count_item.count_id             IS '盘点单ID';
+COMMENT ON COLUMN inv_count_item.line_no              IS '行号';
+COMMENT ON COLUMN inv_count_item.item_id              IS '物料ID';
+COMMENT ON COLUMN inv_count_item.location_id          IS '库位ID';
+COMMENT ON COLUMN inv_count_item.batch_id             IS '批次ID';
+COMMENT ON COLUMN inv_count_item.stock_status         IS '库存状态';
+COMMENT ON COLUMN inv_count_item.book_qty             IS '账面数量';
+COMMENT ON COLUMN inv_count_item.first_qty            IS '初盘数量';
+COMMENT ON COLUMN inv_count_item.recount_qty          IS '复盘数量';
+COMMENT ON COLUMN inv_count_item.final_qty            IS '最终数量';
+COMMENT ON COLUMN inv_count_item.diff_qty             IS '差异数量（最终数量 - 账面数量）';
+COMMENT ON COLUMN inv_count_item.diff_rate            IS '差异率';
+COMMENT ON COLUMN inv_count_item.unit_cost            IS '单位成本（未税）';
+COMMENT ON COLUMN inv_count_item.diff_amount          IS '差异金额（未税）';
+COMMENT ON COLUMN inv_count_item.tax_rate             IS '税率';
+COMMENT ON COLUMN inv_count_item.unit_cost_with_tax   IS '单位成本（含税）';
+COMMENT ON COLUMN inv_count_item.diff_tax_amount      IS '差异税额';
+COMMENT ON COLUMN inv_count_item.diff_amount_with_tax IS '差异金额（含税）';
+COMMENT ON COLUMN inv_count_item.need_recount         IS '是否需要复盘';
+COMMENT ON COLUMN inv_count_item.serial_nos           IS '序列号列表（逗号分隔）';
+COMMENT ON COLUMN inv_count_item.remark               IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_count_item_count ON inv_count_item (count_id, line_no);
 
@@ -524,6 +896,33 @@ CREATE TABLE IF NOT EXISTS inv_count_diff (
     deleted_at    timestamptz
 );
 
+-- inv_count_diff 字段备注
+COMMENT ON COLUMN inv_count_diff.id                     IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_count_diff.bill_no                IS '盘盈盘亏单编号';
+COMMENT ON COLUMN inv_count_diff.bill_date              IS '单据日期';
+COMMENT ON COLUMN inv_count_diff.plan_id                IS '盘点方案ID';
+COMMENT ON COLUMN inv_count_diff.count_id               IS '盘点单ID';
+COMMENT ON COLUMN inv_count_diff.warehouse_id           IS '仓库ID';
+COMMENT ON COLUMN inv_count_diff.doc_status             IS '单据状态';
+COMMENT ON COLUMN inv_count_diff.post_seq               IS '过账序号';
+COMMENT ON COLUMN inv_count_diff.profit_qty             IS '盘盈数量';
+COMMENT ON COLUMN inv_count_diff.profit_amount          IS '盘盈金额（未税）';
+COMMENT ON COLUMN inv_count_diff.profit_tax_amount      IS '盘盈税额';
+COMMENT ON COLUMN inv_count_diff.profit_amount_with_tax IS '盘盈金额（含税）';
+COMMENT ON COLUMN inv_count_diff.loss_qty               IS '盘亏数量';
+COMMENT ON COLUMN inv_count_diff.loss_amount            IS '盘亏金额（未税）';
+COMMENT ON COLUMN inv_count_diff.loss_tax_amount        IS '盘亏税额';
+COMMENT ON COLUMN inv_count_diff.loss_amount_with_tax   IS '盘亏金额（含税）';
+COMMENT ON COLUMN inv_count_diff.remark                 IS '备注';
+COMMENT ON COLUMN inv_count_diff.version                IS '乐观锁版本号';
+COMMENT ON COLUMN inv_count_diff.approved_by            IS '审核人用户ID';
+COMMENT ON COLUMN inv_count_diff.approved_at            IS '审核时间';
+COMMENT ON COLUMN inv_count_diff.created_by             IS '创建人用户ID';
+COMMENT ON COLUMN inv_count_diff.updated_by             IS '更新人用户ID';
+COMMENT ON COLUMN inv_count_diff.created_at             IS '创建时间';
+COMMENT ON COLUMN inv_count_diff.updated_at             IS '更新时间';
+COMMENT ON COLUMN inv_count_diff.deleted_at             IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_count_diff_bill_no
     ON inv_count_diff (bill_no) WHERE deleted_at IS NULL;
 
@@ -547,6 +946,26 @@ CREATE TABLE IF NOT EXISTS inv_count_diff_item (
     serial_nos         text           NOT NULL DEFAULT '',
     remark        varchar(255)   NOT NULL DEFAULT ''
 );
+
+-- inv_count_diff_item 字段备注
+COMMENT ON COLUMN inv_count_diff_item.id                 IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_count_diff_item.diff_id            IS '盘盈盘亏单ID';
+COMMENT ON COLUMN inv_count_diff_item.count_item_id      IS '盘点明细ID';
+COMMENT ON COLUMN inv_count_diff_item.line_no            IS '行号';
+COMMENT ON COLUMN inv_count_diff_item.item_id            IS '物料ID';
+COMMENT ON COLUMN inv_count_diff_item.location_id        IS '库位ID';
+COMMENT ON COLUMN inv_count_diff_item.batch_id           IS '批次ID';
+COMMENT ON COLUMN inv_count_diff_item.stock_status       IS '库存状态';
+COMMENT ON COLUMN inv_count_diff_item.direction          IS '调整方向：in盘盈入库 / out盘亏出库';
+COMMENT ON COLUMN inv_count_diff_item.qty                IS '差异数量';
+COMMENT ON COLUMN inv_count_diff_item.unit_cost          IS '单位成本（未税）';
+COMMENT ON COLUMN inv_count_diff_item.amount             IS '差异金额（未税）';
+COMMENT ON COLUMN inv_count_diff_item.tax_rate           IS '税率';
+COMMENT ON COLUMN inv_count_diff_item.unit_cost_with_tax IS '单位成本（含税）';
+COMMENT ON COLUMN inv_count_diff_item.tax_amount         IS '差异税额';
+COMMENT ON COLUMN inv_count_diff_item.amount_with_tax    IS '差异金额（含税）';
+COMMENT ON COLUMN inv_count_diff_item.serial_nos         IS '序列号列表（逗号分隔）';
+COMMENT ON COLUMN inv_count_diff_item.remark             IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_count_diff_item_diff ON inv_count_diff_item (diff_id, line_no);
 
@@ -596,9 +1015,16 @@ ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(
 ALTER TABLE inv_transfer ADD COLUMN IF NOT EXISTS total_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
 ALTER TABLE inv_transfer ADD COLUMN IF NOT EXISTS total_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
 ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inv_transfer_item.tax_rate IS '税率';
+
 ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inv_transfer_item.unit_cost_with_tax IS '单位成本（含税）';
+
 ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inv_transfer_item.tax_amount IS '税额';
+
 ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inv_transfer_item.amount_with_tax IS '金额（含税）';
 
 ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
 ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
@@ -661,6 +1087,13 @@ CREATE TABLE IF NOT EXISTS inv_bill_serial (
     created_at  timestamptz  NOT NULL DEFAULT now()
 );
 
+-- inv_bill_serial 字段备注
+COMMENT ON COLUMN inv_bill_serial.id         IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_bill_serial.pool_id    IS '序列号池ID（业务行ID）';
+COMMENT ON COLUMN inv_bill_serial.seq_no     IS '序号';
+COMMENT ON COLUMN inv_bill_serial.serial_no  IS '序列号';
+COMMENT ON COLUMN inv_bill_serial.created_at IS '创建时间';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_bill_serial_pool_sn
     ON inv_bill_serial (pool_id, serial_no);
 CREATE INDEX IF NOT EXISTS idx_inv_bill_serial_pool_seq
@@ -668,14 +1101,37 @@ CREATE INDEX IF NOT EXISTS idx_inv_bill_serial_pool_seq
 
 -- 8.2 增量升级（可重复执行）：库存作业单据与盘点明细接入序列号池（支持 10w+ 批量序列号）
 ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+COMMENT ON COLUMN inv_init_item.serial_pool_id IS '序列号池ID';
+
 ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inv_init_item.serial_count IS '序列号数量';
+
 ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+COMMENT ON COLUMN inv_other_in_item.serial_pool_id IS '序列号池ID';
+
 ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inv_other_in_item.serial_count IS '序列号数量';
+
 ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+COMMENT ON COLUMN inv_other_out_item.serial_pool_id IS '序列号池ID';
+
 ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inv_other_out_item.serial_count IS '序列号数量';
+
 ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+COMMENT ON COLUMN inv_transfer_item.serial_pool_id IS '序列号池ID';
+
 ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inv_transfer_item.serial_count IS '序列号数量';
+
 ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+COMMENT ON COLUMN inv_count_item.serial_pool_id IS '序列号池ID';
+
 ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inv_count_item.serial_count IS '序列号数量';
+
 ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
+COMMENT ON COLUMN inv_count_diff_item.serial_pool_id IS '序列号池ID';
+
 ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inv_count_diff_item.serial_count IS '序列号数量';

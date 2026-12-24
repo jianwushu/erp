@@ -375,13 +375,19 @@ const previewVisible = ref(false)
 const previewTitle = ref('')
 const previewUrl = ref('')
 const previewKind = ref<'image' | 'pdf'>('image')
+const previewRow = ref<BillVoucher | null>(null)
 
-async function handlePreview(row: BillVoucher) {
-  if (!row.fileId) return
+function cleanupPreviewUrl() {
   if (previewUrl.value) {
     URL.revokeObjectURL(previewUrl.value)
     previewUrl.value = ''
   }
+}
+
+async function handlePreview(row: BillVoucher) {
+  if (!row.fileId) return
+  cleanupPreviewUrl()
+  previewRow.value = row
   try {
     if (isImageMime(row.mimeType)) {
       previewUrl.value = await fetchFileObjectUrl(row.fileId, 'content')
@@ -799,11 +805,23 @@ function formatAmount(val?: string | number | null) {
     </el-dialog>
 
     <!-- 图片 / PDF 在线预览弹窗 -->
-    <el-dialog v-model="previewVisible" :title="previewTitle" width="80%" top="4vh" append-to-body destroy-on-close>
+    <el-dialog v-model="previewVisible" :title="previewTitle" width="80%" top="4vh" append-to-body destroy-on-close @closed="cleanupPreviewUrl">
       <div class="flex justify-center">
         <img v-if="previewKind === 'image'" :src="previewUrl" class="max-h-[76vh] max-w-full object-contain" />
         <iframe v-else :src="previewUrl" class="h-[76vh] w-full border-0" />
       </div>
+      <template #footer>
+        <el-button
+          v-if="previewRow?.fileId"
+          type="primary"
+          size="small"
+          :icon="Download"
+          @click="previewRow && handleDownload(previewRow)"
+        >
+          下载原文件
+        </el-button>
+        <el-button size="small" @click="previewVisible = false">关闭</el-button>
+      </template>
     </el-dialog>
   </div>
 </template>

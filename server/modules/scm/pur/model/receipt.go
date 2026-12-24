@@ -34,9 +34,6 @@ type PurReceipt struct {
 	ExtOrderNo         string          `gorm:"column:ext_order_no;size:100;not null;default:''" json:"extOrderNo"`
 	TrackingNo         string          `gorm:"column:tracking_no;size:100;not null;default:''" json:"trackingNo"`
 	BuyerID            *uuid.UUID      `gorm:"column:buyer_id;type:uuid" json:"buyerId,omitempty"`
-	PayerID            *uuid.UUID      `gorm:"column:payer_id;type:uuid" json:"payerId,omitempty"`
-	PayMethod          string          `gorm:"column:pay_method;size:24;not null;default:''" json:"payMethod"`
-	ReimburseNo        string          `gorm:"column:reimburse_no;size:64;not null;default:''" json:"reimburseNo"`
 	CurrencyCode       string          `gorm:"column:currency_code;size:10;not null;default:'CNY'" json:"currencyCode"`
 	ExchangeRate       decimal.Decimal `gorm:"column:exchange_rate;type:numeric(18,8);not null;default:1" json:"exchangeRate"`
 	TaxIncluded        bool            `gorm:"column:tax_included;not null;default:true" json:"taxIncluded"`

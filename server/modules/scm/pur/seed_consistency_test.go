@@ -48,7 +48,6 @@ func TestSeedSQLConsistency(t *testing.T) {
 		"pur_price_type",
 		"pur_purchase_mode",
 		"pur_platform_type",
-		"pur_pay_method",
 	}
 	for _, dict := range requiredDicts {
 		if !strings.Contains(content, "'"+dict+"'") {

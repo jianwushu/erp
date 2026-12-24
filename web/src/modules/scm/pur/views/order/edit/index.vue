@@ -70,6 +70,23 @@ const canEdit = computed(
     hasPerm('pur:order:edit'),
 )
 
+const canPushShipment = computed(
+  () =>
+    mode.value === 'view' &&
+    !!doc.value &&
+    doc.value.docStatus === 'approved' &&
+    !doc.value.closed &&
+    hasPerm('pur:shipment:add'),
+)
+
+function handlePushShipment() {
+  if (!doc.value) return
+  router.push({
+    path: '/logistics/pur-shipment/edit',
+    query: { supplierId: doc.value.supplierId, orderId: doc.value.id },
+  })
+}
+
 function leaveToList() {
   leavingAfterSave = true
   if (closeRouteTab) {
@@ -150,6 +167,9 @@ onBeforeRouteLeave(async () => {
         <el-button size="small" @click="handleBack">返回</el-button>
       </template>
       <template v-else>
+        <el-button v-if="canPushShipment" size="small" type="primary" plain @click="handlePushShipment">
+          下推发运
+        </el-button>
         <el-button v-if="canEdit" size="small" type="primary" plain @click="handleSwitchEdit">编辑</el-button>
         <el-button size="small" @click="handleBack">返回</el-button>
       </template>

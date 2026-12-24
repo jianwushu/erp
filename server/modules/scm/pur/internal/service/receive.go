@@ -72,9 +72,6 @@ type SaveReceiveReq struct {
 	ExtOrderNo    string           `json:"extOrderNo"`
 	TrackingNo    string           `json:"trackingNo"`
 	BuyerID       *uuid.UUID       `json:"buyerId"`
-	PayerID       *uuid.UUID       `json:"payerId"`
-	PayMethod     string           `json:"payMethod"`
-	ReimburseNo   string           `json:"reimburseNo"`
 	CurrencyCode  string           `json:"currencyCode"`
 	ExchangeRate  decimal.Decimal  `json:"exchangeRate"`
 	TaxIncluded   *bool            `json:"taxIncluded"`
@@ -179,10 +176,6 @@ type ReceiveView struct {
 	TrackingNo         string           `json:"trackingNo,omitempty"`
 	BuyerID            *uuid.UUID       `json:"buyerId,omitempty"`
 	BuyerName          string           `json:"buyerName,omitempty"`
-	PayerID            *uuid.UUID       `json:"payerId,omitempty"`
-	PayerName          string           `json:"payerName,omitempty"`
-	PayMethod          string           `json:"payMethod,omitempty"`
-	ReimburseNo        string           `json:"reimburseNo,omitempty"`
 	CurrencyCode       string           `json:"currencyCode"`
 	ExchangeRate       decimal.Decimal  `json:"exchangeRate"`
 	TaxIncluded        bool             `json:"taxIncluded"`
@@ -235,9 +228,6 @@ func (s *Service) toReceiveView(r model.PurReceive, supMap map[uuid.UUID]mdmapi.
 		ExtOrderNo:         r.ExtOrderNo,
 		TrackingNo:         r.TrackingNo,
 		BuyerID:            r.BuyerID,
-		PayerID:            r.PayerID,
-		PayMethod:          r.PayMethod,
-		ReimburseNo:        r.ReimburseNo,
 		CurrencyCode:       r.CurrencyCode,
 		ExchangeRate:       r.ExchangeRate,
 		TaxIncluded:        r.TaxIncluded,
@@ -343,9 +333,6 @@ func (s *Service) ListReceives(ctx context.Context, q ReceiveQuery) ([]ReceiveVi
 		if r.BuyerID != nil {
 			userIDs = append(userIDs, *r.BuyerID)
 		}
-		if r.PayerID != nil {
-			userIDs = append(userIDs, *r.PayerID)
-		}
 		if r.ReceiverID != nil {
 			userIDs = append(userIDs, *r.ReceiverID)
 		}
@@ -389,9 +376,6 @@ func (s *Service) ListReceives(ctx context.Context, q ReceiveQuery) ([]ReceiveVi
 		if r.BuyerID != nil {
 			v.BuyerName = userMap[*r.BuyerID].DisplayName()
 		}
-		if r.PayerID != nil {
-			v.PayerName = userMap[*r.PayerID].DisplayName()
-		}
 		if r.ReceiverID != nil {
 			v.ReceiverName = userMap[*r.ReceiverID].DisplayName()
 		}
@@ -424,9 +408,6 @@ func (s *Service) GetReceive(ctx context.Context, id uuid.UUID) (*ReceiveDetailR
 	}
 	if head.BuyerID != nil {
 		userIDs = append(userIDs, *head.BuyerID)
-	}
-	if head.PayerID != nil {
-		userIDs = append(userIDs, *head.PayerID)
 	}
 	if head.ReceiverID != nil {
 		userIDs = append(userIDs, *head.ReceiverID)
@@ -472,9 +453,6 @@ func (s *Service) GetReceive(ctx context.Context, id uuid.UUID) (*ReceiveDetailR
 	}
 	if head.BuyerID != nil {
 		resp.BuyerName = userMap[*head.BuyerID].DisplayName()
-	}
-	if head.PayerID != nil {
-		resp.PayerName = userMap[*head.PayerID].DisplayName()
 	}
 	if head.ReceiverID != nil {
 		resp.ReceiverName = userMap[*head.ReceiverID].DisplayName()
@@ -940,9 +918,6 @@ func (s *Service) CreateReceive(ctx context.Context, req SaveReceiveReq) (*Recei
 		ExtOrderNo:    strings.TrimSpace(req.ExtOrderNo),
 		TrackingNo:    strings.TrimSpace(req.TrackingNo),
 		BuyerID:       cleanOptUUID(req.BuyerID),
-		PayerID:       cleanOptUUID(req.PayerID),
-		PayMethod:     strings.TrimSpace(req.PayMethod),
-		ReimburseNo:   strings.TrimSpace(req.ReimburseNo),
 		CurrencyCode:  currencyCode,
 		ExchangeRate:  exchangeRate,
 		TaxIncluded:   taxIncluded,
@@ -1090,9 +1065,6 @@ func (s *Service) UpdateReceive(ctx context.Context, id uuid.UUID, req SaveRecei
 			"ext_order_no":          strings.TrimSpace(req.ExtOrderNo),
 			"tracking_no":           strings.TrimSpace(req.TrackingNo),
 			"buyer_id":              cleanOptUUID(req.BuyerID),
-			"payer_id":              cleanOptUUID(req.PayerID),
-			"pay_method":            strings.TrimSpace(req.PayMethod),
-			"reimburse_no":          strings.TrimSpace(req.ReimburseNo),
 			"currency_code":         currencyCode,
 			"exchange_rate":         exchangeRate,
 			"tax_included":          taxIncluded,
@@ -1606,9 +1578,6 @@ func (s *Service) PushReceiveToReceipt(ctx context.Context, receiveID uuid.UUID,
 		ExtOrderNo:    rec.ExtOrderNo,
 		TrackingNo:    rec.TrackingNo,
 		BuyerID:       rec.BuyerID,
-		PayerID:       rec.PayerID,
-		PayMethod:     rec.PayMethod,
-		ReimburseNo:   rec.ReimburseNo,
 		CurrencyCode:  rec.CurrencyCode,
 		ExchangeRate:  rec.ExchangeRate,
 		TaxIncluded:   &taxIncl,

@@ -243,6 +243,13 @@ function goOrderChange(row: PurOrder) {
   router.push({ path: '/pur/order-change/edit', query: { orderId: row.id } })
 }
 
+function goPushShipment(row: PurOrder) {
+  router.push({
+    path: '/logistics/pur-shipment/edit',
+    query: { supplierId: row.supplierId, orderId: row.id },
+  })
+}
+
 const importVisible = ref(false)
 async function handleExport() {
   await exportProvider('pur.order', {})
@@ -283,6 +290,7 @@ type RowActionKey =
   | 'submit'
   | 'pushReceive'
   | 'push'
+  | 'pushShipment'
   | 'change'
   | 'unaudit'
   | 'close'
@@ -316,6 +324,9 @@ function getRowActionLayout(row: PurOrder): {
   }
   if (canPushOrderToReceipt(row) && hasPerm('pur:order:push')) {
     candidates.push({ key: 'push', label: '下推入库', type: 'primary' })
+  }
+  if (canContinueOrder(row) && hasPerm('pur:shipment:add')) {
+    candidates.push({ key: 'pushShipment', label: '下推发运', type: 'primary' })
   }
   if (canContinueOrder(row) && hasPerm('pur:order_change:add')) {
     candidates.push({ key: 'change', label: '发起变更', type: 'warning' })
@@ -380,6 +391,9 @@ function triggerRowAction(row: PurOrder, key: RowActionKey) {
       break
     case 'push':
       openPushReceipt(row)
+      break
+    case 'pushShipment':
+      goPushShipment(row)
       break
     case 'change':
       goOrderChange(row)

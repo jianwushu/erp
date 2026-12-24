@@ -99,6 +99,8 @@ func (h *handler) content(c *gin.Context) {
 	}
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Cache-Control", "private, max-age=300")
+	c.Header("Content-Disposition", buildContentDispositionWithType("inline", meta.OrigName))
+	c.Header("Access-Control-Expose-Headers", "Content-Disposition")
 	c.Data(http.StatusOK, meta.MimeType, data)
 }
 
@@ -131,6 +133,7 @@ func (h *handler) download(c *gin.Context) {
 	}
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Content-Disposition", buildContentDisposition(meta.OrigName))
+	c.Header("Access-Control-Expose-Headers", "Content-Disposition")
 	c.Data(http.StatusOK, meta.MimeType, data)
 }
 
@@ -148,6 +151,10 @@ func (h *handler) remove(c *gin.Context) {
 }
 
 func buildContentDisposition(filename string) string {
+	return buildContentDispositionWithType("attachment", filename)
+}
+
+func buildContentDispositionWithType(dispositionType, filename string) string {
 	safe := sanitizeFilename(filename)
 	if safe == "" {
 		safe = "download"
@@ -158,5 +165,5 @@ func buildContentDisposition(filename string) string {
 		}
 		return r
 	}, safe)
-	return fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", asciiFallback, url.PathEscape(safe))
+	return fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", dispositionType, asciiFallback, url.PathEscape(safe))
 }

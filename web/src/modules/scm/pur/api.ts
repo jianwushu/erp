@@ -112,12 +112,6 @@ export const PLATFORM_TYPE_OPTIONS: OptionMeta[] = [
   { value: 'other', label: '其他渠道', tagType: 'info' },
 ]
 
-export const PAY_METHOD_OPTIONS: OptionMeta[] = [
-  { value: 'company_card', label: '企业/公户支付', tagType: 'primary' },
-  { value: 'personal_advance', label: '个人垫付', tagType: 'warning' },
-  { value: 'petty_cash', label: '备用金', tagType: 'info' },
-]
-
 export function purchaseModeMeta(mode?: string): OptionMeta {
   return PURCHASE_MODE_OPTIONS.find((o) => o.value === mode) || PURCHASE_MODE_OPTIONS[0]
 }
@@ -125,11 +119,6 @@ export function purchaseModeMeta(mode?: string): OptionMeta {
 export function platformTypeLabel(code?: string): string {
   if (!code) return ''
   return PLATFORM_TYPE_OPTIONS.find((o) => o.value === code)?.label || code
-}
-
-export function payMethodLabel(code?: string): string {
-  if (!code) return ''
-  return PAY_METHOD_OPTIONS.find((o) => o.value === code)?.label || code
 }
 
 export const DOC_STATUS_OPTIONS: readonly OptionMeta[] = [
@@ -785,10 +774,6 @@ export interface PurReceive {
   trackingNo?: string
   buyerId?: string | null
   buyerName?: string
-  payerId?: string | null
-  payerName?: string
-  payMethod?: string
-  reimburseNo?: string
   currencyCode: string
   exchangeRate: string | number
   taxIncluded: boolean
@@ -923,10 +908,6 @@ export interface PurReceipt {
   trackingNo?: string
   buyerId?: string | null
   buyerName?: string
-  payerId?: string | null
-  payerName?: string
-  payMethod?: string
-  reimburseNo?: string
   currencyCode: string
   exchangeRate: string | number
   taxIncluded: boolean
@@ -974,13 +955,6 @@ export interface ExtOrderCheckMatch {
   shopName?: string
   extOrderNo: string
 }
-
-export const checkReceiptExtOrderNo = (extOrderNo: string, excludeId?: string) =>
-  request<{ exists: boolean; matches: ExtOrderCheckMatch[] }>({
-    url: '/pur/receipts/check-ext-order',
-    method: 'GET',
-    params: { extOrderNo, excludeId: excludeId || undefined },
-  })
 
 export const getReceipt = (id: string) =>
   request<PurReceipt>({ url: `/pur/receipts/${id}`, method: 'GET' })

@@ -27,7 +27,6 @@ import {
   formatQty,
   getReceive,
   listPurOrgOptions,
-  PAY_METHOD_OPTIONS,
   PLATFORM_TYPE_OPTIONS,
   PURCHASE_MODE_OPTIONS,
   todayStr,
@@ -109,9 +108,6 @@ const form = reactive({
   extOrderNo: '',
   trackingNo: '',
   buyerId: '',
-  payerId: '',
-  payMethod: '',
-  reimburseNo: '',
   currencyCode: 'CNY',
   exchangeRate: '1',
   taxIncluded: true,
@@ -222,9 +218,6 @@ function takeSnapshot() {
     extOrderNo: form.extOrderNo,
     trackingNo: form.trackingNo,
     buyerId: form.buyerId,
-    payerId: form.payerId,
-    payMethod: form.payMethod,
-    reimburseNo: form.reimburseNo,
     taxIncluded: form.taxIncluded,
     remark: form.remark,
     items: form.items,
@@ -290,9 +283,6 @@ function resetCreateForm() {
     extOrderNo: '',
     trackingNo: '',
     buyerId: '',
-    payerId: '',
-    payMethod: '',
-    reimburseNo: '',
     currencyCode: 'CNY',
     exchangeRate: '1',
     taxIncluded: true,
@@ -346,9 +336,6 @@ async function loadDoc(id: string) {
       extOrderNo: detail.extOrderNo || '',
       trackingNo: detail.trackingNo || '',
       buyerId: detail.buyerId || '',
-      payerId: detail.payerId || '',
-      payMethod: detail.payMethod || '',
-      reimburseNo: detail.reimburseNo || '',
       currencyCode: detail.currencyCode || 'CNY',
       exchangeRate: String(detail.exchangeRate ?? '1'),
       taxIncluded: detail.taxIncluded !== false,
@@ -414,11 +401,8 @@ async function handleSave(): Promise<boolean> {
     platformType: isSporadic.value ? form.platformType : '',
     shopName: isSporadic.value ? form.shopName.trim() : '',
     extOrderNo: isSporadic.value ? form.extOrderNo.trim() : '',
-    trackingNo: isSporadic.value ? form.trackingNo.trim() : '',
-    buyerId: isSporadic.value ? form.buyerId || null : null,
-    payerId: isSporadic.value ? form.payerId || null : null,
-    payMethod: isSporadic.value ? form.payMethod : '',
-    reimburseNo: isSporadic.value ? form.reimburseNo.trim() : '',
+    trackingNo: form.trackingNo.trim(),
+    buyerId: form.buyerId || null,
     currencyCode: form.currencyCode,
     exchangeRate: form.exchangeRate || '1',
     taxIncluded: form.taxIncluded,
@@ -506,6 +490,11 @@ defineExpose({ handleSave, isDirty, saving })
               <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
             </el-select>
           </el-form-item>
+          <el-form-item label="采购人">
+            <el-select v-model="form.buyerId" filterable clearable placeholder="经办/实际购买人" style="width: 100%">
+              <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
+            </el-select>
+          </el-form-item>
           <el-form-item label="领用部门">
             <el-select v-model="form.receiveDeptId" filterable clearable placeholder="非入库物料领用部门" style="width: 100%">
               <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
@@ -516,24 +505,27 @@ defineExpose({ handleSave, isDirty, saving })
               <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
             </el-select>
           </el-form-item>
-          <el-form-item label="整单备注" class="md:col-span-2">
+          <el-form-item label="快递单号">
+            <el-input v-model="form.trackingNo" placeholder="物流/快递单号（可选）" />
+          </el-form-item>
+          <el-form-item label="整单备注" class="md:col-span-4">
             <el-input v-model="form.remark" placeholder="整单备注" />
           </el-form-item>
         </div>
 
-        <!-- 零散采购购买与报销区块 -->
+        <!-- 零散采购来源信息区块 -->
         <div
           v-if="isSporadic"
           class="mt-2 rounded-md border border-amber-200/80 bg-amber-50/40 px-3 pt-2.5 pb-1"
         >
           <div class="mb-2 flex items-center justify-between text-xs font-medium text-amber-800">
-            <span>零散采购渠道与报销信息（非入库物料审核即完结，无需选仓入库）</span>
+            <span>零散采购来源信息（非入库物料审核即完结，无需选仓入库）</span>
             <span v-if="extOrderMatches.length" class="text-red-600">
               注意：外部订单号已存在于 {{ extOrderMatches.map((m) => m.billNo).join('、') }}
             </span>
           </div>
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-            <el-form-item label="采购渠道">
+          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
+            <el-form-item label="采购渠道" :required="!form.supplierId && !form.shopName.trim()">
               <el-select v-model="form.platformType" clearable placeholder="淘宝/京东/实体店等" style="width: 100%">
                 <el-option v-for="o in PLATFORM_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
@@ -542,28 +534,7 @@ defineExpose({ handleSave, isDirty, saving })
               <el-input v-model="form.shopName" placeholder="店铺或门店名称" />
             </el-form-item>
             <el-form-item label="平台单号">
-              <el-input v-model="form.extOrderNo" placeholder="电商订单号（失焦防重）" @blur="handleExtOrderNoBlur" />
-            </el-form-item>
-            <el-form-item label="快递单号">
-              <el-input v-model="form.trackingNo" placeholder="物流/快递单号" />
-            </el-form-item>
-            <el-form-item label="采购人">
-              <el-select v-model="form.buyerId" filterable clearable placeholder="实际购买人" style="width: 100%">
-                <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="垫付人">
-              <el-select v-model="form.payerId" filterable clearable placeholder="个人垫付时填写" style="width: 100%">
-                <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="支付方式">
-              <el-select v-model="form.payMethod" clearable placeholder="公户/个人垫付/备用金" style="width: 100%">
-                <el-option v-for="o in PAY_METHOD_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="报销单号">
-              <el-input v-model="form.reimburseNo" placeholder="关联财务报销单号" />
+              <el-input v-model="form.extOrderNo" placeholder="电商订单号/小票号（失焦防重）" @blur="handleExtOrderNoBlur" />
             </el-form-item>
           </div>
         </div>

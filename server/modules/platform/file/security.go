@@ -91,13 +91,14 @@ func sanitizeFilename(name string) string {
 	if s == "" || s == "." || s == "/" {
 		return ""
 	}
-	if len(s) > 255 {
-		ext := filepath.Ext(s)
-		keep := 255 - len(ext)
+	runes := []rune(s)
+	if len(runes) > 255 {
+		extRunes := []rune(filepath.Ext(s))
+		keep := 255 - len(extRunes)
 		if keep < 1 {
-			return s[:255]
+			return string(runes[:255])
 		}
-		return s[:keep] + ext
+		return string(runes[:keep]) + string(extRunes)
 	}
 	return s
 }
