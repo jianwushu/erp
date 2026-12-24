@@ -37,11 +37,22 @@ var builtinParams = []ParamDef{
 	{Key: "inv.cost.scope", Module: "inv", Name: "库存成本核算范围", ValueType: "enum", DefaultVal: "tenant", Options: []string{"tenant", "warehouse"}, Remark: "tenant 全局移动加权 / warehouse 按仓库移动加权"},
 	{Key: "inv.allow_negative", Module: "inv", Name: "允许负库存出库", ValueType: "bool", DefaultVal: "false", Remark: "全局负库存开关（仓库级可覆盖为更严格）"},
 	{Key: "pur.tax.deductible", Module: "pur", Name: "采购进项税可抵扣", ValueType: "bool", DefaultVal: "true", Remark: "true 时入库成本取未税金额，false 时取价税合计"},
+	{Key: "pur.compare.weight_price", Module: "pur", Name: "采购比价价格权重", ValueType: "decimal", DefaultVal: "60", Remark: "候选供应商比价综合评分的价格权重"},
+	{Key: "pur.compare.weight_lead", Module: "pur", Name: "采购比价交期权重", ValueType: "decimal", DefaultVal: "20", Remark: "候选供应商比价综合评分的交期权重"},
+	{Key: "pur.compare.weight_credit", Module: "pur", Name: "采购比价信誉权重", ValueType: "decimal", DefaultVal: "20", Remark: "候选供应商比价综合评分的供应商信誉权重"},
+	{Key: "sal.margin.min_rate", Module: "sal", Name: "销售最低毛利率红线(%)", ValueType: "decimal", DefaultVal: "10", Remark: "低于该毛利率时销售订单标记为低毛利（lowMargin）"},
+	{Key: "sal.order.reserve_on_approve", Module: "sal", Name: "销售订单审核后自动锁库", ValueType: "bool", DefaultVal: "true", Remark: "true 时销售订单审核通过后自动执行库存硬预留"},
+	{Key: "sal.order.reserve_partial", Module: "sal", Name: "销售锁库允许部分预留", ValueType: "bool", DefaultVal: "true", Remark: "现货不足时是否允许按可用量部分锁库"},
 	{Key: "mfg.order.auto_release_on_approve", Module: "mfg", Name: "生产订单审核后自动下达预扣", ValueType: "bool", DefaultVal: "true", Remark: "true 时生产订单审批通过后自动执行下达并预扣库存"},
 	{Key: "mfg.reserve.mode", Module: "mfg", Name: "生产预扣模式", ValueType: "enum", DefaultVal: "partial", Options: []string{"partial", "strict"}, Remark: "partial 有多少扣多少并触发缺料处理 / strict 齐套才允许下达"},
 	{Key: "mfg.shortage.buffer_days", Module: "mfg", Name: "缺料采购提前缓冲天数", ValueType: "int", DefaultVal: "2", Remark: "人工触发缺料补采时，采购申请需求日期 = 工单开工日 - 缓冲天数"},
 	{Key: "mfg.pick.allow_over", Module: "mfg", Name: "允许生产超领", ValueType: "bool", DefaultVal: "true", Remark: "允许超过工单BOM应领数量领料（超领触发审批条件 overPick=true）"},
-	{Key: "erp.mcp.max_sensitivity", Module: "erp", Name: "MCP 最大返回敏感级别", ValueType: "enum", DefaultVal: "S1", Options: []string{"S0", "S1", "S2", "S3"}, Remark: "AI/MCP 工具返回数据的最高敏感级别上限"},
+}
+
+// retiredParamKeys 已下线/未使用的历史参数键，禁止在界面展示或通过接口写入。
+var retiredParamKeys = map[string]bool{
+	"erp.mcp.max_sensitivity": true,
+	"mfg.shortage.action":     true,
 }
 
 func lookupBuiltinParam(key string) (ParamDef, bool) {
@@ -200,8 +211,11 @@ func (s *Service) ListParams(ctx context.Context, module string) ([]model.BillPa
 			})
 		}
 	}
-	// 追加租户自定义的非内置参数
+	// 追加租户自定义的非内置参数（过滤已下线参数）
 	for _, r := range rows {
+		if retiredParamKeys[r.ParamKey] {
+			continue
+		}
 		if _, ok := seen[r.ParamKey]; !ok {
 			out = append(out, r)
 		}
@@ -220,6 +234,9 @@ func (s *Service) UpsertParam(ctx context.Context, key string, req UpdateParamRe
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return nil, httpx.BadRequest("paramKey 不能为空")
+	}
+	if retiredParamKeys[key] {
+		return nil, httpx.NotFound("未定义的业务参数: " + key)
 	}
 
 	def, isBuiltin := lookupBuiltinParam(key)

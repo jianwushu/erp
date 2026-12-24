@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"base-admin/modules/bill/api"
+	"base-admin/modules/bill/model"
 	"base-admin/pkg/appkit/authz"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
@@ -222,5 +223,210 @@ func TestTraceDetailMaskingAndFallback(t *testing.T) {
 	}
 	if d3.BillNo != "PR-001" || !d3.AmountMasked || d3.AmountWithTax != nil {
 		t.Fatalf("expected fallback with pur_est_price masked, got %+v", d3)
+	}
+}
+
+func TestValidateConvertRuleSource(t *testing.T) {
+	// 无独立配置规则（如 C 类固定 1 对 1 流转）仍必须校验源单已审核底线
+	if err := validateConvertRuleSource(nil, docstate.Draft, "PO-001"); err == nil {
+		t.Fatal("expected nil rule with draft source to fail baseline approved check")
+	}
+	if err := validateConvertRuleSource(nil, docstate.Approved, "PO-001"); err != nil {
+		t.Fatalf("expected nil rule with approved source to pass, got %v", err)
+	}
+	disabled := &model.BillConvertRule{RuleCode: "pur_po_to_receipt", Name: "采购订单转采购入库", Enabled: false, RequireSrcApproved: true}
+	if err := validateConvertRuleSource(disabled, docstate.Approved, "PO-001"); err == nil {
+		t.Fatal("expected disabled rule to fail")
+	}
+	strict := &model.BillConvertRule{RuleCode: "pur_po_to_receipt", Name: "采购订单转采购入库", Enabled: true, RequireSrcApproved: true}
+	for _, st := range []string{docstate.Draft, docstate.Pending, docstate.Rejected, docstate.Voided} {
+		if err := validateConvertRuleSource(strict, st, "PO-001"); err == nil {
+			t.Fatalf("expected unapproved status %q to fail", st)
+		}
+	}
+	if err := validateConvertRuleSource(strict, docstate.Approved, "PO-001"); err != nil {
+		t.Fatalf("expected approved status to pass, got %v", err)
+	}
+}
+
+func TestValidateConvertRuleUpsertWhitelist(t *testing.T) {
+	falseVal := false
+	trueVal := true
+
+	// 1. 禁止关闭源单已审底线
+	if err := validateConvertRuleUpsert(&UpsertConvertRuleReq{
+		RuleCode:           "pur_po_to_receipt",
+		SrcType:            billtype.PurOrder,
+		TgtType:            billtype.PurReceipt,
+		Enabled:            true,
+		RequireSrcApproved: &falseVal,
+	}); err == nil {
+		t.Fatal("expected RequireSrcApproved=false to fail")
+	}
+
+	// 2. 禁止维护被精简的非白名单规则（如退货/完工/询报价）
+	if err := validateConvertRuleUpsert(&UpsertConvertRuleReq{
+		RuleCode:           "pur_receipt_to_return",
+		SrcType:            billtype.PurReceipt,
+		TgtType:            billtype.PurReturn,
+		Enabled:            true,
+		RequireSrcApproved: &trueVal,
+	}); err == nil {
+		t.Fatal("expected non-core C-class rule to fail upsert")
+	}
+
+	// 3. 禁止关闭必需主链路
+	if err := validateConvertRuleUpsert(&UpsertConvertRuleReq{
+		RuleCode:           "sal_order_to_outbound",
+		SrcType:            billtype.SalOrder,
+		TgtType:            billtype.SalOutbound,
+		Enabled:            false,
+		RequireSrcApproved: &trueVal,
+	}); err == nil {
+		t.Fatal("expected disabling mandatory rule sal_order_to_outbound to fail")
+	}
+
+	// 4. 禁止生产领料设置合单或容差
+	if err := validateConvertRuleUpsert(&UpsertConvertRuleReq{
+		RuleCode:           "mfg_order_to_pick",
+		SrcType:            billtype.MfgOrder,
+		TgtType:            billtype.MfgPick,
+		Enabled:            true,
+		MergePolicy:        "by_partner",
+		RequireSrcApproved: &trueVal,
+	}); err == nil {
+		t.Fatal("expected mfg_order_to_pick with merge_policy to fail")
+	}
+
+	// 5. 合法更新采购入库容差与停用采购直推入库路线
+	if err := validateConvertRuleUpsert(&UpsertConvertRuleReq{
+		RuleCode:           "pur_po_to_receipt",
+		SrcType:            billtype.PurOrder,
+		TgtType:            billtype.PurReceipt,
+		Enabled:            false,
+		MergePolicy:        "by_partner",
+		SplitPolicy:        "by_warehouse",
+		OverTolerance:      decimal.NewFromInt(5),
+		RequireSrcApproved: &trueVal,
+	}); err != nil {
+		t.Fatalf("expected valid pur_po_to_receipt update to pass, got %v", err)
+	}
+}
+
+func TestValidateConvertRulesForLinksAndBuiltinRules(t *testing.T) {
+	svc := New(nil)
+	poDraftID := uuid.New()
+	poApprovedID := uuid.New()
+	missingID := uuid.New()
+	svc.RegisterSource(billtype.PurOrder, &stubTraceSource{
+		summaries: map[uuid.UUID]*api.DocSummary{
+			poDraftID:    {BillType: billtype.PurOrder, BillID: poDraftID.String(), BillNo: "PO-DRAFT", DocStatus: docstate.Draft},
+			poApprovedID: {BillType: billtype.PurOrder, BillID: poApprovedID.String(), BillNo: "PO-OK", DocStatus: docstate.Approved},
+		},
+	})
+
+	rk := ruleLookupKey{ruleCode: "pur_po_to_receipt", srcType: billtype.PurOrder, tgtType: billtype.PurReceipt}
+	ruleCache := map[ruleLookupKey]*model.BillConvertRule{
+		rk: {RuleCode: "pur_po_to_receipt", Name: "采购订单转采购入库", SrcType: billtype.PurOrder, TgtType: billtype.PurReceipt, Enabled: true, RequireSrcApproved: true},
+	}
+
+	if err := svc.validateConvertRulesForLinks(context.Background(), billtype.PurReceipt, []api.LinkInput{
+		{SrcType: billtype.PurOrder, SrcID: poApprovedID, RuleCode: "pur_po_to_receipt"},
+	}, ruleCache); err != nil {
+		t.Fatalf("expected approved source link to pass, got %v", err)
+	}
+
+	if err := svc.validateConvertRulesForLinks(context.Background(), billtype.PurReceipt, []api.LinkInput{
+		{SrcType: billtype.PurOrder, SrcID: poDraftID, RuleCode: "pur_po_to_receipt"},
+	}, ruleCache); err == nil {
+		t.Fatal("expected draft source link to fail when RequireSrcApproved=true")
+	}
+
+	if err := svc.validateConvertRulesForLinks(context.Background(), billtype.PurReceipt, []api.LinkInput{
+		{SrcType: billtype.PurOrder, SrcID: missingID, RuleCode: "pur_po_to_receipt"},
+	}, ruleCache); err == nil {
+		t.Fatal("expected missing source link to fail when RequireSrcApproved=true")
+	}
+
+	ruleCache[rk].Enabled = false
+	if err := svc.validateConvertRulesForLinks(context.Background(), billtype.PurReceipt, []api.LinkInput{
+		{SrcType: billtype.PurOrder, SrcID: poApprovedID, RuleCode: "pur_po_to_receipt"},
+	}, ruleCache); err == nil {
+		t.Fatal("expected disabled rule to block link")
+	}
+
+	// 校验预置转换规则：仅保留 8 条核心可配置规则、无重复编码、源/目标单据类型合法且均强制 RequireSrcApproved=true
+	rules := BuiltinConvertRules()
+	if len(rules) != 8 {
+		t.Fatalf("expected 8 core builtin convert rules, got %d", len(rules))
+	}
+	seen := make(map[string]struct{})
+	for _, r := range rules {
+		if r.RuleCode == "" || r.Name == "" || !r.RequireSrcApproved {
+			t.Fatalf("invalid builtin convert rule: %+v", r)
+		}
+		if _, dup := seen[r.RuleCode]; dup {
+			t.Fatalf("duplicate builtin convert rule code: %s", r.RuleCode)
+		}
+		seen[r.RuleCode] = struct{}{}
+		if !billtype.IsValid(r.SrcType) || !billtype.IsValid(r.TgtType) {
+			t.Fatalf("invalid bill type in builtin convert rule %s: %s -> %s", r.RuleCode, r.SrcType, r.TgtType)
+		}
+		if _, ok := coreConvertRuleCaps[r.RuleCode]; !ok {
+			t.Fatalf("builtin convert rule %s missing in coreConvertRuleCaps", r.RuleCode)
+		}
+	}
+}
+
+func TestNormalizeCoreConvertRuleAndToleranceScope(t *testing.T) {
+	// 非白名单历史规则必须被忽略
+	if got := normalizeCoreConvertRule(&model.BillConvertRule{
+		RuleCode:           "pur_receipt_to_return",
+		Enabled:            false,
+		OverTolerance:      decimal.NewFromInt(10),
+		RequireSrcApproved: false,
+	}); got != nil {
+		t.Fatalf("expected non-core rule to be ignored, got %+v", got)
+	}
+
+	// 白名单必需主链路与不允许容差的规则按能力矩阵收敛底线
+	norm := normalizeCoreConvertRule(&model.BillConvertRule{
+		RuleCode:           "mfg_order_to_pick",
+		Enabled:            false,
+		MergePolicy:        "by_partner",
+		SplitPolicy:        "by_warehouse",
+		OverTolerance:      decimal.NewFromInt(8),
+		RequireSrcApproved: false,
+	})
+	if norm == nil || !norm.Enabled || !norm.RequireSrcApproved || norm.MergePolicy != "none" || norm.SplitPolicy != "by_warehouse" || !norm.OverTolerance.IsZero() {
+		t.Fatalf("unexpected normalized core rule: %+v", norm)
+	}
+
+	// 仅收料/入库 3 条采购链路允许配置或继承超收容差；退货与非容差链路恒为 false/0
+	if !allowsPushTolerance("pur_po_to_receipt", billtype.PurOrder, billtype.PurReceipt) ||
+		!allowsPushTolerance("", billtype.PurOrder, billtype.PurReceive) ||
+		!allowsPushTolerance("pur_receive_to_receipt", billtype.PurReceive, billtype.PurReceipt) {
+		t.Fatal("expected receiving rules to allow tolerance")
+	}
+	for _, tc := range []struct {
+		code string
+		src  string
+		tgt  string
+	}{
+		{"pur_receipt_to_return", billtype.PurReceipt, billtype.PurReturn},
+		{"sal_outbound_to_return", billtype.SalOutbound, billtype.SalReturn},
+		{"pur_req_to_po", billtype.PurRequisition, billtype.PurOrder},
+		{"sal_order_to_outbound", billtype.SalOrder, billtype.SalOutbound},
+		{"mfg_order_to_pick", billtype.MfgOrder, billtype.MfgPick},
+		{"", billtype.PurReceipt, billtype.PurReturn},
+	} {
+		if allowsPushTolerance(tc.code, tc.src, tc.tgt) {
+			t.Fatalf("expected %s (%s->%s) to disallow push tolerance", tc.code, tc.src, tc.tgt)
+		}
+	}
+
+	svc := New(nil)
+	if tol := svc.ResolvePushTolerance(context.Background(), "pur_receipt_to_return", billtype.PurReceipt, billtype.PurReturn); !tol.IsZero() {
+		t.Fatalf("expected zero tolerance for pur_receipt_to_return, got %s", tol.String())
 	}
 }

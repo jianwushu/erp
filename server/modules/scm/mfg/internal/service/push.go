@@ -97,28 +97,6 @@ func (s *Service) PushPickFromOrder(ctx context.Context, orderID uuid.UUID) (*Pi
 		if err != nil {
 			return err
 		}
-		if s.bill != nil {
-			links := make([]billapi.LinkInput, 0, len(pick.Items))
-			for _, it := range pick.Items {
-				if it.OrderBomID == nil || !it.BaseQty.IsPositive() {
-					continue
-				}
-				links = append(links, billapi.LinkInput{
-					SrcType:   billtype.MfgOrder,
-					SrcID:     head.ID,
-					SrcLineID: *it.OrderBomID,
-					TgtLineID: it.ID,
-					Qty:       it.BaseQty,
-					RuleCode:  "mfg_order_to_pick",
-					TraceOnly: true,
-				})
-			}
-			if len(links) > 0 {
-				if err := s.bill.Link(txCtx, billtype.MfgPick, pick.ID, pick.DocStatus, links); err != nil {
-					return err
-				}
-			}
-		}
 		out = pick
 		return nil
 	})

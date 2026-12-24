@@ -467,7 +467,32 @@ func (s *Service) CreatePick(ctx context.Context, req SavePickReq) (*PickDetailR
 		for i := range lines {
 			lines[i].PickID = head.ID
 		}
-		return tdb.Create(&lines).Error
+		if err := tdb.Create(&lines).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			links := make([]billapi.LinkInput, 0, len(lines))
+			for _, it := range lines {
+				if it.OrderBomID == nil || !it.BaseQty.IsPositive() {
+					continue
+				}
+				links = append(links, billapi.LinkInput{
+					SrcType:   billtype.MfgOrder,
+					SrcID:     order.ID,
+					SrcLineID: *it.OrderBomID,
+					TgtLineID: it.ID,
+					Qty:       it.BaseQty,
+					RuleCode:  "mfg_order_to_pick",
+					TraceOnly: true,
+				})
+			}
+			if len(links) > 0 {
+				if err := s.bill.Link(txCtx, billtype.MfgPick, head.ID, head.DocStatus, links); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -567,7 +592,9 @@ func (s *Service) UpdatePick(ctx context.Context, id uuid.UUID, req SavePickReq)
 					TraceOnly: true,
 				})
 			}
-			_ = s.bill.Link(txCtx, billtype.MfgPick, head.ID, head.DocStatus, links)
+			if err := s.bill.Link(txCtx, billtype.MfgPick, head.ID, head.DocStatus, links); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

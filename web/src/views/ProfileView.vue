@@ -55,8 +55,9 @@ async function savePassword() {
       data: { oldPassword: pwdForm.oldPassword, newPassword: pwdForm.newPassword },
     })
     ElMessage.success(t('profile.passwordChanged'))
+    const loginPath = auth.getLoginPath()
     auth.clearSession()
-    window.location.href = appPath('/login')
+    window.location.href = appPath(loginPath)
   } finally {
     savingPwd.value = false
   }

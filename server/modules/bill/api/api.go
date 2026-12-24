@@ -184,6 +184,19 @@ type DownstreamLineLink struct {
 // UnlinkHook 下游单据删除或作废解除关联时的同事务回调。
 type UnlinkHook func(txCtx context.Context, tgtID uuid.UUID, removed []LinkInput) error
 
+// ConvertRuleInfo 单据转换规则只读快照（供业务模块预校验与统一容差口径）。
+type ConvertRuleInfo struct {
+	RuleCode           string
+	Name               string
+	SrcType            string
+	TgtType            string
+	Enabled            bool
+	MergePolicy        string
+	SplitPolicy        string
+	OverTolerance      decimal.Decimal
+	RequireSrcApproved bool
+}
+
 // LinkService BOTP 行级关系与反写服务。
 type LinkService interface {
 	RegisterSource(billType string, provider SourceProvider)
@@ -191,6 +204,10 @@ type LinkService interface {
 	RegisterDetailProvider(billType string, provider DetailProvider)
 	// RegisterUnlinkHook 注册下游单据解除关联时的同事务回调（在 UnlinkTarget 内触发）。
 	RegisterUnlinkHook(tgtType string, hook UnlinkHook)
+	// ResolveConvertRule 按 ruleCode 优先、其次 (srcType, tgtType) 解析单据转换规则（未配置返回 nil, nil）。
+	ResolveConvertRule(ctx context.Context, ruleCode, srcType, tgtType string) (*ConvertRuleInfo, error)
+	// ResolvePushTolerance 解析下推超额容差百分比（转换规则 OverTolerance > 全局 bill.push.over_tolerance）。
+	ResolvePushTolerance(ctx context.Context, ruleCode, srcType, tgtType string) decimal.Decimal
 	// Link 在下游单据保存事务内写入/更新关系并反写上游 linked_qty。
 	Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, tgtStatus string, links []LinkInput) error
 	// UnlinkTarget 在下游单据作废/删除事务内移除关系并回退上游 linked_qty。

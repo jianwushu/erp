@@ -819,7 +819,7 @@ func (s *Service) linkOutboundSources(txCtx context.Context, outboundID uuid.UUI
 				ItemID:    it.ItemID,
 				UnitID:    it.UnitID,
 				Qty:       it.Qty,
-				RuleCode:  "so_to_sot",
+				RuleCode:  "sal_order_to_outbound",
 			})
 		}
 	}

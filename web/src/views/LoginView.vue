@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { request } from '@/kernel/http'
+import { resetDynamicRoutes } from '@/kernel/router'
 import { useAuthStore } from '@/kernel/stores/auth'
 import { currentLocale, LOCALE_LABELS, setLocale, supportedLocales } from '@/kernel/i18n'
 import SlotMount from '@/kernel/components/SlotMount.vue'
@@ -49,6 +50,7 @@ async function onSubmit() {
     const rawRedirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
     const normalized = rawRedirect ? stripAppBase(rawRedirect) : ''
     const redirect = normalized.startsWith('/') && !normalized.startsWith('//') ? normalized : '/dashboard'
+    resetDynamicRoutes()
     router.replace(redirect)
   } catch {
     if (captchaEnabled.value) {

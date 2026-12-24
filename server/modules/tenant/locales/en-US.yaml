@@ -12,3 +12,5 @@ package_not_found: Tenant package not found
 package_in_use: Package is in use by tenants and cannot be deleted
 password_too_short: Initial admin password must be at least 6 characters
 admin_password_required: Please set the initial admin password
+platform_login_forbidden: This sign-in entry is for tenant accounts only
+platform_auth_unavailable: Platform sign-in service is unavailable

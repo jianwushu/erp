@@ -6,9 +6,15 @@ export default {
   },
   login: {
     codeLabel: '租户编码',
-    codePlaceholder: '请输入租户编码（如 platform）',
+    codePlaceholder: '请输入租户编码',
     selectLabel: '选择租户',
     selectPlaceholder: '请选择租户',
+  },
+  platformLogin: {
+    title: '平台管理登录',
+    badge: '平台管理控制台',
+    subtitle: '多租户运营与平台配置专属登录入口',
+    submit: '登录平台控制台',
   },
   list: {
     keyword: '关键字',

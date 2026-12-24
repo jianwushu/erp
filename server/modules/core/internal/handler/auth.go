@@ -1,6 +1,7 @@
 package handler
 
 import (
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/core/internal/service"
 	"base-admin/pkg/appkit/httpx"
 	"github.com/gin-gonic/gin"
@@ -24,10 +25,9 @@ func (h *Handler) Login(c *gin.Context) {
 	if req.Extra == nil {
 		req.Extra = make(map[string]any)
 	}
-	if _, ok := req.Extra["_host"]; !ok {
-		req.Extra["_host"] = c.Request.Host
-	}
-	pair, err := h.svc.Login(c.Request.Context(), req, c.ClientIP(), c.Request.UserAgent())
+	req.Extra["_host"] = c.Request.Host
+	ctx := coreapi.WithLoginEntry(c.Request.Context(), coreapi.LoginEntryTenant)
+	pair, err := h.svc.Login(ctx, req, c.ClientIP(), c.Request.UserAgent())
 	if err != nil {
 		httpx.Fail(c, err)
 		return

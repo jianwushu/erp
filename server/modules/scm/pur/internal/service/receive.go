@@ -786,10 +786,7 @@ func (s *Service) validateOverReceive(txCtx context.Context, excludeReceiveID uu
 
 	tolPct := decimal.Zero
 	if s.bill != nil {
-		tolPct = s.bill.GetDecimal(txCtx, "pur.receipt.over_tolerance", decimal.Zero)
-		if tolPct.IsZero() {
-			tolPct = s.bill.GetDecimal(txCtx, "bill.push.over_tolerance", decimal.Zero)
-		}
+		tolPct = s.bill.ResolvePushTolerance(txCtx, "pur_po_to_receive", billtype.PurOrder, billtype.PurReceive)
 	}
 
 	db := pgdb.DB(txCtx)

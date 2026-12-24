@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/tenant/locales"
 	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/ext"
@@ -127,6 +128,28 @@ func TestCheckTenantUsable(t *testing.T) {
 	}
 	if err := checkTenantUsable(1, &past); err == nil {
 		t.Fatal("expired tenant should fail")
+	}
+}
+
+func TestCheckTenantEntryAccess(t *testing.T) {
+	normalTID := uuid.New()
+
+	// 普通入口不可登录平台租户
+	if err := checkTenantEntryAccess(coreapi.LoginEntryTenant, PlatformTenantID, 1, nil); err == nil {
+		t.Fatal("tenant login entry must reject platform tenant")
+	}
+	if err := checkTenantEntryAccess("", PlatformTenantID, 1, nil); err == nil {
+		t.Fatal("unset login entry must reject platform tenant")
+	}
+
+	// 普通入口允许正常租户
+	if err := checkTenantEntryAccess(coreapi.LoginEntryTenant, normalTID, 1, nil); err != nil {
+		t.Fatalf("tenant login entry should allow normal tenant: %v", err)
+	}
+
+	// 平台入口允许平台租户
+	if err := checkTenantEntryAccess(coreapi.LoginEntryPlatform, PlatformTenantID, 1, nil); err != nil {
+		t.Fatalf("platform login entry should allow platform tenant: %v", err)
 	}
 }
 

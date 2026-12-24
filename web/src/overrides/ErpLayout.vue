@@ -183,10 +183,11 @@ async function handleLogout() {
   } catch {
     return
   }
+  const loginPath = auth.getLoginPath()
   await auth.logout()
   resetTabs()
   resetDynamicRoutes()
-  router.replace('/login')
+  router.replace(loginPath)
 }
 </script>
 

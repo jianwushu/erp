@@ -28,7 +28,8 @@ onMounted(async () => {
   loading.value = true
   try {
     options.value = (await listPublicTenants()) || []
-    const def = tenantCfg.value.defaultCode || ''
+    const rawDef = tenantCfg.value.defaultCode || ''
+    const def = rawDef === 'platform' ? '' : rawDef
     if (def && options.value.some((o) => o.code === def)) {
       tenantCode.value = def
     } else if (options.value.length > 0) {
@@ -37,7 +38,7 @@ onMounted(async () => {
       tenantCode.value = def
     }
   } catch {
-    if (tenantCfg.value.defaultCode) {
+    if (tenantCfg.value.defaultCode && tenantCfg.value.defaultCode !== 'platform') {
       tenantCode.value = tenantCfg.value.defaultCode
     }
   } finally {

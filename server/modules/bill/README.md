@@ -22,3 +22,12 @@ psql "$DATABASE_URL" -f server/modules/bill/sql/tenant.sql   # 注册 tenant 模
   - 权限分层：外部「票据与合同」台账拥有独立的 `bill:voucher:list / edit / delete / override` 管理权限（权限高于单据详情页内 `bill:attachment:upload / delete`），支持单条与批量删除（`POST /bill/vouchers/batch-delete`）；单据详情页内的按钮操作权限与行级 `DataScope` 保持严格一致；
   - 完结单据自动只读锁控：关联单据进入终态（`done`/`closed`/`voided`）后，普通用户自动只读；可通过业务参数 `bill.voucher.post_done_grace_days`（默认 `0`）配置完结后一次性补传宽限天数；具 `bill:voucher:override` 权限或管理员可免审批维护并写入 `bill_doc_log` 留痕；
   - 存量库重新按序执行 `schema.sql` / `seed.sql` / `tenant.sql` 即可建表、迁入存量附件并注册菜单权限。
+  - 存量库清理已下线/未使用的编码规则、转换规则与业务参数：
+    ```sql
+    DELETE FROM bill_code_rule WHERE bill_type IN ('mdm_item', 'mdm_supplier', 'mdm_customer', 'mdm_bom', 'pur_rfq_award');
+    DELETE FROM bill_convert_rule WHERE rule_code NOT IN (
+      'pur_req_to_po', 'pur_po_to_receive', 'pur_receive_to_receipt', 'pur_po_to_receipt',
+      'sal_quote_to_order', 'sal_order_to_outbound', 'sal_outbound_to_shipment', 'mfg_order_to_pick'
+    );
+    DELETE FROM bill_param WHERE param_key IN ('erp.mcp.max_sensitivity', 'mfg.shortage.action');
+    ```

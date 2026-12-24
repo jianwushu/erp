@@ -3,6 +3,7 @@ package tenant
 import (
 	"context"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/tenant/locales"
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/ext"
@@ -12,15 +13,22 @@ import (
 )
 
 type Module struct {
-	svc    *Service
-	h      *handler
-	scope  *callbackDBScope
-	tables *tenantTableRegistry
-	k      *boot.Kernel
-	cfg    Config
+	svc     *Service
+	h       *handler
+	scope   *callbackDBScope
+	tables  *tenantTableRegistry
+	k       *boot.Kernel
+	cfg     Config
+	authSvc coreapi.AuthService
 }
 
 func New() *Module { return &Module{} }
+
+// WithAuthAPI 注入 core 认证委托契约，供平台专属登录入口复用核心登录流程。
+func (m *Module) WithAuthAPI(authSvc coreapi.AuthService) *Module {
+	m.authSvc = authSvc
+	return m
+}
 
 func (m *Module) Name() string { return "tenant" }
 
@@ -48,7 +56,7 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	m.scope = newCallbackDBScope()
 	runner := newCallbackTenantRunner(k.DB, k.Logger)
 	m.svc = newService(k, cfg, m.scope, runner)
-	m.h = newHandler(m.svc)
+	m.h = newHandler(m.svc, m.authSvc)
 
 	// 替换单槽扩展点
 	if err := k.Ext.DBScope.Replace(m.Name(), m.scope); err != nil {
@@ -105,8 +113,10 @@ func (m *Module) Schema() schema.Requirement {
 }
 
 func (m *Module) Routes(r *boot.Router) {
-	// 登录页公开租户下拉列表（仅返回启用且未过期租户的 code/name）
+	// 登录页公开租户下拉列表（仅返回启用且未过期普通租户的 code/name，排除平台租户）
 	r.Public.GET("/tenant/public/options", m.h.listPublicTenants)
+	// 平台管理专属登录入口（与普通租户 /system/auth/login 完全隔离）
+	r.Public.POST("/tenant/platform/auth/login", m.h.platformLogin)
 
 	g := r.Authed.Group("/tenant", m.svc.PlatformOnlyMiddleware())
 

@@ -917,6 +917,10 @@ func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uu
 		if unapprovedCnt > 0 {
 			return httpx.BadRequest("仅已审核的采购收料单允许生成采购入库单")
 		}
+		recTolPct := decimal.Zero
+		if s.bill != nil {
+			recTolPct = s.bill.ResolvePushTolerance(txCtx, "pur_receive_to_receipt", billtype.PurReceive, billtype.PurReceipt)
+		}
 		for id, curQty := range recLineQty {
 			rl, ok := recLineMap[id]
 			if !ok {
@@ -936,7 +940,8 @@ func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uu
 			if err := q.Scan(&otherQty).Error; err != nil {
 				return err
 			}
-			if otherQty.Add(curQty).GreaterThan(rl.Qty) {
+			maxAllowed := rl.Qty.Mul(money.One.Add(recTolPct.Div(money.Hundred)))
+			if otherQty.Add(curQty).GreaterThan(maxAllowed) {
 				return httpx.BadRequest("入库数量超过来源采购收料单的可入库数量")
 			}
 		}
@@ -948,10 +953,7 @@ func (s *Service) validateOverReceipt(txCtx context.Context, excludeReceiptID uu
 
 	tolPct := decimal.Zero
 	if s.bill != nil {
-		tolPct = s.bill.GetDecimal(txCtx, "pur.receipt.over_tolerance", decimal.Zero)
-		if tolPct.IsZero() {
-			tolPct = s.bill.GetDecimal(txCtx, "bill.push.over_tolerance", decimal.Zero)
-		}
+		tolPct = s.bill.ResolvePushTolerance(txCtx, "pur_po_to_receipt", billtype.PurOrder, billtype.PurReceipt)
 	}
 
 	var poLines []model.PurOrderItem

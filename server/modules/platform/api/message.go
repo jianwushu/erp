@@ -50,6 +50,7 @@ type SendReq struct {
 	ActionURL   string
 	DedupKey    string
 	DedupWindow time.Duration // 去重窗口，<=0 时默认 24h
+	SkipInbox   bool          // 为 true 时跳过站内信落库，仅触发外部渠道推送
 }
 
 // Sender 消息中心对外发送契约，供其他业务模块依赖。

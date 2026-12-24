@@ -3,9 +3,11 @@
 -- 租户 ID: 00000000-0000-7000-8000-000000000099
 -- ============================================================================
 
--- 1. 编码规则（与 server/pkg/erpkit/billtype/billtype.go 严格一致）
+-- 1. 编码规则（与实际调用 NextCode 的单据类型及扩展规则严格一致）
 INSERT INTO bill_code_rule (id, tenant_id, bill_type, name, prefix, date_fmt, seq_len, reset_policy, allow_gap, remark)
 VALUES
+  -- 单据中台扩展规则 (bill)
+  ('00000099-0000-7000-8000-000200010044', '00000000-0000-7000-8000-000000000099', 'bill_voucher_contract', '合同编号',       'ZCW', 'yyyyMMdd', 3, 'day', true,  '演示租户编码规则'),
   -- 采购 (pur)
   ('00000099-0000-7000-8000-000200010001', '00000000-0000-7000-8000-000000000099', 'pur_requisition',  '采购申请单',     'PR',  'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010005', '00000000-0000-7000-8000-000000000099', 'pur_price_list',   '采购价目表',     'PPL', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
@@ -14,6 +16,7 @@ VALUES
   ('00000099-0000-7000-8000-000200010040', '00000000-0000-7000-8000-000000000099', 'pur_quote',        '供应商报价单',   'PQ',  'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010006', '00000000-0000-7000-8000-000000000099', 'pur_order',        '采购订单',       'PO',  'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010034', '00000000-0000-7000-8000-000000000099', 'pur_order_change', '采购订单变更单', 'POC', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
+  ('00000099-0000-7000-8000-000200010043', '00000000-0000-7000-8000-000000000099', 'pur_receive',      '采购收料单',     'PRV', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010007', '00000000-0000-7000-8000-000000000099', 'pur_receipt',      '采购入库单',     'GRN', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010008', '00000000-0000-7000-8000-000000000099', 'pur_return',       '采购退料单',     'PRT', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
   ('00000099-0000-7000-8000-000200010041', '00000000-0000-7000-8000-000000000099', 'pur_shipment',     '采购发运物流单', 'PSH', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则'),
@@ -42,33 +45,55 @@ VALUES
   ('00000099-0000-7000-8000-000200010028', '00000000-0000-7000-8000-000000000099', 'mfg_receipt',      '生产入库单',     'MRC', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则')
 ON CONFLICT (id) DO NOTHING;
 
--- 2. 单据转换规则（BOTP，与 bill/sql/seed.sql 保持一致）
+-- 2. 单据转换规则（BOTP，仅保留 8 条核心可配置流转，与 bill/sql/seed.sql 保持一致）
 INSERT INTO bill_convert_rule (id, tenant_id, rule_code, name, src_type, tgt_type, enabled, merge_policy, split_policy, over_tolerance, require_src_approved, field_mapping, remark)
 VALUES
-  ('00000099-0000-7000-8000-000200020001', '00000000-0000-7000-8000-000000000099', 'pur_req_to_po',          '采购申请转采购订单', 'pur_requisition', 'pur_order',    true, 'by_partner', 'by_supplier',  0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020003', '00000000-0000-7000-8000-000000000099', 'pur_po_to_receipt',      '采购订单转采购入库', 'pur_order',       'pur_receipt',  true, 'by_partner', 'none',         5, true, '{}'::jsonb, '允许 5% 超收容差'),
-  ('00000099-0000-7000-8000-000200020004', '00000000-0000-7000-8000-000000000099', 'pur_receipt_to_return',  '采购入库转采购退料', 'pur_receipt',     'pur_return',   true, 'none',       'none',         0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020005', '00000000-0000-7000-8000-000000000099', 'sal_quote_to_order',     '销售报价转销售订单', 'sal_quotation',   'sal_order',    true, 'none',       'none',         0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020006', '00000000-0000-7000-8000-000000000099', 'sal_order_to_outbound',  '销售订单转销售出库', 'sal_order',       'sal_outbound', true, 'by_partner', 'by_warehouse', 0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020007', '00000000-0000-7000-8000-000000000099', 'sal_outbound_to_return', '销售出库转销售退货', 'sal_outbound',    'sal_return',   true, 'none',       'none',         0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020010', '00000000-0000-7000-8000-000000000099', 'mfg_order_to_pick',      '生产订单转生产领料', 'mfg_order',       'mfg_pick',     true, 'none',       'by_warehouse', 0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020011', '00000000-0000-7000-8000-000000000099', 'mfg_order_to_receipt',   '生产订单转完工入库', 'mfg_order',       'mfg_receipt',  true, 'none',       'none',         0, true, '{}'::jsonb, '演示租户 BOTP')
+  ('00000099-0000-7000-8000-000200020001', '00000000-0000-7000-8000-000000000099', 'pur_req_to_po',            '采购申请转采购订单', 'pur_requisition', 'pur_order',    true, 'by_partner', 'by_supplier',  0, true, '{}'::jsonb, '演示租户 BOTP'),
+  ('00000099-0000-7000-8000-000200020002', '00000000-0000-7000-8000-000000000099', 'pur_po_to_receive',        '采购订单转采购收料', 'pur_order',       'pur_receive',  true, 'by_partner', 'none',         5, true, '{}'::jsonb, '允许 5% 超收容差'),
+  ('00000099-0000-7000-8000-000200020012', '00000000-0000-7000-8000-000000000099', 'pur_receive_to_receipt',   '采购收料转采购入库', 'pur_receive',     'pur_receipt',  true, 'by_partner', 'none',         0, true, '{}'::jsonb, '演示租户 BOTP'),
+  ('00000099-0000-7000-8000-000200020003', '00000000-0000-7000-8000-000000000099', 'pur_po_to_receipt',        '采购订单转采购入库', 'pur_order',       'pur_receipt',  true, 'by_partner', 'none',         5, true, '{}'::jsonb, '允许 5% 超收容差'),
+  ('00000099-0000-7000-8000-000200020005', '00000000-0000-7000-8000-000000000099', 'sal_quote_to_order',       '销售报价转销售订单', 'sal_quotation',   'sal_order',    true, 'none',       'none',         0, true, '{}'::jsonb, '演示租户 BOTP'),
+  ('00000099-0000-7000-8000-000200020006', '00000000-0000-7000-8000-000000000099', 'sal_order_to_outbound',    '销售订单转销售出库', 'sal_order',       'sal_outbound', true, 'by_partner', 'by_warehouse', 0, true, '{}'::jsonb, '演示租户 BOTP'),
+  ('00000099-0000-7000-8000-000200020016', '00000000-0000-7000-8000-000000000099', 'sal_outbound_to_shipment', '销售出库转销售发运', 'sal_outbound',    'sal_shipment', true, 'by_partner', 'none',         0, true, '{}'::jsonb, '演示租户 BOTP'),
+  ('00000099-0000-7000-8000-000200020010', '00000000-0000-7000-8000-000000000099', 'mfg_order_to_pick',        '生产订单转生产领料', 'mfg_order',       'mfg_pick',     true, 'none',       'by_warehouse', 0, true, '{}'::jsonb, '演示租户 BOTP')
 ON CONFLICT (id) DO NOTHING;
 
 -- 3. 业务参数（租户级，与 bill/internal/service/param.go 内置参数严格一致）
 INSERT INTO bill_param (id, tenant_id, param_key, module, name, value_type, param_value, options, remark)
 VALUES
   ('00000099-0000-7000-8000-000200030001', '00000000-0000-7000-8000-000000000099', 'bill.price.tax_included',          'bill', '默认按含税单价录入',         'bool',    'true',    '[]'::jsonb, '单据行默认以含税单价录入并反推未税单价'),
-  ('00000099-0000-7000-8000-000200030002', '00000000-0000-7000-8000-000000000099', 'bill.push.over_tolerance',         'bill', '下推超额容差(%)',            'decimal', '5',       '[]'::jsonb, '允许 5% 收货容差'),
+  ('00000099-0000-7000-8000-000200030002', '00000000-0000-7000-8000-000000000099', 'bill.push.over_tolerance',         'bill', '下推超额容差(%)',            'decimal', '0',       '[]'::jsonb, '全局默认 0%，允许超收由具体转换规则覆盖'),
+  ('00000099-0000-7000-8000-000200030011', '00000000-0000-7000-8000-000000000099', 'bill.voucher.post_done_grace_days','bill', '完结单据补传凭证宽限天数',   'int',     '0',       '[]'::jsonb, '单据完结后允许普通用户一次性补传待归档文件的天数，0 表示完结即锁定'),
   ('00000099-0000-7000-8000-000200030003', '00000000-0000-7000-8000-000000000099', 'inv.cost.scope',                   'inv',  '库存成本核算范围',           'enum',    'tenant',  '["tenant","warehouse"]'::jsonb, '全租户统一移动加权成本'),
   ('00000099-0000-7000-8000-000200030004', '00000000-0000-7000-8000-000000000099', 'inv.allow_negative',               'inv',  '允许负库存出库',             'bool',    'false',   '[]'::jsonb, '严禁负库存'),
   ('00000099-0000-7000-8000-000200030005', '00000000-0000-7000-8000-000000000099', 'pur.tax.deductible',               'pur',  '采购进项税可抵扣',           'bool',    'true',    '[]'::jsonb, 'true 时入库成本取未税金额'),
+  ('00000099-0000-7000-8000-000200030012', '00000000-0000-7000-8000-000000000099', 'pur.compare.weight_price',         'pur',  '采购比价价格权重',           'decimal', '60',      '[]'::jsonb, '候选供应商比价综合评分的价格权重'),
+  ('00000099-0000-7000-8000-000200030013', '00000000-0000-7000-8000-000000000099', 'pur.compare.weight_lead',          'pur',  '采购比价交期权重',           'decimal', '20',      '[]'::jsonb, '候选供应商比价综合评分的交期权重'),
+  ('00000099-0000-7000-8000-000200030014', '00000000-0000-7000-8000-000000000099', 'pur.compare.weight_credit',        'pur',  '采购比价信誉权重',           'decimal', '20',      '[]'::jsonb, '候选供应商比价综合评分的供应商信誉权重'),
+  ('00000099-0000-7000-8000-000200030015', '00000000-0000-7000-8000-000000000099', 'sal.margin.min_rate',              'sal',  '销售最低毛利率红线(%)',      'decimal', '10',      '[]'::jsonb, '低于该毛利率时销售订单标记为低毛利（lowMargin）'),
+  ('00000099-0000-7000-8000-000200030016', '00000000-0000-7000-8000-000000000099', 'sal.order.reserve_on_approve',     'sal',  '销售订单审核后自动锁库',     'bool',    'true',    '[]'::jsonb, 'true 时销售订单审核通过后自动执行库存硬预留'),
+  ('00000099-0000-7000-8000-000200030017', '00000000-0000-7000-8000-000000000099', 'sal.order.reserve_partial',        'sal',  '销售锁库允许部分预留',       'bool',    'true',    '[]'::jsonb, '现货不足时是否允许按可用量部分锁库'),
   ('00000099-0000-7000-8000-000200030006', '00000000-0000-7000-8000-000000000099', 'mfg.order.auto_release_on_approve','mfg',  '生产订单审核后自动下达预扣', 'bool',    'true',    '[]'::jsonb, '审核通过即刻下达并预扣库存'),
   ('00000099-0000-7000-8000-000200030007', '00000000-0000-7000-8000-000000000099', 'mfg.reserve.mode',                 'mfg',  '生产预扣模式',               'enum',    'partial', '["partial","strict"]'::jsonb, 'partial 有多少扣多少 / strict 严格预扣，缺料禁止下达'),
   ('00000099-0000-7000-8000-000200030008', '00000000-0000-7000-8000-000000000099', 'mfg.shortage.buffer_days',         'mfg',  '缺料采购提前缓冲天数',       'int',     '2',       '[]'::jsonb, '人工触发缺料补采时，采购申请需求日期 = 工单开工日 - 缓冲天数'),
-  ('00000099-0000-7000-8000-000200030009', '00000000-0000-7000-8000-000000000099', 'mfg.pick.allow_over',              'mfg',  '允许生产超领',               'bool',    'true',    '[]'::jsonb, '允许超过工单BOM应领数量领料'),
-  ('00000099-0000-7000-8000-000200030010', '00000000-0000-7000-8000-000000000099', 'erp.mcp.max_sensitivity',          'erp',  'MCP 最大返回敏感级别',       'enum',    'S1',      '["S0","S1","S2","S3"]'::jsonb, '默认脱敏至 S1')
+  ('00000099-0000-7000-8000-000200030009', '00000000-0000-7000-8000-000000000099', 'mfg.pick.allow_over',              'mfg',  '允许生产超领',               'bool',    'true',    '[]'::jsonb, '允许超过工单BOM应领数量领料')
 ON CONFLICT (id) DO NOTHING;
+
+-- 幂等清理已下线/未使用的编码规则、转换规则与业务参数
+DELETE FROM bill_code_rule
+WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND bill_type IN ('mdm_item', 'mdm_supplier', 'mdm_customer', 'mdm_bom', 'pur_rfq_award');
+
+DELETE FROM bill_convert_rule
+WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND rule_code NOT IN (
+    'pur_req_to_po', 'pur_po_to_receive', 'pur_receive_to_receipt', 'pur_po_to_receipt',
+    'sal_quote_to_order', 'sal_order_to_outbound', 'sal_outbound_to_shipment', 'mfg_order_to_pick'
+  );
+
+DELETE FROM bill_param
+WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND param_key IN ('erp.mcp.max_sensitivity', 'mfg.shortage.action');
 
 -- 4. 9 条可视化 DAG 审批流定义（wf_definition，无预设运行实例）
 --    审批节点统一开启 dedupeInitiator：审批人与制单人相同时自动跳过，杜绝自审自批。

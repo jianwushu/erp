@@ -12,3 +12,5 @@ package_not_found: 租户套餐不存在
 package_in_use: 该套餐已被租户使用，无法删除
 password_too_short: 初始管理员密码长度不能少于 6 位
 admin_password_required: 请设置初始管理员密码
+platform_login_forbidden: 当前登录入口仅限租户账号使用
+platform_auth_unavailable: 平台登录服务未初始化

@@ -865,7 +865,7 @@ func (s *Service) CreateReturn(ctx context.Context, req SaveReturnReq) (*ReturnD
 				ItemID:    it.ItemID,
 				UnitID:    it.UnitID,
 				Qty:       it.Qty,
-				RuleCode:  "pur_receipt_to_pur_return",
+				RuleCode:  "pur_receipt_to_return",
 			})
 		}
 	}
@@ -968,7 +968,7 @@ func (s *Service) UpdateReturn(ctx context.Context, id uuid.UUID, req SaveReturn
 				ItemID:    it.ItemID,
 				UnitID:    it.UnitID,
 				Qty:       it.Qty,
-				RuleCode:  "pur_receipt_to_pur_return",
+				RuleCode:  "pur_receipt_to_return",
 			})
 		}
 	}

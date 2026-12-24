@@ -1,6 +1,22 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
-import { clearTokens, getAccessToken, request, setTokens } from '../http'
+import { computed, ref } from 'vue'
+import {
+  clearLoginEntry,
+  clearTokens,
+  getAccessToken,
+  getLoginEntry,
+  PLATFORM_LOGIN_PATH,
+  request,
+  setLoginEntry,
+  setTokens,
+} from '../http'
+
+export interface TenantInfo {
+  id: string
+  code: string
+  name: string
+  isPlatform: boolean
+}
 
 export interface MenuNode {
   id: string
@@ -33,6 +49,8 @@ export interface UserInfo {
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<UserInfo | null>(null)
   const isAdmin = ref(false)
+  const tenant = ref<TenantInfo | null>(null)
+  const isPlatform = computed(() => !!tenant.value?.isPlatform)
   const permissions = ref<string[]>([])
   const menus = ref<MenuNode[]>([])
   const loaded = ref(false)
@@ -75,6 +93,29 @@ export const useAuthStore = defineStore('auth', () => {
       data: payload,
     })
     setTokens(data.accessToken, data.refreshToken)
+    setLoginEntry('tenant')
+    loaded.value = false
+    try {
+      await fetchMe()
+    } catch (e) {
+      clearSession()
+      throw e
+    }
+  }
+
+  async function platformLogin(payload: {
+    username: string
+    password: string
+    captchaId?: string
+    captchaCode?: string
+  }) {
+    const data = await request<{ accessToken: string; refreshToken: string }>({
+      url: '/tenant/platform/auth/login',
+      method: 'POST',
+      data: payload,
+    })
+    setTokens(data.accessToken, data.refreshToken)
+    setLoginEntry('platform')
     loaded.value = false
     try {
       await fetchMe()
@@ -91,12 +132,17 @@ export const useAuthStore = defineStore('auth', () => {
       isAdmin: boolean
       permissions: string[]
       menus: MenuNode[]
+      tenant?: TenantInfo
     }>({
       url: '/system/auth/me',
       method: 'GET',
     })
     user.value = data.user
     isAdmin.value = !!data.isAdmin
+    tenant.value = data.tenant || null
+    if (data.tenant) {
+      setLoginEntry(data.tenant.isPlatform ? 'platform' : 'tenant')
+    }
     permissions.value = data.permissions || []
     menus.value = data.menus || []
     loaded.value = true
@@ -105,11 +151,17 @@ export const useAuthStore = defineStore('auth', () => {
 
   function clearSession() {
     clearTokens()
+    clearLoginEntry()
     user.value = null
     isAdmin.value = false
+    tenant.value = null
     permissions.value = []
     menus.value = []
     loaded.value = false
+  }
+
+  function getLoginPath(): string {
+    return isPlatform.value || getLoginEntry() === 'platform' ? PLATFORM_LOGIN_PATH : '/login'
   }
 
   async function logout() {
@@ -127,14 +179,18 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     user,
     isAdmin,
+    tenant,
+    isPlatform,
     permissions,
     menus,
     loaded,
     capabilities,
     fetchCapabilities,
     login,
+    platformLogin,
     fetchMe,
     logout,
     clearSession,
+    getLoginPath,
   }
 })

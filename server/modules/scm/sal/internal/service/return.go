@@ -673,7 +673,7 @@ func (s *Service) linkReturnSources(txCtx context.Context, returnID uuid.UUID, s
 				ItemID:    it.ItemID,
 				UnitID:    it.UnitID,
 				Qty:       it.Qty,
-				RuleCode:  "sot_to_srt",
+				RuleCode:  "sal_outbound_to_return",
 			})
 		}
 	}

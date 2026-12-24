@@ -12,6 +12,26 @@ export interface ApiResponse<T = any> {
 
 const ACCESS_KEY = 'ba_access_token'
 const REFRESH_KEY = 'ba_refresh_token'
+const LOGIN_ENTRY_KEY = 'ba_login_entry'
+
+export type LoginEntry = 'tenant' | 'platform'
+export const PLATFORM_LOGIN_PATH = '/platform/auth/login'
+
+export function getLoginEntry(): LoginEntry {
+  return localStorage.getItem(LOGIN_ENTRY_KEY) === 'platform' ? 'platform' : 'tenant'
+}
+
+export function setLoginEntry(entry: LoginEntry) {
+  localStorage.setItem(LOGIN_ENTRY_KEY, entry)
+}
+
+export function clearLoginEntry() {
+  localStorage.removeItem(LOGIN_ENTRY_KEY)
+}
+
+export function resolveLoginPath(): string {
+  return getLoginEntry() === 'platform' ? PLATFORM_LOGIN_PATH : '/login'
+}
 
 export function getAccessToken(): string {
   return localStorage.getItem(ACCESS_KEY) || ''
@@ -51,7 +71,12 @@ let redirectingToLogin = false
 
 function isAuthBypassUrl(url?: string): boolean {
   const u = String(url || '')
-  return u.includes('/system/auth/login') || u.includes('/system/auth/refresh') || u.includes('/system/auth/captcha')
+  return (
+    u.includes('/system/auth/login') ||
+    u.includes('/tenant/platform/auth/login') ||
+    u.includes('/system/auth/refresh') ||
+    u.includes('/system/auth/captcha')
+  )
 }
 
 async function doRefresh(): Promise<string | null> {
@@ -110,7 +135,7 @@ http.interceptors.response.use(
         return http(original)
       }
       clearTokens()
-      const loginPath = appPath('/login')
+      const loginPath = appPath(resolveLoginPath())
       if (window.location.pathname !== loginPath && !redirectingToLogin) {
         redirectingToLogin = true
         const redirect = encodeURIComponent(stripAppBase(window.location.pathname) + window.location.search)

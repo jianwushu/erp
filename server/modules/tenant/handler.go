@@ -3,17 +3,19 @@ package tenant
 import (
 	"strconv"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/pkg/appkit/httpx"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 type handler struct {
-	svc *Service
+	svc     *Service
+	authSvc coreapi.AuthService
 }
 
-func newHandler(svc *Service) *handler {
-	return &handler{svc: svc}
+func newHandler(svc *Service, authSvc coreapi.AuthService) *handler {
+	return &handler{svc: svc, authSvc: authSvc}
 }
 
 func parsePageQuery(c *gin.Context) httpx.PageQuery {
@@ -39,6 +41,39 @@ func (h *handler) listPublicTenants(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, list)
+}
+
+type platformLoginReq struct {
+	Username    string `json:"username" binding:"required"`
+	Password    string `json:"password" binding:"required"`
+	CaptchaID   string `json:"captchaId"`
+	CaptchaCode string `json:"captchaCode"`
+}
+
+func (h *handler) platformLogin(c *gin.Context) {
+	if h.authSvc == nil {
+		httpx.Fail(c, httpx.InternalKey("tenant.platform_auth_unavailable", nil))
+		return
+	}
+	var req platformLoginReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.Fail(c, httpx.BadRequestKey("core.auth.credentials_required"))
+		return
+	}
+	ctx := coreapi.WithLoginEntry(c.Request.Context(), coreapi.LoginEntryPlatform)
+	pair, err := h.authSvc.LoginWithEntry(ctx, coreapi.LoginInput{
+		Username:    req.Username,
+		Password:    req.Password,
+		CaptchaID:   req.CaptchaID,
+		CaptchaCode: req.CaptchaCode,
+		ClientIP:    c.ClientIP(),
+		UserAgent:   c.Request.UserAgent(),
+	})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, pair)
 }
 
 func (h *handler) listTenants(c *gin.Context) {

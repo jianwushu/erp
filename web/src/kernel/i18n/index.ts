@@ -6,6 +6,7 @@ import baseZhCN from './locales/zh-CN'
 import baseEnUS from './locales/en-US'
 
 const LOCALE_KEY = 'ba_locale'
+const FALLBACK_LOCALE = 'zh-CN'
 
 export type LocaleGlobLoaders = Record<string, () => Promise<{ default: Record<string, any> }>>
 
@@ -19,7 +20,7 @@ const elLocaleMap: Record<string, any> = {
   'en-US': enEl,
 }
 
-export const currentLocale = ref<string>(localStorage.getItem(LOCALE_KEY) || 'zh-CN')
+export const currentLocale = ref<string>(localStorage.getItem(LOCALE_KEY) || FALLBACK_LOCALE)
 export const supportedLocales = ref<string[]>(['zh-CN', 'en-US'])
 
 export const elLocale = computed(() => elLocaleMap[currentLocale.value] || zhCnEl)
@@ -27,7 +28,7 @@ export const elLocale = computed(() => elLocaleMap[currentLocale.value] || zhCnE
 export const i18n = createI18n({
   legacy: false,
   locale: currentLocale.value,
-  fallbackLocale: 'zh-CN',
+  fallbackLocale: FALLBACK_LOCALE,
   messages: {
     'zh-CN': baseZhCN,
     'en-US': baseEnUS,
@@ -41,6 +42,8 @@ interface RegisteredLocaleSource {
 }
 
 const moduleSources: RegisteredLocaleSource[] = []
+const inFlightLangLoads = new Map<string, Promise<void>>()
+let localeSwitchSeq = 0
 
 /** 注册模块的多语言懒加载器（支持 ./locales/<lang>.ts 与 ./locales/<lang>/<domain>.ts 两种形态） */
 export function registerModuleLocales(moduleName: string, loaders: LocaleGlobLoaders) {
@@ -56,49 +59,94 @@ export function initI18nCapabilities(cfg?: { defaultLocale?: string; supportedLo
   const target =
     saved && supportedLocales.value.includes(saved)
       ? saved
-      : cfg?.defaultLocale || supportedLocales.value[0] || 'zh-CN'
+      : cfg?.defaultLocale || supportedLocales.value[0] || FALLBACK_LOCALE
   return setLocale(target)
 }
 
-/** 切换语言并按需懒加载当前语言的全部已激活模块分片 */
-export async function setLocale(lang: string) {
-  currentLocale.value = lang
-  localStorage.setItem(LOCALE_KEY, lang)
-  ;(i18n.global.locale as any).value = lang
+async function ensureLocaleLoaded(lang: string): Promise<void> {
+  const pending = inFlightLangLoads.get(lang)
+  if (pending) return pending
 
-  for (const src of moduleSources) {
-    if (src.loadedLangs.has(lang)) continue
+  const job = (async () => {
+    const escapedLang = lang.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const singleRe = new RegExp(`/locales/${escapedLang}\\.ts$`)
+    const domainRe = new RegExp(`/locales/${escapedLang}/([^/]+)\\.ts$`)
 
-    const merged: Record<string, any> = {}
+    const pendingSources: Array<{ src: RegisteredLocaleSource; merged: Record<string, any> }> = []
     const tasks: Promise<void>[] = []
 
-    for (const [filePath, loader] of Object.entries(src.loaders)) {
-      // 匹配 .../locales/<lang>.ts 或 .../locales/<lang>/<domain>.ts
-      const singleMatch = filePath.match(new RegExp(`/locales/${lang}\\.ts$`))
-      const domainMatch = filePath.match(new RegExp(`/locales/${lang}/([^/]+)\\.ts$`))
+    for (const src of moduleSources) {
+      if (src.loadedLangs.has(lang)) continue
 
-      if (singleMatch) {
-        tasks.push(
-          loader().then((m) => {
-            Object.assign(merged, m.default || {})
-          }),
-        )
-      } else if (domainMatch) {
-        const domain = domainMatch[1]
-        tasks.push(
-          loader().then((m) => {
-            merged[domain] = { ...(merged[domain] || {}), ...(m.default || {}) }
-          }),
-        )
+      const merged: Record<string, any> = {}
+      let hasMatched = false
+
+      for (const [filePath, loader] of Object.entries(src.loaders)) {
+        // 匹配 .../locales/<lang>.ts 或 .../locales/<lang>/<domain>.ts
+        const singleMatch = filePath.match(singleRe)
+        const domainMatch = filePath.match(domainRe)
+
+        if (singleMatch) {
+          hasMatched = true
+          tasks.push(
+            loader().then((m) => {
+              Object.assign(merged, m.default || {})
+            }),
+          )
+        } else if (domainMatch) {
+          hasMatched = true
+          const domain = domainMatch[1]
+          tasks.push(
+            loader().then((m) => {
+              merged[domain] = { ...(merged[domain] || {}), ...(m.default || {}) }
+            }),
+          )
+        }
+      }
+
+      if (hasMatched) {
+        pendingSources.push({ src, merged })
+      } else {
+        src.loadedLangs.add(lang)
       }
     }
 
+    if (tasks.length === 0) return
+
     await Promise.all(tasks)
-    src.loadedLangs.add(lang)
-    if (Object.keys(merged).length > 0) {
-      i18n.global.mergeLocaleMessage(lang, { [src.moduleName]: merged })
+
+    const bundle: Record<string, any> = {}
+    for (const { src, merged } of pendingSources) {
+      if (Object.keys(merged).length > 0) {
+        bundle[src.moduleName] = { ...(bundle[src.moduleName] || {}), ...merged }
+      }
     }
-  }
+    if (Object.keys(bundle).length > 0) {
+      i18n.global.mergeLocaleMessage(lang, bundle)
+    }
+    for (const { src } of pendingSources) {
+      src.loadedLangs.add(lang)
+    }
+  })().finally(() => {
+    inFlightLangLoads.delete(lang)
+  })
+
+  inFlightLangLoads.set(lang, job)
+  return job
+}
+
+/** 切换语言：先并发加载并合并全部模块分片，再原子切换响应式 locale，避免中间渲染触发 missing key 告警 */
+export async function setLocale(lang: string) {
+  const seq = ++localeSwitchSeq
+  await Promise.all([
+    ensureLocaleLoaded(lang),
+    lang !== FALLBACK_LOCALE ? ensureLocaleLoaded(FALLBACK_LOCALE) : Promise.resolve(),
+  ])
+  if (seq !== localeSwitchSeq) return
+
+  currentLocale.value = lang
+  localStorage.setItem(LOCALE_KEY, lang)
+  ;(i18n.global.locale as any).value = lang
 }
 
 /** 菜单多语言解析：有 i18nKey 且存在翻译则用翻译，否则回退 name */

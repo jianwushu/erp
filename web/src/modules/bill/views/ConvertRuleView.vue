@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { Search, Refresh, Plus } from '@element-plus/icons-vue'
+import { Search, Refresh } from '@element-plus/icons-vue'
 import { ListPageLayout, useColumnConfig } from '@/erp-kit'
 import {
   listBillTypes,
@@ -49,6 +49,71 @@ const form = reactive<BillConvertRule>({
   version: 0,
 })
 
+const billTypeLabelMap = computed(() => {
+  const map = new Map<string, string>()
+  for (const bt of billTypes.value) {
+    map.set(bt.Code, `${bt.Name} (${bt.Code})`)
+  }
+  return map
+})
+
+interface RuleCap {
+  canDisable: boolean
+  allowMerge: boolean
+  allowSplit: boolean
+  allowTolerance: boolean
+}
+
+const RULE_CAPS: Record<string, RuleCap> = {
+  pur_req_to_po: { canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: false },
+  pur_po_to_receive: { canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true },
+  pur_receive_to_receipt: { canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true },
+  pur_po_to_receipt: { canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true },
+  sal_quote_to_order: { canDisable: false, allowMerge: true, allowSplit: true, allowTolerance: false },
+  sal_order_to_outbound: { canDisable: false, allowMerge: true, allowSplit: true, allowTolerance: false },
+  sal_outbound_to_shipment: { canDisable: false, allowMerge: true, allowSplit: false, allowTolerance: false },
+  mfg_order_to_pick: { canDisable: false, allowMerge: false, allowSplit: true, allowTolerance: false },
+}
+
+const DEFAULT_CAP: RuleCap = { canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true }
+
+function getRuleCap(ruleCode: string): RuleCap {
+  return RULE_CAPS[ruleCode] ?? DEFAULT_CAP
+}
+
+const currentCap = computed(() => getRuleCap(form.ruleCode))
+
+function formatBillType(code: string) {
+  return billTypeLabelMap.value.get(code) ?? code
+}
+
+function formatMergePolicy(row: BillConvertRule) {
+  if (!getRuleCap(row.ruleCode).allowMerge) return '-'
+  const keyMap: Record<string, string> = {
+    none: 'bill.convertRule.mergeNone',
+    by_partner: 'bill.convertRule.mergeByPartner',
+    by_warehouse: 'bill.convertRule.mergeByWarehouse',
+    manual: 'bill.convertRule.mergeManual',
+  }
+  return keyMap[row.mergePolicy] ? t(keyMap[row.mergePolicy]) : row.mergePolicy
+}
+
+function formatSplitPolicy(row: BillConvertRule) {
+  if (!getRuleCap(row.ruleCode).allowSplit) return '-'
+  const keyMap: Record<string, string> = {
+    none: 'bill.convertRule.splitNone',
+    by_supplier: 'bill.convertRule.splitBySupplier',
+    by_warehouse: 'bill.convertRule.splitByWarehouse',
+    by_item_type: 'bill.convertRule.splitByItemType',
+  }
+  return keyMap[row.splitPolicy] ? t(keyMap[row.splitPolicy]) : row.splitPolicy
+}
+
+function formatTolerance(row: BillConvertRule) {
+  if (!getRuleCap(row.ruleCode).allowTolerance) return '-'
+  return `${row.overTolerance}%`
+}
+
 async function load() {
   loading.value = true
   try {
@@ -67,35 +132,26 @@ function handleReset() {
   load()
 }
 
-function openCreate() {
-  Object.assign(form, {
-    ruleCode: '',
-    name: '',
-    srcType: '',
-    tgtType: '',
-    enabled: true,
-    mergePolicy: 'none',
-    splitPolicy: 'none',
-    overTolerance: 0,
-    requireSrcApproved: true,
-    fieldMapping: {},
-    remark: '',
-    version: 0,
-  })
-  dialogVisible.value = true
-}
-
 function openEdit(row: BillConvertRule) {
-  Object.assign(form, { ...row, overTolerance: Number(row.overTolerance || 0) })
+  Object.assign(form, {
+    ...row,
+    overTolerance: Number(row.overTolerance || 0),
+    requireSrcApproved: true,
+  })
   dialogVisible.value = true
 }
 
 async function save() {
   saving.value = true
   try {
+    const cap = currentCap.value
     await upsertConvertRule({
       ...form,
-      overTolerance: Number(form.overTolerance || 0),
+      enabled: cap.canDisable ? form.enabled : true,
+      mergePolicy: cap.allowMerge ? form.mergePolicy : 'none',
+      splitPolicy: cap.allowSplit ? form.splitPolicy : 'none',
+      overTolerance: cap.allowTolerance ? Number(form.overTolerance || 0) : 0,
+      requireSrcApproved: true,
     })
     ElMessage.success(t('bill.convertRule.savedMsg'))
     dialogVisible.value = false
@@ -152,12 +208,6 @@ onMounted(async () => {
       </el-form>
     </template>
 
-    <template #toolbar>
-      <el-button v-perm="'bill:convert_rule:edit'" type="primary" :icon="Plus" @click="openCreate">
-        {{ t('bill.convertRule.addBtn') }}
-      </el-button>
-    </template>
-
     <el-table v-loading="loading" :data="rows" border stripe height="100%">
       <el-table-column prop="ruleCode" :label="t('bill.convertRule.ruleCode')" min-width="180" show-overflow-tooltip />
       <el-table-column
@@ -171,16 +221,20 @@ onMounted(async () => {
         v-if="isVisible('srcType')"
         prop="srcType"
         :label="t('bill.convertRule.srcType')"
-        min-width="140"
+        min-width="185"
         show-overflow-tooltip
-      />
+      >
+        <template #default="{ row }">{{ formatBillType(row.srcType) }}</template>
+      </el-table-column>
       <el-table-column
         v-if="isVisible('tgtType')"
         prop="tgtType"
         :label="t('bill.convertRule.tgtType')"
-        min-width="140"
+        min-width="185"
         show-overflow-tooltip
-      />
+      >
+        <template #default="{ row }">{{ formatBillType(row.tgtType) }}</template>
+      </el-table-column>
       <el-table-column v-if="isVisible('enabled')" :label="t('bill.common.enabled')" width="85" align="center">
         <template #default="{ row }">
           <el-tag :type="row.enabled ? 'success' : 'info'" size="small">
@@ -188,10 +242,26 @@ onMounted(async () => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isVisible('mergePolicy')" prop="mergePolicy" :label="t('bill.convertRule.mergePolicy')" width="120" />
-      <el-table-column v-if="isVisible('splitPolicy')" prop="splitPolicy" :label="t('bill.convertRule.splitPolicy')" width="120" />
+      <el-table-column
+        v-if="isVisible('mergePolicy')"
+        prop="mergePolicy"
+        :label="t('bill.convertRule.mergePolicy')"
+        min-width="165"
+        show-overflow-tooltip
+      >
+        <template #default="{ row }">{{ formatMergePolicy(row) }}</template>
+      </el-table-column>
+      <el-table-column
+        v-if="isVisible('splitPolicy')"
+        prop="splitPolicy"
+        :label="t('bill.convertRule.splitPolicy')"
+        min-width="175"
+        show-overflow-tooltip
+      >
+        <template #default="{ row }">{{ formatSplitPolicy(row) }}</template>
+      </el-table-column>
       <el-table-column v-if="isVisible('overTolerance')" :label="t('bill.convertRule.overTolerance')" width="115" align="right">
-        <template #default="{ row }">{{ row.overTolerance }}%</template>
+        <template #default="{ row }">{{ formatTolerance(row) }}</template>
       </el-table-column>
       <el-table-column
         v-if="isVisible('remark')"
@@ -221,17 +291,17 @@ onMounted(async () => {
             <el-input v-model="form.name" />
           </el-form-item>
           <el-form-item :label="t('bill.convertRule.srcType')">
-            <el-select v-model="form.srcType" filterable style="width: 100%">
+            <el-select v-model="form.srcType" disabled filterable style="width: 100%">
               <el-option v-for="bt in billTypes" :key="bt.Code" :label="`${bt.Name} (${bt.Code})`" :value="bt.Code" />
             </el-select>
           </el-form-item>
           <el-form-item :label="t('bill.convertRule.tgtType')">
-            <el-select v-model="form.tgtType" filterable style="width: 100%">
+            <el-select v-model="form.tgtType" disabled filterable style="width: 100%">
               <el-option v-for="bt in billTypes" :key="bt.Code" :label="`${bt.Name} (${bt.Code})`" :value="bt.Code" />
             </el-select>
           </el-form-item>
           <el-form-item :label="t('bill.convertRule.mergePolicy')">
-            <el-select v-model="form.mergePolicy" style="width: 100%">
+            <el-select v-model="form.mergePolicy" :disabled="!currentCap.allowMerge" style="width: 100%">
               <el-option :label="t('bill.convertRule.mergeNone')" value="none" />
               <el-option :label="t('bill.convertRule.mergeByPartner')" value="by_partner" />
               <el-option :label="t('bill.convertRule.mergeByWarehouse')" value="by_warehouse" />
@@ -239,7 +309,7 @@ onMounted(async () => {
             </el-select>
           </el-form-item>
           <el-form-item :label="t('bill.convertRule.splitPolicy')">
-            <el-select v-model="form.splitPolicy" style="width: 100%">
+            <el-select v-model="form.splitPolicy" :disabled="!currentCap.allowSplit" style="width: 100%">
               <el-option :label="t('bill.convertRule.splitNone')" value="none" />
               <el-option :label="t('bill.convertRule.splitBySupplier')" value="by_supplier" />
               <el-option :label="t('bill.convertRule.splitByWarehouse')" value="by_warehouse" />
@@ -247,13 +317,16 @@ onMounted(async () => {
             </el-select>
           </el-form-item>
           <el-form-item :label="t('bill.convertRule.overTolerance')">
-            <el-input-number v-model="form.overTolerance as number" :min="0" :max="100" :precision="2" />
-          </el-form-item>
-          <el-form-item :label="t('bill.convertRule.requireSrcApproved')">
-            <el-switch v-model="form.requireSrcApproved" />
+            <el-input-number
+              v-model="form.overTolerance as number"
+              :disabled="!currentCap.allowTolerance"
+              :min="0"
+              :max="100"
+              :precision="2"
+            />
           </el-form-item>
           <el-form-item :label="t('bill.convertRule.enableRule')">
-            <el-switch v-model="form.enabled" />
+            <el-switch v-model="form.enabled" :disabled="!currentCap.canDisable" />
           </el-form-item>
           <el-form-item :label="t('bill.common.remark')">
             <el-input v-model="form.remark" type="textarea" :rows="2" />

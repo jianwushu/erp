@@ -8,6 +8,7 @@ import (
 
 	billapi "base-admin/modules/bill/api"
 	mdmapi "base-admin/modules/mdm/api"
+	msgapi "base-admin/modules/platform/api"
 	invapi "base-admin/modules/scm/inv/api"
 	mfgapi "base-admin/modules/scm/mfg/api"
 	"base-admin/modules/scm/mfg/model"
@@ -508,5 +509,50 @@ func TestCalcOrderStockLinesStockReadiness(t *testing.T) {
 	}
 	if !lines[1].NeedQty.Equal(decimal.NewFromInt(9)) || !lines[1].AvailableQty.Equal(decimal.NewFromInt(10)) {
 		t.Fatalf("unexpected issued stock line: %+v", lines[1])
+	}
+}
+
+type stubMsgSender struct {
+	reqs []msgapi.SendReq
+}
+
+func (s *stubMsgSender) Send(_ context.Context, req msgapi.SendReq) error {
+	s.reqs = append(s.reqs, req)
+	return nil
+}
+
+func TestSendShortageNotifySkipsInbox(t *testing.T) {
+	sender := &stubMsgSender{}
+	svc := New(nil, nil, nil, nil, sender)
+	ownerID := uuid.New()
+	orderID := uuid.New()
+	head := model.MfgOrder{
+		BillNo:  "MO202612240001",
+		OwnerID: &ownerID,
+	}
+	head.ID = orderID
+
+	svc.sendShortageNotify(context.Background(), &shortageNotifyInfo{
+		Head:         head,
+		ItemCount:    2,
+		TotalEstExcl: decimal.NewFromInt(100),
+		TotalEstIncl: decimal.NewFromInt(113),
+	})
+
+	if len(sender.reqs) != 1 {
+		t.Fatalf("expected 1 send request, got %d", len(sender.reqs))
+	}
+	req := sender.reqs[0]
+	if !req.SkipInbox {
+		t.Fatalf("expected SkipInbox=true for shortage alert")
+	}
+	if req.Category != msgapi.CategoryShortage || req.Level != msgapi.LevelWarn {
+		t.Fatalf("unexpected category/level: %s/%s", req.Category, req.Level)
+	}
+	if len(req.UserIDs) != 1 || req.UserIDs[0] != ownerID {
+		t.Fatalf("unexpected userIDs: %+v", req.UserIDs)
+	}
+	if len(req.PermCodes) != 3 {
+		t.Fatalf("expected 3 perm codes, got %+v", req.PermCodes)
 	}
 }

@@ -103,6 +103,206 @@ type linkSrcKey struct {
 	lineID  uuid.UUID
 }
 
+type ruleLookupKey struct {
+	ruleCode string
+	srcType  string
+	tgtType  string
+}
+
+type linkSrcDocKey struct {
+	srcType string
+	srcID   uuid.UUID
+}
+
+func coreConvertRuleCodes() []string {
+	codes := make([]string, 0, len(coreConvertRuleCaps))
+	for code := range coreConvertRuleCaps {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	return codes
+}
+
+func normalizeCoreConvertRule(r *model.BillConvertRule) *model.BillConvertRule {
+	if r == nil {
+		return nil
+	}
+	cap, ok := coreConvertRuleCaps[r.RuleCode]
+	if !ok {
+		return nil
+	}
+	out := *r
+	out.RequireSrcApproved = true
+	if !cap.canDisable {
+		out.Enabled = true
+	}
+	if !cap.allowMerge {
+		out.MergePolicy = "none"
+	}
+	if !cap.allowSplit {
+		out.SplitPolicy = "none"
+	}
+	if !cap.allowTolerance {
+		out.OverTolerance = decimal.Zero
+	}
+	return &out
+}
+
+func allowsPushTolerance(ruleCode, srcType, tgtType string) bool {
+	if code := strings.TrimSpace(ruleCode); code != "" {
+		return coreConvertRuleCaps[code].allowTolerance
+	}
+	for _, r := range BuiltinConvertRules() {
+		if r.SrcType == srcType && r.TgtType == tgtType {
+			return coreConvertRuleCaps[r.RuleCode].allowTolerance
+		}
+	}
+	return false
+}
+
+func (s *Service) resolveConvertRuleModel(ctx context.Context, ruleCode, srcType, tgtType string) (*model.BillConvertRule, error) {
+	db := pgdb.DB(ctx)
+	if db == nil {
+		return nil, nil
+	}
+	var r model.BillConvertRule
+	if code := strings.TrimSpace(ruleCode); code != "" {
+		if _, isCore := coreConvertRuleCaps[code]; !isCore {
+			return nil, nil
+		}
+		err := db.Where("rule_code = ?", code).First(&r).Error
+		if err == nil {
+			return normalizeCoreConvertRule(&r), nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+	}
+	if srcType != "" && tgtType != "" {
+		err := db.Where("src_type = ? AND tgt_type = ? AND rule_code IN ?", srcType, tgtType, coreConvertRuleCodes()).
+			Order("rule_code ASC").First(&r).Error
+		if err == nil {
+			return normalizeCoreConvertRule(&r), nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+// ResolveConvertRule 按 ruleCode 优先、其次 (srcType, tgtType) 解析单据转换规则（未配置返回 nil, nil）。
+func (s *Service) ResolveConvertRule(ctx context.Context, ruleCode, srcType, tgtType string) (*api.ConvertRuleInfo, error) {
+	r, err := s.resolveConvertRuleModel(ctx, ruleCode, srcType, tgtType)
+	if err != nil || r == nil {
+		return nil, err
+	}
+	return &api.ConvertRuleInfo{
+		RuleCode:           r.RuleCode,
+		Name:               r.Name,
+		SrcType:            r.SrcType,
+		TgtType:            r.TgtType,
+		Enabled:            r.Enabled,
+		MergePolicy:        r.MergePolicy,
+		SplitPolicy:        r.SplitPolicy,
+		OverTolerance:      r.OverTolerance,
+		RequireSrcApproved: r.RequireSrcApproved,
+	}, nil
+}
+
+// ResolvePushTolerance 解析下推超额容差百分比（仅对开放容差的规则生效，其余固定返回 0）。
+func (s *Service) ResolvePushTolerance(ctx context.Context, ruleCode, srcType, tgtType string) decimal.Decimal {
+	if !allowsPushTolerance(ruleCode, srcType, tgtType) {
+		return decimal.Zero
+	}
+	if r, err := s.resolveConvertRuleModel(ctx, ruleCode, srcType, tgtType); err == nil && r != nil {
+		return r.OverTolerance
+	}
+	return s.GetDecimal(ctx, "bill.push.over_tolerance", decimal.Zero)
+}
+
+func validateConvertRuleSource(rule *model.BillConvertRule, srcDocStatus, srcLabel string) error {
+	if rule != nil && !rule.Enabled {
+		return httpx.BadRequest(fmt.Sprintf("单据转换规则「%s(%s)」已停用，禁止关联或下推", rule.Name, rule.RuleCode))
+	}
+	requireApproved := true
+	if rule != nil {
+		requireApproved = rule.RequireSrcApproved
+	}
+	if requireApproved && srcDocStatus != "" && srcDocStatus != docstate.Approved {
+		if rule != nil {
+			return httpx.BadRequest(fmt.Sprintf("上游单据 %s 未审核，根据转换规则「%s」禁止关联或下推", srcLabel, rule.Name))
+		}
+		return httpx.BadRequest(fmt.Sprintf("上游单据 %s 未审核，禁止关联或下推", srcLabel))
+	}
+	return nil
+}
+
+func (s *Service) validateConvertRulesForLinks(
+	ctx context.Context,
+	tgtType string,
+	links []api.LinkInput,
+	ruleCache map[ruleLookupKey]*model.BillConvertRule,
+) error {
+	if len(links) == 0 {
+		return nil
+	}
+	summaryCache := make(map[linkSrcDocKey]*api.DocSummary)
+	for _, nl := range links {
+		rk := ruleLookupKey{
+			ruleCode: strings.TrimSpace(nl.RuleCode),
+			srcType:  nl.SrcType,
+			tgtType:  tgtType,
+		}
+		rule, cached := ruleCache[rk]
+		if !cached {
+			var err error
+			rule, err = s.resolveConvertRuleModel(ctx, rk.ruleCode, rk.srcType, rk.tgtType)
+			if err != nil {
+				return err
+			}
+			ruleCache[rk] = rule
+		}
+		if rule != nil {
+			if err := validateConvertRuleSource(rule, "", ""); err != nil {
+				return err
+			}
+		}
+		requireApproved := rule == nil || rule.RequireSrcApproved
+		if !requireApproved || nl.SrcID == uuid.Nil {
+			continue
+		}
+		prov, hasProv := s.getSource(nl.SrcType)
+		if !hasProv {
+			continue
+		}
+		dk := linkSrcDocKey{srcType: nl.SrcType, srcID: nl.SrcID}
+		sum, sumCached := summaryCache[dk]
+		if !sumCached {
+			var err error
+			sum, err = prov.Summary(ctx, nl.SrcID)
+			if err != nil {
+				return err
+			}
+			summaryCache[dk] = sum
+		}
+		if sum == nil {
+			if rule != nil {
+				return httpx.BadRequest(fmt.Sprintf("上游单据不存在，根据转换规则「%s」禁止关联或下推", rule.Name))
+			}
+			return httpx.BadRequest("上游单据不存在，禁止关联或下推")
+		}
+		label := sum.BillNo
+		if label == "" {
+			label = s.sourceLabel(ctx, nl.SrcType, nl.SrcID)
+		}
+		if err := validateConvertRuleSource(rule, sum.DocStatus, label); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func validateLinkSourceMatch(nl api.LinkInput, info api.SourceLineInfo, srcLabel string) error {
 	if nl.SrcID != uuid.Nil && info.SrcID != uuid.Nil && nl.SrcID != info.SrcID {
 		return httpx.BadRequest(fmt.Sprintf("上游单据行(行号 %d)与指定的源单据不匹配", info.LineNo))
@@ -175,6 +375,11 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 		}
 	}
 
+	ruleCache := make(map[ruleLookupKey]*model.BillConvertRule)
+	if err := s.validateConvertRulesForLinks(txCtx, tgtType, links, ruleCache); err != nil {
+		return err
+	}
+
 	var srcTypes []string
 	var groupedLineIDs map[string][]uuid.UUID
 	var lockedInfo map[linkSrcKey]api.SourceLineInfo
@@ -217,18 +422,24 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 
 		// 读取全局默认容差与涉及的转换规则容差
 		globalTol := s.GetDecimal(txCtx, "bill.push.over_tolerance", decimal.Zero)
-		ruleTolCache := make(map[string]decimal.Decimal)
-		getTolerance := func(ruleCode string, lineOverride *decimal.Decimal) decimal.Decimal {
+		getTolerance := func(ruleCode, srcType string, lineOverride *decimal.Decimal) decimal.Decimal {
 			if lineOverride != nil {
 				return *lineOverride
 			}
-			if ruleCode != "" {
-				if t, ok := ruleTolCache[ruleCode]; ok {
-					return t
-				}
-				var r model.BillConvertRule
-				if err := db.Where("rule_code = ?", ruleCode).First(&r).Error; err == nil {
-					ruleTolCache[ruleCode] = r.OverTolerance
+			if !allowsPushTolerance(ruleCode, srcType, tgtType) {
+				return decimal.Zero
+			}
+			rk := ruleLookupKey{
+				ruleCode: strings.TrimSpace(ruleCode),
+				srcType:  srcType,
+				tgtType:  tgtType,
+			}
+			if r, ok := ruleCache[rk]; ok && r != nil {
+				return r.OverTolerance
+			}
+			if r, err := s.resolveConvertRuleModel(txCtx, rk.ruleCode, rk.srcType, rk.tgtType); err == nil {
+				ruleCache[rk] = r
+				if r != nil {
 					return r.OverTolerance
 				}
 			}
@@ -272,7 +483,7 @@ func (s *Service) Link(txCtx context.Context, tgtType string, tgtID uuid.UUID, t
 				return err
 			}
 			newLinked := otherSum.Add(addQty)
-			tol := getTolerance(ruleByLine[k], info.OverTolerance)
+			tol := getTolerance(ruleByLine[k], k.srcType, info.OverTolerance)
 			if maxAllowed, exceeded := CheckOverTolerance(info.Qty, newLinked, tol); exceeded {
 				avail := maxAllowed.Sub(otherSum)
 				if avail.IsNegative() {
@@ -903,14 +1114,81 @@ type UpsertConvertRuleReq struct {
 	MergePolicy        string          `json:"mergePolicy"`
 	SplitPolicy        string          `json:"splitPolicy"`
 	OverTolerance      decimal.Decimal `json:"overTolerance"`
-	RequireSrcApproved bool            `json:"requireSrcApproved"`
+	RequireSrcApproved *bool           `json:"requireSrcApproved"`
 	FieldMapping       model.JSONMap   `json:"fieldMapping"`
 	Remark             string          `json:"remark"`
 	Version            int             `json:"version"`
 }
 
+type convertRuleCap struct {
+	canDisable     bool
+	allowMerge     bool
+	allowSplit     bool
+	allowTolerance bool
+}
+
+var coreConvertRuleCaps = map[string]convertRuleCap{
+	"pur_req_to_po":            {canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: false},
+	"pur_po_to_receive":        {canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true},
+	"pur_receive_to_receipt":   {canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true},
+	"pur_po_to_receipt":        {canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true},
+	"sal_quote_to_order":       {canDisable: false, allowMerge: true, allowSplit: true, allowTolerance: false},
+	"sal_order_to_outbound":    {canDisable: false, allowMerge: true, allowSplit: true, allowTolerance: false},
+	"sal_outbound_to_shipment": {canDisable: false, allowMerge: true, allowSplit: false, allowTolerance: false},
+	"mfg_order_to_pick":        {canDisable: false, allowMerge: false, allowSplit: true, allowTolerance: false},
+}
+
+func validateConvertRuleUpsert(req *UpsertConvertRuleReq) error {
+	code := strings.TrimSpace(req.RuleCode)
+	if code == "" {
+		return httpx.BadRequest("ruleCode 不能为空")
+	}
+	if req.SrcType == "" || req.TgtType == "" {
+		return httpx.BadRequest("srcType 与 tgtType 不能为空")
+	}
+	if req.OverTolerance.IsNegative() || req.OverTolerance.GreaterThan(decimal.NewFromInt(100)) {
+		return httpx.BadRequest("超额容差必须在 0~100 之间")
+	}
+	if req.RequireSrcApproved != nil && !*req.RequireSrcApproved {
+		return httpx.BadRequest("源单必须已审核为系统固定底线，不允许关闭")
+	}
+	if req.MergePolicy == "" {
+		req.MergePolicy = "none"
+	}
+	if req.SplitPolicy == "" {
+		req.SplitPolicy = "none"
+	}
+	switch req.MergePolicy {
+	case "none", "by_partner", "by_warehouse", "manual":
+	default:
+		return httpx.BadRequest("不支持的合单策略: " + req.MergePolicy)
+	}
+	switch req.SplitPolicy {
+	case "none", "by_supplier", "by_warehouse", "by_item_type":
+	default:
+		return httpx.BadRequest("不支持的分单策略: " + req.SplitPolicy)
+	}
+	cap, ok := coreConvertRuleCaps[code]
+	if !ok {
+		return httpx.BadRequest("仅支持维护系统预置的 8 条核心可配置转换规则")
+	}
+	if !cap.canDisable && !req.Enabled {
+		return httpx.BadRequest("必需主链路转换规则不允许停用")
+	}
+	if !cap.allowMerge && req.MergePolicy != "none" {
+		return httpx.BadRequest("该转换规则不支持合单策略")
+	}
+	if !cap.allowSplit && req.SplitPolicy != "none" {
+		return httpx.BadRequest("该转换规则不支持分单策略")
+	}
+	if !cap.allowTolerance && req.OverTolerance.IsPositive() {
+		return httpx.BadRequest("该转换规则不支持超额容差")
+	}
+	return nil
+}
+
 func (s *Service) ListConvertRules(ctx context.Context, srcType, tgtType string) ([]model.BillConvertRule, error) {
-	q := pgdb.DB(ctx).Model(&model.BillConvertRule{}).Order("rule_code ASC")
+	q := pgdb.DB(ctx).Model(&model.BillConvertRule{}).Where("rule_code IN ?", coreConvertRuleCodes()).Order("rule_code ASC")
 	if v := strings.TrimSpace(srcType); v != "" {
 		q = q.Where("src_type = ?", v)
 	}
@@ -925,22 +1203,10 @@ func (s *Service) ListConvertRules(ctx context.Context, srcType, tgtType string)
 }
 
 func (s *Service) UpsertConvertRule(ctx context.Context, req UpsertConvertRuleReq) (*model.BillConvertRule, error) {
+	if err := validateConvertRuleUpsert(&req); err != nil {
+		return nil, err
+	}
 	code := strings.TrimSpace(req.RuleCode)
-	if code == "" {
-		return nil, httpx.BadRequest("ruleCode 不能为空")
-	}
-	if req.SrcType == "" || req.TgtType == "" {
-		return nil, httpx.BadRequest("srcType 与 tgtType 不能为空")
-	}
-	if req.OverTolerance.IsNegative() || req.OverTolerance.GreaterThan(decimal.NewFromInt(100)) {
-		return nil, httpx.BadRequest("超额容差必须在 0~100 之间")
-	}
-	if req.MergePolicy == "" {
-		req.MergePolicy = "none"
-	}
-	if req.SplitPolicy == "" {
-		req.SplitPolicy = "none"
-	}
 	if req.FieldMapping == nil {
 		req.FieldMapping = model.JSONMap{}
 	}
@@ -958,7 +1224,7 @@ func (s *Service) UpsertConvertRule(ctx context.Context, req UpsertConvertRuleRe
 			MergePolicy:        req.MergePolicy,
 			SplitPolicy:        req.SplitPolicy,
 			OverTolerance:      req.OverTolerance,
-			RequireSrcApproved: req.RequireSrcApproved,
+			RequireSrcApproved: true,
 			FieldMapping:       req.FieldMapping,
 			Remark:             strings.TrimSpace(req.Remark),
 			Version:            1,
@@ -985,7 +1251,7 @@ func (s *Service) UpsertConvertRule(ctx context.Context, req UpsertConvertRuleRe
 			"merge_policy":         req.MergePolicy,
 			"split_policy":         req.SplitPolicy,
 			"over_tolerance":       req.OverTolerance,
-			"require_src_approved": req.RequireSrcApproved,
+			"require_src_approved": true,
 			"field_mapping":        req.FieldMapping,
 			"remark":               strings.TrimSpace(req.Remark),
 			"version":              existing.Version + 1,

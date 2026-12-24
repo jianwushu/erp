@@ -1296,6 +1296,7 @@ func (s *Service) sendShortageNotify(ctx context.Context, info *shortageNotifyIn
 		BizID:     &orderIDCopy,
 		ActionURL: "/mfg/order",
 		DedupKey:  dedupKey,
+		SkipInbox: true,
 	})
 }
 

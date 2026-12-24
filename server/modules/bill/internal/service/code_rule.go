@@ -26,6 +26,15 @@ const (
 	RuleCodeContract = "bill_voucher_contract"
 )
 
+// excludedCodeRuleTypes 不参与自动编码发号的类型（主数据由人工编码、定标审批复用询价单号）。
+var excludedCodeRuleTypes = map[string]bool{
+	billtype.MdmItem:     true,
+	billtype.MdmSupplier: true,
+	billtype.MdmCustomer: true,
+	billtype.MdmBom:      true,
+	billtype.PurRFQAward: true,
+}
+
 // extraCodeRules 非业务单据类型的扩展编码规则默认配置。
 var extraCodeRules = map[string]model.BillCodeRule{
 	RuleCodeContract: {
@@ -41,6 +50,9 @@ var extraCodeRules = map[string]model.BillCodeRule{
 }
 
 func isValidCodeRuleType(bt string) bool {
+	if excludedCodeRuleTypes[bt] {
+		return false
+	}
 	if billtype.IsValid(bt) {
 		return true
 	}
@@ -241,6 +253,9 @@ func (s *Service) ListCodeRules(ctx context.Context, keyword string) ([]model.Bi
 	}
 
 	for _, m := range allMeta {
+		if excludedCodeRuleTypes[m.Code] {
+			continue
+		}
 		r, ok := byType[m.Code]
 		if !ok {
 			r = defaultRuleForBillType(m.Code)

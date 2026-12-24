@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { clearTokens, getAccessToken } from '../http'
+import { getAccessToken, PLATFORM_LOGIN_PATH, resolveLoginPath } from '../http'
 import { resolveView } from '../module'
 import { useAuthStore, type MenuNode } from '../stores/auth'
 import { overrides } from '@/overrides'
@@ -92,6 +92,19 @@ router.beforeEach(async (to) => {
   const token = getAccessToken()
   if (to.meta.public) {
     if (token && to.path === '/login') return '/dashboard'
+    if (token && to.path === PLATFORM_LOGIN_PATH) {
+      const auth = useAuthStore()
+      if (!auth.loaded) {
+        try {
+          await auth.fetchMe()
+        } catch {
+          auth.clearSession()
+          resetDynamicRoutes()
+          return true
+        }
+      }
+      if (auth.isPlatform) return '/dashboard'
+    }
     return true
   }
   if (!token) {
@@ -103,10 +116,10 @@ router.beforeEach(async (to) => {
     try {
       await auth.fetchMe()
     } catch {
-      clearTokens()
-      auth.loaded = false
+      const loginPath = resolveLoginPath()
+      auth.clearSession()
       resetDynamicRoutes()
-      return { path: '/login', query: { redirect: to.fullPath } }
+      return { path: loginPath, query: { redirect: to.fullPath } }
     }
   }
   if (!dynamicMounted) {

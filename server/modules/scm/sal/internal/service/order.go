@@ -1123,7 +1123,10 @@ func (s *Service) linkOrderSources(txCtx context.Context, orderID uuid.UUID, sta
 	links := make([]billapi.LinkInput, 0)
 	for _, it := range items {
 		if it.SrcType != "" && it.SrcID != nil && it.SrcLineID != nil {
-			rule := "sq_to_so"
+			rule := "sal_quote_to_order"
+			if it.SrcType != billtype.SalQuotation {
+				rule = it.SrcType + "_to_" + billtype.SalOrder
+			}
 			links = append(links, billapi.LinkInput{
 				SrcType:   it.SrcType,
 				SrcID:     *it.SrcID,

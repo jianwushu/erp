@@ -29,6 +29,9 @@ func New() *Module {
 // API 暴露 core 只读能力契约，供其他模块（如 platform/message）在装配阶段注入。
 func (m *Module) API() coreapi.Service { return m.svc }
 
+// AuthAPI 暴露 core 认证委托契约，供租户模块等独立登录入口复用核心登录流程。
+func (m *Module) AuthAPI() coreapi.AuthService { return m.svc }
+
 func (m *Module) Name() string { return "core" }
 
 func (m *Module) Setup(k *boot.Kernel) error {

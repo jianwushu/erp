@@ -36,6 +36,9 @@ type Service struct {
 	tokenMu sync.Mutex
 	tokens  map[string]cachedToken
 
+	extDedupMu sync.Mutex
+	extDedup   map[string]time.Time
+
 	// pushSem 限制外部推送并发度，避免大量消息同时打满外部渠道/占用连接。
 	pushSem chan struct{}
 }
@@ -55,8 +58,9 @@ func newService(coreSvc coreapi.Service) *Service {
 				return nil
 			},
 		},
-		tokens:  make(map[string]cachedToken),
-		pushSem: make(chan struct{}, maxPushConcurrency),
+		tokens:   make(map[string]cachedToken),
+		extDedup: make(map[string]time.Time),
+		pushSem:  make(chan struct{}, maxPushConcurrency),
 	}
 }
 
@@ -133,10 +137,21 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 		}
 	}
 
+	hasTargets := len(req.UserIDs) > 0 || len(req.PermCodes) > 0
+	if hasTargets && len(recipients) == 0 {
+		return nil
+	}
+
 	// 2+3. 同一事务内按 DedupKey 串行化（advisory xact lock）后查重并批量写入站内信，
-	// 避免并发请求同时查不到记录而重复插入。
+	// 避免并发请求同时查不到记录而重复插入；当 req.SkipInbox 为 true 时跳过站内信落库，仅做内存去重后触发外推。
 	now := time.Now()
-	if len(recipients) > 0 {
+	if req.SkipInbox {
+		var allow bool
+		recipients, allow = s.filterSkipInboxDedup(ctx, dedupKey, dedupWindow, recipients)
+		if !allow {
+			return nil
+		}
+	} else if len(recipients) > 0 {
 		if s.k == nil || s.k.Tx == nil {
 			return httpx.Internal("message service not initialized", nil)
 		}
@@ -204,7 +219,6 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 	}
 
 	// 若指定了目标用户/权限但全部被去重跳过，则不再重复触发外部推送
-	hasTargets := len(req.UserIDs) > 0 || len(req.PermCodes) > 0
 	if hasTargets && len(recipients) == 0 {
 		return nil
 	}
@@ -272,6 +286,50 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 	})
 
 	return nil
+}
+
+// filterSkipInboxDedup 对跳过站内信（SkipInbox=true）的消息执行内存去重窗口校验，
+// 避免并发或重复触发时在去重窗口内反复外推，同时不写入 msg_inbox。
+func (s *Service) filterSkipInboxDedup(ctx context.Context, dedupKey string, dedupWindow time.Duration, recipients []uuid.UUID) ([]uuid.UUID, bool) {
+	if dedupKey == "" {
+		return recipients, true
+	}
+	scopePrefix := dedupKey
+	if tid, ok := appkitTenant.IDFromCtx(ctx); ok {
+		scopePrefix = tid.String() + "|" + dedupKey
+	}
+	now := time.Now()
+	expiresAt := now.Add(dedupWindow)
+
+	s.extDedupMu.Lock()
+	defer s.extDedupMu.Unlock()
+
+	if len(s.extDedup) > 1000 {
+		for k, exp := range s.extDedup {
+			if !now.Before(exp) {
+				delete(s.extDedup, k)
+			}
+		}
+	}
+
+	if len(recipients) == 0 {
+		if exp, ok := s.extDedup[scopePrefix]; ok && now.Before(exp) {
+			return nil, false
+		}
+		s.extDedup[scopePrefix] = expiresAt
+		return nil, true
+	}
+
+	filtered := make([]uuid.UUID, 0, len(recipients))
+	for _, uid := range recipients {
+		k := scopePrefix + "|" + uid.String()
+		if exp, ok := s.extDedup[k]; ok && now.Before(exp) {
+			continue
+		}
+		s.extDedup[k] = expiresAt
+		filtered = append(filtered, uid)
+	}
+	return filtered, len(filtered) > 0
 }
 
 // ListMyInbox 分页查询当前用户的站内消息。
