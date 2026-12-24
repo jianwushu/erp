@@ -94,9 +94,9 @@ function canPushQuotation(row?: SalQuotation | null): boolean {
 
 async function handlePushOrder(row: SalQuotation) {
   const so = await pushQuotationToOrder(row.id)
-  ElMessage.success(`已下推生成销售订单草稿 ${so.billNo}`)
+  ElMessage.success(`已生成销售订单草稿：${so.billNo}`)
   refresh()
-  router.push({ path: '/sal/order', query: { billNo: so.billNo } })
+  router.push(so?.id ? { path: '/sal/order/edit', query: { id: so.id } } : { path: '/sal/order' })
 }
 
 async function handleDelete(row: SalQuotation) {

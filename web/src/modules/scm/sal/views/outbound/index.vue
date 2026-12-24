@@ -93,8 +93,9 @@ function canPushReturn(doc?: SalOutbound | null): boolean {
 
 async function handlePushReturn(row: SalOutbound) {
   const ret = await pushOutboundToReturn(row.id, { returnType: 'good', warehouseId: row.warehouseId })
-  ElMessage.success(`已下推生成销售退货单草稿 ${ret.billNo}`)
+  ElMessage.success(`已生成销售退货单草稿：${ret.billNo}`)
   refresh()
+  router.push({ path: '/sal/return/edit', query: { id: ret.id } })
 }
 
 async function handleDelete(row: SalOutbound) {

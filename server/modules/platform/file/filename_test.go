@@ -3,8 +3,11 @@ package file
 import (
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
+
+	"gorm.io/gorm/schema"
 )
 
 func TestSanitizeFilename(t *testing.T) {
@@ -58,5 +61,19 @@ func TestBuildContentDisposition(t *testing.T) {
 	}
 	if !strings.Contains(inline, wantEncoded) {
 		t.Fatalf("expected %q in %q", wantEncoded, inline)
+	}
+}
+
+func TestFileObjectIsTempNotSkippedOnFalse(t *testing.T) {
+	s, err := schema.Parse(&FileObject{}, &sync.Map{}, schema.NamingStrategy{})
+	if err != nil {
+		t.Fatalf("parse FileObject schema failed: %v", err)
+	}
+	f := s.LookUpField("IsTemp")
+	if f == nil {
+		t.Fatal("IsTemp field not found in FileObject schema")
+	}
+	if f.HasDefaultValue {
+		t.Fatalf("IsTemp must not declare gorm default value (got %q), otherwise GORM skips false on Create", f.DefaultValue)
 	}
 }

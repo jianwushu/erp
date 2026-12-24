@@ -226,16 +226,8 @@ async function handlePushOrder() {
     })
     pushVisible.value = false
     await formRef.value?.reload()
-    try {
-      await ElMessageBox.confirm(
-        `已生成采购订单「${po?.billNo || ''}」，是否立即前往采购订单页面？`,
-        '下推成功',
-        { confirmButtonText: '前往采购订单', cancelButtonText: '留在当前页', type: 'success' },
-      )
-      router.push({ path: '/pur/order', query: po?.billNo ? { billNo: po.billNo } : undefined })
-    } catch {
-      // 留在当前页
-    }
+    ElMessage.success(`已生成采购订单草稿：${po?.billNo || ''}`)
+    router.push(po?.id ? { path: '/pur/order/edit', query: { id: po.id } } : { path: '/pur/order' })
   } finally {
     pushing.value = false
   }

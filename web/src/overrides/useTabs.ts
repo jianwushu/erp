@@ -48,6 +48,7 @@ export interface TabItem {
   path: string
   fullPath: string
   title: string
+  customTitle?: string
   i18nKey?: string
   icon?: string
   parentPath?: string
@@ -124,6 +125,7 @@ function loadInitialTabs(storageKey: string): TabItem[] {
         path: item.path,
         fullPath: typeof item.fullPath === 'string' ? item.fullPath : item.path,
         title: typeof item.title === 'string' ? item.title : item.path,
+        customTitle: typeof item.customTitle === 'string' ? item.customTitle : undefined,
         i18nKey: typeof item.i18nKey === 'string' ? item.i18nKey : undefined,
         icon: typeof item.icon === 'string' ? item.icon : undefined,
         parentPath: typeof item.parentPath === 'string' ? item.parentPath : undefined,
@@ -149,10 +151,11 @@ export function useTabs(userId?: string) {
     try {
       const serializable = tabs.value
         .filter((t) => !t.affix)
-        .map(({ path, fullPath, title, i18nKey, icon, parentPath }) => ({
+        .map(({ path, fullPath, title, customTitle, i18nKey, icon, parentPath }) => ({
           path,
           fullPath,
           title,
+          customTitle,
           i18nKey,
           icon,
           parentPath,
@@ -191,19 +194,32 @@ export function useTabs(userId?: string) {
     }
   }
 
+  function deriveEditRouteTitle(baseTitle: string, route: RouteLocationNormalizedLoaded): string | undefined {
+    if (!route.path.endsWith('/edit') || !baseTitle.endsWith('编辑')) return undefined
+    const entity = baseTitle.slice(0, -2)
+    if (!entity) return undefined
+    const hasId = typeof route.query.id === 'string' && route.query.id.trim() !== ''
+    if (!hasId) return `新建${entity}`
+    if (route.query.mode === 'view') return `查看${entity}`
+    return `编辑${entity}`
+  }
+
   function syncRoute(route: RouteLocationNormalizedLoaded, menus: MenuNode[]) {
     pruneByMenus(menus)
     if (!isTrackableRoute(route)) return
 
     const trail = findMenuTrail(menus, route.path)
     const matchedMenu = trail[trail.length - 1]
-    const metaTitle =
+    const rawTitle =
       matchedMenu?.name ||
       (typeof route.meta?.title === 'string' ? route.meta.title : '') ||
       route.path
-    const metaI18nKey =
-      matchedMenu?.i18nKey ||
-      (typeof route.meta?.i18nKey === 'string' ? route.meta.i18nKey : undefined)
+    const derivedTitle = deriveEditRouteTitle(rawTitle, route)
+    const metaTitle = derivedTitle || rawTitle
+    const metaI18nKey = derivedTitle
+      ? undefined
+      : matchedMenu?.i18nKey ||
+        (typeof route.meta?.i18nKey === 'string' ? route.meta.i18nKey : undefined)
     const metaIcon =
       matchedMenu?.icon ||
       (typeof route.meta?.icon === 'string' ? route.meta.icon : undefined)
@@ -220,6 +236,7 @@ export function useTabs(userId?: string) {
       }
       if (existing.fullPath !== route.fullPath) {
         existing.fullPath = route.fullPath
+        existing.customTitle = undefined
         existing.version += 1
       }
       persist()
@@ -236,6 +253,15 @@ export function useTabs(userId?: string) {
       affix: route.path === '/dashboard',
       version: 0,
     })
+    persist()
+  }
+
+  function setTabTitle(path: string, title: string) {
+    const target = tabs.value.find((t) => t.path === path)
+    if (!target || target.affix) return
+    const next = title.trim()
+    if (!next || target.customTitle === next) return
+    target.customTitle = next
     persist()
   }
 
@@ -382,6 +408,7 @@ export function useTabs(userId?: string) {
     cachedTabNames,
     isTrackableRoute,
     syncRoute,
+    setTabTitle,
     refreshTab,
     closeTab,
     closeLeft,

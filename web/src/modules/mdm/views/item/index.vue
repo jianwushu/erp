@@ -735,9 +735,6 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item label="检验标志">
-                <el-switch v-model="form.needInspect" active-text="待检" inactive-text="免检" />
-              </el-form-item>
               <el-form-item label="默认税率">
                 <el-select v-model="form.defaultTaxRateId" clearable style="width: 100%">
                   <el-option
@@ -799,6 +796,9 @@ onMounted(() => {
                   />
                   <span v-if="form.needStock && form.enableExpiry" class="text-xs text-gray-500">天</span>
                 </div>
+              </el-form-item>
+              <el-form-item label="检验标志">
+                <el-switch v-model="form.needInspect" active-text="待检" inactive-text="免检" />
               </el-form-item>
             </div>
 

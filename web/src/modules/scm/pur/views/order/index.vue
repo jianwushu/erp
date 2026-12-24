@@ -225,6 +225,7 @@ async function confirmPushReceipt() {
     ElMessage.success(`已生成采购入库单草稿：${grn.billNo}`)
     pushDialogVisible.value = false
     refresh()
+    router.push({ path: '/pur/receipt/edit', query: { id: grn.id } })
   } finally {
     pushing.value = false
   }

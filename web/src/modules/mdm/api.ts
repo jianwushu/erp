@@ -657,6 +657,7 @@ export interface BomMindMapItemNode {
   ownerBomCode?: string
   ownerBomName?: string
   ownerBomVersion?: string
+  ownerBomDocStatus?: string
   ownerParentItemId?: string | null
   lineNo: number
   level: number

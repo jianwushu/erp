@@ -91,6 +91,7 @@ interface CustomAttrEntry {
 
 const form = reactive({
   id: '',
+  docStatus: '',
   bomCode: '',
   parentItemId: '',
   bomName: '',
@@ -103,6 +104,9 @@ const form = reactive({
   remark: '',
   items: [] as MdmBomItem[],
 })
+const isReadonly = computed(
+  () => isEdit.value && !!form.docStatus && form.docStatus !== 'draft' && form.docStatus !== 'rejected',
+)
 const customAttrEntries = ref<CustomAttrEntry[]>([])
 const galleryItems = ref<GalleryItem[]>([])
 
@@ -140,6 +144,7 @@ function resetForm() {
   const suffix = new Date().toISOString().slice(11, 19).replace(/:/g, '')
   Object.assign(form, {
     id: '',
+    docStatus: '',
     bomCode: parentItem ? `BOM-${parentItem.itemCode}-${suffix.slice(-4)}` : '',
     parentItemId: pid,
     bomName: parentItem ? `${parentItem.itemName} 标准BOM` : '',
@@ -166,6 +171,7 @@ async function initDrawer() {
       const detail = await getBom(props.bomId)
       Object.assign(form, {
         id: detail.id,
+        docStatus: detail.docStatus || '',
         bomCode: detail.bomCode,
         parentItemId: detail.parentItemId,
         bomName: detail.bomName,
@@ -308,6 +314,7 @@ function saveSubstitutes() {
 }
 
 async function handleSave() {
+  if (isReadonly.value) return
   if (!form.bomCode.trim() || !form.bomName.trim() || !form.parentItemId) {
     ElMessage.warning('请填写 BOM 编码、名称并选择成品/母件')
     return
@@ -387,15 +394,23 @@ async function handleSave() {
 <template>
   <el-drawer
     v-model="visible"
-    :title="isEdit ? '编辑 BOM 物料清单' : '新增 BOM 物料清单'"
+    :title="isReadonly ? '查看 BOM 物料清单' : isEdit ? '编辑 BOM 物料清单' : '新增 BOM 物料清单'"
     size="82%"
     append-to-body
     destroy-on-close
   >
     <div v-loading="loadingDetail">
+      <el-alert
+        v-if="isReadonly"
+        type="info"
+        :closable="false"
+        show-icon
+        class="mb-3"
+        title="当前 BOM 为非草稿/驳回状态，仅供只读查看；如需编辑请先反审核。"
+      />
       <el-tabs v-model="drawerTab">
         <el-tab-pane label="基本属性与定制特征" name="basic">
-          <el-form label-width="110px" class="max-w-4xl">
+          <el-form :disabled="isReadonly" label-width="110px" class="max-w-4xl">
             <div class="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
               <el-form-item label="BOM 编码" required>
                 <el-input v-model="form.bomCode" placeholder="如 BOM-FG001-V1" />
@@ -462,9 +477,9 @@ async function handleSave() {
                   <el-input v-model="entry.key" placeholder="特征名（如 客户 / 电压 / 配色）" style="width: 200px" />
                   <span class="text-gray-400">:</span>
                   <el-input v-model="entry.value" placeholder="特征值（如 220V / 哑光黑）" style="width: 240px" />
-                  <el-button link type="danger" @click="removeCustomAttr(idx)">移除</el-button>
+                  <el-button v-if="!isReadonly" link type="danger" @click="removeCustomAttr(idx)">移除</el-button>
                 </div>
-                <el-button type="primary" link :icon="Plus" @click="addCustomAttr">
+                <el-button v-if="!isReadonly" type="primary" link :icon="Plus" @click="addCustomAttr">
                   添加配置特征（用于在脑图与列表中快速区分同物料多 BOM）
                 </el-button>
               </div>
@@ -481,7 +496,7 @@ async function handleSave() {
             <span class="text-xs text-gray-500">
               保存时自动执行 DFS 防循环引用检测；若子件本身有多个 BOM，可直接指定其使用的子 BOM 版本
             </span>
-            <el-button type="primary" size="small" :icon="Plus" @click="addBomLine">添加子件行</el-button>
+            <el-button v-if="!isReadonly" type="primary" size="small" :icon="Plus" @click="addBomLine">添加子件行</el-button>
           </div>
           <el-table :data="form.items" border size="small">
             <el-table-column type="index" label="#" width="42" align="center" />
@@ -490,6 +505,7 @@ async function handleSave() {
                 <el-select
                   v-model="row.childItemId"
                   filterable
+                  :disabled="isReadonly"
                   placeholder="选择子件"
                   size="small"
                   class="w-full"
@@ -510,6 +526,7 @@ async function handleSave() {
                   v-if="row.childItemId && (childBomOptionsCache[row.childItemId]?.length || 0) > 0"
                   v-model="row.childBomId"
                   clearable
+                  :disabled="isReadonly"
                   placeholder="跟随默认 BOM"
                   size="small"
                   class="w-full"
@@ -526,46 +543,46 @@ async function handleSave() {
             </el-table-column>
             <el-table-column label="单位" width="90">
               <template #default="{ row }">
-                <el-select v-model="row.unitId" size="small" class="w-full">
+                <el-select v-model="row.unitId" :disabled="isReadonly" size="small" class="w-full">
                   <el-option v-for="u in allUnits" :key="u.id" :label="u.unitName" :value="u.id" />
                 </el-select>
               </template>
             </el-table-column>
             <el-table-column label="用量" width="90">
               <template #default="{ row }">
-                <el-input v-model="row.qty" size="small" />
+                <el-input v-model="row.qty" :disabled="isReadonly" size="small" />
               </template>
             </el-table-column>
             <el-table-column label="损耗(%)" width="78">
               <template #default="{ row }">
-                <el-input v-model="row.scrapRate" size="small" />
+                <el-input v-model="row.scrapRate" :disabled="isReadonly" size="small" />
               </template>
             </el-table-column>
             <el-table-column label="角色" width="95">
               <template #default="{ row }">
-                <el-select v-model="row.itemRole" size="small" class="w-full">
+                <el-select v-model="row.itemRole" :disabled="isReadonly" size="small" class="w-full">
                   <el-option v-for="o in BOM_ITEM_ROLE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
                 </el-select>
               </template>
             </el-table-column>
             <el-table-column label="选配分组" width="115">
               <template #default="{ row }">
-                <el-input v-model="row.optionGroup" size="small" placeholder="如 电池方案" />
+                <el-input v-model="row.optionGroup" :disabled="isReadonly" size="small" placeholder="如 电池方案" />
               </template>
             </el-table-column>
             <el-table-column label="位号" width="85">
               <template #default="{ row }">
-                <el-input v-model="row.positionNo" size="small" placeholder="如 U1" />
+                <el-input v-model="row.positionNo" :disabled="isReadonly" size="small" placeholder="如 U1" />
               </template>
             </el-table-column>
             <el-table-column label="关键" width="54" align="center">
               <template #default="{ row }">
-                <el-checkbox v-model="row.isKey" />
+                <el-checkbox v-model="row.isKey" :disabled="isReadonly" />
               </template>
             </el-table-column>
             <el-table-column label="发料仓" width="115">
               <template #default="{ row }">
-                <el-select v-model="row.issueWhId" clearable size="small" class="w-full">
+                <el-select v-model="row.issueWhId" clearable :disabled="isReadonly" size="small" class="w-full">
                   <el-option v-for="w in allWarehouses" :key="w.id" :label="w.whName" :value="w.id" />
                 </el-select>
               </template>
@@ -577,7 +594,7 @@ async function handleSave() {
                 </el-button>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="54" align="center">
+            <el-table-column v-if="!isReadonly" label="操作" width="54" align="center">
               <template #default="{ $index }">
                 <el-button link type="danger" size="small" @click="removeBomLine($index)">删</el-button>
               </template>
@@ -590,12 +607,12 @@ async function handleSave() {
             v-model="galleryItems"
             biz-type="mdm_bom"
             :biz-id="form.id"
-            :can-upload="hasPerm('mdm:bom:media_upload')"
-            :can-delete="hasPerm('mdm:bom:media_delete')"
+            :can-upload="!isReadonly && hasPerm('mdm:bom:media_upload')"
+            :can-delete="!isReadonly && hasPerm('mdm:bom:media_delete')"
             :upload-fn="(file, opts) => uploadBomMedia(file, { bizId: opts.bizId, tag: opts.tag })"
             :delete-fn="deleteBomMedia"
             :tags="['assembly', 'exploded', 'blueprint', 'label']"
-            :allow-cover="true"
+            :allow-cover="!isReadonly"
           />
         </el-tab-pane>
       </el-tabs>
@@ -603,21 +620,21 @@ async function handleSave() {
 
     <template #footer>
       <div class="flex justify-end gap-2">
-        <el-button @click="visible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="handleSave">保存 BOM</el-button>
+        <el-button @click="visible = false">{{ isReadonly ? '关闭' : '取消' }}</el-button>
+        <el-button v-if="!isReadonly" type="primary" :loading="saving" @click="handleSave">保存 BOM</el-button>
       </div>
     </template>
 
     <!-- 替代料编辑弹窗 -->
-    <el-dialog v-model="subDialogVisible" title="子件替代料配置" width="860px" append-to-body>
+    <el-dialog v-model="subDialogVisible" :title="isReadonly ? '子件替代料查看' : '子件替代料配置'" width="860px" append-to-body>
       <div class="mb-3 flex items-center justify-between">
         <span class="text-xs text-gray-500">支持设置优先级、换算比例、替代类型（完全/部分）、替代组号及启停状态</span>
-        <el-button type="primary" size="small" :icon="Plus" @click="addSubstituteRow">添加替代料</el-button>
+        <el-button v-if="!isReadonly" type="primary" size="small" :icon="Plus" @click="addSubstituteRow">添加替代料</el-button>
       </div>
       <el-table :data="subDraft" border size="small">
         <el-table-column label="替代物料" min-width="210">
           <template #default="{ row }">
-            <el-select v-model="row.subItemId" filterable size="small" class="w-full">
+            <el-select v-model="row.subItemId" filterable :disabled="isReadonly" size="small" class="w-full">
               <el-option
                 v-for="it in allItems"
                 :key="it.id"
@@ -629,47 +646,47 @@ async function handleSave() {
         </el-table-column>
         <el-table-column label="换算比例" width="95">
           <template #default="{ row }">
-            <el-input v-model="row.conversionRate" size="small" />
+            <el-input v-model="row.conversionRate" :disabled="isReadonly" size="small" />
           </template>
         </el-table-column>
         <el-table-column label="优先级" width="82">
           <template #default="{ row }">
-            <el-input-number v-model="row.priority" :min="1" size="small" controls-position="right" class="w-full" />
+            <el-input-number v-model="row.priority" :min="1" :disabled="isReadonly" size="small" controls-position="right" class="w-full" />
           </template>
         </el-table-column>
         <el-table-column label="替代类型" width="105">
           <template #default="{ row }">
-            <el-select v-model="row.subType" size="small" class="w-full">
+            <el-select v-model="row.subType" :disabled="isReadonly" size="small" class="w-full">
               <el-option v-for="o in BOM_SUB_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
             </el-select>
           </template>
         </el-table-column>
         <el-table-column label="替代组" width="85">
           <template #default="{ row }">
-            <el-input v-model="row.groupNo" size="small" placeholder="G1" />
+            <el-input v-model="row.groupNo" :disabled="isReadonly" size="small" placeholder="G1" />
           </template>
         </el-table-column>
         <el-table-column label="状态" width="85">
           <template #default="{ row }">
-            <el-select v-model="row.status" size="small" class="w-full">
+            <el-select v-model="row.status" :disabled="isReadonly" size="small" class="w-full">
               <el-option v-for="o in BOM_SUB_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
             </el-select>
           </template>
         </el-table-column>
         <el-table-column label="备注" min-width="110">
           <template #default="{ row }">
-            <el-input v-model="row.remark" size="small" />
+            <el-input v-model="row.remark" :disabled="isReadonly" size="small" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="54" align="center">
+        <el-table-column v-if="!isReadonly" label="操作" width="54" align="center">
           <template #default="{ $index }">
             <el-button link type="danger" size="small" @click="subDraft.splice($index, 1)">删</el-button>
           </template>
         </el-table-column>
       </el-table>
       <template #footer>
-        <el-button @click="subDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveSubstitutes">确定</el-button>
+        <el-button @click="subDialogVisible = false">{{ isReadonly ? '关闭' : '取消' }}</el-button>
+        <el-button v-if="!isReadonly" type="primary" @click="saveSubstitutes">确定</el-button>
       </template>
     </el-dialog>
   </el-drawer>

@@ -23,7 +23,8 @@ type FileObject struct {
 	Width      int        `gorm:"not null;default:0" json:"width"`
 	Height     int        `gorm:"not null;default:0" json:"height"`
 	ThumbKey   string     `gorm:"size:500;not null;default:''" json:"thumbKey"`
-	IsTemp     bool       `gorm:"not null;default:true" json:"isTemp"`
+	// 不声明 gorm default:true，避免 GORM Create 时跳过 false 零值而落库为数据库默认值 true。
+	IsTemp     bool       `gorm:"not null" json:"isTemp"`
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 }
 

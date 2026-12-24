@@ -167,6 +167,7 @@ async function confirmPushReturn() {
     ElMessage.success(`已生成采购退料单草稿：${prt.billNo}`)
     retDialogVisible.value = false
     refresh()
+    router.push({ path: '/pur/return/edit', query: { id: prt.id } })
   } finally {
     pushingRet.value = false
   }
