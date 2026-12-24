@@ -165,7 +165,10 @@ async function loadOptions() {
   warehouses.value = opts.warehouses || []
 }
 
+const editingCategoryCache = ref<MdmCategory[]>([])
+
 function resetForm() {
+  editingCategoryCache.value = []
   Object.assign(form, {
     id: '',
     itemCode: '',
@@ -227,15 +230,32 @@ function openCreate() {
 async function openEdit(row: MdmItem) {
   isEdit.value = true
   drawerTab.value = 'basic'
+  if (!categories.value.length || !units.value.length) {
+    await loadOptions()
+  }
   const detail = await getItem(row.id)
+  const resolvedCategoryId = detail.categoryId || row.categoryId || null
+  const resolvedCategoryName = detail.categoryName || row.categoryName || ''
+  if (resolvedCategoryId && !categoryNameMap.value.has(resolvedCategoryId) && resolvedCategoryName) {
+    editingCategoryCache.value = [
+      {
+        id: resolvedCategoryId,
+        catCode: '',
+        catName: resolvedCategoryName,
+        sort: 0,
+      },
+    ]
+  } else {
+    editingCategoryCache.value = []
+  }
   Object.assign(form, {
     id: detail.id,
     itemCode: detail.itemCode,
     itemName: detail.itemName,
-    spec: detail.spec || '',
-    model: detail.model || '',
+    spec: detail.spec ?? row.spec ?? '',
+    model: detail.model ?? row.model ?? '',
     barcode: detail.barcode || '',
-    categoryId: detail.categoryId || null,
+    categoryId: resolvedCategoryId,
     itemType: detail.itemType || 'raw',
     needStock: detail.needStock !== false,
     supplyType: detail.supplyType || 'buy',
@@ -397,7 +417,8 @@ async function handleExport() {
 const allListColumnDefs: ColumnDef[] = [
   { key: 'itemCode', label: '物料编码', locked: true },
   { key: 'itemName', label: '物料名称' },
-  { key: 'spec', label: '规格型号' },
+  { key: 'spec', label: '规格' },
+  { key: 'model', label: '型号' },
   { key: 'category', label: '分类' },
   { key: 'itemType', label: '属性' },
   { key: 'supplyType', label: '补货' },
@@ -449,9 +470,9 @@ onMounted(() => {
         <el-form-item label="关键词">
           <el-input
             v-model="query.keyword"
-            placeholder="编码 / 名称 / 规格 / 条码"
+            placeholder="编码 / 名称 / 规格 / 型号 / 条码"
             clearable
-            style="width: 220px"
+            style="width: 240px"
             @keyup.enter="search"
           />
         </el-form-item>
@@ -459,6 +480,7 @@ onMounted(() => {
           <el-tree-select
             v-model="query.categoryId"
             :data="categoryTree"
+            node-key="id"
             :props="{ value: 'id', label: 'catName', children: 'children' }"
             check-strictly
             clearable
@@ -540,12 +562,23 @@ onMounted(() => {
       <el-table-column
         v-if="isListColVisible('spec')"
         prop="spec"
-        label="规格型号"
+        label="规格"
         min-width="130"
         show-overflow-tooltip
       >
         <template #default="{ row }">
-          {{ [row.spec, row.model].filter(Boolean).join(' / ') || '-' }}
+          {{ row.spec || '-' }}
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isListColVisible('model')"
+        prop="model"
+        label="型号"
+        min-width="120"
+        show-overflow-tooltip
+      >
+        <template #default="{ row }">
+          {{ row.model || '-' }}
         </template>
       </el-table-column>
       <el-table-column
@@ -699,6 +732,8 @@ onMounted(() => {
                 <el-tree-select
                   v-model="form.categoryId"
                   :data="categoryTree"
+                  :cache-data="editingCategoryCache"
+                  node-key="id"
                   :props="{ value: 'id', label: 'catName', children: 'children' }"
                   check-strictly
                   clearable

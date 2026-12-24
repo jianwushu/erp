@@ -26,7 +26,7 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 	db := pgdb.DB(ctx).Model(&model.Item{}).Where("status = ?", "active")
 	if kw := strings.TrimSpace(keyword); kw != "" {
 		like := "%" + kw + "%"
-		db = db.Where("item_code ILIKE ? OR item_name ILIKE ? OR spec ILIKE ?", like, like, like)
+		db = db.Where("item_code ILIKE ? OR item_name ILIKE ? OR spec ILIKE ? OR model ILIKE ?", like, like, like, like)
 	}
 	var rows []model.Item
 	if err := db.Select(

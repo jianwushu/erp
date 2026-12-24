@@ -550,7 +550,7 @@ func (p *itemProvider) Export(ctx context.Context, query map[string]any, w erpim
 	db := pgdb.DB(ctx).Model(&model.Item{})
 	if kw := queryStr(query, "keyword"); kw != "" {
 		like := "%" + kw + "%"
-		db = db.Where("item_code ILIKE ? OR item_name ILIKE ? OR spec ILIKE ?", like, like, like)
+		db = db.Where("item_code ILIKE ? OR item_name ILIKE ? OR spec ILIKE ? OR model ILIKE ?", like, like, like, like)
 	}
 	if st := queryStr(query, "status"); st != "" {
 		db = db.Where("status = ?", st)
