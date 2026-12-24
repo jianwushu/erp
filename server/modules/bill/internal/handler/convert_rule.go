@@ -56,3 +56,25 @@ func (h *Handler) Trace(c *gin.Context) {
 	}
 	httpx.OK(c, graph)
 }
+
+// TraceDetail 按需查询单张单据的追溯速览详情。
+func (h *Handler) TraceDetail(c *gin.Context) {
+	bt := strings.TrimSpace(c.Query("billType"))
+	rawID := strings.TrimSpace(c.Query("billId"))
+	if bt == "" || rawID == "" {
+		httpx.Fail(c, httpx.BadRequest("billType 与 billId 不能为空"))
+		return
+	}
+	id, err := uuid.Parse(rawID)
+	if err != nil {
+		httpx.Fail(c, httpx.BadRequest("billId 格式无效"))
+		return
+	}
+	maxLines, _ := strconv.Atoi(c.Query("maxLines"))
+	detail, err := h.svc.TraceDetail(c.Request.Context(), bt, id, maxLines)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, detail)
+}

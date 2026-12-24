@@ -164,6 +164,7 @@ func (m *Module) Routes(r *boot.Router) {
 
 	g.GET("/types", m.h.ListBillTypes)
 	g.GET("/trace", m.h.Trace)
+	g.GET("/trace/detail", m.h.TraceDetail)
 
 	g.GET("/code-rules", r.Perm(PermCodeRuleList), m.h.ListCodeRules)
 	g.PUT("/code-rules/:billType", r.Perm(PermCodeRuleEdit), r.OperLog("单据编码规则", httpx.OpUpdate), m.h.UpsertCodeRule)

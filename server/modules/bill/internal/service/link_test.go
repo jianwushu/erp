@@ -5,8 +5,10 @@ import (
 	"testing"
 
 	"base-admin/modules/bill/api"
+	"base-admin/pkg/appkit/authz"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
+	"base-admin/pkg/erpkit/mask"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -146,5 +148,79 @@ func TestValidateLinkSourceMatch(t *testing.T) {
 	}
 	if err := validateLinkSourceMatch(api.LinkInput{SrcID: srcID, ItemID: itemA, UnitID: unitBOX}, info, "PO-001"); err == nil {
 		t.Fatal("expected mismatched unitId (PCS -> BOX) to fail")
+	}
+}
+
+type stubDetailProvider struct {
+	detail *api.TraceDetail
+}
+
+func (s *stubDetailProvider) TraceDetail(_ context.Context, _ uuid.UUID, _ int) (*api.TraceDetail, error) {
+	if s.detail == nil {
+		return nil, nil
+	}
+	cp := *s.detail
+	cp.Lines = append([]api.TraceDetailLine(nil), s.detail.Lines...)
+	return &cp, nil
+}
+
+func TestTraceDetailMaskingAndFallback(t *testing.T) {
+	svc := New(nil)
+	poID := uuid.New()
+	prID := uuid.New()
+	amt := "1200.00"
+	lineAmt := "600.00"
+
+	svc.RegisterDetailProvider(billtype.PurOrder, &stubDetailProvider{
+		detail: &api.TraceDetail{
+			BillType:      billtype.PurOrder,
+			BillID:        poID.String(),
+			BillNo:        "PO-001",
+			AmountWithTax: &amt,
+			AmountPerm:    mask.PermPurPrice,
+			LineCount:     1,
+			Lines: []api.TraceDetailLine{
+				{LineNo: 1, ItemCode: "M01", ItemName: "电阻", Qty: "10", UnitName: "个", Amount: &lineAmt},
+			},
+		},
+	})
+	svc.RegisterSource(billtype.PurRequisition, &stubTraceSource{
+		summaries: map[uuid.UUID]*api.DocSummary{
+			prID: {BillType: billtype.PurRequisition, BillID: prID.String(), BillNo: "PR-001", AmountWithTax: "500.00", TotalQty: "5"},
+		},
+	})
+
+	// 无价格权限用户：金额被脱敏清空，物料/数量仍保留
+	noPermCtx := authz.IntoCtx(context.Background(), &authz.Scope{Permissions: map[string]struct{}{}})
+	d, err := svc.TraceDetail(noPermCtx, billtype.PurOrder, poID, 5)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !d.AmountMasked || d.AmountWithTax != nil || d.Lines[0].Amount != nil {
+		t.Fatalf("expected pur_price to be masked, got %+v", d)
+	}
+	if d.Lines[0].ItemName != "电阻" || d.Lines[0].Qty != "10" {
+		t.Fatalf("expected non-sensitive item fields preserved, got %+v", d.Lines[0])
+	}
+
+	// 有采购价格权限：金额正常返回
+	withPermCtx := authz.IntoCtx(context.Background(), &authz.Scope{
+		Permissions: map[string]struct{}{mask.PermPurPrice: {}},
+	})
+	d2, err := svc.TraceDetail(withPermCtx, billtype.PurOrder, poID, 5)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if d2.AmountMasked || d2.AmountWithTax == nil || *d2.AmountWithTax != "1200.00" || d2.Lines[0].Amount == nil {
+		t.Fatalf("expected pur_price visible with perm, got %+v", d2)
+	}
+
+	// 未注册 DetailProvider 时回退到 SourceProvider.Summary
+	d3, err := svc.TraceDetail(noPermCtx, billtype.PurRequisition, prID, 5)
+	if err != nil {
+		t.Fatalf("unexpected fallback error: %v", err)
+	}
+	if d3.BillNo != "PR-001" || !d3.AmountMasked || d3.AmountWithTax != nil {
+		t.Fatalf("expected fallback with pur_est_price masked, got %+v", d3)
 	}
 }

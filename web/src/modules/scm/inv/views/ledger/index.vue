@@ -6,7 +6,7 @@ import { ERP_FIELD_PERMS, ListPageLayout, useColumnConfig, useFieldPerm, type Co
 import {
   formatLocationLabel,
   normalizeLocationId,
-} from '../../../components/useWarehouseLocations'
+} from '../../../composables/useWarehouseLocations'
 import {
   BILL_TYPE_OPTIONS,
   DIRECTION_OPTIONS,

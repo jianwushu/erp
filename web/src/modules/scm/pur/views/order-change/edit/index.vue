@@ -1,15 +1,16 @@
 <script setup lang="ts">
 /**
  * 采购订单变更专属页面（/pur/order-change/edit 新建，支持 ?orderId=xxx 预填；?id=xxx 一律按查看）。
- * 权限：新建需 pur:order_change:add，查看需 pur:order_change:list。
+ * 风格 A+：顶栏未保存指示、源单胶囊、主/更多操作分层。
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage } from '@/erp-kit'
+import { DocFormPage, type DocFormPageSourceRef } from '@/erp-kit'
 import OrderChangeForm from '../form.vue'
-import type { PurOrderChange } from '../../../api'
+import { deleteOrderChange, type PurOrderChange } from '../../../api'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +23,7 @@ const mode = computed<'create' | 'view'>(() => (docId.value ? 'view' : 'create')
 const allowed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const dirty = ref(false)
 const doc = ref<PurOrderChange | null>(null)
 const formRef = ref<InstanceType<typeof OrderChangeForm> | null>(null)
 let leavingAfterSave = false
@@ -46,12 +48,26 @@ watch(
   { immediate: true },
 )
 
+const sourceRef = computed<DocFormPageSourceRef | null>(() => {
+  const no = doc.value?.orderBillNo
+  if (!no) return null
+  return {
+    label: '原采购订单',
+    billNo: no,
+    onClick: () => router.push({ path: '/pur/order', query: { billNo: no } }),
+  }
+})
+
 const canSubmit = computed(
   () =>
     mode.value === 'view' &&
     !!doc.value &&
     (doc.value.docStatus === 'draft' || doc.value.docStatus === 'rejected') &&
     hasPerm('pur:order_change:submit'),
+)
+
+const canDelete = computed(
+  () => mode.value === 'view' && !!doc.value && doc.value.docStatus === 'draft' && hasPerm('pur:order_change:remove'),
 )
 
 function leaveToList() {
@@ -87,6 +103,14 @@ async function handleSubmit() {
   }
 }
 
+async function handleDelete() {
+  if (!doc.value) return
+  await ElMessageBox.confirm(`确认删除采购订单变更单草稿「${doc.value.billNo}」？`, '删除确认', { type: 'warning' })
+  await deleteOrderChange(doc.value.id)
+  ElMessage.success('已删除')
+  leaveToList()
+}
+
 function handleBack() {
   router.push('/pur/order-change')
 }
@@ -113,22 +137,34 @@ onBeforeRouteLeave(async () => {
     title="采购订单变更单"
     :mode="mode"
     :loading="loading"
+    :dirty="dirty"
     :bill-no="doc?.billNo || ''"
     :doc-status="doc?.docStatus || ''"
     :change-label="doc ? `第 ${doc.changeSeq} 次变更` : ''"
     change-tag-type="warning"
+    :source-ref="sourceRef"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
+        <el-button text size="small" @click="handleBack">取消</el-button>
+        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存草稿</el-button>
       </template>
-      <template v-else>
+      <template v-else-if="doc">
+        <el-dropdown v-if="canDelete" trigger="click" @command="(c: string) => c === 'delete' && handleDelete()">
+          <el-button size="small">
+            <span>更多</span>
+            <el-icon class="ml-1"><MoreFilled /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="delete" class="!text-red-600">删除单据</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-button v-if="canSubmit" size="small" type="primary" :loading="saving" @click="handleSubmit">
           提交审批
         </el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
       </template>
     </template>
     <OrderChangeForm
@@ -138,6 +174,7 @@ onBeforeRouteLeave(async () => {
       :prefill-order-id="prefillOrderId"
       @loaded="(d) => (doc = d)"
       @loading="(v) => (loading = v)"
+      @dirty-change="(v) => (dirty = v)"
     />
   </DocFormPage>
 </template>

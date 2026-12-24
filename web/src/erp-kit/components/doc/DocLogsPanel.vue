@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { listDocLogs, type BillDocLog } from '@/modules/bill/api'
-import { formatDateTime } from './date'
+import { formatDateTime } from '../../utils/date'
 
-const props = defineProps<{
-  billType: string
-  billId: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    billType: string
+    billId: string
+    variant?: 'timeline' | 'compact'
+  }>(),
+  {
+    variant: 'timeline',
+  },
+)
 
 const loading = ref(false)
 const logs = ref<BillDocLog[]>([])
@@ -79,6 +85,26 @@ watch(() => [props.billType, props.billId], load, { immediate: true })
     </div>
 
     <el-empty v-if="!loading && !logs.length" description="暂无单据操作日志" :image-size="60" />
+
+    <div v-else-if="variant === 'compact'" class="divide-y divide-slate-100">
+      <div
+        v-for="item in logs"
+        :key="item.id"
+        class="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 py-2.5 text-xs"
+      >
+        <span class="erp-num w-[144px] shrink-0 text-slate-500">{{ formatDateTime(item.createdAt) }}</span>
+        <span class="w-[76px] shrink-0 truncate font-semibold text-slate-900">{{ item.operatorName || '系统' }}</span>
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-slate-700">
+          <el-tag :type="actionMeta(item.action).type" size="small" effect="light">
+            {{ actionMeta(item.action).label }}
+          </el-tag>
+          <span v-if="item.fromStatus || item.toStatus" class="text-slate-500">
+            {{ statusText(item.fromStatus) }} → <b class="font-medium text-slate-800">{{ statusText(item.toStatus) }}</b>
+          </span>
+          <span v-if="item.comment" class="text-slate-600">{{ item.comment }}</span>
+        </div>
+      </div>
+    </div>
 
     <el-timeline v-else class="pl-1">
       <el-timeline-item

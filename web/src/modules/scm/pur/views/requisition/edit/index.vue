@@ -1,18 +1,21 @@
 <script setup lang="ts">
 /**
  * 采购申请单专属新建 / 编辑 / 查看页（/pur/requisition/edit）。
+ * 风格 A+：顶栏面包屑 + 主次/更多动作分层 + 未保存状态指示。
  */
 import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, toRfc3339Date, unifiedStatusMeta } from '@/erp-kit'
+import { DocFormPage, toRfc3339Date, unifiedStatusMeta, type DocFormPageStatusType } from '@/erp-kit'
 import {
   addDaysStr,
   closeRequisition,
   deleteRequisition,
   listPurOrgOptions,
   pushRequisitionToOrder,
+  pushRequisitionToRFQ,
   reopenRequisition,
   submitRequisition,
   toNumber,
@@ -35,6 +38,7 @@ const mode = computed<'create' | 'edit' | 'view'>(() => {
 const allowed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const dirty = ref(false)
 const doc = ref<(PurRequisition & { changed?: boolean; lastChangeBillNo?: string }) | null>(null)
 const formRef = ref<InstanceType<typeof RequisitionForm> | null>(null)
 const suppliers = ref<PurSupplierOption[]>([])
@@ -72,8 +76,10 @@ onMounted(async () => {
 })
 
 const statusMeta = computed(() => {
-  if (!doc.value) return { label: '', tagType: 'info' as const }
-  return unifiedStatusMeta(doc.value.status, doc.value.statusLabel, doc.value.statusTag)
+  if (!doc.value) return { label: '', tagType: 'info' as DocFormPageStatusType }
+  const m = unifiedStatusMeta(doc.value.status, doc.value.statusLabel, doc.value.statusTag)
+  const tagType: DocFormPageStatusType = doc.value.status === 'in_progress' ? 'teal' : m.tagType
+  return { label: m.label, tagType }
 })
 
 const isEditableStatus = computed(
@@ -81,7 +87,9 @@ const isEditableStatus = computed(
 )
 
 const canSubmit = computed(
-  () => mode.value === 'edit' && isEditableStatus.value && hasPerm('pur:requisition:submit'),
+  () =>
+    (mode.value === 'create' || (mode.value === 'edit' && isEditableStatus.value)) &&
+    hasPerm('pur:requisition:submit'),
 )
 
 const canPush = computed(
@@ -95,12 +103,68 @@ const canClose = computed(
   () => !!doc.value && (doc.value.status === 'approved' || doc.value.status === 'in_progress'),
 )
 
+const canUnaudit = computed(
+  () =>
+    !!doc.value &&
+    doc.value.status === 'approved' &&
+    (doc.value.execStatus || 'none') === 'none' &&
+    hasPerm('pur:requisition:unaudit'),
+)
+
+const canDelete = computed(
+  () =>
+    !!doc.value &&
+    (doc.value.status === 'draft' || doc.value.status === 'rejected') &&
+    hasPerm('pur:requisition:remove'),
+)
+
+const pendingRowCount = computed(() => {
+  const items = doc.value?.items || []
+  if (!items.length || doc.value?.closed) return 0
+  return items.filter((it) => {
+    const qty = toNumber(it.qty)
+    return !it.closed && qty > 0 && toNumber(it.linkedQty) < qty
+  }).length
+})
+
+const hasMoreActions = computed(() =>
+  Boolean(
+    doc.value &&
+      ((canPush.value && hasPerm('pur:rfq:add')) ||
+        canUnaudit.value ||
+        (canClose.value && hasPerm('pur:requisition:close')) ||
+        (doc.value.status === 'closed' && hasPerm('pur:requisition:reopen')) ||
+        canDelete.value),
+  ),
+)
+
 function leaveToList() {
   leavingAfterSave = true
   if (closeRouteTab) {
     closeRouteTab(route.path, '/pur/requisition')
   } else {
     router.replace('/pur/requisition')
+  }
+}
+
+async function handleCancelEdit() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+        type: 'warning',
+        confirmButtonText: '放弃修改',
+        cancelButtonText: '继续编辑',
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  if (docId.value) {
+    await formRef.value?.reload()
+    void router.replace({ path: route.path, query: { id: docId.value, mode: 'view' } })
+  } else {
+    leaveToList()
   }
 }
 
@@ -122,7 +186,7 @@ async function handleSubmitFromEdit() {
     const ok = await formRef.value.handleSubmit()
     if (ok) leaveToList()
   } catch {
-    // 取消确认
+    // 用户取消确认
   } finally {
     saving.value = false
   }
@@ -194,6 +258,33 @@ async function handleDelete() {
   leaveToList()
 }
 
+async function handlePushRfq() {
+  if (!doc.value) return
+  const rfq = await pushRequisitionToRFQ(doc.value.id, { title: `采购申请 ${doc.value.billNo} 询价` })
+  ElMessage.success(`已生成采购询价单草稿：${rfq?.billNo || ''}`)
+  router.push(rfq?.id ? { path: '/pur/rfq/edit', query: { id: rfq.id } } : { path: '/pur/rfq' })
+}
+
+function handleMoreCommand(cmd: string) {
+  switch (cmd) {
+    case 'pushRfq':
+      void handlePushRfq()
+      break
+    case 'unaudit':
+      void handleUnaudit()
+      break
+    case 'close':
+      void handleClose()
+      break
+    case 'reopen':
+      void handleReopen()
+      break
+    case 'delete':
+      void handleDelete()
+      break
+  }
+}
+
 // 下推采购订单弹窗
 const pushVisible = ref(false)
 const pushing = ref(false)
@@ -259,91 +350,106 @@ onBeforeRouteLeave(async () => {
     title="采购申请单"
     :mode="mode"
     :loading="loading"
+    :dirty="dirty"
     :bill-no="doc?.billNo || ''"
-    :exec-label="doc ? statusMeta.label : ''"
-    :exec-tag-type="statusMeta.tagType"
-    :change-label="doc?.changed ? `已变更 (${doc.lastChangeBillNo || ''})` : ''"
+    :status="doc ? statusMeta : null"
+    :change-label="doc?.changed ? (doc.lastChangeBillNo ? `已变更 (${doc.lastChangeBillNo})` : '已变更') : ''"
     change-tag-type="warning"
     :closed="Boolean(doc?.closed)"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        <el-button v-if="canSubmit" size="small" type="primary" plain :loading="saving" @click="handleSubmitFromEdit">
+        <el-button text size="small" @click="handleCancelEdit">取消</el-button>
+        <el-button
+          size="small"
+          :type="canSubmit ? 'default' : 'primary'"
+          :loading="saving"
+          @click="handleSave"
+        >
+          保存草稿
+        </el-button>
+        <el-button
+          v-if="canSubmit"
+          size="small"
+          type="primary"
+          :loading="saving"
+          @click="handleSubmitFromEdit"
+        >
           提交审批
         </el-button>
       </template>
+
       <template v-else-if="doc">
+        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
+          <el-button size="small">
+            <span>更多</span>
+            <el-icon class="ml-1"><MoreFilled /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="canPush && hasPerm('pur:rfq:add')" command="pushRfq">
+                下推采购询价
+              </el-dropdown-item>
+              <el-dropdown-item v-if="canUnaudit" command="unaudit">
+                反审核
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-if="canClose && hasPerm('pur:requisition:close')"
+                command="close"
+              >
+                关闭申请
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-if="doc.status === 'closed' && hasPerm('pur:requisition:reopen')"
+                command="reopen"
+              >
+                重新打开
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-if="canDelete"
+                command="delete"
+                divided
+                class="!text-red-600"
+              >
+                删除单据
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
         <el-button
           v-if="isEditableStatus && hasPerm('pur:requisition:edit')"
           size="small"
-          type="primary"
-          plain
           @click="handleSwitchToEdit"
         >
           编辑
         </el-button>
+
         <el-button
-          v-if="doc.status === 'draft' || doc.status === 'rejected'"
-          v-perm="'pur:requisition:submit'"
+          v-if="(doc.status === 'draft' || doc.status === 'rejected') && hasPerm('pur:requisition:submit')"
           size="small"
           type="primary"
           @click="handleSubmitFromView"
         >
           提交审批
         </el-button>
+
         <el-button
-          v-if="canPush"
-          v-perm="'pur:requisition:push'"
-          size="small"
-          type="success"
-          @click="openPushOrder"
-        >
-          下推订单
-        </el-button>
-        <el-button
-          v-if="doc.status === 'approved' && (doc.execStatus || 'none') === 'none'"
-          v-perm="'pur:requisition:unaudit'"
-          size="small"
-          type="warning"
-          plain
-          @click="handleUnaudit"
-        >
-          反审核
-        </el-button>
-        <el-button
-          v-if="canClose"
-          v-perm="'pur:requisition:close'"
-          size="small"
-          type="info"
-          plain
-          @click="handleClose"
-        >
-          关闭申请
-        </el-button>
-        <el-button
-          v-if="doc.status === 'closed'"
-          v-perm="'pur:requisition:reopen'"
+          v-else-if="canPush && hasPerm('pur:requisition:push')"
           size="small"
           type="primary"
-          plain
-          @click="handleReopen"
+          @click="openPushOrder"
         >
-          重新打开
-        </el-button>
-        <el-button
-          v-if="doc.status === 'draft' || doc.status === 'rejected'"
-          v-perm="'pur:requisition:remove'"
-          size="small"
-          type="danger"
-          plain
-          @click="handleDelete"
-        >
-          删除
+          <span>下推采购订单</span>
+          <span
+            v-if="pendingRowCount > 0"
+            class="ml-1.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[11px] font-medium leading-none"
+          >
+            {{ pendingRowCount }} 行待转
+          </span>
         </el-button>
       </template>
-      <el-button size="small" @click="handleBack">返回</el-button>
     </template>
 
     <RequisitionForm
@@ -352,6 +458,7 @@ onBeforeRouteLeave(async () => {
       :readonly="mode === 'view'"
       @loaded="(d) => (doc = d)"
       @loading="(v) => (loading = v)"
+      @dirty-change="(v) => (dirty = v)"
     />
 
     <el-dialog v-model="pushVisible" title="下推生成采购订单" width="500px" destroy-on-close>

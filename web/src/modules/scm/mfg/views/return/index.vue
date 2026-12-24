@@ -13,7 +13,7 @@ import {
   useRowActionColWidth,
   type ColumnDef,
 } from '@/erp-kit'
-import { useBillNoQuery } from '../../../components/useBillNoQuery'
+import { useBillNoQuery } from '../../../composables/useBillNoQuery'
 import {
   auditMfgReturn,
   deleteMfgReturn,

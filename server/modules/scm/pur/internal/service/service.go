@@ -151,6 +151,21 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 		s.bill.RegisterSource(billtype.PurReceipt, &receiptSourceProvider{})
 		s.bill.RegisterSource(billtype.PurShipment, &purTraceOnlyProvider{bt: billtype.PurShipment})
 		s.bill.RegisterSource(billtype.PurReturn, &purTraceOnlyProvider{bt: billtype.PurReturn})
+		for _, bt := range []string{
+			billtype.PurRequisition,
+			billtype.PurPriceList,
+			billtype.PurPriceChange,
+			billtype.PurRFQ,
+			billtype.PurQuote,
+			billtype.PurOrder,
+			billtype.PurOrderChange,
+			billtype.PurReceive,
+			billtype.PurReceipt,
+			billtype.PurShipment,
+			billtype.PurReturn,
+		} {
+			s.bill.RegisterDetailProvider(bt, &purDetailProvider{svc: s, bt: bt})
+		}
 		s.bill.RegisterReconcileChecker("pur", s)
 		s.bill.RegisterDashboardProvider("pur", s.DashboardMetrics)
 		// 注册单据生命周期规格：提交/审核/反审核统一由 bill 引擎驱动（含审批流同步回调）

@@ -108,10 +108,49 @@ export interface TraceGraph {
   edges: TraceEdge[]
 }
 
+export interface TraceDetailField {
+  label: string
+  value: string
+}
+
+export interface TraceDetailLine {
+  lineNo: number
+  itemCode?: string
+  itemName: string
+  spec?: string
+  unitName?: string
+  qty?: string
+  amount?: string
+}
+
+export interface TraceDetail {
+  billType: string
+  billTypeName: string
+  billId: string
+  billNo: string
+  statusLabel?: string
+  statusTag?: string
+  billDate?: string
+  amountWithTax?: string
+  amountMasked?: boolean
+  totalQty?: string
+  fields?: TraceDetailField[]
+  lines?: TraceDetailLine[]
+  lineCount: number
+  remark?: string
+}
+
 export const listBillTypes = () => request<BillTypeMeta[]>({ url: '/bill/types', method: 'GET' })
 
 export const traceBill = (billType: string, billId: string, maxHops = 6) =>
   request<TraceGraph>({ url: '/bill/trace', method: 'GET', params: { billType, billId, maxHops } })
+
+export const getTraceNodeDetail = (billType: string, billId: string, maxLines = 5) =>
+  request<TraceDetail>({
+    url: '/bill/trace/detail',
+    method: 'GET',
+    params: { billType, billId, maxLines },
+  })
 
 export const listCodeRules = (keyword?: string) =>
   request<BillCodeRule[]>({

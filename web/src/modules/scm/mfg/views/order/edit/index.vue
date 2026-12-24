@@ -4,12 +4,14 @@
  * - /mfg/order/edit           → 新建（mfg:order:add）
  * - /mfg/order/edit?id=xxx    → 编辑（mfg:order:edit）
  * - /mfg/order/edit?id=xxx&mode=view → 查看（mfg:order:list）
+ * 风格 A+：未保存指示、主/次/更多三段式操作。
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, unifiedStatusMeta } from '@/erp-kit'
+import { DocFormPage, unifiedStatusMeta, type DocFormPageStatusType } from '@/erp-kit'
 import OrderForm from '../form.vue'
 import {
   auditMfgOrder,
@@ -37,6 +39,7 @@ const mode = computed<'create' | 'edit' | 'view'>(() => {
 const allowed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const dirty = ref(false)
 const currentOrder = ref<MfgOrderDetailResp | null>(null)
 const orderChanges = ref<MfgOrderChange[]>([])
 const formRef = ref<InstanceType<typeof OrderForm> | null>(null)
@@ -64,9 +67,10 @@ watch(
 )
 
 const statusMeta = computed(() => {
-  if (!currentOrder.value) return { label: '', tagType: 'info' as const }
+  if (!currentOrder.value) return { label: '', tagType: 'info' as DocFormPageStatusType }
   const m = unifiedStatusMeta(currentOrder.value.status, currentOrder.value.statusLabel, currentOrder.value.statusTag)
-  return { label: m.label, tagType: m.tagType }
+  const tagType: DocFormPageStatusType = currentOrder.value.status === 'in_progress' ? 'teal' : m.tagType
+  return { label: m.label, tagType }
 })
 
 const changeStatusMeta = computed(() => {
@@ -146,6 +150,27 @@ const canClose = computed(
       currentOrder.value.status === 'done') &&
     hasPerm('mfg:order:close'),
 )
+const canDelete = computed(() => canEditDoc.value && hasPerm('mfg:order:remove'))
+
+const viewPrimaryAction = computed(() => {
+  if (canSubmit.value) return 'submit'
+  if (canRelease.value) return 'release'
+  if (canPushPick.value) return 'pushPick'
+  if (canOpenShortage.value) return 'shortage'
+  if (canAudit.value) return 'audit'
+  return ''
+})
+
+const hasMoreActions = computed(
+  () =>
+    (canAudit.value && viewPrimaryAction.value !== 'audit') ||
+    (canOpenShortage.value && viewPrimaryAction.value !== 'shortage') ||
+    (canReReserve.value && (hasPerm('mfg:order:reserve') || hasPerm('mfg:order:substitute'))) ||
+    canContinue.value ||
+    canUnaudit.value ||
+    canClose.value ||
+    canDelete.value,
+)
 
 function leaveToList() {
   leavingAfterSave = true
@@ -153,6 +178,27 @@ function leaveToList() {
     closeRouteTab(route.path, '/mfg/order')
   } else {
     router.replace('/mfg/order')
+  }
+}
+
+async function handleCancelEdit() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+        type: 'warning',
+        confirmButtonText: '放弃修改',
+        cancelButtonText: '继续编辑',
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  if (docId.value) {
+    await formRef.value?.reload()
+    void router.replace({ path: route.path, query: { id: docId.value, mode: 'view' } })
+  } else {
+    leaveToList()
   }
 }
 
@@ -180,7 +226,7 @@ async function handleSubmit() {
       }
     }
   } catch {
-    // 用户取消确认，留在当前页
+    // 用户取消确认
   } finally {
     saving.value = false
   }
@@ -258,8 +304,43 @@ function handleGoChange() {
   router.push({ path: '/mfg/order-change/edit', query: { orderId: currentOrder.value.id } })
 }
 
+async function handleMoreCommand(cmd: string) {
+  switch (cmd) {
+    case 'audit':
+      await handleAudit()
+      break
+    case 'change':
+      handleGoChange()
+      break
+    case 'shortage':
+      formRef.value?.openShortage()
+      break
+    case 'reReserve':
+      await handleReReserve()
+      break
+    case 'substitute':
+      formRef.value?.openSubstitutes()
+      break
+    case 'unaudit':
+      await handleUnaudit()
+      break
+    case 'close':
+      await handleClose()
+      break
+    case 'delete':
+      await handleDelete()
+      break
+  }
+}
+
+function handleSaved(saved: MfgOrderDetailResp | null) {
+  leavingAfterSave = true
+  dirty.value = false
+  if (saved) currentOrder.value = saved
+}
+
 function handleBack() {
-  router.push('/mfg/order')
+  leaveToList()
 }
 
 onBeforeRouteLeave(async () => {
@@ -285,78 +366,65 @@ onBeforeRouteLeave(async () => {
     :mode="mode"
     :loading="loading"
     :bill-no="currentOrder?.billNo || ''"
-    :exec-label="statusMeta.label"
-    :exec-tag-type="statusMeta.tagType"
+    :status="statusMeta"
     :change-label="changeStatusMeta.label"
     :change-tag-type="changeStatusMeta.tagType"
     :closed="Boolean(currentOrder?.closed)"
+    :dirty="dirty"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        <el-button
-          v-if="mode === 'edit' && canSubmit"
-          size="small"
-          type="primary"
-          plain
-          :loading="saving"
-          @click="handleSubmit"
-        >
+        <el-button size="small" @click="handleCancelEdit">取消</el-button>
+        <el-button size="small" :loading="saving" :type="mode === 'edit' && canSubmit ? undefined : 'primary'" @click="handleSave">
+          保存草稿
+        </el-button>
+        <el-button v-if="mode === 'edit' && canSubmit" size="small" type="primary" :loading="saving" @click="handleSubmit">
           提交审批
         </el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
       </template>
       <template v-else>
-        <el-button
-          v-if="canEditDoc && hasPerm('mfg:order:edit')"
-          size="small"
-          type="primary"
-          plain
-          @click="handleSwitchToEdit"
-        >
-          编辑
-        </el-button>
-        <el-button v-if="canSubmit" size="small" type="primary" :loading="saving" @click="handleSubmit">
+        <el-button v-if="canEditDoc && hasPerm('mfg:order:edit')" size="small" @click="handleSwitchToEdit">编辑</el-button>
+        <el-button v-if="viewPrimaryAction === 'submit'" size="small" type="primary" :loading="saving" @click="handleSubmit">
           提交审批
         </el-button>
-        <el-button v-if="canAudit" size="small" type="success" @click="handleAudit">直审</el-button>
-        <el-button v-if="canRelease" size="small" type="warning" plain @click="handleRelease">下达预扣</el-button>
-        <el-button v-if="canUnaudit" size="small" type="warning" plain @click="handleUnaudit">反审核</el-button>
-        <el-button v-if="canPushPick" size="small" type="primary" @click="handlePushPick">下推领料</el-button>
-        <el-button v-if="canContinue" size="small" type="warning" plain @click="handleGoChange">发起变更</el-button>
-        <el-button v-if="canOpenShortage" size="small" type="primary" plain @click="formRef?.openShortage()">
-          补料
+        <el-button v-else-if="viewPrimaryAction === 'release'" size="small" type="primary" @click="handleRelease">
+          下达预扣
         </el-button>
-        <el-button
-          v-if="canReReserve && hasPerm('mfg:order:reserve')"
-          size="small"
-          type="primary"
-          plain
-          @click="handleReReserve"
-        >
-          再预扣
+        <el-button v-else-if="viewPrimaryAction === 'pushPick'" size="small" type="primary" @click="handlePushPick">
+          下推领料
         </el-button>
-        <el-button
-          v-if="canReReserve && hasPerm('mfg:order:substitute')"
-          size="small"
-          type="warning"
-          plain
-          @click="formRef?.openSubstitutes()"
-        >
-          替代料
+        <el-button v-else-if="viewPrimaryAction === 'shortage'" size="small" type="primary" @click="formRef?.openShortage()">
+          缺料补料
         </el-button>
-        <el-button v-if="canClose" size="small" type="info" plain @click="handleClose">结案</el-button>
-        <el-button
-          v-if="canEditDoc && hasPerm('mfg:order:remove')"
-          size="small"
-          type="danger"
-          plain
-          @click="handleDelete"
-        >
-          删除
+        <el-button v-else-if="viewPrimaryAction === 'audit'" size="small" type="primary" @click="handleAudit">
+          直审
         </el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
+        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
+          <el-button size="small">
+            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="canAudit && viewPrimaryAction !== 'audit'" command="audit">直接审核</el-dropdown-item>
+              <el-dropdown-item v-if="canOpenShortage && viewPrimaryAction !== 'shortage'" command="shortage">
+                缺料补料
+              </el-dropdown-item>
+              <el-dropdown-item v-if="canReReserve && hasPerm('mfg:order:reserve')" command="reReserve">
+                缺料再预扣
+              </el-dropdown-item>
+              <el-dropdown-item v-if="canReReserve && hasPerm('mfg:order:substitute')" command="substitute">
+                替代料方案
+              </el-dropdown-item>
+              <el-dropdown-item v-if="canContinue" command="change">发起变更</el-dropdown-item>
+              <el-dropdown-item v-if="canUnaudit" command="unaudit">反审核</el-dropdown-item>
+              <el-dropdown-item v-if="canClose" command="close">工单结案</el-dropdown-item>
+              <el-dropdown-item v-if="canDelete" command="delete" divided class="!text-red-600">
+                删除草稿
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </template>
     </template>
 
@@ -366,6 +434,8 @@ onBeforeRouteLeave(async () => {
       :readonly="mode === 'view'"
       @loaded="(doc, chgs) => { currentOrder = doc; orderChanges = chgs }"
       @loading="(v) => (loading = v)"
+      @saved="handleSaved"
+      @dirty-change="dirty = $event"
     />
   </DocFormPage>
 </template>

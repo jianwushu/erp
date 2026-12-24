@@ -16,7 +16,7 @@ import {
   type ColumnDef,
 } from '@/erp-kit'
 import { pickDefaultWarehouse } from '@/modules/mdm/api'
-import { useBillNoQuery } from '../../../components/useBillNoQuery'
+import { useBillNoQuery } from '../../../composables/useBillNoQuery'
 import {
   auditReceive,
   deleteReceive,

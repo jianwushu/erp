@@ -7,11 +7,10 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
-  DocAttachmentsPanel,
-  DocAuditInfo,
+  DocHeaderCard,
+  DocKvField,
+  DocBodyCard,
   DocColumnSelector,
-  DocLogsPanel,
-  DocTraceGraph,
   useColumnConfig,
   type DocTotalItem,
 } from '@/erp-kit'
@@ -46,6 +45,7 @@ const emit = defineEmits<{
   (e: 'saved', doc: MfgOrderChange | null): void
   (e: 'loaded', doc: MfgOrderChange | null): void
   (e: 'loading', v: boolean): void
+  (e: 'dirtyChange', dirty: boolean): void
 }>()
 
 const router = useRouter()
@@ -214,6 +214,7 @@ async function resetForCreate() {
     }
   }
   initialSnapshot = snapshot()
+  emit('dirtyChange', false)
   emit('loaded', null)
 }
 
@@ -318,6 +319,7 @@ async function handleSave(): Promise<boolean> {
     })
     ElMessage.success('生产订单变更单已创建')
     initialSnapshot = snapshot()
+    emit('dirtyChange', false)
     emit('saved', res)
     return true
   } finally {
@@ -330,6 +332,20 @@ function isDirty(): boolean {
   return snapshot() !== initialSnapshot
 }
 
+watch(
+  form,
+  () => {
+    emit('dirtyChange', isDirty())
+  },
+  { deep: true },
+)
+
+const orderViewLabel = computed(() => {
+  if (currentDetail.value?.orderBillNo) return currentDetail.value.orderBillNo
+  const o = approvedOrders.value.find((x) => x.id === form.orderId)
+  return o ? `${o.billNo} (${o.itemName || ''})` : ''
+})
+
 async function reload() {
   if (props.docId) {
     await loadDetail(props.docId)
@@ -341,224 +357,193 @@ defineExpose({ handleSave, isDirty, reload, saving })
 
 <template>
   <div v-loading="loading" class="space-y-3">
-    <!-- ==================== 新建模式 ==================== -->
-    <template v-if="!isView">
-      <div class="rounded-lg border border-gray-200 bg-white px-4 pt-3.5 pb-3">
-        <el-form :model="form" label-width="84px" size="small">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-            <el-form-item label="原生产订单" required>
-              <el-select
-                v-model="form.orderId"
-                filterable
-                placeholder="选择执行中工单"
-                style="width: 100%"
-                @change="onSelectOrder"
-              >
-                <el-option
-                  v-for="o in approvedOrders"
-                  :key="o.id"
-                  :label="`${o.billNo} (${o.itemName || ''})`"
-                  :value="o.id"
-                />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="变更日期">
-              <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-            </el-form-item>
-            <el-form-item label="新计划产量" required>
-              <el-input v-model="form.newPlanQty" :placeholder="`>= 已完工 ${selectedOrder?.completedQty || 0}`" />
-            </el-form-item>
-            <el-form-item label="新计划开工">
-              <el-date-picker v-model="form.newPlanStartDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-            </el-form-item>
-            <el-form-item label="新计划完工">
-              <el-date-picker v-model="form.newPlanEndDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-            </el-form-item>
-            <el-form-item label="变更原因" required class="md:col-span-2">
-              <el-input v-model="form.changeReason" placeholder="如：客户加急改产 / 工程变更 BOM" />
-            </el-form-item>
-            <el-form-item label="变更备注">
-              <el-input v-model="form.remark" placeholder="补充变更说明" />
-            </el-form-item>
-          </div>
-        </el-form>
-      </div>
-
-      <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
-        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs text-gray-500">
-            支持新增 / 修改；新需求量不得小于已领料量，审核生效后原子更新原工单产量与 BOM
-          </span>
-          <el-button v-if="form.orderId" size="small" type="primary" plain @click="addNewBomLine">
-            + 新增用料行
-          </el-button>
-        </div>
-
-        <el-table :data="form.items" border stripe size="small" empty-text="请选择原生产订单">
-          <el-table-column label="类型" width="75" align="center">
-            <template #default="{ row }">
-              <el-tag :type="row.changeType === 'add' ? 'success' : 'warning'" size="small">
-                {{ row.changeType === 'add' ? '新增' : '修改' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="子件物料" min-width="200">
-            <template #default="{ row }">
-              <span v-if="row.changeType === 'modify'">{{ row.itemLabel }}</span>
-              <el-select
-                v-else
-                v-model="row.childItemId"
-                filterable
-                placeholder="选择物料"
-                size="small"
-                style="width: 100%"
-                @change="onNewItemChange(row)"
-              >
-                <el-option v-for="it in mdmItems" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
-              </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="原需求 / 已领料" width="140" align="right">
-            <template #default="{ row }">{{ formatQty(row.oldRequiredQty) }} / {{ formatQty(row.issuedQty) }}</template>
-          </el-table-column>
-          <el-table-column label="新需求量" width="120">
-            <template #default="{ row }"><el-input v-model="row.newRequiredQty" size="small" /></template>
-          </el-table-column>
-          <el-table-column label="备注" min-width="140">
-            <template #default="{ row }"><el-input v-model="row.remark" size="small" /></template>
-          </el-table-column>
-          <el-table-column label="" width="55" align="center" fixed="right">
-            <template #default="{ row, $index }">
-              <el-button v-if="row.changeType === 'add'" link type="danger" @click="form.items.splice($index, 1)">
-                删
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-
-        <div
-          class="mt-3 flex flex-wrap items-center justify-end gap-6 rounded-md border border-slate-200/80 bg-slate-50 px-4 py-2.5 text-sm"
-        >
-          <div
-            v-for="(item, idx) in createTotals"
-            :key="idx"
-            :class="item.highlight ? 'text-base text-blue-700' : 'text-gray-700'"
-          >
-            <span>{{ item.label }}：</span>
-            <span class="tabular-nums" :class="item.highlight ? 'font-bold' : 'font-semibold'">{{ item.value }}</span>
-          </div>
-        </div>
-      </div>
-    </template>
-
-    <!-- ==================== 查看模式 ==================== -->
-    <template v-else>
-      <div class="rounded-lg border border-gray-200 bg-white px-4 py-3.5">
-        <el-descriptions v-if="currentDetail" :column="4" border size="small">
-          <el-descriptions-item label="原生产订单">
+    <DocHeaderCard :audit-doc="currentDetail">
+      <template v-if="isView && currentDetail">
+        <DocKvField label="原生产订单" readonly mono :value="currentDetail.orderBillNo">
+          <template #view>
             <el-link
               type="primary"
-              @click="router.push({ path: '/mfg/order', query: { billNo: currentDetail.orderBillNo } })"
+              @click="router.push({ path: '/mfg/order/edit', query: { id: currentDetail.orderId, mode: 'view' } })"
             >
               {{ currentDetail.orderBillNo }}
             </el-link>
-          </el-descriptions-item>
-          <el-descriptions-item label="产成品">{{ currentDetail.itemCode }} {{ currentDetail.itemName }}</el-descriptions-item>
-          <el-descriptions-item label="变更日期">{{ formatDate(currentDetail.billDate) }}</el-descriptions-item>
-          <el-descriptions-item label="变更次序">第 {{ currentDetail.changeSeq }} 次</el-descriptions-item>
-          <el-descriptions-item label="计划产量变化">
-            {{ formatQty(currentDetail.oldPlanQty) }} → {{ formatQty(currentDetail.newPlanQty) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="计划开工变化">
-            {{ formatDate(currentDetail.oldPlanStartDate) }} → {{ formatDate(currentDetail.newPlanStartDate) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="计划完工变化">
-            {{ formatDate(currentDetail.oldPlanEndDate) }} → {{ formatDate(currentDetail.newPlanEndDate) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="已完工">{{ formatQty(currentDetail.completedQty) }}</el-descriptions-item>
-          <el-descriptions-item label="变更原因" :span="2">{{ currentDetail.changeReason || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="变更备注" :span="2">{{ currentDetail.remark || '-' }}</el-descriptions-item>
-        </el-descriptions>
-      </div>
+          </template>
+        </DocKvField>
+        <DocKvField label="产成品" readonly :value="`${currentDetail.itemCode || ''} ${currentDetail.itemName || ''}`.trim()" />
+        <DocKvField label="变更日期" readonly mono :value="formatDate(currentDetail.billDate)" />
+        <DocKvField label="变更次序" readonly :value="`第 ${currentDetail.changeSeq} 次`" />
 
-      <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
-        <el-tabs v-model="activeTab" class="erp-doc-body-tabs">
-          <el-tab-pane label="变更明细对比" name="items">
-            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs text-gray-500">注：变更单审核生效后不可反审核，如需恢复请发起新的反向变更单</span>
-              <DocColumnSelector
-                v-model="detailVisibleKeys"
-                :columns="detailColumns"
-                :presets="detailPresets"
-                :active-preset="detailActivePreset"
-                @apply-preset="applyDetailPreset"
-                @reset="resetDetailColumns"
-              />
-            </div>
+        <DocKvField
+          label="计划产量变化"
+          readonly
+          mono
+          :value="`${formatQty(currentDetail.oldPlanQty)} → ${formatQty(currentDetail.newPlanQty)}`"
+        />
+        <DocKvField
+          label="计划开工变化"
+          readonly
+          mono
+          :value="`${formatDate(currentDetail.oldPlanStartDate)} → ${formatDate(currentDetail.newPlanStartDate)}`"
+        />
+        <DocKvField
+          label="计划完工变化"
+          readonly
+          mono
+          :value="`${formatDate(currentDetail.oldPlanEndDate)} → ${formatDate(currentDetail.newPlanEndDate)}`"
+        />
+        <DocKvField label="已完工" readonly num :value="formatQty(currentDetail.completedQty)" />
 
-            <el-table :data="currentDetail?.items || []" border stripe size="small">
-              <el-table-column prop="lineNo" label="#" width="45" align="center" />
-              <el-table-column v-if="isDetailColVisible('changeType')" label="类型" width="75" align="center">
-                <template #default="{ row }">
-                  <el-tag :type="row.changeType === 'add' ? 'success' : 'warning'" size="small">
-                    {{ row.changeType === 'add' ? '新增' : '修改' }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="isDetailColVisible('item')" label="子件物料" min-width="190">
-                <template #default="{ row }">{{ row.childItemCode }} {{ row.childItemName }}</template>
-              </el-table-column>
-              <el-table-column v-if="isDetailColVisible('qtyDiff')" label="需求量变化" width="150" align="right">
-                <template #default="{ row }">
-                  <span class="tabular-nums">
-                    {{ formatQty(row.oldRequiredQty) }} → <b>{{ formatQty(row.newRequiredQty) }}</b>
-                  </span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="isDetailColVisible('issuedQty')" prop="issuedQty" label="已领料量" width="95" align="right" />
-              <el-table-column v-if="isDetailColVisible('remark')" prop="remark" label="行备注" min-width="140" />
-            </el-table>
+        <DocKvField label="变更原因" readonly :span="2" :value="currentDetail.changeReason" />
+        <DocKvField label="变更备注" readonly :span="2" :value="currentDetail.remark" />
+      </template>
+      <template v-else>
+        <DocKvField label="原生产订单" required :readonly="false" :value="orderViewLabel">
+          <el-select
+            v-model="form.orderId"
+            filterable
+            placeholder="选择执行中工单"
+            style="width: 100%"
+            @change="onSelectOrder"
+          >
+            <el-option
+              v-for="o in approvedOrders"
+              :key="o.id"
+              :label="`${o.billNo} (${o.itemName || ''})`"
+              :value="o.id"
+            />
+          </el-select>
+        </DocKvField>
+        <DocKvField label="变更日期" :readonly="false">
+          <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+        </DocKvField>
+        <DocKvField label="新计划产量" required :readonly="false">
+          <el-input v-model="form.newPlanQty" :placeholder="`>= 已完工 ${selectedOrder?.completedQty || 0}`" />
+        </DocKvField>
+        <DocKvField label="新计划开工" :readonly="false">
+          <el-date-picker v-model="form.newPlanStartDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+        </DocKvField>
+        <DocKvField label="新计划完工" :readonly="false">
+          <el-date-picker v-model="form.newPlanEndDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+        </DocKvField>
+        <DocKvField label="变更原因" required :span="2" :readonly="false">
+          <el-input v-model="form.changeReason" placeholder="如：客户加急改产 / 工程变更 BOM" />
+        </DocKvField>
+        <DocKvField label="变更备注" :readonly="false">
+          <el-input v-model="form.remark" placeholder="补充变更说明" />
+        </DocKvField>
+      </template>
+    </DocHeaderCard>
 
-            <div
-              class="mt-3 flex flex-wrap items-center justify-end gap-6 rounded-md border border-slate-200/80 bg-slate-50 px-4 py-2.5 text-sm"
+    <DocBodyCard
+      v-model="activeTab"
+      bill-type="mfg_order_change"
+      :bill-id="currentDetail?.id"
+      :bill-no="currentDetail?.billNo"
+      :readonly="isView"
+      :items-label="isView ? '变更明细对比' : '用料变更明细'"
+      :items-count="isView ? (currentDetail?.items?.length || 0) : form.items.length"
+    >
+      <template #toolbar>
+        <template v-if="isView">
+          <span class="text-xs text-gray-500">注：变更单审核生效后不可反审核，如需恢复请发起新的反向变更单</span>
+          <DocColumnSelector
+            v-model="detailVisibleKeys"
+            compact
+            :columns="detailColumns"
+            :presets="detailPresets"
+            :active-preset="detailActivePreset"
+            @apply-preset="applyDetailPreset"
+            @reset="resetDetailColumns"
+          />
+        </template>
+        <template v-else>
+          <span class="text-xs text-gray-500">
+            支持新增 / 修改；新需求量不得小于已领料量，审核生效后原子更新原工单产量与 BOM
+          </span>
+          <el-button v-if="form.orderId" size="small" class="!border-dashed" @click="addNewBomLine">
+            + 新增用料行
+          </el-button>
+        </template>
+      </template>
+
+      <el-table v-if="isView" :data="currentDetail?.items || []" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
+        <el-table-column prop="lineNo" label="#" width="46" fixed="left" align="center" />
+        <el-table-column v-if="isDetailColVisible('changeType')" label="类型" width="75" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.changeType === 'add' ? 'success' : 'warning'" size="small">
+              {{ row.changeType === 'add' ? '新增' : '修改' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="isDetailColVisible('item')" label="子件物料" min-width="190">
+          <template #default="{ row }">{{ row.childItemCode }} {{ row.childItemName }}</template>
+        </el-table-column>
+        <el-table-column v-if="isDetailColVisible('qtyDiff')" label="需求量变化" width="150" align="right">
+          <template #default="{ row }">
+            <span class="tabular-nums">
+              {{ formatQty(row.oldRequiredQty) }} → <b>{{ formatQty(row.newRequiredQty) }}</b>
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="isDetailColVisible('issuedQty')" prop="issuedQty" label="已领料量" width="95" align="right" />
+        <el-table-column v-if="isDetailColVisible('remark')" prop="remark" label="行备注" min-width="140" />
+      </el-table>
+
+      <el-table v-else :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%" empty-text="请选择原生产订单">
+        <el-table-column label="类型" width="75" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.changeType === 'add' ? 'success' : 'warning'" size="small">
+              {{ row.changeType === 'add' ? '新增' : '修改' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="子件物料" min-width="200">
+          <template #default="{ row }">
+            <span v-if="row.changeType === 'modify'">{{ row.itemLabel }}</span>
+            <el-select
+              v-else
+              v-model="row.childItemId"
+              filterable
+              placeholder="选择物料"
+              size="small"
+              style="width: 100%"
+              @change="onNewItemChange(row)"
             >
-              <div
-                v-for="(item, idx) in detailTotals"
-                :key="idx"
-                :class="item.highlight ? 'text-base text-blue-700' : 'text-gray-700'"
-              >
-                <span>{{ item.label }}：</span>
-                <span class="tabular-nums" :class="item.highlight ? 'font-bold' : 'font-semibold'">{{ item.value }}</span>
-              </div>
-            </div>
-          </el-tab-pane>
+              <el-option v-for="it in mdmItems" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="原需求 / 已领料" width="140" align="right">
+          <template #default="{ row }">{{ formatQty(row.oldRequiredQty) }} / {{ formatQty(row.issuedQty) }}</template>
+        </el-table-column>
+        <el-table-column label="新需求量" width="120">
+          <template #default="{ row }"><el-input v-model="row.newRequiredQty" size="small" /></template>
+        </el-table-column>
+        <el-table-column label="备注" min-width="140">
+          <template #default="{ row }"><el-input v-model="row.remark" size="small" /></template>
+        </el-table-column>
+        <el-table-column label="操作" width="55" align="center" fixed="right">
+          <template #default="{ row, $index }">
+            <el-button v-if="row.changeType === 'add'" link type="danger" @click="form.items.splice($index, 1)">删</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
 
-          <el-tab-pane v-if="currentDetail" label="凭证附件" name="attachments">
-            <DocAttachmentsPanel
-              v-if="activeTab === 'attachments'"
-              bill-type="mfg_order_change"
-              :bill-id="currentDetail.id"
-              :bill-no="currentDetail.billNo"
-              :readonly="isView"
-            />
-          </el-tab-pane>
+      <template #footer-left>
+        <span>共 <strong class="font-semibold text-slate-900">{{ isView ? (currentDetail?.items?.length || 0) : form.items.length }}</strong> 行明细</span>
+      </template>
 
-          <el-tab-pane v-if="currentDetail" label="关联追溯" name="trace">
-            <DocTraceGraph
-              v-if="activeTab === 'trace'"
-              bill-type="mfg_order_change"
-              :bill-id="currentDetail.id"
-              embedded
-            />
-          </el-tab-pane>
-
-          <el-tab-pane v-if="currentDetail" label="操作日志" name="logs">
-            <DocLogsPanel v-if="activeTab === 'logs'" bill-type="mfg_order_change" :bill-id="currentDetail.id" />
-            <DocAuditInfo :doc="currentDetail" />
-          </el-tab-pane>
-        </el-tabs>
-      </div>
-    </template>
+      <template #footer-right>
+        <span
+          v-for="(item, idx) in (isView ? detailTotals : createTotals).filter((x) => x.label !== '变更行数')"
+          :key="idx"
+          class="erp-summary-item"
+          :class="{ 'is-total': item.highlight }"
+        >
+          {{ item.label }}<strong>{{ item.value }}</strong>
+        </span>
+      </template>
+    </DocBodyCard>
   </div>
 </template>
 

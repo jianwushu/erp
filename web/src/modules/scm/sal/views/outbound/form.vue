@@ -10,20 +10,17 @@ import {
   calcDocPricing,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
-  DocAuditInfo,
+  DocHeaderCard,
+  DocKvField,
+  DocBodyCard,
   DocColumnSelector,
-  DocAttachmentsPanel,
-  DocTraceGraph,
-  DocLogsPanel,
   useColumnConfig,
   useFieldPerm,
-  type DocSourceRef,
+  type DocBodyTabDef,
   type DocTotalItem,
 } from '@/erp-kit'
 import {
-  listItems,
   pickDefaultWarehouse,
-  unwrapList,
   type MdmItem,
 } from '@/modules/mdm/api'
 import BatchSerialInput from '../../../components/BatchSerialInput.vue'
@@ -31,7 +28,7 @@ import {
   formatLocationLabel,
   normalizeLocationId,
   toPayloadLocationId,
-} from '../../../components/useWarehouseLocations'
+} from '../../../composables/useWarehouseLocations'
 import {
   createOutbound,
   formatDate,
@@ -43,6 +40,7 @@ import {
   listShipments,
   metaOf,
   SHIP_STATUS_OPTIONS,
+  SOURCE_CHANNEL_OPTIONS,
   todayStr,
   updateOutbound,
   type SalCustomerOption,
@@ -66,6 +64,7 @@ const emit = defineEmits<{
   (e: 'saved', doc: SalOutbound): void
   (e: 'loaded', detail: SalOutbound | null): void
   (e: 'loading', v: boolean): void
+  (e: 'dirtyChange', dirty: boolean): void
 }>()
 
 const router = useRouter()
@@ -239,8 +238,10 @@ function resetForCreate() {
   form.items = [emptyLine()]
   currentDetail.value = null
   linkedShipments.value = []
+  activeTab.value = 'items'
   emit('loaded', null)
   initialSnapshot = snapshot()
+  emit('dirtyChange', false)
 }
 
 async function loadOutbound(id: string) {
@@ -285,6 +286,7 @@ async function loadOutbound(id: string) {
     })
     if (!form.items.length) form.items.push(emptyLine())
     initialSnapshot = snapshot()
+    emit('dirtyChange', false)
   } finally {
     loading.value = false
     emit('loading', false)
@@ -335,28 +337,41 @@ const localPricing = computed(() => {
   }
 })
 
-const sourceRef = computed<DocSourceRef | null>(() => {
-  const soNo = currentDetail.value?.orderBillNo
-  if (!soNo) return null
-  return {
-    label: '销售订单',
-    billNo: soNo,
-    onClick: () => {
-      router.push({ path: '/sal/order', query: { billNo: soNo } })
-    },
-  }
+const extraTabs = computed<DocBodyTabDef[]>(() => [
+  { name: 'cost', label: '成本与毛利', visible: Boolean(currentDetail.value && canViewMargin.value) },
+  {
+    name: 'shipments',
+    label: '发运与签收',
+    count: linkedShipments.value.length || undefined,
+    visible: Boolean(currentDetail.value),
+  },
+])
+
+const customerViewLabel = computed(() => {
+  if (currentDetail.value?.customerName) return currentDetail.value.customerName
+  const c = customers.value.find((x) => x.id === form.customerId)
+  return c ? `${c.customerCode} ${c.customerName}` : ''
 })
 
+const warehouseViewLabel = computed(() => {
+  if (currentDetail.value?.warehouseName) return currentDetail.value.warehouseName
+  return warehouses.value.find((w) => w.id === form.warehouseId)?.whName || ''
+})
+
+const sourceChannelLabel = computed(() => {
+  if (!currentDetail.value) return '人工录入'
+  return metaOf(SOURCE_CHANNEL_OPTIONS, currentDetail.value.sourceChannel || 'manual').label
+})
+
+const totalQty = computed(() => form.items.reduce((a, l) => a + (Number(l.qty) || 0), 0))
+
 const totalBarItems = computed<DocTotalItem[]>(() => {
-  const arr: DocTotalItem[] = [
-    { label: '明细行数', value: form.items.length },
-    { label: '出库总数量', value: formatQty(form.items.reduce((a, l) => a + (Number(l.qty) || 0), 0)) },
-  ]
+  const arr: DocTotalItem[] = []
   if (canViewSalPrice.value && localPricing.value) {
     arr.push(
       { label: '未税金额', value: `¥${formatMoney(localPricing.value.amount)}` },
       { label: '税额', value: `¥${formatMoney(localPricing.value.taxAmount)}`, muted: true },
-      { label: '价税合计(含税)', value: `¥${formatMoney(localPricing.value.amountWithTax)}`, highlight: true },
+      { label: '价税合计', value: `¥${formatMoney(localPricing.value.amountWithTax)}`, highlight: true },
     )
   }
   return arr
@@ -432,6 +447,7 @@ async function save(): Promise<SalOutbound | null> {
       ElMessage.success('销售出库单已更新')
     }
     initialSnapshot = snapshot()
+    emit('dirtyChange', false)
     return res
   } finally {
     saving.value = false
@@ -448,6 +464,22 @@ async function handleSave(): Promise<boolean> {
 function isDirty(): boolean {
   if (props.readonly) return false
   return snapshot() !== initialSnapshot
+}
+
+watch(
+  form,
+  () => {
+    emit('dirtyChange', isDirty())
+  },
+  { deep: true },
+)
+
+async function reload() {
+  if (props.orderId) {
+    await loadOutbound(props.orderId)
+  } else {
+    resetForCreate()
+  }
 }
 
 let refsLoaded = false
@@ -498,299 +530,296 @@ function otherLineSerialNos(rowIdx: number): string[] {
   return out
 }
 
-defineExpose({ handleSave, isDirty, saving })
+defineExpose({ handleSave, isDirty, reload, saving })
 </script>
 
 <template>
   <div v-loading="loading" class="space-y-3">
-    <div class="rounded-lg border border-gray-200 bg-white px-4 pt-3.5 pb-3">
-      <el-form :model="form" label-width="84px" size="small" :disabled="readonly">
-        <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-          <el-form-item label="客户" required>
+    <DocHeaderCard :audit-doc="currentDetail">
+      <DocKvField
+        label="客户"
+        required
+        :readonly="readonly"
+        :locked="!readonly && (Boolean(currentDetail?.orderId) || form.items.some((l) => Boolean(l.soId || l.soItemId)))"
+        :value="customerViewLabel"
+      >
+        <el-select
+          v-model="form.customerId"
+          filterable
+          :disabled="Boolean(currentDetail?.orderId) || form.items.some((l) => Boolean(l.soId || l.soItemId))"
+          placeholder="选择客户"
+          style="width: 100%"
+        >
+          <el-option v-for="c in customers" :key="c.id" :label="`${c.customerCode} ${c.customerName}`" :value="c.id" />
+        </el-select>
+      </DocKvField>
+      <DocKvField label="发货仓库" required :readonly="readonly" :value="warehouseViewLabel">
+        <el-select v-model="form.warehouseId" filterable placeholder="选择仓库" style="width: 100%" @change="handleFormWhChange">
+          <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
+        </el-select>
+      </DocKvField>
+      <DocKvField label="出库日期" :readonly="readonly" mono :value="form.billDate">
+        <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+      </DocKvField>
+      <DocKvField label="币种 / 汇率" :readonly="readonly" mono :value="`${form.currencyCode} · 汇率 ${form.exchangeRate}`">
+        <div class="flex w-full items-center gap-1.5">
+          <el-input v-model="form.currencyCode" class="min-w-0 flex-1" placeholder="币种" />
+          <el-input v-model="form.exchangeRate" class="!w-20 shrink-0" placeholder="汇率" />
+        </div>
+      </DocKvField>
+      <DocKvField label="单据来源" readonly locked :value="sourceChannelLabel" />
+      <DocKvField label="整单备注" :span="3" :readonly="readonly" :value="form.remark">
+        <el-input v-model="form.remark" placeholder="备注说明" />
+      </DocKvField>
+    </DocHeaderCard>
+
+    <DocBodyCard
+      v-model="activeTab"
+      bill-type="sal_outbound"
+      :bill-id="currentDetail?.id"
+      :bill-no="currentDetail?.billNo"
+      :readonly="readonly"
+      items-label="出库明细"
+      :items-count="form.items.length"
+      :extra-tabs="extraTabs"
+    >
+      <template #toolbar>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <TaxModeSwitch
+            v-model="form.taxIncluded"
+            :disabled="readonly"
+            @change="(_, prev) => syncPricesOnTaxModeChange(form.items, prev, undefined, form.exchangeRate)"
+          />
+          <span v-if="!readonly" class="text-xs text-slate-400">审核即过账：扣减库存并核销销售订单锁库</span>
+        </div>
+        <div class="ml-auto flex items-center gap-2">
+          <el-button
+            v-if="!readonly && !currentDetail?.orderId && !form.items.some((l) => Boolean(l.soId || l.soItemId))"
+            size="small"
+            class="!border-dashed"
+            @click="form.items.push(emptyLine())"
+          >
+            + 新增明细行
+          </el-button>
+          <DocColumnSelector
+            v-model="lineVisibleKeys"
+            compact
+            :columns="lineColumns"
+            :presets="linePresets"
+            :active-preset="lineActivePreset"
+            @apply-preset="applyLinePreset"
+            @reset="resetLineColumns"
+          />
+        </div>
+      </template>
+
+      <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
+        <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
+        <el-table-column label="物料" min-width="210" fixed="left">
+          <template #default="{ row }">
+            <span v-if="readonly" class="text-sm font-medium text-gray-900">{{ itemLabelOf(row.itemId) }}</span>
             <el-select
-              v-model="form.customerId"
+              v-else
+              v-model="row.itemId"
               filterable
-              :disabled="readonly || Boolean(currentDetail?.orderId) || form.items.some((l) => Boolean(l.soId || l.soItemId))"
-              placeholder="选择客户"
+              :disabled="Boolean(row.soItemId)"
+              :title="row.soItemId ? '关联销售订单行，禁止更换物料' : undefined"
+              placeholder="选择物料"
+              style="width: 100%"
+              @change="onItemChange(row)"
+            >
+              <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="formLocEnabled || readonly" label="库位" width="165">
+          <template #default="{ row }">
+            <span v-if="readonly">{{ formatLocation(row.locationId) }}</span>
+            <el-select
+              v-else
+              v-model="row.locationId"
+              filterable
+              clearable
+              placeholder="自动匹配或指定"
+              size="small"
               style="width: 100%"
             >
-              <el-option v-for="c in customers" :key="c.id" :label="`${c.customerCode} ${c.customerName}`" :value="c.id" />
+              <el-option
+                v-for="loc in formLocations"
+                :key="loc.id"
+                :label="formatLocationLabel(loc)"
+                :value="loc.id"
+              />
             </el-select>
-          </el-form-item>
-          <el-form-item label="发货仓库" required>
-            <el-select v-model="form.warehouseId" filterable placeholder="选择仓库" style="width: 100%" @change="handleFormWhChange">
-              <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="出库日期">
-            <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-          </el-form-item>
-          <el-form-item label="币种">
-            <el-input v-model="form.currencyCode" />
-          </el-form-item>
-          <el-form-item label="汇率">
-            <el-input v-model="form.exchangeRate" />
-          </el-form-item>
-          <el-form-item label="整单备注" class="md:col-span-3">
-            <el-input v-model="form.remark" placeholder="备注说明" />
-          </el-form-item>
-        </div>
-      </el-form>
-      <div v-if="sourceRef" class="mt-1.5 border-t border-gray-100 pt-2.5 text-xs text-gray-500">
-        源单：<span class="font-mono text-gray-700">{{ sourceRef.label }} {{ sourceRef.billNo }}</span>
-      </div>
-    </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="出库数量" width="100" align="right">
+          <template #default="{ row }">
+            <span v-if="readonly" class="tabular-nums font-semibold">{{ formatQty(row.qty) }}</span>
+            <el-input v-else v-model="row.qty" size="small" />
+          </template>
+        </el-table-column>
+        <el-table-column v-if="readonly && currentDetail && isColVisible('returnedQty')" label="已退货" width="90" align="right">
+          <template #default="{ $index }">
+            <span class="tabular-nums">{{ formatQty(currentDetail?.items?.[$index]?.returnedQty) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="isColVisible('batchNo')" label="批次号" width="180">
+          <template #default="{ row }">
+            <BatchSerialInput
+              field="batch"
+              v-model="row.batchNo"
+              :item-id="row.itemId"
+              :warehouse-id="row.warehouseId || form.warehouseId"
+              :track-mode="itemTrackMode(row.itemId)"
+              :qty="row.qty"
+              direction="out"
+              :disabled="readonly"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="240">
+          <template #default="{ row, $index }">
+            <BatchSerialInput
+              field="serial"
+              pool-mode
+              v-model="row.serialNos"
+              v-model:pool-id="row.serialPoolId"
+              v-model:serial-count="row.serialCount"
+              v-model:serial-preview="row.serialPreview"
+              :item-id="row.itemId"
+              :warehouse-id="row.warehouseId || form.warehouseId"
+              :track-mode="itemTrackMode(row.itemId)"
+              :qty="row.qty"
+              direction="out"
+              :exclude-pool-ids="otherLinePoolIds($index)"
+              :exclude-serial-nos="otherLineSerialNos($index)"
+              :disabled="readonly"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column v-if="canViewSalPrice && isColVisible('price')" label="未税单价" width="115" align="right">
+          <template #default="{ row, $index }">
+            <el-input v-if="!readonly && !form.taxIncluded" v-model="row.price" size="small" />
+            <span v-else class="tabular-nums">{{ formatPrice(localPricing?.lines[$index]?.price ?? row.price) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="canViewSalPrice && isColVisible('priceWithTax')" label="含税单价" width="115" align="right">
+          <template #default="{ row, $index }">
+            <el-input v-if="!readonly && form.taxIncluded" v-model="row.priceWithTax" size="small" />
+            <span v-else class="tabular-nums">{{ formatPrice(localPricing?.lines[$index]?.priceWithTax ?? row.priceWithTax) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="isColVisible('taxRate')" label="税率%" width="80" align="right">
+          <template #default="{ row }">
+            <span v-if="readonly" class="tabular-nums">{{ row.taxRate }}%</span>
+            <el-input v-else v-model="row.taxRate" size="small" />
+          </template>
+        </el-table-column>
+        <el-table-column v-if="canViewSalPrice && isColVisible('amount')" label="未税金额" width="110" align="right">
+          <template #default="{ $index }"><span class="tabular-nums">{{ formatMoney(localPricing?.lines[$index]?.amount) }}</span></template>
+        </el-table-column>
+        <el-table-column v-if="canViewSalPrice" label="税额" width="95" align="right">
+          <template #default="{ $index }"><span class="tabular-nums text-gray-500">{{ formatMoney(localPricing?.lines[$index]?.taxAmount) }}</span></template>
+        </el-table-column>
+        <el-table-column v-if="canViewSalPrice && isColVisible('amountWithTax')" label="含税金额" width="115" align="right">
+          <template #default="{ $index }"><span class="font-medium tabular-nums">{{ formatMoney(localPricing?.lines[$index]?.amountWithTax) }}</span></template>
+        </el-table-column>
+        <el-table-column v-if="canViewInvCost && isColVisible('costAmount')" label="结转成本(未税)" width="125" align="right">
+          <template #default="{ $index }">
+            <span v-if="readonly || currentDetail?.docStatus === 'approved'" class="tabular-nums text-amber-700">
+              {{ formatMoney(currentDetail?.items?.[$index]?.costAmount ?? 0) }}
+            </span>
+            <span v-else class="text-xs text-gray-400">审核后结转</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="130">
+          <template #default="{ row }">
+            <span v-if="readonly">{{ row.remark || '—' }}</span>
+            <el-input v-else v-model="row.remark" size="small" placeholder="备注" />
+          </template>
+        </el-table-column>
+        <el-table-column v-if="!readonly" label="操作" width="55" align="center" fixed="right">
+          <template #default="{ $index }">
+            <el-button link type="danger" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)">删</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
 
-    <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
-      <el-tabs v-model="activeTab" class="erp-doc-body-tabs">
-        <el-tab-pane label="单据明细" name="items">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <el-button
-                v-if="!readonly && !currentDetail?.orderId && !form.items.some((l) => Boolean(l.soId || l.soItemId))"
+      <template #footer-left>
+        <span>共 <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> 行明细 · 出库总数量 <strong class="erp-num font-semibold text-slate-900">{{ formatQty(totalQty) }}</strong></span>
+      </template>
+
+      <template #footer-right>
+        <span
+          v-for="(item, idx) in totalBarItems"
+          :key="idx"
+          class="erp-summary-item"
+          :class="{ 'is-total': item.highlight }"
+        >
+          {{ item.label }}<strong>{{ item.value }}</strong>
+        </span>
+      </template>
+
+      <template #tab-cost>
+        <div v-if="currentDetail" class="erp-kpi-grid">
+          <div class="erp-kpi-card">
+            <div class="erp-kpi-card__label">出库含税收入</div>
+            <div class="erp-kpi-card__value tabular-nums">¥{{ formatMoney(currentDetail.totalAmountWithTax) }}</div>
+          </div>
+          <div class="erp-kpi-card">
+            <div class="erp-kpi-card__label">结转成本(未税)</div>
+            <div class="erp-kpi-card__value tabular-nums text-amber-700">¥{{ formatMoney(currentDetail.totalCostAmount) }}</div>
+          </div>
+          <div class="erp-kpi-card">
+            <div class="erp-kpi-card__label">实际毛利(未税)</div>
+            <div class="erp-kpi-card__value tabular-nums text-emerald-700">¥{{ formatMoney(currentDetail.actualProfit) }}</div>
+          </div>
+          <div class="erp-kpi-card">
+            <div class="erp-kpi-card__label">实际毛利率 / 准时交付</div>
+            <div class="erp-kpi-card__value tabular-nums">
+              {{ Number(currentDetail.actualMarginRate || 0).toFixed(2) }}%
+              <el-tag
+                v-if="currentDetail.onTimeDelivery !== null && currentDetail.onTimeDelivery !== undefined"
                 size="small"
-                type="primary"
-                plain
-                @click="form.items.push(emptyLine())"
+                :type="currentDetail.onTimeDelivery ? 'success' : 'danger'"
+                class="ml-1"
               >
-                + 添加明细行
-              </el-button>
-              <span v-if="!readonly && (currentDetail?.orderId || form.items.some((l) => Boolean(l.soId || l.soItemId)))" class="text-xs text-amber-600">
-                关联销售订单：已锁定客户与明细物料，仅可调整数量或删行
-              </span>
-              <span v-else class="text-xs text-gray-500">审核即过账：调用库存核心出库并核销销售订单锁库</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <TaxModeSwitch
-                v-model="form.taxIncluded"
-                :disabled="readonly"
-                @change="(_, prev) => syncPricesOnTaxModeChange(form.items, prev, undefined, form.exchangeRate)"
-              />
-              <DocColumnSelector
-                v-model="lineVisibleKeys"
-                :columns="lineColumns"
-                :presets="linePresets"
-                :active-preset="lineActivePreset"
-                @apply-preset="applyLinePreset"
-                @reset="resetLineColumns"
-              />
+                {{ currentDetail.onTimeDelivery ? '准时' : '逾期' }}
+              </el-tag>
             </div>
           </div>
+        </div>
+      </template>
 
-          <el-table :data="form.items" border stripe size="small" class="mt-2">
-            <el-table-column type="index" label="#" width="45" align="center" />
-            <el-table-column label="物料" min-width="200">
-              <template #default="{ row }">
-                <span v-if="readonly" class="text-sm">{{ itemLabelOf(row.itemId) }}</span>
-                <el-select
-                  v-else
-                  v-model="row.itemId"
-                  filterable
-                  :disabled="Boolean(row.soItemId)"
-                  :title="row.soItemId ? '关联销售订单行，禁止更换物料' : undefined"
-                  placeholder="选择物料"
-                  style="width: 100%"
-                  @change="onItemChange(row)"
-                >
-                  <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
-                </el-select>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="formLocEnabled || readonly" label="库位" width="165">
-              <template #default="{ row }">
-                <span v-if="readonly">{{ formatLocation(row.locationId) }}</span>
-                <el-select
-                  v-else
-                  v-model="row.locationId"
-                  filterable
-                  clearable
-                  placeholder="自动匹配或指定"
-                  size="small"
-                  style="width: 100%"
-                >
-                  <el-option
-                    v-for="loc in formLocations"
-                    :key="loc.id"
-                    :label="formatLocationLabel(loc)"
-                    :value="loc.id"
-                  />
-                </el-select>
-              </template>
-            </el-table-column>
-            <el-table-column label="出库数量" width="100" align="right">
-              <template #default="{ row }">
-                <span v-if="readonly" class="tabular-nums font-medium">{{ formatQty(row.qty) }}</span>
-                <el-input v-else v-model="row.qty" size="small" />
-              </template>
-            </el-table-column>
-            <el-table-column v-if="readonly && currentDetail && isColVisible('returnedQty')" label="已退货" width="90" align="right">
-              <template #default="{ $index }">{{ formatQty(currentDetail?.items?.[$index]?.returnedQty) }}</template>
-            </el-table-column>
-            <el-table-column v-if="isColVisible('batchNo')" label="批次号" width="180">
-              <template #default="{ row }">
-                <BatchSerialInput
-                  field="batch"
-                  v-model="row.batchNo"
-                  :item-id="row.itemId"
-                  :warehouse-id="row.warehouseId || form.warehouseId"
-                  :track-mode="itemTrackMode(row.itemId)"
-                  :qty="row.qty"
-                  direction="out"
-                  :disabled="readonly"
-                />
-              </template>
-            </el-table-column>
-            <el-table-column v-if="isColVisible('serialNos')" label="序列号" min-width="240">
-              <template #default="{ row, $index }">
-                <BatchSerialInput
-                  field="serial"
-                  pool-mode
-                  v-model="row.serialNos"
-                  v-model:pool-id="row.serialPoolId"
-                  v-model:serial-count="row.serialCount"
-                  v-model:serial-preview="row.serialPreview"
-                  :item-id="row.itemId"
-                  :warehouse-id="row.warehouseId || form.warehouseId"
-                  :track-mode="itemTrackMode(row.itemId)"
-                  :qty="row.qty"
-                  direction="out"
-                  :exclude-pool-ids="otherLinePoolIds($index)"
-                  :exclude-serial-nos="otherLineSerialNos($index)"
-                  :disabled="readonly"
-                />
-              </template>
-            </el-table-column>
-            <el-table-column v-if="canViewSalPrice && isColVisible('price')" label="未税单价" width="115" align="right">
-              <template #default="{ row, $index }">
-                <el-input v-if="!readonly && !form.taxIncluded" v-model="row.price" size="small" />
-                <span v-else class="tabular-nums">{{ formatPrice(localPricing?.lines[$index]?.price ?? row.price) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="canViewSalPrice && isColVisible('priceWithTax')" label="含税单价" width="115" align="right">
-              <template #default="{ row, $index }">
-                <el-input v-if="!readonly && form.taxIncluded" v-model="row.priceWithTax" size="small" />
-                <span v-else class="tabular-nums">{{ formatPrice(localPricing?.lines[$index]?.priceWithTax ?? row.priceWithTax) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="isColVisible('taxRate')" label="税率%" width="80" align="right">
-              <template #default="{ row }">
-                <span v-if="readonly" class="tabular-nums">{{ row.taxRate }}%</span>
-                <el-input v-else v-model="row.taxRate" size="small" />
-              </template>
-            </el-table-column>
-            <el-table-column v-if="canViewSalPrice && isColVisible('amount')" label="未税金额" width="110" align="right">
-              <template #default="{ $index }"><span class="tabular-nums">{{ formatMoney(localPricing?.lines[$index]?.amount) }}</span></template>
-            </el-table-column>
-            <el-table-column v-if="canViewSalPrice" label="税额" width="95" align="right">
-              <template #default="{ $index }"><span class="tabular-nums text-gray-500">{{ formatMoney(localPricing?.lines[$index]?.taxAmount) }}</span></template>
-            </el-table-column>
-            <el-table-column v-if="canViewSalPrice && isColVisible('amountWithTax')" label="含税金额" width="115" align="right">
-              <template #default="{ $index }"><span class="font-medium tabular-nums">{{ formatMoney(localPricing?.lines[$index]?.amountWithTax) }}</span></template>
-            </el-table-column>
-            <el-table-column v-if="canViewInvCost && isColVisible('costAmount')" label="结转成本(未税)" width="125" align="right">
-              <template #default="{ $index }">
-                <span v-if="readonly || currentDetail?.docStatus === 'approved'" class="tabular-nums text-amber-700">
-                  {{ formatMoney(currentDetail?.items?.[$index]?.costAmount ?? 0) }}
-                </span>
-                <span v-else class="text-xs text-gray-400">审核后结转</span>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="130">
-              <template #default="{ row }">
-                <span v-if="readonly">{{ row.remark || '-' }}</span>
-                <el-input v-else v-model="row.remark" size="small" />
-              </template>
-            </el-table-column>
-            <el-table-column v-if="!readonly" label="" width="55" align="center" fixed="right">
-              <template #default="{ $index }">
-                <el-button link type="danger" :disabled="form.items.length <= 1" @click="form.items.splice($index, 1)">删</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-
-          <div class="mt-3 flex flex-wrap items-center justify-end gap-6 rounded-md border border-slate-200/80 bg-slate-50 px-4 py-2.5 text-sm">
-            <div
-              v-for="(item, idx) in totalBarItems"
-              :key="idx"
-              :class="item.highlight ? 'text-base text-blue-700' : item.muted ? 'text-gray-500' : 'text-gray-700'"
-            >
-              <span>{{ item.label }}：</span>
-              <span class="tabular-nums" :class="item.highlight ? 'font-bold' : 'font-semibold'">{{ item.value }}</span>
-            </div>
-          </div>
-          <DocAuditInfo v-if="currentDetail" :doc="currentDetail" />
-        </el-tab-pane>
-        <el-tab-pane v-if="currentDetail && canViewMargin" label="成本与毛利" name="cost">
-          <div class="grid grid-cols-2 gap-4 rounded-lg border border-gray-100 bg-gray-50 p-4 text-sm md:grid-cols-4">
-            <div>
-              <div class="text-xs text-gray-500">出库含税收入</div>
-              <div class="mt-1 text-base font-bold tabular-nums">¥{{ formatMoney(currentDetail.totalAmountWithTax) }}</div>
-            </div>
-            <div>
-              <div class="text-xs text-gray-500">结转成本</div>
-              <div class="mt-1 text-base font-semibold tabular-nums text-amber-700">¥{{ formatMoney(currentDetail.totalCostAmount) }}</div>
-            </div>
-            <div>
-              <div class="text-xs text-gray-500">实际毛利</div>
-              <div class="mt-1 text-base font-bold tabular-nums text-emerald-700">¥{{ formatMoney(currentDetail.actualProfit) }}</div>
-            </div>
-            <div>
-              <div class="text-xs text-gray-500">实际毛利率 / 准时交付</div>
-              <div class="mt-1 text-base font-semibold tabular-nums">
-                {{ Number(currentDetail.actualMarginRate || 0).toFixed(2) }}%
-                <el-tag v-if="currentDetail.onTimeDelivery !== null && currentDetail.onTimeDelivery !== undefined" size="small" :type="currentDetail.onTimeDelivery ? 'success' : 'danger'" class="ml-1">
-                  {{ currentDetail.onTimeDelivery ? '准时' : '逾期' }}
-                </el-tag>
-              </div>
-            </div>
-          </div>
-        </el-tab-pane>
-        <el-tab-pane v-if="currentDetail" :label="`发运与签收${linkedShipments.length ? ` (${linkedShipments.length})` : ''}`" name="shipments">
+      <template #tab-shipments>
+        <template v-if="currentDetail">
           <div class="mb-2 flex items-center justify-between">
             <span class="text-xs text-gray-500">关联发运与物流签收记录（支持分批发货，共 {{ linkedShipments.length }} 条）</span>
           </div>
           <el-empty v-if="!linkedShipments.length" description="暂无发运记录" :image-size="60" />
-          <el-table v-else :data="linkedShipments" border size="small">
-            <el-table-column prop="shipmentNo" label="发运单号" width="160">
-              <template #default="{ row }">
-                <el-link type="primary" @click="viewShipment(row)">{{ row.shipmentNo }}</el-link>
-              </template>
-            </el-table-column>
-            <el-table-column prop="carrier" label="承运商" width="120" />
-            <el-table-column prop="trackingNo" label="运单号" width="160" />
-            <el-table-column label="物流状态" width="100" align="center">
-              <template #default="{ row }">
-                <el-tag :type="metaOf(SHIP_STATUS_OPTIONS, row.shipStatus).type" size="small">
-                  {{ metaOf(SHIP_STATUS_OPTIONS, row.shipStatus).label }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="receiverName" label="收货人" width="100" />
-            <el-table-column prop="receiptNote" label="签收回执" min-width="140" show-overflow-tooltip />
-          </el-table>
-        </el-tab-pane>
-        <el-tab-pane v-if="currentDetail" label="凭证附件" name="attachments">
-          <DocAttachmentsPanel
-            v-if="activeTab === 'attachments'"
-            bill-type="sal_outbound"
-            :bill-id="currentDetail.id"
-            :bill-no="currentDetail.billNo"
-            :readonly="readonly"
-          />
-        </el-tab-pane>
-        <el-tab-pane v-if="currentDetail" label="关联追溯" name="trace">
-          <DocTraceGraph v-if="activeTab === 'trace'" bill-type="sal_outbound" :bill-id="currentDetail.id" embedded />
-        </el-tab-pane>
-        <el-tab-pane v-if="currentDetail" label="操作日志" name="logs">
-          <DocLogsPanel v-if="activeTab === 'logs'" bill-type="sal_outbound" :bill-id="currentDetail.id" />
-        </el-tab-pane>
-      </el-tabs>
-    </div>
+          <div v-else class="overflow-hidden rounded-[10px] border border-slate-200">
+            <el-table :data="linkedShipments" class="erp-bill-table" size="small">
+              <el-table-column prop="shipmentNo" label="发运单号" width="160">
+                <template #default="{ row }">
+                  <el-link type="primary" class="font-mono text-xs" @click="viewShipment(row)">{{ row.shipmentNo }}</el-link>
+                </template>
+              </el-table-column>
+              <el-table-column prop="carrier" label="承运商" width="120" />
+              <el-table-column prop="trackingNo" label="运单号" width="160" />
+              <el-table-column label="物流状态" width="100" align="center">
+                <template #default="{ row }">
+                  <el-tag :type="metaOf(SHIP_STATUS_OPTIONS, row.shipStatus).type" size="small">
+                    {{ metaOf(SHIP_STATUS_OPTIONS, row.shipStatus).label }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column prop="receiverName" label="收货人" width="100" />
+              <el-table-column prop="receiptNote" label="签收回执" min-width="140" show-overflow-tooltip />
+            </el-table>
+          </div>
+        </template>
+      </template>
+    </DocBodyCard>
   </div>
 </template>
-
-<style scoped>
-.erp-doc-body-tabs :deep(.el-tabs__header) {
-  margin-bottom: 12px;
-}
-</style>

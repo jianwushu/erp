@@ -74,6 +74,47 @@ type SourceProvider interface {
 	Summary(ctx context.Context, billID uuid.UUID) (*DocSummary, error)
 }
 
+// DetailProvider 可选的单据速览明细提供者（由业务模块按 billType 注册，供追溯浮卡按需懒加载）。
+type DetailProvider interface {
+	TraceDetail(ctx context.Context, billID uuid.UUID, maxLines int) (*TraceDetail, error)
+}
+
+// TraceDetailField 追溯速览概览字段（键值对）。
+type TraceDetailField struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// TraceDetailLine 追溯速览明细行（仅概览字段，默认最多返回 5 行）。
+type TraceDetailLine struct {
+	LineNo   int     `json:"lineNo"`
+	ItemCode string  `json:"itemCode,omitempty"`
+	ItemName string  `json:"itemName"`
+	Spec     string  `json:"spec,omitempty"`
+	UnitName string  `json:"unitName,omitempty"`
+	Qty      string  `json:"qty,omitempty"`
+	Amount   *string `json:"amount,omitempty"`
+}
+
+// TraceDetail 单据追溯浮卡速览详情（按需懒加载）。
+type TraceDetail struct {
+	BillType      string             `json:"billType"`
+	BillTypeName  string             `json:"billTypeName"`
+	BillID        string             `json:"billId"`
+	BillNo        string             `json:"billNo"`
+	StatusLabel   string             `json:"statusLabel,omitempty"`
+	StatusTag     string             `json:"statusTag,omitempty"`
+	BillDate      string             `json:"billDate,omitempty"`
+	AmountWithTax *string            `json:"amountWithTax,omitempty"`
+	AmountMasked  bool               `json:"amountMasked,omitempty"`
+	AmountPerm    string             `json:"-"`
+	TotalQty      string             `json:"totalQty,omitempty"`
+	Fields        []TraceDetailField `json:"fields,omitempty"`
+	Lines         []TraceDetailLine  `json:"lines,omitempty"`
+	LineCount     int                `json:"lineCount"`
+	Remark        string             `json:"remark,omitempty"`
+}
+
 // LinkInput 写入一条上下游行级关系的入参。
 type LinkInput struct {
 	SrcType   string
@@ -146,6 +187,8 @@ type UnlinkHook func(txCtx context.Context, tgtID uuid.UUID, removed []LinkInput
 // LinkService BOTP 行级关系与反写服务。
 type LinkService interface {
 	RegisterSource(billType string, provider SourceProvider)
+	// RegisterDetailProvider 注册单据追溯速览提供者（按需懒加载概览字段与前 N 行明细）。
+	RegisterDetailProvider(billType string, provider DetailProvider)
 	// RegisterUnlinkHook 注册下游单据解除关联时的同事务回调（在 UnlinkTarget 内触发）。
 	RegisterUnlinkHook(tgtType string, hook UnlinkHook)
 	// Link 在下游单据保存事务内写入/更新关系并反写上游 linked_qty。
@@ -160,6 +203,8 @@ type LinkService interface {
 	ListDownstreamLineLinks(ctx context.Context, srcType string, srcIDs []uuid.UUID, tgtTypes ...string) (map[uuid.UUID][]DownstreamLineLink, error)
 	// Trace 沿 bill_link 双向 BFS 追溯全链路上下游单据。
 	Trace(ctx context.Context, billType string, billID uuid.UUID, maxHops int) (*TraceGraph, error)
+	// TraceDetail 按需查询单张单据的追溯速览概览与精简明细行（已执行字段权限脱敏）。
+	TraceDetail(ctx context.Context, billType string, billID uuid.UUID, maxLines int) (*TraceDetail, error)
 }
 
 // BillState 单据头核心状态快照（由业务模块 LoadState 返回）。

@@ -7,7 +7,7 @@ import { ListPageLayout, useColumnConfig, useFieldPerm, type ColumnDef } from '@
 import {
   formatLocationLabel,
   normalizeLocationId,
-} from '../../../components/useWarehouseLocations'
+} from '../../../composables/useWarehouseLocations'
 import {
   BILL_TYPE_OPTIONS,
   formatDate,

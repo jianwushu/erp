@@ -1,24 +1,23 @@
 <script setup lang="ts">
-import { hasPerm } from '@/kernel/directives/perm'
 /**
- * 采购订单变更单表单主体（新建 / 查看共用，供 edit/index.vue 挂载）。
+ * 采购订单变更单表单主体（新建 / 查看共用，风格 A+ 双卡布局）。
  * 变更单仅支持新建与查看（无编辑接口）；有 docId 时一律以只读详情态展示。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete, Plus } from '@element-plus/icons-vue'
+import { hasPerm } from '@/kernel/directives/perm'
 import {
-  DocAttachmentsPanel,
-  DocAuditInfo,
+  DocBodyCard,
   DocColumnSelector,
-  DocLogsPanel,
-  DocTraceGraph,
+  DocHeaderCard,
+  DocKvField,
   ERP_FIELD_PERMS,
   useColumnConfig,
   useFieldPerm,
-  type DocTotalItem,
 } from '@/erp-kit'
-import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
+import { type MdmItem } from '@/modules/mdm/api'
 import {
   createOrderChange,
   formatDate,
@@ -28,12 +27,12 @@ import {
   getOrder,
   getOrderChange,
   listOrders,
+  listPurOrgOptions,
   lookupBestPrice,
   submitOrderChange,
   todayStr,
   type PurOrder,
   type PurOrderChange,
-  listPurOrgOptions,
 } from '../../api'
 
 const props = withDefaults(
@@ -49,6 +48,7 @@ const emit = defineEmits<{
   (e: 'saved', doc: PurOrderChange): void
   (e: 'loaded', doc: PurOrderChange | null): void
   (e: 'loading', v: boolean): void
+  (e: 'dirtyChange', dirty: boolean): void
 }>()
 
 const router = useRouter()
@@ -72,38 +72,22 @@ const itemMap = computed(() => {
 
 const isViewMode = computed(() => Boolean(props.docId) || props.readonly)
 
-// ==================== 详情列筛选配置 ====================
-
 const {
   columns: detailColumns,
-  presets: detailPresets,
   visibleKeys: detailVisibleKeys,
-  activePresetKey: detailActivePreset,
   isVisible: isDetailColVisible,
-  applyPreset: applyDetailPreset,
   resetColumns: resetDetailColumns,
-} = useColumnConfig(
-  'pur_order_change_detail_lines',
-  [
-    { key: 'changeType', label: '变更类型', group: '核心差异', locked: true },
-    { key: 'item', label: '物料', group: '核心差异', locked: true },
-    { key: 'qtyDiff', label: '数量变化', group: '核心差异', locked: true },
-    { key: 'executedQty', label: '已执行量', group: '执行与交付', defaultVisible: true },
-    { key: 'priceDiff', label: '未税单价变化', group: '价格财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-    { key: 'priceTaxDiff', label: '含税单价变化', group: '价格财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
-    { key: 'dateDiff', label: '交期变化', group: '执行与交付', defaultVisible: true },
-    { key: 'bizStatus', label: '业务状态变化', group: '执行与交付', defaultVisible: true },
-    { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
-  ],
-  [
-    { key: 'all', label: '全部', keys: '*' },
-    { key: 'core', label: '核心差异', keys: ['changeType', 'item', 'qtyDiff', 'priceTaxDiff', 'bizStatus'] },
-    { key: 'price', label: '价格财务', keys: ['changeType', 'item', 'qtyDiff', 'priceDiff', 'priceTaxDiff'] },
-    { key: 'delivery', label: '执行交期', keys: ['changeType', 'item', 'qtyDiff', 'executedQty', 'dateDiff', 'bizStatus'] },
-  ],
-)
-
-// ==================== 新建表单状态 ====================
+} = useColumnConfig('pur_order_change_detail_lines_v2', [
+  { key: 'changeType', label: '变更类型', group: '核心差异', locked: true },
+  { key: 'item', label: '物料', group: '核心差异', locked: true },
+  { key: 'qtyDiff', label: '数量变化', group: '核心差异', locked: true },
+  { key: 'executedQty', label: '已执行量', group: '执行与交付', defaultVisible: true },
+  { key: 'priceDiff', label: '未税单价变化', group: '价格财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'priceTaxDiff', label: '含税单价变化', group: '价格财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'dateDiff', label: '交期变化', group: '执行与交付', defaultVisible: true },
+  { key: 'bizStatus', label: '业务状态变化', group: '执行与交付', defaultVisible: true },
+  { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+])
 
 interface ChangeFormLine {
   changeType: 'modify' | 'add' | 'cancel'
@@ -142,6 +126,19 @@ function snapshot(): string {
   return JSON.stringify(form)
 }
 
+function isDirty(): boolean {
+  if (isViewMode.value) return false
+  return snapshot() !== initialSnapshot
+}
+
+watch(
+  form,
+  () => {
+    emit('dirtyChange', isDirty())
+  },
+  { deep: true },
+)
+
 function hasDownstream(row: ChangeFormLine): boolean {
   return Number(row.linkedQty || 0) > 0 || Number(row.executedQty || 0) > 0
 }
@@ -152,10 +149,10 @@ function changeTypeLabel(ct: string): string {
   return '修改'
 }
 
-function changeTypeTag(ct: string): 'success' | 'danger' | 'warning' {
-  if (ct === 'add') return 'success'
-  if (ct === 'cancel') return 'danger'
-  return 'warning'
+function changeBadgeClass(ct: string): string {
+  if (ct === 'add') return 'is-partial'
+  if (ct === 'cancel') return 'is-danger'
+  return 'is-warning'
 }
 
 function onChangeTypeSelect(row: ChangeFormLine) {
@@ -170,41 +167,15 @@ function onChangeTypeSelect(row: ChangeFormLine) {
   }
 }
 
-const createTotals = computed<DocTotalItem[]>(() => {
+const createQtySummary = computed(() => {
   const oldQty = form.items.reduce((s, r) => s + (Number(r.oldQty) || 0), 0)
   const newQty = form.items.reduce((s, r) => s + (r.changeType === 'cancel' ? 0 : Number(r.newQty) || 0), 0)
-  return [
-    { label: '明细行数', value: form.items.length },
-    { label: '原总数量', value: formatQty(oldQty) },
-    { label: '变更后总数量', value: formatQty(newQty), highlight: true },
-  ]
+  return { oldQty, newQty }
 })
 
-const detailTotals = computed<DocTotalItem[]>(() => {
-  if (!currentDetail.value) return []
-  const arr: DocTotalItem[] = [
-    { label: '变更行数', value: currentDetail.value.items?.length || 0 },
-    {
-      label: '数量对比',
-      value: `${formatQty(currentDetail.value.oldTotalQty)} → ${formatQty(currentDetail.value.newTotalQty)}`,
-    },
-  ]
-  if (canViewPurPrice.value) {
-    const diff = Number(currentDetail.value.newAmountWithTax || 0) - Number(currentDetail.value.oldAmountWithTax || 0)
-    arr.push(
-      {
-        label: '含税总额对比',
-        value: `¥${formatMoney(currentDetail.value.oldAmountWithTax)} → ¥${formatMoney(currentDetail.value.newAmountWithTax)}`,
-        highlight: true,
-      },
-      {
-        label: '含税净额增减',
-        value: `${diff >= 0 ? '+' : ''}¥${formatMoney(diff)}`,
-        muted: diff === 0,
-      },
-    )
-  }
-  return arr
+const netAmountDiff = computed(() => {
+  if (!currentDetail.value) return 0
+  return Number(currentDetail.value.newAmountWithTax || 0) - Number(currentDetail.value.oldAmountWithTax || 0)
 })
 
 async function onSelectOrder(orderId: string) {
@@ -260,6 +231,7 @@ async function resetForCreate(prefillOrderId = '') {
     await onSelectOrder(prefillOrderId)
   }
   initialSnapshot = snapshot()
+  emit('dirtyChange', false)
 }
 
 async function loadDoc(id: string) {
@@ -353,7 +325,7 @@ async function fillChangeLineBestPrice(line: ChangeFormLine) {
         res.priceWithTax !== null && res.priceWithTax !== undefined ? String(res.priceWithTax) : '0'
     }
   } catch {
-    // 查价失败时保留 0 等待人工填写，不回退基础资料参考价
+    // 查价失败时保留 0 等待人工填写
   }
 }
 
@@ -404,6 +376,7 @@ async function handleSave(): Promise<boolean> {
     })
     ElMessage.success('采购订单变更单已创建')
     initialSnapshot = snapshot()
+    emit('dirtyChange', false)
     emit('saved', res)
     return true
   } finally {
@@ -425,233 +398,270 @@ async function handleSubmit(): Promise<boolean> {
   return true
 }
 
-function isDirty(): boolean {
-  if (isViewMode.value) return false
-  return snapshot() !== initialSnapshot
-}
-
 defineExpose({ handleSave, handleSubmit, isDirty, saving })
 </script>
 
 <template>
-  <div v-loading="loading" class="space-y-3">
-    <!-- 新建模式 -->
+  <div v-loading="loading" class="space-y-3.5">
+    <!-- ==================== 新建模式 ==================== -->
     <template v-if="!isViewMode">
-      <div class="rounded-lg border border-gray-200 bg-white px-4 pt-3.5 pb-3">
-        <el-form :model="form" label-width="84px" size="small">
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-            <el-form-item label="原采购订单" required>
-              <el-select v-model="form.orderId" filterable placeholder="选择已审核未关闭订单" style="width: 100%" @change="onSelectOrder">
-                <el-option v-for="o in approvedOrders" :key="o.id" :label="`${o.billNo} (${o.supplierName || ''})`" :value="o.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="变更日期">
-              <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-            </el-form-item>
-            <el-form-item label="变更原因" required class="md:col-span-2">
-              <el-input v-model="form.changeReason" placeholder="如：客户追加需求 / 价格调整 / 交期变更" />
-            </el-form-item>
-            <el-form-item label="变更备注" class="md:col-span-4">
-              <el-input v-model="form.remark" placeholder="补充变更说明" />
-            </el-form-item>
-          </div>
-        </el-form>
-      </div>
+      <DocHeaderCard>
+        <DocKvField label="原采购订单" required>
+          <el-select
+            v-model="form.orderId"
+            filterable
+            size="small"
+            placeholder="选择已审核未关闭订单"
+            style="width: 100%"
+            @change="onSelectOrder"
+          >
+            <el-option v-for="o in approvedOrders" :key="o.id" :label="`${o.billNo} (${o.supplierName || ''})`" :value="o.id" />
+          </el-select>
+        </DocKvField>
 
-      <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
-        <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs text-gray-500">
-            支持新增 / 修改 / 取消；存在下游入库或关联单据的行不可取消，修改与取消会自动反写上游采购申请单数量
+        <DocKvField label="变更日期" num>
+          <el-date-picker v-model="form.billDate" type="date" size="small" value-format="YYYY-MM-DD" style="width: 100%" />
+        </DocKvField>
+
+        <DocKvField label="变更原因" required :span="2">
+          <el-input v-model="form.changeReason" size="small" placeholder="如：客户追加需求 / 价格调整 / 交期变更" />
+        </DocKvField>
+
+        <DocKvField label="变更备注" :span="4" multiline>
+          <el-input
+            v-model="form.remark"
+            type="textarea"
+            size="small"
+            :autosize="{ minRows: 1, maxRows: 4 }"
+            placeholder="补充变更说明"
+          />
+        </DocKvField>
+      </DocHeaderCard>
+
+      <DocBodyCard items-label="变更明细" :items-count="form.items.length">
+        <template #toolbar>
+          <span class="text-xs text-slate-500">
+            支持新增 / 修改 / 取消；存在下游入库或关联单据的行不可取消，修改与取消会自动反写上游申请数量
           </span>
-          <el-button v-if="form.orderId" size="small" type="primary" plain @click="addNewLine">+ 新增采购行</el-button>
-        </div>
+          <div class="ml-auto">
+            <el-button v-if="form.orderId" size="small" class="!border-dashed" :icon="Plus" @click="addNewLine">
+              新增采购行
+            </el-button>
+          </div>
+        </template>
 
-        <el-table :data="form.items" border stripe size="small">
-          <el-table-column label="变更类型" width="105" align="center">
+        <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
+          <el-table-column label="变更类型" width="108" fixed="left" align="center">
             <template #default="{ row }">
-              <el-tag v-if="row.changeType === 'add'" type="success" size="small">新增</el-tag>
-              <el-select v-else v-model="row.changeType" size="small" style="width: 82px" @change="onChangeTypeSelect(row)">
+              <span v-if="row.changeType === 'add'" class="erp-status-badge is-partial"><i class="dot" />新增</span>
+              <el-select v-else v-model="row.changeType" size="small" class="erp-cell-select" style="width: 84px" @change="onChangeTypeSelect(row)">
                 <el-option label="修改" value="modify" />
                 <el-option label="取消" value="cancel" :disabled="hasDownstream(row)" />
               </el-select>
             </template>
           </el-table-column>
-          <el-table-column label="物料" min-width="190">
+
+          <el-table-column label="物料" min-width="220" fixed="left">
             <template #default="{ row }">
-              <span v-if="row.changeType !== 'add'" :class="row.changeType === 'cancel' ? 'line-through text-gray-400' : ''">{{ row.itemLabel }}</span>
-              <el-select v-else v-model="row.itemId" filterable placeholder="选择物料" size="small" style="width: 100%" @change="onNewLineItemChange(row)">
+              <span v-if="row.changeType !== 'add'" :class="row.changeType === 'cancel' ? 'line-through text-slate-400' : 'text-slate-900 font-medium'">
+                {{ row.itemLabel }}
+              </span>
+              <el-select v-else v-model="row.itemId" filterable placeholder="选择物料" size="small" class="erp-cell-select w-full" @change="onNewLineItemChange(row)">
                 <el-option v-for="it in mdmItems" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
               </el-select>
             </template>
           </el-table-column>
-          <el-table-column label="原数量 / 已关联 / 已入库" width="155" align="right">
-            <template #default="{ row }">{{ formatQty(row.oldQty) }} / {{ formatQty(row.linkedQty) }} / {{ formatQty(row.executedQty) }}</template>
-          </el-table-column>
-          <el-table-column label="新数量" width="105">
+
+          <el-table-column label="原数量 / 已关联 / 已入库" width="160" align="right">
             <template #default="{ row }">
-              <el-input v-model="row.newQty" :disabled="row.changeType === 'cancel'" size="small" />
+              <span class="erp-num text-slate-500">{{ formatQty(row.oldQty) }} / {{ formatQty(row.linkedQty) }} / {{ formatQty(row.executedQty) }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="canViewPurPrice" label="参考采购价(未税)" width="118" align="right">
+
+          <el-table-column label="新数量" width="106" align="right">
             <template #default="{ row }">
-              <span class="font-mono text-gray-400">
-                {{ itemMap.get(row.itemId)?.refPurPrice !== null && itemMap.get(row.itemId)?.refPurPrice !== undefined ? formatPrice(itemMap.get(row.itemId)?.refPurPrice) : '-' }}
+              <el-input v-model="row.newQty" :disabled="row.changeType === 'cancel'" size="small" class="erp-cell-input is-num" />
+            </template>
+          </el-table-column>
+
+          <el-table-column v-if="canViewPurPrice" label="参考采购价" width="108" align="right">
+            <template #default="{ row }">
+              <span class="erp-num text-slate-400">
+                {{ itemMap.get(row.itemId)?.refPurPrice !== null && itemMap.get(row.itemId)?.refPurPrice !== undefined ? formatPrice(itemMap.get(row.itemId)?.refPurPrice) : '—' }}
               </span>
             </template>
           </el-table-column>
-          <el-table-column v-if="canViewPurPrice" label="新未税单价" width="115" align="right">
+
+          <el-table-column v-if="canViewPurPrice" label="新未税单价" width="114" align="right">
             <template #default="{ row }">
-              <el-input v-if="!selectedOrder?.taxIncluded" v-model="row.newPrice" :disabled="row.changeType === 'cancel'" size="small" />
-              <span v-else class="font-mono text-gray-600">{{ formatPrice(row.newPrice) }}</span>
+              <el-input v-if="!selectedOrder?.taxIncluded" v-model="row.newPrice" :disabled="row.changeType === 'cancel'" size="small" class="erp-cell-input is-num" />
+              <span v-else class="erp-num text-slate-500">{{ formatPrice(row.newPrice) }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="canViewPurPrice" label="新含税单价" width="115" align="right">
+
+          <el-table-column v-if="canViewPurPrice" label="新含税单价" width="114" align="right">
             <template #default="{ row }">
-              <el-input v-if="selectedOrder?.taxIncluded" v-model="row.newPriceWithTax" :disabled="row.changeType === 'cancel'" size="small" />
-              <span v-else class="font-mono text-gray-600">{{ formatPrice(row.newPriceWithTax) }}</span>
+              <el-input v-if="selectedOrder?.taxIncluded" v-model="row.newPriceWithTax" :disabled="row.changeType === 'cancel'" size="small" class="erp-cell-input is-num" />
+              <span v-else class="erp-num text-slate-500">{{ formatPrice(row.newPriceWithTax) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="税率%" width="80">
-            <template #default="{ row }"><el-input v-model="row.newTaxRate" :disabled="row.changeType === 'cancel'" size="small" /></template>
-          </el-table-column>
-          <el-table-column label="新预计交期" width="135">
+
+          <el-table-column label="税率" width="76" align="right">
             <template #default="{ row }">
-              <el-date-picker v-model="row.newExpectedDate" type="date" value-format="YYYY-MM-DD" :disabled="row.changeType === 'cancel'" size="small" style="width: 100%" />
+              <el-input v-model="row.newTaxRate" :disabled="row.changeType === 'cancel'" size="small" class="erp-cell-input is-num" />
             </template>
           </el-table-column>
+
+          <el-table-column label="新预计交期" width="132">
+            <template #default="{ row }">
+              <el-date-picker v-model="row.newExpectedDate" type="date" value-format="YYYY-MM-DD" :disabled="row.changeType === 'cancel'" size="small" class="erp-cell-input" style="width: 118px" />
+            </template>
+          </el-table-column>
+
           <el-table-column label="业务状态" width="90" align="center">
             <template #default="{ row }">
-              <el-tag v-if="row.changeType === 'cancel'" type="danger" size="small">业务终止</el-tag>
-              <el-tag v-else-if="row.changeType === 'add'" type="success" size="small">新增行</el-tag>
+              <el-tag v-if="row.changeType === 'cancel'" type="danger" size="small">终止</el-tag>
+              <el-tag v-else-if="row.changeType === 'add'" type="success" size="small">新增</el-tag>
               <el-tag v-else type="info" size="small">正常</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="" width="55" align="center" fixed="right">
+
+          <el-table-column label="操作" width="58" align="center" fixed="right">
             <template #default="{ row, $index }">
-              <el-button v-if="row.changeType === 'add'" link type="danger" @click="form.items.splice($index, 1)">删</el-button>
+              <el-button v-if="row.changeType === 'add'" link size="small" :icon="Delete" class="!text-slate-500 hover:!text-red-600" @click="form.items.splice($index, 1)" />
             </template>
           </el-table-column>
         </el-table>
 
-        <div class="mt-3 flex flex-wrap items-center justify-end gap-6 rounded-md border border-slate-200/80 bg-slate-50 px-4 py-2.5 text-sm">
-          <div
-            v-for="(item, idx) in createTotals"
-            :key="idx"
-            :class="item.highlight ? 'text-base text-blue-700' : item.muted ? 'text-gray-500' : 'text-gray-700'"
-          >
-            <span>{{ item.label }}：</span>
-            <span class="tabular-nums" :class="item.highlight ? 'font-bold' : 'font-semibold'">{{ item.value }}</span>
-          </div>
-        </div>
-      </div>
+        <template #footer-left>
+          <span>共 <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> 行明细</span>
+        </template>
+
+        <template #footer-right>
+          <span class="erp-summary-item">
+            原总数量<strong>{{ formatQty(createQtySummary.oldQty) }}</strong>
+          </span>
+          <span class="erp-summary-item is-total">
+            变更后总数量<strong>{{ formatQty(createQtySummary.newQty) }}</strong>
+          </span>
+        </template>
+      </DocBodyCard>
     </template>
 
-    <!-- 查看模式 -->
+    <!-- ==================== 查看模式 ==================== -->
     <template v-else-if="currentDetail">
-      <div class="rounded-lg border border-gray-200 bg-white px-4 py-3.5">
-        <el-descriptions :column="4" border size="small">
-          <el-descriptions-item label="原采购订单">
+      <DocHeaderCard :audit-doc="currentDetail">
+        <DocKvField label="原采购订单" readonly>
+          <template #view>
             <el-link
               type="primary"
+              class="font-mono text-xs font-semibold"
               @click="router.push({ path: '/pur/order', query: { billNo: currentDetail.orderBillNo } })"
             >
               {{ currentDetail.orderBillNo }}
             </el-link>
-          </el-descriptions-item>
-          <el-descriptions-item label="供应商">{{ currentDetail.supplierName || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="变更日期">{{ formatDate(currentDetail.billDate) }}</el-descriptions-item>
-          <el-descriptions-item label="变更次序">第 {{ currentDetail.changeSeq }} 次</el-descriptions-item>
-          <el-descriptions-item label="变更原因" :span="2">{{ currentDetail.changeReason || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="变更备注" :span="2">{{ currentDetail.remark || '-' }}</el-descriptions-item>
-        </el-descriptions>
-      </div>
+          </template>
+        </DocKvField>
 
-      <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
-        <el-tabs v-model="activeTab" class="erp-doc-body-tabs">
-          <el-tab-pane label="变更明细对比" name="items">
-            <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs text-gray-500">注：变更单审核生效后不可反审核，如需恢复请发起新的反向变更单</span>
-              <DocColumnSelector
-                v-model="detailVisibleKeys"
-                :columns="detailColumns"
-                :presets="detailPresets"
-                :active-preset="detailActivePreset"
-                @apply-preset="applyDetailPreset"
-                @reset="resetDetailColumns"
-              />
-            </div>
+        <DocKvField label="供应商" readonly :value="currentDetail.supplierName" />
+        <DocKvField label="变更日期" readonly num :value="formatDate(currentDetail.billDate)" />
+        <DocKvField label="变更次序" readonly :value="`第 ${currentDetail.changeSeq} 次`" />
+        <DocKvField label="变更原因" :span="2" readonly multiline :value="currentDetail.changeReason" />
+        <DocKvField label="变更备注" :span="2" readonly multiline :value="currentDetail.remark" />
+      </DocHeaderCard>
 
-            <el-table :data="currentDetail.items || []" border stripe size="small">
-              <el-table-column prop="lineNo" label="#" width="45" align="center" />
-              <el-table-column label="类型" width="75" align="center">
-                <template #default="{ row }">
-                  <el-tag :type="changeTypeTag(row.changeType)" size="small">{{ changeTypeLabel(row.changeType) }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column label="物料" min-width="180">
-                <template #default="{ row }">{{ row.itemCode }} {{ row.itemName }}</template>
-              </el-table-column>
-              <el-table-column label="数量变化" width="140" align="right">
-                <template #default="{ row }">
-                  <span class="tabular-nums">{{ formatQty(row.oldQty) }} → <b>{{ formatQty(row.newQty) }}</b></span>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="isDetailColVisible('executedQty')" label="已执行量" width="90" align="right">
-                <template #default="{ row }">{{ formatQty(row.executedQty) }}</template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice && isDetailColVisible('priceDiff')" label="未税单价变化" width="150" align="right">
-                <template #default="{ row }">{{ formatPrice(row.oldPrice) }} → {{ formatPrice(row.newPrice) }}</template>
-              </el-table-column>
-              <el-table-column v-if="canViewPurPrice && isDetailColVisible('priceTaxDiff')" label="含税单价变化" width="150" align="right">
-                <template #default="{ row }">{{ formatPrice(row.oldPriceWithTax) }} → {{ formatPrice(row.newPriceWithTax) }}</template>
-              </el-table-column>
-              <el-table-column v-if="isDetailColVisible('dateDiff')" label="交期变化" width="175" align="center">
-                <template #default="{ row }">{{ row.oldExpectedDate || '-' }} → {{ row.newExpectedDate || '-' }}</template>
-              </el-table-column>
-              <el-table-column v-if="isDetailColVisible('bizStatus')" label="业务状态" width="115" align="center">
-                <template #default="{ row }">{{ row.oldClosed ? '终止' : '正常' }} → {{ row.newClosed ? '终止' : '正常' }}</template>
-              </el-table-column>
-              <el-table-column v-if="isDetailColVisible('remark')" prop="remark" label="行备注" min-width="120" />
-            </el-table>
-
-            <div class="mt-3 flex flex-wrap items-center justify-end gap-6 rounded-md border border-slate-200/80 bg-slate-50 px-4 py-2.5 text-sm">
-              <div
-                v-for="(item, idx) in detailTotals"
-                :key="idx"
-                :class="item.highlight ? 'text-base text-blue-700' : item.muted ? 'text-gray-500' : 'text-gray-700'"
-              >
-                <span>{{ item.label }}：</span>
-                <span class="tabular-nums" :class="item.highlight ? 'font-bold' : 'font-semibold'">{{ item.value }}</span>
-              </div>
-            </div>
-          </el-tab-pane>
-
-          <el-tab-pane label="凭证附件" name="attachments">
-            <DocAttachmentsPanel
-              v-if="activeTab === 'attachments'"
-              bill-type="pur_order_change"
-              :bill-id="currentDetail.id"
-              :bill-no="currentDetail.billNo"
+      <DocBodyCard
+        v-model="activeTab"
+        items-label="变更明细对比"
+        :items-count="currentDetail.items?.length || 0"
+        bill-type="pur_order_change"
+        :bill-id="currentDetail.id"
+        :bill-no="currentDetail.billNo"
+        readonly
+      >
+        <template #toolbar>
+          <span class="text-xs text-slate-500">
+            变更单审核生效后不可反审核，如需恢复请发起新的反向变更单
+          </span>
+          <div class="ml-auto">
+            <DocColumnSelector
+              v-model="detailVisibleKeys"
+              :columns="detailColumns"
+              compact
+              @reset="resetDetailColumns"
             />
-          </el-tab-pane>
+          </div>
+        </template>
 
-          <el-tab-pane label="关联追溯" name="trace">
-            <DocTraceGraph v-if="activeTab === 'trace'" bill-type="pur_order_change" :bill-id="currentDetail.id" embedded />
-          </el-tab-pane>
+        <el-table :data="currentDetail.items || []" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
+          <el-table-column prop="lineNo" label="#" width="46" fixed="left" align="center" />
 
-          <el-tab-pane label="操作日志" name="logs">
-            <DocLogsPanel v-if="activeTab === 'logs'" bill-type="pur_order_change" :bill-id="currentDetail.id" />
-          </el-tab-pane>
-        </el-tabs>
+          <el-table-column label="类型" width="84" fixed="left" align="center">
+            <template #default="{ row }">
+              <span class="erp-status-badge" :class="changeBadgeClass(row.changeType)">
+                <i class="dot" />{{ changeTypeLabel(row.changeType) }}
+              </span>
+            </template>
+          </el-table-column>
 
-        <DocAuditInfo :doc="currentDetail" />
-      </div>
+          <el-table-column label="物料" min-width="220" fixed="left">
+            <template #default="{ row }">
+              <div class="min-w-0 py-0.5">
+                <div class="font-mono text-xs font-semibold leading-snug text-slate-900">{{ row.itemCode || '—' }}</div>
+                <div class="mt-0.5 line-clamp-2 text-xs leading-snug text-slate-500">{{ row.itemName || '—' }}</div>
+              </div>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="数量变化" width="150" align="right">
+            <template #default="{ row }">
+              <span class="erp-num">{{ formatQty(row.oldQty) }} → <b>{{ formatQty(row.newQty) }}</b></span>
+            </template>
+          </el-table-column>
+
+          <el-table-column v-if="isDetailColVisible('executedQty')" label="已执行量" width="96" align="right">
+            <template #default="{ row }"><span class="erp-num">{{ formatQty(row.executedQty) }}</span></template>
+          </el-table-column>
+
+          <el-table-column v-if="canViewPurPrice && isDetailColVisible('priceDiff')" label="未税单价变化" width="156" align="right">
+            <template #default="{ row }"><span class="erp-num">{{ formatPrice(row.oldPrice) }} → {{ formatPrice(row.newPrice) }}</span></template>
+          </el-table-column>
+
+          <el-table-column v-if="canViewPurPrice && isDetailColVisible('priceTaxDiff')" label="含税单价变化" width="156" align="right">
+            <template #default="{ row }"><span class="erp-num">{{ formatPrice(row.oldPriceWithTax) }} → {{ formatPrice(row.newPriceWithTax) }}</span></template>
+          </el-table-column>
+
+          <el-table-column v-if="isDetailColVisible('dateDiff')" label="交期变化" width="180" align="center">
+            <template #default="{ row }">
+              <span class="erp-num">{{ row.oldExpectedDate ? formatDate(row.oldExpectedDate) : '—' }} → {{ row.newExpectedDate ? formatDate(row.newExpectedDate) : '—' }}</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column v-if="isDetailColVisible('bizStatus')" label="业务状态" width="120" align="center">
+            <template #default="{ row }">{{ row.oldClosed ? '终止' : '正常' }} → {{ row.newClosed ? '终止' : '正常' }}</template>
+          </el-table-column>
+
+          <el-table-column v-if="isDetailColVisible('remark')" prop="remark" label="行备注" min-width="120" />
+        </el-table>
+
+        <template #footer-left>
+          <span>共 <strong class="font-semibold text-slate-900">{{ currentDetail.items?.length || 0 }}</strong> 行变更明细</span>
+        </template>
+
+        <template #footer-right>
+          <span class="erp-summary-item">
+            数量对比<strong>{{ formatQty(currentDetail.oldTotalQty) }} → {{ formatQty(currentDetail.newTotalQty) }}</strong>
+          </span>
+          <template v-if="canViewPurPrice">
+            <span class="erp-summary-item">
+              含税净额增减<strong>{{ netAmountDiff >= 0 ? '+' : '' }}¥{{ formatMoney(netAmountDiff) }}</strong>
+            </span>
+            <span class="erp-summary-item is-total">
+              含税总额对比<strong>¥{{ formatMoney(currentDetail.oldAmountWithTax) }} → ¥{{ formatMoney(currentDetail.newAmountWithTax) }}</strong>
+            </span>
+          </template>
+        </template>
+      </DocBodyCard>
     </template>
   </div>
 </template>
-
-<style scoped>
-.erp-doc-body-tabs :deep(.el-tabs__header) {
-  margin-bottom: 12px;
-}
-</style>

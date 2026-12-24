@@ -1,23 +1,22 @@
 <script setup lang="ts">
 /**
- * 采购收料单表单主体（新建 / 编辑 / 查看共用，供 edit/index.vue 挂载）。
- * 支持：
- * 1. 正式收料 / 零散采购双模式（零散采购唯一发起入口）；
- * 2. 行级「需入库」开关（按物料主档 needStock 自动带出，可按行覆盖），区分入库物料与非入库物料。
+ * 采购收料单表单主体（新建 / 编辑 / 查看共用，风格 A+ 双卡布局）。
+ * 支持正式收料 / 零散采购双模式与行级「需入库」开关。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { CopyDocument, Delete, Plus } from '@element-plus/icons-vue'
 import {
   calcDocPricing,
-  DocAttachmentsPanel,
-  DocAuditInfo,
-  DocLogsPanel,
-  DocTraceGraph,
+  DocBodyCard,
+  DocColumnSelector,
+  DocHeaderCard,
+  DocKvField,
+  ERP_FIELD_PERMS,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  useColumnConfig,
   useFieldPerm,
-  type DocSourceRef,
 } from '@/erp-kit'
 import {
   checkReceiveExtOrderNo,
@@ -27,6 +26,7 @@ import {
   formatQty,
   getReceive,
   listPurOrgOptions,
+  metaOf,
   PLATFORM_TYPE_OPTIONS,
   PURCHASE_MODE_OPTIONS,
   todayStr,
@@ -53,9 +53,9 @@ const emit = defineEmits<{
   (e: 'saved', doc: PurReceive): void
   (e: 'loaded', doc: PurReceive | null): void
   (e: 'loading', v: boolean): void
+  (e: 'dirtyChange', dirty: boolean): void
 }>()
 
-const router = useRouter()
 const { canViewPurPrice } = useFieldPerm()
 
 const loading = ref(false)
@@ -77,10 +77,48 @@ const itemMap = computed(() => {
   return m
 })
 
+const supplierMap = computed(() => {
+  const m = new Map<string, PurSupplierOption>()
+  for (const s of suppliers.value) m.set(s.id, s)
+  return m
+})
+
+const userMap = computed(() => {
+  const m = new Map<string, PurOrgUser>()
+  for (const u of users.value) m.set(u.id, u)
+  return m
+})
+
+const deptMap = computed(() => {
+  const m = new Map<string, PurOrgDept>()
+  for (const d of depts.value) m.set(d.id, d)
+  return m
+})
+
+const {
+  columns: lineColumns,
+  visibleKeys: lineVisibleKeys,
+  isVisible: isColVisible,
+  resetColumns: resetLineColumns,
+} = useColumnConfig('pur_receive_lines_v2', [
+  { key: 'item', label: '物料', group: '核心字段', locked: true },
+  { key: 'needStock', label: '需入库', group: '核心字段', locked: true },
+  { key: 'qty', label: '收料数量', group: '核心字段', locked: true },
+  { key: 'dest', label: '建议仓库 / 领用部门', group: '仓储与领用', defaultVisible: true },
+  { key: 'price', label: '单价', group: '价税财务', locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'taxRate', label: '税率', group: '价税财务', defaultVisible: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'amountWithTax', label: '含税金额', group: '价税财务', locked: true, perm: ERP_FIELD_PERMS.PUR_PRICE },
+  { key: 'productUrl', label: '商品链接', group: '其他信息', defaultVisible: false },
+  { key: 'remark', label: '行备注', group: '其他信息', defaultVisible: false },
+])
+
 interface ReceiveFormLine {
   poId?: string | null
   poItemId?: string | null
   itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
   unitId: string
   needStock: boolean
   qty: string
@@ -117,6 +155,28 @@ const form = reactive({
 
 const isSporadic = computed(() => form.purchaseMode === 'sporadic')
 const hasLinkedOrder = computed(() => Boolean(form.orderId || form.items.some((l) => l.poId || l.poItemId)))
+
+const purchaseModeDisplay = computed(() => metaOf(PURCHASE_MODE_OPTIONS, form.purchaseMode).label)
+const supplierDisplay = computed(
+  () => currentDoc.value?.supplierName || supplierMap.value.get(form.supplierId)?.supplierName || '',
+)
+const warehouseDisplay = computed(
+  () =>
+    warehouses.value.find((w) => w.id === form.warehouseId)?.whName ||
+    currentDoc.value?.warehouseName ||
+    '',
+)
+const buyerDisplay = computed(() => {
+  const u = userMap.value.get(form.buyerId)
+  return u ? u.nickname || u.username : currentDoc.value?.buyerName || ''
+})
+const receiveDeptDisplay = computed(
+  () => deptMap.value.get(form.receiveDeptId)?.name || currentDoc.value?.receiveDeptName || '',
+)
+const receiverDisplay = computed(() => {
+  const u = userMap.value.get(form.receiverId)
+  return u ? u.nickname || u.username : currentDoc.value?.receiverName || ''
+})
 
 function handlePurchaseModeChange(mode: string | number | boolean | undefined) {
   if (mode === 'sporadic') {
@@ -164,44 +224,13 @@ const docTotals = computed(() =>
 )
 
 const qtySummary = computed(() => {
-  let total = 0
-  let stock = 0
-  let nonStock = 0
+  let stockRows = 0
+  let nonStockRows = 0
   for (const l of form.items) {
-    const q = Number(l.qty) || 0
-    total += q
-    if (l.needStock) stock += q
-    else nonStock += q
+    if (l.needStock) stockRows++
+    else nonStockRows++
   }
-  return { total, stock, nonStock }
-})
-
-const footerTotals = computed<Array<{ label: string; value: string; emphasis?: boolean }>>(() => {
-  const arr: Array<{ label: string; value: string; emphasis?: boolean }> = [
-    { label: '总数量', value: formatQty(qtySummary.value.total) },
-    { label: '需入库', value: formatQty(qtySummary.value.stock) },
-    { label: '非入库', value: formatQty(qtySummary.value.nonStock) },
-  ]
-  if (canViewPurPrice.value) {
-    arr.push(
-      { label: '未税金额', value: formatMoney(docTotals.value.amount) },
-      { label: '税额', value: formatMoney(docTotals.value.taxAmount) },
-      { label: '含税总额', value: formatMoney(docTotals.value.amountWithTax), emphasis: true },
-    )
-  }
-  return arr
-})
-
-const sourceRef = computed<DocSourceRef | null>(() => {
-  const poNo = currentDoc.value?.orderBillNo
-  if (!poNo) return null
-  return {
-    label: '采购订单',
-    billNo: poNo,
-    onClick: () => {
-      router.push({ path: '/pur/order', query: { billNo: poNo } })
-    },
-  }
+  return { stockRows, nonStockRows }
 })
 
 let initialSnapshot = ''
@@ -229,6 +258,14 @@ function isDirty(): boolean {
   return takeSnapshot() !== initialSnapshot
 }
 
+watch(
+  form,
+  () => {
+    emit('dirtyChange', isDirty())
+  },
+  { deep: true },
+)
+
 function createEmptyLine(): ReceiveFormLine {
   return {
     itemId: '',
@@ -250,6 +287,16 @@ function addLine() {
   form.items.push(createEmptyLine())
 }
 
+function copyLine(idx: number) {
+  const src = form.items[idx]
+  if (!src) return
+  form.items.splice(idx + 1, 0, {
+    ...src,
+    poId: null,
+    poItemId: null,
+  })
+}
+
 function removeLine(idx: number) {
   if (form.items.length <= 1) return
   form.items.splice(idx, 1)
@@ -258,6 +305,9 @@ function removeLine(idx: number) {
 function onSelectItem(line: ReceiveFormLine) {
   const info = itemMap.value.get(line.itemId)
   if (!info) return
+  line.itemCode = info.itemCode
+  line.itemName = info.itemName
+  line.spec = info.spec
   line.unitId = info.baseUnitId || ''
   line.needStock = info.needStock !== false
   if (line.needStock && !line.warehouseId) {
@@ -291,6 +341,7 @@ function resetCreateForm() {
   })
   emit('loaded', null)
   initialSnapshot = takeSnapshot()
+  emit('dirtyChange', false)
 }
 
 async function loadRefs() {
@@ -340,25 +391,32 @@ async function loadDoc(id: string) {
       exchangeRate: String(detail.exchangeRate ?? '1'),
       taxIncluded: detail.taxIncluded !== false,
       remark: detail.remark || '',
-      items: (detail.items || []).map((it) => ({
-        poId: it.poId || null,
-        poItemId: it.poItemId || null,
-        itemId: it.itemId,
-        unitId: it.unitId || '',
-        needStock: it.needStock !== false,
-        qty: String(it.qty ?? '0'),
-        warehouseId: it.warehouseId || '',
-        receiveDeptId: it.receiveDeptId || '',
-        receiverId: it.receiverId || '',
-        price: String(it.price ?? '0'),
-        taxRate: String(it.taxRate ?? '0'),
-        priceWithTax: String(it.priceWithTax ?? '0'),
-        productUrl: it.productUrl || '',
-        remark: it.remark || '',
-      })),
+      items: (detail.items || []).map((it) => {
+        const info = itemMap.value.get(it.itemId)
+        return {
+          poId: it.poId || null,
+          poItemId: it.poItemId || null,
+          itemId: it.itemId,
+          itemCode: it.itemCode || info?.itemCode || '',
+          itemName: it.itemName || info?.itemName || '',
+          spec: it.spec || info?.spec || '',
+          unitId: it.unitId || info?.baseUnitId || '',
+          needStock: it.needStock !== false,
+          qty: String(it.qty ?? '0'),
+          warehouseId: it.warehouseId || '',
+          receiveDeptId: it.receiveDeptId || '',
+          receiverId: it.receiverId || '',
+          price: String(it.price ?? '0'),
+          taxRate: String(it.taxRate ?? '0'),
+          priceWithTax: String(it.priceWithTax ?? '0'),
+          productUrl: it.productUrl || '',
+          remark: it.remark || '',
+        }
+      }),
     })
     emit('loaded', detail)
     initialSnapshot = takeSnapshot()
+    emit('dirtyChange', false)
   } finally {
     loading.value = false
     emit('loading', false)
@@ -431,6 +489,7 @@ async function handleSave(): Promise<boolean> {
     ElMessage.success(form.id ? '收料单已更新' : '收料单已创建')
     currentDoc.value = saved
     initialSnapshot = takeSnapshot()
+    emit('dirtyChange', false)
     emit('saved', saved)
     return true
   } finally {
@@ -446,77 +505,124 @@ watch(
   { immediate: true },
 )
 
+watch(
+  () => props.readonly,
+  (ro) => {
+    if (!ro) activeTab.value = 'items'
+  },
+)
+
 onMounted(() => {
   void loadRefs()
 })
 
-defineExpose({ handleSave, isDirty, saving })
+async function reload() {
+  if (props.docId) await loadDoc(props.docId)
+}
+
+defineExpose({ handleSave, isDirty, reload, saving })
 </script>
 
 <template>
-  <div v-loading="loading" class="space-y-3">
-    <!-- 表头信息 -->
-    <div class="rounded-lg border border-gray-200 bg-white px-4 pt-3.5 pb-3">
-      <el-form :model="form" label-width="88px" size="small" :disabled="readonly">
-        <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-          <el-form-item label="采购模式" required>
-            <el-radio-group
-              v-model="form.purchaseMode"
-              :disabled="readonly || hasLinkedOrder"
-              @change="handlePurchaseModeChange"
-            >
-              <el-radio-button v-for="o in PURCHASE_MODE_OPTIONS" :key="o.value" :value="o.value">
-                {{ o.label }}
-              </el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item label="供应商" :required="!isSporadic">
-            <el-select
-              v-model="form.supplierId"
-              filterable
-              :disabled="readonly || hasLinkedOrder"
-              :clearable="isSporadic && !hasLinkedOrder"
-              :placeholder="isSporadic ? '可选（未选时填渠道/店铺）' : '请选择供应商'"
-              style="width: 100%"
-            >
-              <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="收料日期" required>
-            <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-          </el-form-item>
-          <el-form-item label="建议入库仓">
-            <el-select v-model="form.warehouseId" filterable clearable placeholder="可选（仅需入库行使用）" style="width: 100%">
-              <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="采购人">
-            <el-select v-model="form.buyerId" filterable clearable placeholder="经办/实际购买人" style="width: 100%">
-              <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="领用部门">
-            <el-select v-model="form.receiveDeptId" filterable clearable placeholder="非入库物料领用部门" style="width: 100%">
-              <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="收料/使用人">
-            <el-select v-model="form.receiverId" filterable clearable placeholder="收料人或使用人" style="width: 100%">
-              <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="快递单号">
-            <el-input v-model="form.trackingNo" placeholder="物流/快递单号（可选）" />
-          </el-form-item>
-          <el-form-item label="整单备注" class="md:col-span-4">
-            <el-input v-model="form.remark" placeholder="整单备注" />
-          </el-form-item>
-        </div>
+  <div v-loading="loading" class="space-y-3.5">
+    <!-- ==================== 卡 1：表头卡片 ==================== -->
+    <DocHeaderCard :audit-doc="currentDoc">
+      <DocKvField label="采购模式" required :readonly="readonly" :value="purchaseModeDisplay">
+        <el-radio-group
+          v-model="form.purchaseMode"
+          size="small"
+          :disabled="hasLinkedOrder"
+          @change="handlePurchaseModeChange"
+        >
+          <el-radio-button v-for="o in PURCHASE_MODE_OPTIONS" :key="o.value" :value="o.value">
+            {{ o.label }}
+          </el-radio-button>
+        </el-radio-group>
+      </DocKvField>
 
-        <!-- 零散采购来源信息区块 -->
+      <DocKvField label="供应商" :required="!isSporadic" :readonly="readonly" :value="supplierDisplay">
+        <el-select
+          v-model="form.supplierId"
+          filterable
+          size="small"
+          :disabled="hasLinkedOrder"
+          :clearable="isSporadic && !hasLinkedOrder"
+          :placeholder="isSporadic ? '可选（未选时填渠道/店铺）' : '请选择供应商'"
+          style="width: 100%"
+        >
+          <el-option v-for="s in suppliers" :key="s.id" :label="`${s.supplierCode} ${s.supplierName}`" :value="s.id" />
+        </el-select>
+      </DocKvField>
+
+      <DocKvField label="收料日期" required num :readonly="readonly" :value="form.billDate">
+        <el-date-picker
+          v-model="form.billDate"
+          type="date"
+          size="small"
+          value-format="YYYY-MM-DD"
+          style="width: 100%"
+        />
+      </DocKvField>
+
+      <DocKvField label="建议入库仓" :readonly="readonly" :value="warehouseDisplay">
+        <el-select
+          v-model="form.warehouseId"
+          filterable
+          clearable
+          size="small"
+          placeholder="可选（仅需入库行使用）"
+          style="width: 100%"
+        >
+          <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
+        </el-select>
+      </DocKvField>
+
+      <DocKvField label="采购人" :readonly="readonly" :value="buyerDisplay">
+        <el-select
+          v-model="form.buyerId"
+          filterable
+          clearable
+          size="small"
+          placeholder="经办/实际购买人"
+          style="width: 100%"
+        >
+          <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
+        </el-select>
+      </DocKvField>
+
+      <DocKvField label="领用部门" :readonly="readonly" :value="receiveDeptDisplay">
+        <el-select
+          v-model="form.receiveDeptId"
+          filterable
+          clearable
+          size="small"
+          placeholder="非入库物料领用部门"
+          style="width: 100%"
+        >
+          <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
+        </el-select>
+      </DocKvField>
+
+      <DocKvField label="收料/使用人" :readonly="readonly" :value="receiverDisplay">
+        <el-select
+          v-model="form.receiverId"
+          filterable
+          clearable
+          size="small"
+          placeholder="收料人或使用人"
+          style="width: 100%"
+        >
+          <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
+        </el-select>
+      </DocKvField>
+
+      <DocKvField label="快递单号" mono :readonly="readonly" :value="form.trackingNo">
+        <el-input v-model="form.trackingNo" size="small" placeholder="物流/快递单号（可选）" />
+      </DocKvField>
+
+      <template v-if="isSporadic">
         <div
-          v-if="isSporadic"
-          class="mt-2 rounded-md border border-amber-200/80 bg-amber-50/40 px-3 pt-2.5 pb-1"
+          class="span-4 rounded-lg border border-amber-200/80 bg-amber-50/40 px-3 py-2.5"
         >
           <div class="mb-2 flex items-center justify-between text-xs font-medium text-amber-800">
             <span>零散采购来源信息（非入库物料审核即完结，无需选仓入库）</span>
@@ -524,162 +630,240 @@ defineExpose({ handleSave, isDirty, saving })
               注意：外部订单号已存在于 {{ extOrderMatches.map((m) => m.billNo).join('、') }}
             </span>
           </div>
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-3">
-            <el-form-item label="采购渠道" :required="!form.supplierId && !form.shopName.trim()">
-              <el-select v-model="form.platformType" clearable placeholder="淘宝/京东/实体店等" style="width: 100%">
+          <div class="grid grid-cols-1 gap-x-6 gap-y-2 md:grid-cols-3">
+            <DocKvField
+              label="采购渠道"
+              :required="!form.supplierId && !form.shopName.trim()"
+              :readonly="readonly"
+              :value="form.platformType ? metaOf(PLATFORM_TYPE_OPTIONS, form.platformType).label : ''"
+            >
+              <el-select v-model="form.platformType" clearable size="small" placeholder="淘宝/京东/实体店等" style="width: 100%">
                 <el-option v-for="o in PLATFORM_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
-            </el-form-item>
-            <el-form-item label="店铺/门店">
-              <el-input v-model="form.shopName" placeholder="店铺或门店名称" />
-            </el-form-item>
-            <el-form-item label="平台单号">
-              <el-input v-model="form.extOrderNo" placeholder="电商订单号/小票号（失焦防重）" @blur="handleExtOrderNoBlur" />
-            </el-form-item>
+            </DocKvField>
+            <DocKvField label="店铺/门店" :readonly="readonly" :value="form.shopName">
+              <el-input v-model="form.shopName" size="small" placeholder="店铺或门店名称" />
+            </DocKvField>
+            <DocKvField label="平台单号" mono :readonly="readonly" :value="form.extOrderNo">
+              <el-input v-model="form.extOrderNo" size="small" placeholder="电商订单号/小票号（失焦防重）" @blur="handleExtOrderNoBlur" />
+            </DocKvField>
           </div>
         </div>
-      </el-form>
-    </div>
+      </template>
 
-    <!-- 明细与标签页 -->
-    <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
-      <el-tabs v-model="activeTab">
-        <el-tab-pane label="收料明细" name="items">
-          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <el-button v-if="!readonly && !hasLinkedOrder" type="primary" plain size="small" @click="addLine">添加行</el-button>
-              <span v-if="!readonly && hasLinkedOrder" class="text-xs text-amber-600">
-                关联采购订单：已锁定供应商与明细物料，仅可调整数量或删行
-              </span>
-              <span v-if="sourceRef" class="text-xs text-gray-500">
-                来源：
-                <el-link type="primary" class="!text-xs font-mono" @click="sourceRef.onClick?.()">
-                  {{ sourceRef.label }} {{ sourceRef.billNo }}
-                </el-link>
-              </span>
+      <DocKvField label="整单备注" :span="4" multiline :readonly="readonly" :value="form.remark">
+        <el-input
+          v-model="form.remark"
+          type="textarea"
+          size="small"
+          :autosize="{ minRows: 1, maxRows: 4 }"
+          placeholder="整单备注"
+        />
+      </DocKvField>
+    </DocHeaderCard>
+
+    <!-- ==================== 卡 2：明细与关联页签卡片 ==================== -->
+    <DocBodyCard
+      v-model="activeTab"
+      items-label="收料明细"
+      :items-count="form.items.length"
+      bill-type="pur_receive"
+      :bill-id="form.id"
+      :bill-no="currentDoc?.billNo || ''"
+      :readonly="readonly"
+    >
+      <template #toolbar>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <TaxModeSwitch
+            v-if="canViewPurPrice"
+            v-model="form.taxIncluded"
+            :disabled="readonly"
+            @change="handleTaxIncludedChange"
+          />
+        </div>
+
+        <div class="ml-auto flex items-center gap-2">
+          <el-button
+            v-if="!readonly && !hasLinkedOrder"
+            size="small"
+            class="!border-dashed"
+            :icon="Plus"
+            @click="addLine"
+          >
+            新增明细行
+          </el-button>
+          <DocColumnSelector
+            v-model="lineVisibleKeys"
+            :columns="lineColumns"
+            compact
+            @reset="resetLineColumns"
+          />
+        </div>
+      </template>
+
+      <el-table :data="form.items" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
+        <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
+
+        <el-table-column label="物料" min-width="230" fixed="left">
+          <template #default="{ row }">
+            <el-select
+              v-if="!readonly && !row.poItemId"
+              v-model="row.itemId"
+              filterable
+              size="small"
+              placeholder="选择物料"
+              class="erp-cell-select w-full"
+              @change="onSelectItem(row)"
+            >
+              <el-option
+                v-for="it in items"
+                :key="it.id"
+                :label="`${it.itemCode} ${it.itemName}${it.spec ? ' (' + it.spec + ')' : ''}`"
+                :value="it.id"
+              />
+            </el-select>
+            <div v-else class="min-w-0 py-0.5">
+              <div class="font-mono text-xs font-semibold leading-snug text-slate-900">
+                {{ row.itemCode || itemMap.get(row.itemId)?.itemCode || '—' }}
+              </div>
+              <div class="mt-0.5 line-clamp-2 text-xs leading-snug text-slate-500">
+                {{ row.itemName || itemMap.get(row.itemId)?.itemName || '—' }}
+                <span v-if="row.spec || itemMap.get(row.itemId)?.spec">· {{ row.spec || itemMap.get(row.itemId)?.spec }}</span>
+              </div>
             </div>
-            <div v-if="canViewPurPrice" class="flex items-center gap-2">
-              <TaxModeSwitch v-model="form.taxIncluded" :disabled="readonly" @change="handleTaxIncludedChange" />
+          </template>
+        </el-table-column>
+
+        <el-table-column label="需入库" width="90" align="center">
+          <template #default="{ row }">
+            <el-switch v-if="!readonly" v-model="row.needStock" size="small" />
+            <span v-else class="erp-status-badge" :class="row.needStock ? 'is-primary' : 'is-nonstock'">
+              {{ row.needStock ? '需入库' : '非入库' }}
+            </span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="收料数量" width="108" align="right">
+          <template #default="{ row }">
+            <el-input v-if="!readonly" v-model="row.qty" size="small" class="erp-cell-input is-num" />
+            <strong v-else class="erp-num font-semibold text-slate-900">{{ formatQty(row.qty) }}</strong>
+          </template>
+        </el-table-column>
+
+        <el-table-column v-if="isColVisible('dest')" label="建议仓库 / 领用部门" min-width="156">
+          <template #default="{ row }">
+            <template v-if="row.needStock">
+              <el-select
+                v-if="!readonly"
+                v-model="row.warehouseId"
+                clearable
+                filterable
+                size="small"
+                placeholder="建议仓库"
+                class="erp-cell-select w-full"
+              >
+                <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
+              </el-select>
+              <span v-else class="text-slate-800">{{ warehouses.find((w) => w.id === row.warehouseId)?.whName || '—' }}</span>
+            </template>
+            <template v-else>
+              <el-select
+                v-if="!readonly"
+                v-model="row.receiveDeptId"
+                clearable
+                filterable
+                size="small"
+                placeholder="领用部门"
+                class="erp-cell-select w-full"
+              >
+                <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
+              </el-select>
+              <span v-else class="text-slate-600">{{ depts.find((d) => d.id === row.receiveDeptId)?.name || '直接领用' }}</span>
+            </template>
+          </template>
+        </el-table-column>
+
+        <el-table-column v-if="canViewPurPrice" :label="form.taxIncluded ? '含税单价' : '未税单价'" width="115" align="right">
+          <template #default="{ row }">
+            <template v-if="!readonly">
+              <el-input v-if="form.taxIncluded" v-model="row.priceWithTax" size="small" class="erp-cell-input is-num" />
+              <el-input v-else v-model="row.price" size="small" class="erp-cell-input is-num" />
+            </template>
+            <span v-else class="erp-num text-slate-800">{{ formatPrice(form.taxIncluded ? row.priceWithTax : row.price) }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" label="税率" width="76" align="right">
+          <template #default="{ row }">
+            <el-input v-if="!readonly" v-model="row.taxRate" size="small" class="erp-cell-input is-num" />
+            <span v-else class="erp-num text-slate-500">{{ row.taxRate }}%</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column v-if="canViewPurPrice" label="含税金额" width="118" align="right">
+          <template #default="{ $index }">
+            <strong class="erp-num font-semibold text-slate-900">{{ formatMoney(docTotals.lines[$index]?.amountWithTax) }}</strong>
+          </template>
+        </el-table-column>
+
+        <el-table-column v-if="isSporadic || isColVisible('productUrl')" label="商品链接" min-width="140">
+          <template #default="{ row }">
+            <el-input v-if="!readonly" v-model="row.productUrl" size="small" placeholder="商品 URL" class="erp-cell-input" />
+            <el-link v-else-if="row.productUrl" :href="row.productUrl" target="_blank" type="primary" :underline="false">查看商品</el-link>
+            <span v-else class="text-slate-400">—</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column v-if="isColVisible('remark')" label="行备注" min-width="120">
+          <template #default="{ row }">
+            <el-input v-if="!readonly" v-model="row.remark" size="small" placeholder="行备注" class="erp-cell-input" />
+            <span v-else class="text-slate-600">{{ row.remark || '—' }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column v-if="!readonly" label="操作" width="76" align="center" fixed="right">
+          <template #default="{ $index }">
+            <div class="inline-flex items-center gap-0.5">
+              <el-button
+                v-if="!hasLinkedOrder"
+                link
+                size="small"
+                :icon="CopyDocument"
+                title="复制该行"
+                class="!text-slate-500 hover:!text-slate-900"
+                @click="copyLine($index)"
+              />
+              <el-button
+                link
+                size="small"
+                :icon="Delete"
+                title="删除该行"
+                :disabled="form.items.length <= 1"
+                class="!text-slate-500 hover:!text-red-600"
+                @click="removeLine($index)"
+              />
             </div>
-          </div>
+          </template>
+        </el-table-column>
+      </el-table>
 
-          <el-table :data="form.items" border size="small" style="width: 100%">
-            <el-table-column type="index" label="#" width="44" align="center" />
-            <el-table-column label="物料编码/名称" min-width="200">
-              <template #default="{ row }">
-                <el-select
-                  v-if="!readonly"
-                  v-model="row.itemId"
-                  filterable
-                  :disabled="Boolean(row.poItemId)"
-                  :title="row.poItemId ? '关联上游采购订单行，禁止更换物料' : undefined"
-                  placeholder="选择物料"
-                  style="width: 100%"
-                  @change="onSelectItem(row)"
-                >
-                  <el-option
-                    v-for="it in items"
-                    :key="it.id"
-                    :label="`${it.itemCode} ${it.itemName}${it.spec ? ' (' + it.spec + ')' : ''}`"
-                    :value="it.id"
-                  />
-                </el-select>
-                <span v-else>{{ itemMap.get(row.itemId)?.itemCode }} {{ itemMap.get(row.itemId)?.itemName }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="需入库" width="88" align="center">
-              <template #default="{ row }">
-                <el-switch v-if="!readonly" v-model="row.needStock" size="small" />
-                <el-tag v-else size="small" :type="row.needStock ? 'primary' : 'info'" effect="light">
-                  {{ row.needStock ? '需入库' : '非入库' }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="收料数量" width="110" align="right">
-              <template #default="{ row }">
-                <el-input v-if="!readonly" v-model="row.qty" size="small" />
-                <span v-else>{{ formatQty(row.qty) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="建议仓库 / 领用部门" min-width="150">
-              <template #default="{ row }">
-                <template v-if="row.needStock">
-                  <el-select v-if="!readonly" v-model="row.warehouseId" clearable filterable placeholder="建议仓库" style="width: 100%">
-                    <el-option v-for="w in warehouses" :key="w.id" :label="w.whName" :value="w.id" />
-                  </el-select>
-                  <span v-else>{{ warehouses.find((w) => w.id === row.warehouseId)?.whName || '-' }}</span>
-                </template>
-                <template v-else>
-                  <el-select v-if="!readonly" v-model="row.receiveDeptId" clearable filterable placeholder="领用部门" style="width: 100%">
-                    <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
-                  </el-select>
-                  <span v-else>{{ depts.find((d) => d.id === row.receiveDeptId)?.name || '直接领用' }}</span>
-                </template>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="canViewPurPrice" :label="form.taxIncluded ? '含税单价' : '未税单价'" width="115" align="right">
-              <template #default="{ row }">
-                <template v-if="!readonly">
-                  <el-input v-if="form.taxIncluded" v-model="row.priceWithTax" size="small" />
-                  <el-input v-else v-model="row.price" size="small" />
-                </template>
-                <span v-else>{{ formatPrice(form.taxIncluded ? row.priceWithTax : row.price) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="canViewPurPrice" label="税率(%)" width="85" align="right">
-              <template #default="{ row }">
-                <el-input v-if="!readonly" v-model="row.taxRate" size="small" />
-                <span v-else>{{ row.taxRate }}%</span>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="canViewPurPrice" label="含税金额" width="115" align="right">
-              <template #default="{ $index }">
-                {{ formatMoney(docTotals.lines[$index]?.amountWithTax) }}
-              </template>
-            </el-table-column>
-            <el-table-column v-if="isSporadic" label="商品链接" min-width="150">
-              <template #default="{ row }">
-                <el-input v-if="!readonly" v-model="row.productUrl" size="small" placeholder="商品 URL" />
-                <el-link v-else-if="row.productUrl" :href="row.productUrl" target="_blank" type="primary" :underline="false">查看商品</el-link>
-                <span v-else>-</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="备注" min-width="120">
-              <template #default="{ row }">
-                <el-input v-if="!readonly" v-model="row.remark" size="small" placeholder="行备注" />
-                <span v-else>{{ row.remark || '-' }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="!readonly" label="操作" width="60" align="center" fixed="right">
-              <template #default="{ $index }">
-                <el-button link type="danger" size="small" :disabled="form.items.length <= 1" @click="removeLine($index)">删除</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
+      <template #footer-left>
+        <span>共 <strong class="font-semibold text-slate-900">{{ form.items.length }}</strong> 行明细</span>
+        <span class="text-slate-300">·</span>
+        <span>需入库 {{ qtySummary.stockRows }} 行 / 非入库 {{ qtySummary.nonStockRows }} 行</span>
+      </template>
 
-          <!-- 底部汇总条 -->
-          <div class="mt-3 flex flex-wrap items-center justify-end gap-5 rounded bg-gray-50 px-4 py-2 text-xs">
-            <div v-for="item in footerTotals" :key="item.label" class="flex items-center gap-1.5">
-              <span class="text-gray-500">{{ item.label }}:</span>
-              <span :class="item.emphasis ? 'text-sm font-semibold text-blue-600' : 'font-medium text-gray-800'">
-                {{ item.value }}
-              </span>
-            </div>
-          </div>
-        </el-tab-pane>
-
-        <el-tab-pane v-if="form.id" label="凭证附件" name="attachments">
-          <DocAttachmentsPanel bill-type="pur_receive" :bill-id="form.id" :readonly="readonly" />
-        </el-tab-pane>
-        <el-tab-pane v-if="form.id" label="单据追溯" name="trace">
-          <DocTraceGraph bill-type="pur_receive" :bill-id="form.id" />
-        </el-tab-pane>
-        <el-tab-pane v-if="form.id" label="操作日志" name="logs">
-          <DocLogsPanel bill-type="pur_receive" :bill-id="form.id" />
-        </el-tab-pane>
-      </el-tabs>
-    </div>
-
-    <DocAuditInfo v-if="currentDoc" :doc="currentDoc" />
+      <template v-if="canViewPurPrice" #footer-right>
+        <span class="erp-summary-item">
+          未税金额<strong>¥{{ formatMoney(docTotals.amount) }}</strong>
+        </span>
+        <span class="erp-summary-item">
+          税额<strong>¥{{ formatMoney(docTotals.taxAmount) }}</strong>
+        </span>
+        <span class="erp-summary-item is-total">
+          含税总额<strong>¥{{ formatMoney(docTotals.amountWithTax) }}</strong>
+        </span>
+      </template>
+    </DocBodyCard>
   </div>
 </template>

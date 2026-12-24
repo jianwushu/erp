@@ -24,10 +24,11 @@ type Service struct {
 	msgSender msgapi.Sender
 	fileSvc   msgapi.Service
 
-	mu            sync.RWMutex
-	specs         map[string]api.BillTypeSpec
-	sources       map[string]api.SourceProvider
-	unlinkHooks   map[string][]api.UnlinkHook
+	mu              sync.RWMutex
+	specs           map[string]api.BillTypeSpec
+	sources         map[string]api.SourceProvider
+	detailProviders map[string]api.DetailProvider
+	unlinkHooks     map[string][]api.UnlinkHook
 	reconcilers   map[string]api.ReconcileChecker
 	dashProviders map[string]api.DashboardProvider
 	paramCache    sync.Map // cacheKey -> string
@@ -42,9 +43,10 @@ var _ api.Service = (*Service)(nil)
 func New(msgSender msgapi.Sender) *Service {
 	return &Service{
 		msgSender:     msgSender,
-		specs:         make(map[string]api.BillTypeSpec),
-		sources:       make(map[string]api.SourceProvider),
-		unlinkHooks:   make(map[string][]api.UnlinkHook),
+		specs:           make(map[string]api.BillTypeSpec),
+		sources:         make(map[string]api.SourceProvider),
+		detailProviders: make(map[string]api.DetailProvider),
+		unlinkHooks:     make(map[string][]api.UnlinkHook),
 		reconcilers:   make(map[string]api.ReconcileChecker),
 		dashProviders: make(map[string]api.DashboardProvider),
 	}

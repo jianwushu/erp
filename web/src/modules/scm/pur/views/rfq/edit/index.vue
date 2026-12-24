@@ -1,13 +1,20 @@
 <script setup lang="ts">
 /**
  * 采购询价单专属新建 / 编辑 / 查看页（/pur/rfq/edit）。
+ * 风格 A+：顶栏未保存指示、源单胶囊、主/次/更多三段式动作。
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown } from '@element-plus/icons-vue'
+import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, unifiedStatusMeta, type DocFormPageBadge } from '@/erp-kit'
+import {
+  DocFormPage,
+  unifiedStatusMeta,
+  type DocFormPageBadge,
+  type DocFormPageSourceRef,
+  type DocFormPageStatusType,
+} from '@/erp-kit'
 import type { MdmItem } from '@/modules/mdm/api'
 import {
   closeRFQ,
@@ -39,13 +46,13 @@ const mode = computed<'create' | 'edit' | 'view'>(() => {
 const allowed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const dirty = ref(false)
 const pushing = ref(false)
 const doc = ref<PurRFQ | null>(null)
 const formRef = ref<InstanceType<typeof RfqForm> | null>(null)
 const compareRef = ref<InstanceType<typeof CompareDrawer> | null>(null)
 let leavingAfterSave = false
 
-// 基础数据（供 QuickQuoteDrawer 使用）
 const items = ref<MdmItem[]>([])
 const suppliers = ref<PurSupplierOption[]>([])
 const currencies = ref<PurCurrencyOption[]>([])
@@ -89,12 +96,18 @@ watch(
   { immediate: true },
 )
 
+const execMeta = computed(() => {
+  const d = doc.value
+  if (!d) return { label: '', tagType: 'info' as DocFormPageStatusType }
+  const m = unifiedStatusMeta(d.status, d.statusLabel, d.statusTag)
+  const tagType: DocFormPageStatusType = d.status === 'in_progress' ? 'teal' : m.tagType
+  return { label: m.label, tagType }
+})
+
 const badges = computed<DocFormPageBadge[]>(() => {
   const d = doc.value
   if (!d) return []
   const list: DocFormPageBadge[] = []
-  const m = unifiedStatusMeta(d.status, d.statusLabel, d.statusTag)
-  list.push({ label: m.label, type: m.tagType || 'info', effect: 'light' })
   if (d.supplierCount !== undefined) {
     list.push({
       label: `已报价 ${d.quotedCount || 0}/${d.supplierCount}`,
@@ -112,12 +125,22 @@ const badges = computed<DocFormPageBadge[]>(() => {
   return list
 })
 
+const sourceRef = computed<DocFormPageSourceRef | null>(() => {
+  if (!doc.value?.sourcePrId || !doc.value?.sourcePrNo) return null
+  return {
+    label: '采购申请单',
+    billNo: doc.value.sourcePrNo,
+    onClick: () =>
+      router.push({ path: '/pur/requisition/edit', query: { id: doc.value!.sourcePrId!, mode: 'view' } }),
+  }
+})
+
 const isEditableStatus = computed(
   () => !!doc.value && (doc.value.docStatus === 'draft' || doc.value.docStatus === 'rejected') && !doc.value.closed,
 )
 
 const canSubmit = computed(
-  () => mode.value === 'edit' && isEditableStatus.value && hasPerm('pur:rfq:submit'),
+  () => (mode.value === 'create' || (mode.value === 'edit' && isEditableStatus.value)) && hasPerm('pur:rfq:submit'),
 )
 
 const isAwardPending = computed(() => Boolean(doc.value && doc.value.rfqStatus !== 'awarded' && doc.value.awardStatus === 'pending'))
@@ -127,6 +150,25 @@ const canQuoteCurrent = computed(() => {
   const d = doc.value
   return Boolean(d && d.docStatus === 'approved' && !d.closed && d.rfqStatus !== 'awarded' && d.awardStatus !== 'pending')
 })
+
+const canPushPriceList = computed(
+  () => Boolean(doc.value && doc.value.rfqStatus === 'awarded' && hasPerm('pur:price_list:add')),
+)
+const canPushOrder = computed(
+  () => Boolean(doc.value && doc.value.rfqStatus === 'awarded' && !doc.value.closed && !doc.value.pushedOrderNos?.length && hasPerm('pur:order:add')),
+)
+const canClose = computed(
+  () => Boolean(doc.value && doc.value.docStatus === 'approved' && !doc.value.closed && !isAwardPending.value && hasPerm('pur:rfq:close')),
+)
+const canReopen = computed(
+  () => Boolean(doc.value && doc.value.closed && !doc.value.pushedOrderNos?.length && hasPerm('pur:rfq:reopen')),
+)
+const canDelete = computed(
+  () => Boolean(doc.value && isEditableStatus.value && hasPerm('pur:rfq:remove')),
+)
+const hasMoreActions = computed(
+  () => canPushPriceList.value || canClose.value || canReopen.value || canDelete.value || (canQuoteCurrent.value && hasPerm('pur:rfq:award')),
+)
 
 // 页内快速报价抽屉 & 比价定标抽屉
 const quickQuoteVisible = ref(false)
@@ -151,9 +193,7 @@ function openCompare(rfqId: string) {
 
 async function onQuickQuoteSaved(rfqId: string) {
   await formRef.value?.reload()
-  if (doc.value?.id === rfqId) {
-    quickQuoteRFQ.value = doc.value
-  }
+  if (doc.value?.id === rfqId) quickQuoteRFQ.value = doc.value
   if (compareVisible.value && compareRfqId.value === rfqId) {
     await compareRef.value?.refresh(rfqId)
   }
@@ -169,6 +209,27 @@ function leaveToList() {
     closeRouteTab(route.path, '/pur/rfq')
   } else {
     router.replace('/pur/rfq')
+  }
+}
+
+async function handleCancelEdit() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+        type: 'warning',
+        confirmButtonText: '放弃修改',
+        cancelButtonText: '继续编辑',
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  if (docId.value) {
+    await formRef.value?.reload()
+    void router.replace({ path: route.path, query: { id: docId.value, mode: 'view' } })
+  } else {
+    leaveToList()
   }
 }
 
@@ -280,6 +341,15 @@ async function handleDelete() {
   leaveToList()
 }
 
+function handleMoreCommand(cmd: string) {
+  if (cmd === 'compare' && doc.value) openCompare(doc.value.id)
+  else if (cmd === 'pushPriceNew') void handlePushPriceList('new')
+  else if (cmd === 'pushPriceChange') void handlePushPriceList('change')
+  else if (cmd === 'close') void handleClose()
+  else if (cmd === 'reopen') void handleReopen()
+  else if (cmd === 'delete') void handleDelete()
+}
+
 function handleBack() {
   router.push('/pur/rfq')
 }
@@ -306,42 +376,74 @@ onBeforeRouteLeave(async () => {
     title="采购询价单"
     :mode="mode"
     :loading="loading"
+    :dirty="dirty"
     :bill-no="doc?.billNo || ''"
-    :doc-status="doc?.docStatus || ''"
+    :status="doc ? execMeta : null"
     :closed="Boolean(doc?.closed)"
     :badges="badges"
+    :source-ref="sourceRef"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        <el-button v-if="canSubmit" size="small" type="primary" plain :loading="saving" @click="handleSubmitFromEdit">
+        <el-button text size="small" @click="handleCancelEdit">取消</el-button>
+        <el-button size="small" :type="canSubmit ? 'default' : 'primary'" :loading="saving" @click="handleSave">
+          保存草稿
+        </el-button>
+        <el-button v-if="canSubmit" size="small" type="primary" :loading="saving" @click="handleSubmitFromEdit">
           发布询价
         </el-button>
       </template>
+
       <template v-else-if="doc">
+        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
+          <el-button size="small">
+            <span>更多</span>
+            <el-icon class="ml-1"><MoreFilled /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="canQuoteCurrent && hasPerm('pur:rfq:award')" command="compare">
+                {{ isAwardRejected ? '重新定标' : '比价定标' }}
+              </el-dropdown-item>
+              <el-dropdown-item v-if="canPushPriceList" command="pushPriceNew">沉淀为新价目表</el-dropdown-item>
+              <el-dropdown-item v-if="canPushPriceList" command="pushPriceChange">生成价目变更单</el-dropdown-item>
+              <el-dropdown-item v-if="canClose" command="close" divided>
+                {{ doc.rfqStatus === 'awarded' ? '完结询价单' : '终止询价' }}
+              </el-dropdown-item>
+              <el-dropdown-item v-if="canReopen" command="reopen">重新打开</el-dropdown-item>
+              <el-dropdown-item v-if="canDelete" command="delete" divided class="!text-red-600">
+                删除单据
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
         <el-button
           v-if="isEditableStatus && hasPerm('pur:rfq:edit')"
           size="small"
-          type="primary"
-          plain
           @click="handleSwitchToEdit"
         >
           编辑
         </el-button>
         <el-button
-          v-if="isEditableStatus"
-          v-perm="'pur:rfq:submit'"
+          v-if="doc.docStatus === 'approved' && !canQuoteCurrent && hasPerm('pur:rfq:award')"
+          size="small"
+          @click="openCompare(doc.id)"
+        >
+          {{ doc.rfqStatus === 'awarded' ? '查看比价结果' : '查看定标审批' }}
+        </el-button>
+
+        <el-button
+          v-if="isEditableStatus && hasPerm('pur:rfq:submit')"
           size="small"
           type="primary"
-          plain
           @click="handleSubmitFromView"
         >
           发布询价
         </el-button>
         <el-button
-          v-if="canQuoteCurrent"
-          v-perm="'pur:quote:add'"
+          v-else-if="canQuoteCurrent && hasPerm('pur:quote:add')"
           size="small"
           type="primary"
           @click="openQuickQuote(doc.id)"
@@ -349,82 +451,15 @@ onBeforeRouteLeave(async () => {
           录入报价
         </el-button>
         <el-button
-          v-if="doc.docStatus === 'approved'"
-          v-perm="'pur:rfq:award'"
-          size="small"
-          :type="doc.rfqStatus === 'awarded' ? 'info' : isAwardRejected ? 'danger' : 'warning'"
-          :plain="doc.rfqStatus === 'awarded'"
-          @click="openCompare(doc.id)"
-        >
-          {{
-            doc.rfqStatus === 'awarded'
-              ? '查看比价结果'
-              : isAwardPending
-                ? '查看定标审批'
-                : isAwardRejected
-                  ? '重新定标'
-                  : '比价定标'
-          }}
-        </el-button>
-        <template v-if="doc.rfqStatus === 'awarded'">
-          <el-dropdown
-            v-if="hasPerm('pur:price_list:add')"
-            trigger="click"
-            @command="(m: 'new' | 'change') => handlePushPriceList(m)"
-          >
-            <el-button size="small" type="success" plain :loading="pushing">
-              沉淀价目<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="new">沉淀为新价目表</el-dropdown-item>
-                <el-dropdown-item command="change">生成价目变更单（已有生效价目表）</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-          <el-button
-            v-if="!doc.closed && !doc.pushedOrderNos?.length"
-            v-perm="'pur:order:add'"
-            size="small"
-            type="primary"
-            :loading="pushing"
-            @click="handlePushOrder"
-          >
-            下推采购订单
-          </el-button>
-        </template>
-        <el-button
-          v-if="doc.docStatus === 'approved' && !doc.closed && !isAwardPending"
-          v-perm="'pur:rfq:close'"
-          size="small"
-          :type="doc.rfqStatus === 'awarded' ? 'success' : 'danger'"
-          plain
-          @click="handleClose"
-        >
-          {{ doc.rfqStatus === 'awarded' ? '完结' : '终止询价' }}
-        </el-button>
-        <el-button
-          v-if="doc.closed && !doc.pushedOrderNos?.length"
-          v-perm="'pur:rfq:reopen'"
+          v-else-if="canPushOrder"
           size="small"
           type="primary"
-          plain
-          @click="handleReopen"
+          :loading="pushing"
+          @click="handlePushOrder"
         >
-          重新打开
-        </el-button>
-        <el-button
-          v-if="isEditableStatus"
-          v-perm="'pur:rfq:remove'"
-          size="small"
-          type="danger"
-          plain
-          @click="handleDelete"
-        >
-          删除
+          下推采购订单
         </el-button>
       </template>
-      <el-button size="small" @click="handleBack">返回</el-button>
     </template>
 
     <RfqForm
@@ -433,6 +468,7 @@ onBeforeRouteLeave(async () => {
       :readonly="mode === 'view'"
       @loaded="(d) => (doc = d)"
       @loading="(v) => (loading = v)"
+      @dirty-change="(v) => (dirty = v)"
       @master-loaded="onMasterLoaded"
       @open-quote="(p) => openQuickQuote(p.rfqId, p.supplierId, p.quoteId)"
     />

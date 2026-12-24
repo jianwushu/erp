@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Decimal from 'decimal.js'
-import { calcDocPricing } from '../src/erp-kit/pricing.ts'
+import { calcDocPricing } from '../src/erp-kit/utils/pricing.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const vectorsPath = resolve(__dirname, '../../server/pkg/erpkit/pricing/testdata/vectors.json')
