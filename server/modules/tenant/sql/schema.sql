@@ -31,6 +31,19 @@ CREATE TABLE IF NOT EXISTS sys_tenant_package (
     updated_at timestamptz  NOT NULL DEFAULT now(),
     deleted_at timestamptz
 );
+
+-- sys_tenant_package 字段备注
+COMMENT ON COLUMN sys_tenant_package.id         IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN sys_tenant_package.name       IS '套餐名称（唯一）';
+COMMENT ON COLUMN sys_tenant_package.menu_ids   IS '套餐包含的菜单ID数组';
+COMMENT ON COLUMN sys_tenant_package.status     IS '状态：1启用 0停用';
+COMMENT ON COLUMN sys_tenant_package.remark     IS '备注';
+COMMENT ON COLUMN sys_tenant_package.created_by IS '创建人用户ID';
+COMMENT ON COLUMN sys_tenant_package.created_at IS '创建时间';
+COMMENT ON COLUMN sys_tenant_package.updated_by IS '更新人用户ID';
+COMMENT ON COLUMN sys_tenant_package.updated_at IS '更新时间';
+COMMENT ON COLUMN sys_tenant_package.deleted_at IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_tenant_package_name
     ON sys_tenant_package (name) WHERE deleted_at IS NULL;
 
@@ -52,6 +65,24 @@ CREATE TABLE IF NOT EXISTS sys_tenant (
     updated_at    timestamptz  NOT NULL DEFAULT now(),
     deleted_at    timestamptz
 );
+
+-- sys_tenant 字段备注
+COMMENT ON COLUMN sys_tenant.id            IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN sys_tenant.code          IS '租户编码（唯一，登录标识）';
+COMMENT ON COLUMN sys_tenant.name          IS '租户名称';
+COMMENT ON COLUMN sys_tenant.domain        IS '绑定域名（登录模式为 domain 时使用）';
+COMMENT ON COLUMN sys_tenant.package_id    IS '套餐ID';
+COMMENT ON COLUMN sys_tenant.contact_name  IS '联系人';
+COMMENT ON COLUMN sys_tenant.contact_phone IS '联系电话';
+COMMENT ON COLUMN sys_tenant.expire_at     IS '到期时间，为空表示永不过期';
+COMMENT ON COLUMN sys_tenant.status        IS '状态：1启用 0停用';
+COMMENT ON COLUMN sys_tenant.remark        IS '备注';
+COMMENT ON COLUMN sys_tenant.created_by    IS '创建人用户ID';
+COMMENT ON COLUMN sys_tenant.created_at    IS '创建时间';
+COMMENT ON COLUMN sys_tenant.updated_by    IS '更新人用户ID';
+COMMENT ON COLUMN sys_tenant.updated_at    IS '更新时间';
+COMMENT ON COLUMN sys_tenant.deleted_at    IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_tenant_code
     ON sys_tenant (code) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_tenant_domain

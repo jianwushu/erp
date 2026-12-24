@@ -18,6 +18,7 @@ import {
   ERP_FIELD_PERMS,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
   type DocSourceRef,
@@ -36,6 +37,7 @@ import {
   getOrder,
   listOrderChanges,
   listPurOrgOptions,
+  listShipments,
   lookupBestPrice,
   metaOf,
   PRICE_SOURCE_OPTIONS,
@@ -48,6 +50,7 @@ import {
   type PurOrderChange,
   type PurOrgDept,
   type PurOrgUser,
+  type PurShipment,
   type PurSupplierOption,
   type PurTaxRateOption,
   type PurWarehouseOption,
@@ -86,6 +89,7 @@ const orgDepts = ref<PurOrgDept[]>([])
 
 const currentOrder = ref<PurOrder | null>(null)
 const orderChanges = ref<PurOrderChange[]>([])
+const linkedShipments = ref<PurShipment[]>([])
 
 const itemMap = computed(() => {
   const m = new Map<string, MdmItem>()
@@ -204,6 +208,7 @@ function emptyLine(): FormLine {
 function resetForCreate() {
   currentOrder.value = null
   orderChanges.value = []
+  linkedShipments.value = []
   activeTab.value = 'items'
   emit('loaded', null)
   Object.assign(form, {
@@ -229,13 +234,21 @@ async function loadDoc(id: string) {
   emit('loading', true)
   try {
     const detail = await getOrder(id)
-    const chgRes = hasPerm('pur:order_change:list')
-      ? await listOrderChanges({ orderBillNo: detail.billNo, page: 1, pageSize: 50 }).catch(() => ({
-          list: [] as PurOrderChange[],
-        }))
-      : { list: [] as PurOrderChange[] }
+    const [chgRes, shipRes] = await Promise.all([
+      hasPerm('pur:order_change:list')
+        ? listOrderChanges({ orderBillNo: detail.billNo, page: 1, pageSize: 50 }).catch(() => ({
+            list: [] as PurOrderChange[],
+          }))
+        : Promise.resolve({ list: [] as PurOrderChange[] }),
+      hasPerm('pur:shipment:list')
+        ? listShipments({ orderId: detail.id, page: 1, pageSize: 50 }).catch(() => ({
+            list: [] as PurShipment[],
+          }))
+        : Promise.resolve({ list: [] as PurShipment[] }),
+    ])
     currentOrder.value = detail
     orderChanges.value = (chgRes.list || []).filter((c) => c.orderId === detail.id)
+    linkedShipments.value = shipRes.list || []
     emit('loaded', detail)
     Object.assign(form, {
       billDate: formatDate(detail.billDate),
@@ -1002,6 +1015,58 @@ defineExpose({ handleSave, handleSubmit, isDirty, saving })
                 </el-tag>
               </template>
             </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <el-tab-pane v-if="currentOrder" name="shipments">
+          <template #label>
+            <span>发运与签收</span>
+            <el-badge v-if="linkedShipments.length" :value="linkedShipments.length" type="primary" class="ml-1" />
+          </template>
+          <div class="mb-2 flex items-center justify-between">
+            <span class="text-xs text-gray-500">关联采购发运与到货签收记录（支持单订单多运单与多单合发）</span>
+            <el-button
+              v-if="currentOrder.docStatus === 'approved' && !currentOrder.closed && hasPerm('pur:shipment:add')"
+              size="small"
+              type="primary"
+              plain
+              @click="router.push({ path: '/logistics/pur-shipment/edit', query: { supplierId: currentOrder.supplierId, orderId: currentOrder.id } })"
+            >
+              + 下推发运
+            </el-button>
+          </div>
+          <el-empty v-if="!linkedShipments.length" description="暂无采购发运记录" :image-size="60" />
+          <el-table v-else :data="linkedShipments" border size="small">
+            <el-table-column prop="shipmentNo" label="发运单号" width="165">
+              <template #default="{ row }">
+                <el-link
+                  type="primary"
+                  class="font-mono text-xs"
+                  @click="router.push({ path: '/logistics/pur-shipment/edit', query: { id: row.id, mode: 'view' } })"
+                >
+                  {{ row.shipmentNo }}
+                </el-link>
+              </template>
+            </el-table-column>
+            <el-table-column prop="carrier" label="承运商" min-width="120" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.carrier || '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="trackingNo" label="物流单号" min-width="150" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span class="font-mono text-xs">{{ row.trackingNo || '-' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="预计到货日" width="115">
+              <template #default="{ row }">{{ row.expectedArrivalAt ? formatDate(row.expectedArrivalAt) : '-' }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="95" align="center">
+              <template #default="{ row }">
+                <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+                  {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="remark" label="备注" min-width="140" show-overflow-tooltip />
           </el-table>
         </el-tab-pane>
 

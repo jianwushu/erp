@@ -16,6 +16,15 @@ const router = useRouter()
 const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
+const initialSupplierId = computed(() =>
+  typeof route.query.supplierId === 'string' ? route.query.supplierId : '',
+)
+const initialOrderId = computed(() =>
+  typeof route.query.orderId === 'string' ? route.query.orderId : '',
+)
+const initialReceiptId = computed(() =>
+  typeof route.query.receiptId === 'string' ? route.query.receiptId : '',
+)
 const mode = computed<'create' | 'edit' | 'view'>(() => {
   if (!docId.value) return 'create'
   return route.query.mode === 'view' ? 'view' : 'edit'
@@ -127,6 +136,9 @@ onBeforeRouteLeave(async () => {
       ref="formRef"
       :doc-id="docId"
       :readonly="mode === 'view'"
+      :initial-supplier-id="initialSupplierId"
+      :initial-order-id="initialOrderId"
+      :initial-receipt-id="initialReceiptId"
       @loaded="(d) => (doc = d)"
       @loading="(v) => (loading = v)"
     />

@@ -79,9 +79,6 @@ type SaveReceiptReq struct {
 	ExtOrderNo    string           `json:"extOrderNo"`
 	TrackingNo    string           `json:"trackingNo"`
 	BuyerID       *uuid.UUID       `json:"buyerId"`
-	PayerID       *uuid.UUID       `json:"payerId"`
-	PayMethod     string           `json:"payMethod"`
-	ReimburseNo   string           `json:"reimburseNo"`
 	CurrencyCode  string           `json:"currencyCode"`
 	ExchangeRate  decimal.Decimal  `json:"exchangeRate"`
 	TaxIncluded   *bool            `json:"taxIncluded"`
@@ -174,10 +171,6 @@ type ReceiptView struct {
 	TrackingNo         string           `json:"trackingNo,omitempty"`
 	BuyerID            *uuid.UUID       `json:"buyerId,omitempty"`
 	BuyerName          string           `json:"buyerName,omitempty"`
-	PayerID            *uuid.UUID       `json:"payerId,omitempty"`
-	PayerName          string           `json:"payerName,omitempty"`
-	PayMethod          string           `json:"payMethod,omitempty"`
-	ReimburseNo        string           `json:"reimburseNo,omitempty"`
 	CurrencyCode       string           `json:"currencyCode"`
 	ExchangeRate       decimal.Decimal  `json:"exchangeRate"`
 	TaxIncluded        bool             `json:"taxIncluded"`
@@ -246,9 +239,6 @@ func (s *Service) toReceiptView(r model.PurReceipt, supMap map[uuid.UUID]mdmapi.
 		ExtOrderNo:         r.ExtOrderNo,
 		TrackingNo:         r.TrackingNo,
 		BuyerID:            r.BuyerID,
-		PayerID:            r.PayerID,
-		PayMethod:          r.PayMethod,
-		ReimburseNo:        r.ReimburseNo,
 		CurrencyCode:       r.CurrencyCode,
 		ExchangeRate:       r.ExchangeRate,
 		TaxIncluded:        r.TaxIncluded,
@@ -354,9 +344,6 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 		if r.BuyerID != nil && *r.BuyerID != uuid.Nil {
 			userIDs = append(userIDs, *r.BuyerID)
 		}
-		if r.PayerID != nil && *r.PayerID != uuid.Nil {
-			userIDs = append(userIDs, *r.PayerID)
-		}
 	}
 	docWhMap, err := loadDocWarehouseIDs(ctx, &model.PurReceiptItem{}, "receipt_id", receiptIDs)
 	if err != nil {
@@ -390,11 +377,6 @@ func (s *Service) ListReceipts(ctx context.Context, q ReceiptQuery) ([]ReceiptVi
 		if r.BuyerID != nil {
 			if u, ok := userMap[*r.BuyerID]; ok {
 				v.BuyerName = u.DisplayName()
-			}
-		}
-		if r.PayerID != nil {
-			if u, ok := userMap[*r.PayerID]; ok {
-				v.PayerName = u.DisplayName()
 			}
 		}
 		if names := collectWarehouseNames(docWhMap[r.ID], whMap); len(names) > 0 {
@@ -454,19 +436,11 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 	if head.BuyerID != nil && *head.BuyerID != uuid.Nil {
 		uIDs = append(uIDs, *head.BuyerID)
 	}
-	if head.PayerID != nil && *head.PayerID != uuid.Nil {
-		uIDs = append(uIDs, *head.PayerID)
-	}
 	if len(uIDs) > 0 {
 		uMap, _ := auditmeta.ResolveUserDeptMaps(ctx, uIDs, nil)
 		if head.BuyerID != nil {
 			if u, ok := uMap[*head.BuyerID]; ok {
 				resp.BuyerName = u.DisplayName()
-			}
-		}
-		if head.PayerID != nil {
-			if u, ok := uMap[*head.PayerID]; ok {
-				resp.PayerName = u.DisplayName()
 			}
 		}
 	}
@@ -1088,6 +1062,9 @@ func (s *Service) normalizeAndValidateReceiptMode(ctx context.Context, req *Save
 	if mode == model.PurchaseModeSporadic && hasPO {
 		return "", nil, httpx.BadRequest("零散采购模式不可关联采购订单")
 	}
+	if mode == model.PurchaseModeSporadic && (req.ReceiveID == nil || *req.ReceiveID == uuid.Nil) {
+		return "", nil, httpx.BadRequest("零散采购请统一从采购收料单发起，审核后再下推采购入库单")
+	}
 	var supID *uuid.UUID
 	if req.SupplierID != nil && *req.SupplierID != uuid.Nil {
 		id := *req.SupplierID
@@ -1163,9 +1140,6 @@ func (s *Service) CreateReceipt(ctx context.Context, req SaveReceiptReq) (*Recei
 		ExtOrderNo:    strings.TrimSpace(req.ExtOrderNo),
 		TrackingNo:    strings.TrimSpace(req.TrackingNo),
 		BuyerID:       cleanOptUUID(req.BuyerID),
-		PayerID:       cleanOptUUID(req.PayerID),
-		PayMethod:     strings.TrimSpace(req.PayMethod),
-		ReimburseNo:   strings.TrimSpace(req.ReimburseNo),
 		CurrencyCode:  currencyCode,
 		ExchangeRate:  exchangeRate,
 		TaxIncluded:   taxIncluded,
@@ -1366,9 +1340,6 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 			"ext_order_no":          strings.TrimSpace(req.ExtOrderNo),
 			"tracking_no":           strings.TrimSpace(req.TrackingNo),
 			"buyer_id":              cleanOptUUID(req.BuyerID),
-			"payer_id":              cleanOptUUID(req.PayerID),
-			"pay_method":            strings.TrimSpace(req.PayMethod),
-			"reimburse_no":          strings.TrimSpace(req.ReimburseNo),
 			"currency_code":         currencyCode,
 			"exchange_rate":         exchangeRate,
 			"tax_included":          taxIncluded,

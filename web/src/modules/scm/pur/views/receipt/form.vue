@@ -30,7 +30,6 @@ import {
   useWarehouseLocations,
 } from '../../../components/useWarehouseLocations'
 import {
-  checkReceiptExtOrderNo,
   createReceipt,
   formatDate,
   formatMoney,
@@ -38,13 +37,10 @@ import {
   formatQty,
   getReceipt,
   listPurOrgOptions,
-  PAY_METHOD_OPTIONS,
-  PLATFORM_TYPE_OPTIONS,
+  platformTypeLabel,
   todayStr,
   updateReceipt,
-  type ExtOrderCheckMatch,
   type PurItemOption,
-  type PurOrgUser,
   type PurReceipt,
   type PurSupplierOption,
   type PurWarehouseOption,
@@ -75,9 +71,7 @@ const activeTab = ref('items')
 const suppliers = ref<PurSupplierOption[]>([])
 const warehouses = ref<PurWarehouseOption[]>([])
 const items = ref<PurItemOption[]>([])
-const users = ref<PurOrgUser[]>([])
 const currentDoc = ref<PurReceipt | null>(null)
-const extOrderMatches = ref<ExtOrderCheckMatch[]>([])
 
 const {
   locations,
@@ -190,9 +184,6 @@ const form = reactive({
   extOrderNo: '',
   trackingNo: '',
   buyerId: '',
-  payerId: '',
-  payMethod: '',
-  reimburseNo: '',
   currencyCode: 'CNY',
   exchangeRate: '1',
   taxIncluded: true,
@@ -209,20 +200,6 @@ const hasLinkedOrder = computed(() =>
       form.items.some((l) => Boolean(l.poId || l.poItemId || l.receiveId || l.receiveItemId)),
   ),
 )
-
-async function handleExtOrderBlur() {
-  const no = form.extOrderNo.trim()
-  if (!no) {
-    extOrderMatches.value = []
-    return
-  }
-  try {
-    const res = await checkReceiptExtOrderNo(no, props.docId || undefined)
-    extOrderMatches.value = res?.matches || []
-  } catch {
-    extOrderMatches.value = []
-  }
-}
 
 function isSafeHttpUrl(url?: string): boolean {
   if (!url) return false
@@ -288,7 +265,6 @@ function emptyLine(): ReceiptFormLine {
 
 function resetForCreate() {
   currentDoc.value = null
-  extOrderMatches.value = []
   activeTab.value = 'items'
   emit('loaded', null)
   Object.assign(form, {
@@ -303,9 +279,6 @@ function resetForCreate() {
     extOrderNo: '',
     trackingNo: '',
     buyerId: '',
-    payerId: '',
-    payMethod: '',
-    reimburseNo: '',
     currencyCode: 'CNY',
     exchangeRate: '1',
     taxIncluded: true,
@@ -321,7 +294,6 @@ async function loadDoc(id: string) {
   try {
     const detail = await getReceipt(id)
     currentDoc.value = detail
-    extOrderMatches.value = []
     emit('loaded', detail)
     Object.assign(form, {
       billDate: formatDate(detail.billDate),
@@ -335,9 +307,6 @@ async function loadDoc(id: string) {
       extOrderNo: detail.extOrderNo || '',
       trackingNo: detail.trackingNo || '',
       buyerId: detail.buyerId || '',
-      payerId: detail.payerId || '',
-      payMethod: detail.payMethod || '',
-      reimburseNo: detail.reimburseNo || '',
       currencyCode: detail.currencyCode || 'CNY',
       exchangeRate: String(detail.exchangeRate || '1'),
       taxIncluded: detail.taxIncluded,
@@ -376,13 +345,11 @@ async function loadDoc(id: string) {
 
 async function loadRefs() {
   const orgRes = await listPurOrgOptions().catch(() => ({
-    users: [],
     suppliers: [],
     warehouses: [],
     locations: [],
     items: [],
   }))
-  users.value = orgRes?.users || []
   suppliers.value = orgRes?.suppliers || []
   warehouses.value = orgRes?.warehouses || []
   locations.value = orgRes?.locations || []
@@ -559,11 +526,8 @@ async function handleSave(): Promise<boolean> {
       platformType: isSporadic.value ? form.platformType : '',
       shopName: isSporadic.value ? form.shopName.trim() : '',
       extOrderNo: isSporadic.value ? form.extOrderNo.trim() : '',
-      trackingNo: isSporadic.value ? form.trackingNo.trim() : '',
-      buyerId: isSporadic.value ? form.buyerId || null : null,
-      payerId: isSporadic.value ? form.payerId || null : null,
-      payMethod: isSporadic.value ? form.payMethod : '',
-      reimburseNo: isSporadic.value ? form.reimburseNo.trim() : '',
+      trackingNo: form.trackingNo.trim(),
+      buyerId: form.buyerId || null,
       currencyCode: form.currencyCode,
       exchangeRate: form.exchangeRate || '1',
       taxIncluded: form.taxIncluded,
@@ -659,63 +623,17 @@ defineExpose({ handleSave, isDirty, saving })
           </el-form-item>
         </div>
 
-        <!-- 零散采购购买信息区块 -->
+        <!-- 零散采购来源摘要（统一由采购收料单下推，入库单仅作只读展示） -->
         <div
           v-if="isSporadic"
-          class="mt-2 rounded-md border border-amber-200/80 bg-amber-50/40 px-3 pt-2.5 pb-1"
+          class="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-md border border-amber-200/80 bg-amber-50/40 px-3 py-2 text-xs text-amber-900"
         >
-          <div class="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800">
-            <span class="font-medium">零散购买信息（电商平台 / 实体店）</span>
-            <span class="text-amber-700/80">保存后可在下方「凭证附件」上传电商订单截图、实体小票或后补电子发票</span>
-          </div>
-          <div class="grid grid-cols-1 gap-x-4 md:grid-cols-4">
-            <el-form-item label="采购渠道" :required="!form.supplierId && !form.shopName.trim()">
-              <el-select v-model="form.platformType" clearable placeholder="选择平台或实体店" style="width: 100%">
-                <el-option v-for="o in PLATFORM_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="店铺/门店名">
-              <el-input v-model="form.shopName" placeholder="如：得力京东自营 / 城东五金店" />
-            </el-form-item>
-            <el-form-item label="外部订单号">
-              <div class="w-full">
-                <el-input
-                  v-model="form.extOrderNo"
-                  placeholder="电商订单号 / 小票流水号"
-                  @blur="handleExtOrderBlur"
-                />
-                <div v-if="extOrderMatches.length" class="mt-1 text-[11px] leading-snug text-amber-700">
-                  提示：该订单号已关联
-                  <span v-for="(m, idx) in extOrderMatches" :key="m.id">
-                    <span v-if="idx > 0">、</span>
-                    <span class="font-mono font-medium">{{ m.billNo }}</span>
-                  </span>
-                  ，如非分包裹收货请核对避免重复入库
-                </div>
-              </div>
-            </el-form-item>
-            <el-form-item label="快递单号">
-              <el-input v-model="form.trackingNo" placeholder="物流/快递单号（可选）" />
-            </el-form-item>
-            <el-form-item label="实际采购人">
-              <el-select v-model="form.buyerId" filterable clearable placeholder="选择采购人" style="width: 100%">
-                <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="垫付/付款人">
-              <el-select v-model="form.payerId" filterable clearable placeholder="个人垫付时选择" style="width: 100%">
-                <el-option v-for="u in users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="支付方式">
-              <el-select v-model="form.payMethod" clearable placeholder="选择支付方式" style="width: 100%">
-                <el-option v-for="o in PAY_METHOD_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="报销/付款号">
-              <el-input v-model="form.reimburseNo" placeholder="关联报销单或付款流水号" />
-            </el-form-item>
-          </div>
+          <span class="font-medium text-amber-800">零散采购来源（源自收料单，只读）</span>
+          <span v-if="form.platformType">渠道：<strong>{{ platformTypeLabel(form.platformType) }}</strong></span>
+          <span v-if="form.shopName">店铺/门店：<strong>{{ form.shopName }}</strong></span>
+          <span v-if="form.extOrderNo">平台单号：<strong class="font-mono">{{ form.extOrderNo }}</strong></span>
+          <span v-if="form.trackingNo">快递单号：<strong class="font-mono">{{ form.trackingNo }}</strong></span>
+          <span v-if="currentDoc?.buyerName">采购人：<strong>{{ currentDoc.buyerName }}</strong></span>
         </div>
       </el-form>
       <div v-if="sourceRefs.length" class="mt-1.5 flex flex-wrap items-center gap-3 border-t border-gray-100 pt-2.5 text-xs text-gray-500">

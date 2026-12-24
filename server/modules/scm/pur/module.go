@@ -119,7 +119,7 @@ func (m *Module) Schema() schema.Requirement {
 			},
 			{
 				Name:    "pur_receive",
-				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "order_id", "warehouse_id", "receive_dept_id", "receiver_id", "purchase_mode", "platform_type", "shop_name", "ext_order_no", "tracking_no", "buyer_id", "payer_id", "pay_method", "reimburse_no", "currency_code", "exchange_rate", "tax_included", "source_channel", "doc_status", "exec_status", "total_qty", "stock_qty", "non_stock_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "on_time_delivery", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
+				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "order_id", "warehouse_id", "receive_dept_id", "receiver_id", "purchase_mode", "platform_type", "shop_name", "ext_order_no", "tracking_no", "buyer_id", "currency_code", "exchange_rate", "tax_included", "source_channel", "doc_status", "exec_status", "total_qty", "stock_qty", "non_stock_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "on_time_delivery", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
 				Tenant:  true,
 			},
 			{
@@ -129,7 +129,7 @@ func (m *Module) Schema() schema.Requirement {
 			},
 			{
 				Name:    "pur_receipt",
-				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "warehouse_id", "order_id", "receive_id", "purchase_mode", "platform_type", "shop_name", "ext_order_no", "tracking_no", "buyer_id", "payer_id", "pay_method", "reimburse_no", "currency_code", "exchange_rate", "tax_included", "source_channel", "doc_status", "exec_status", "post_seq", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "on_time_delivery", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
+				Columns: []string{"id", "bill_no", "bill_date", "supplier_id", "warehouse_id", "order_id", "receive_id", "purchase_mode", "platform_type", "shop_name", "ext_order_no", "tracking_no", "buyer_id", "currency_code", "exchange_rate", "tax_included", "source_channel", "doc_status", "exec_status", "post_seq", "total_qty", "total_amount", "total_tax_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax", "on_time_delivery", "remark", "version", "wf_instance_id", "approved_by", "approved_at"},
 				Tenant:  true,
 			},
 			{

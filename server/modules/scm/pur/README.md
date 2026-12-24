@@ -113,10 +113,10 @@ ALTER TABLE pur_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL D
 
 ### 零散采购入库扩展升级 SQL
 
-`pur_receipt` 已支持零散采购入库模式（`purchase_mode = formal | sporadic`），零散模式下 `supplier_id` 允许为空，并记录购买渠道、店铺名、平台订单号、快递单号、采购人、垫付人、支付方式、报销单号及明细商品链接（`pur_receipt_item.product_url`），同时放宽 `pur_return.supplier_id` 为可空以支持零散入库下推退料。已有库升级请按序重新执行：
+零散采购统一从采购收料单（`pur_receive`）发起（`purchase_mode = formal | sporadic`），审核后对需入库物料下推采购入库单（`pur_receipt`，禁止直接新建无来源收料单的零散入库单）。零散模式下 `supplier_id` 允许为空，记录购买渠道、店铺名、平台订单号（失焦防重）及明细商品链接（`product_url`）；采购人（`buyer_id`）与快递单号（`tracking_no`）作为收料通用可选字段；当前无财务模块，已移除 `payer_id` / `pay_method` / `reimburse_no` 财务字段及 `pur_pay_method` 字典；同时放宽 `pur_return.supplier_id` 为可空以支持零散入库下推退料。已有库升级请按序重新执行：
 
-1. `server/modules/scm/pur/sql/schema.sql`（末尾幂等增量升级段）
-2. `server/modules/scm/pur/sql/seed.sql`（新增 `pur_purchase_mode` / `pur_platform_type` / `pur_pay_method` 字典）
+1. `server/modules/scm/pur/sql/schema.sql`（末尾幂等增量升级段，含 `DROP COLUMN IF EXISTS` 清理旧财务列）
+2. `server/modules/scm/pur/sql/seed.sql`（维护 `pur_purchase_mode` / `pur_platform_type` 字典并清理 `pur_pay_method`）
 3. `server/modules/bill/sql/seed.sql`（`bill_attachment_category` 新增 `ec_order` 电商订单 / `receipt_ticket` 实体小票）
 
 ### 采购收料单（`pur_receive`）与物料入库开关升级 SQL

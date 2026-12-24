@@ -14,6 +14,17 @@ CREATE TABLE IF NOT EXISTS qms_iqc_inspection_template (
     deleted_at  timestamptz
 );
 
+-- qms_iqc_inspection_template 字段备注
+COMMENT ON COLUMN qms_iqc_inspection_template.id         IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN qms_iqc_inspection_template.item_code  IS '物料编码（IPN）';
+COMMENT ON COLUMN qms_iqc_inspection_template.items      IS '检验项模板 JSON 数组';
+COMMENT ON COLUMN qms_iqc_inspection_template.update_emp IS '更新人姓名（外部同步）';
+COMMENT ON COLUMN qms_iqc_inspection_template.created_by IS '创建人用户ID';
+COMMENT ON COLUMN qms_iqc_inspection_template.created_at IS '创建时间';
+COMMENT ON COLUMN qms_iqc_inspection_template.updated_by IS '更新人用户ID';
+COMMENT ON COLUMN qms_iqc_inspection_template.updated_at IS '更新时间';
+COMMENT ON COLUMN qms_iqc_inspection_template.deleted_at IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_qms_iqc_template_item_code
     ON qms_iqc_inspection_template (item_code) WHERE deleted_at IS NULL;
 
@@ -40,6 +51,28 @@ CREATE TABLE IF NOT EXISTS qms_iqc_rule (
     updated_at             timestamptz NOT NULL DEFAULT now(),
     deleted_at             timestamptz
 );
+
+-- qms_iqc_rule 字段备注
+COMMENT ON COLUMN qms_iqc_rule.id                     IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN qms_iqc_rule.supplier_id            IS '供应商ID（为空表示所有供应商通用）';
+COMMENT ON COLUMN qms_iqc_rule.item_id                IS '物料ID';
+COMMENT ON COLUMN qms_iqc_rule.inspection_level       IS '检验水平（如 GII）';
+COMMENT ON COLUMN qms_iqc_rule.aql_value              IS 'AQL 值（如 1.0）';
+COMMENT ON COLUMN qms_iqc_rule.current_stage          IS '当前检验严格度阶段：NORMAL正常 / TIGHTENED加严 / REDUCED放宽';
+COMMENT ON COLUMN qms_iqc_rule.consecutive_pass       IS '连续合格批次数';
+COMMENT ON COLUMN qms_iqc_rule.consecutive_fail       IS '连续不合格批次数';
+COMMENT ON COLUMN qms_iqc_rule.recent_results         IS '近期检验结果 JSON 数组';
+COMMENT ON COLUMN qms_iqc_rule.exempt_enabled         IS '是否启用免检：Y启用 / N不启用';
+COMMENT ON COLUMN qms_iqc_rule.exempt_threshold       IS '免检所需连续合格批次数';
+COMMENT ON COLUMN qms_iqc_rule.tightened_reject_limit IS '转加严所需连续不合格批次数';
+COMMENT ON COLUMN qms_iqc_rule.remark                 IS '备注';
+COMMENT ON COLUMN qms_iqc_rule.create_emp             IS '创建人姓名（外部同步）';
+COMMENT ON COLUMN qms_iqc_rule.update_emp             IS '更新人姓名（外部同步）';
+COMMENT ON COLUMN qms_iqc_rule.created_by             IS '创建人用户ID';
+COMMENT ON COLUMN qms_iqc_rule.created_at             IS '创建时间';
+COMMENT ON COLUMN qms_iqc_rule.updated_by             IS '更新人用户ID';
+COMMENT ON COLUMN qms_iqc_rule.updated_at             IS '更新时间';
+COMMENT ON COLUMN qms_iqc_rule.deleted_at             IS '软删除时间，为空表示未删除';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_qms_iqc_rule_sup_item
     ON qms_iqc_rule (COALESCE(supplier_id, '00000000-0000-0000-0000-000000000000'::uuid), item_id)
@@ -82,6 +115,40 @@ CREATE TABLE IF NOT EXISTS qms_iqc_order (
     updated_at         timestamptz   NOT NULL DEFAULT now(),
     deleted_at         timestamptz
 );
+
+-- qms_iqc_order 字段备注
+COMMENT ON COLUMN qms_iqc_order.id                 IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN qms_iqc_order.order_no           IS '检验单号';
+COMMENT ON COLUMN qms_iqc_order.receipt_id         IS '关联采购入库单ID';
+COMMENT ON COLUMN qms_iqc_order.receipt_no         IS '关联采购入库单号';
+COMMENT ON COLUMN qms_iqc_order.supplier_id        IS '供应商ID';
+COMMENT ON COLUMN qms_iqc_order.item_id            IS '物料ID';
+COMMENT ON COLUMN qms_iqc_order.lot_no             IS '批次号';
+COMMENT ON COLUMN qms_iqc_order.lot_qty            IS '来料批量';
+COMMENT ON COLUMN qms_iqc_order.inspection_level   IS '检验水平（如 GII）';
+COMMENT ON COLUMN qms_iqc_order.aql_value          IS 'AQL 值';
+COMMENT ON COLUMN qms_iqc_order.strictness         IS '检验严格度：NORMAL正常 / TIGHTENED加严 / REDUCED放宽';
+COMMENT ON COLUMN qms_iqc_order.sample_code_letter IS '样本代码字母';
+COMMENT ON COLUMN qms_iqc_order.sample_size        IS '抽样数量';
+COMMENT ON COLUMN qms_iqc_order.ac_qty             IS '接收数 Ac';
+COMMENT ON COLUMN qms_iqc_order.re_qty             IS '拒收数 Re';
+COMMENT ON COLUMN qms_iqc_order.inspected_qty      IS '已检验数量';
+COMMENT ON COLUMN qms_iqc_order.defect_qty         IS '不良数量';
+COMMENT ON COLUMN qms_iqc_order.status             IS '检验单状态';
+COMMENT ON COLUMN qms_iqc_order.result             IS '检验结果：PENDING待判定 / PASS合格 / FAIL不合格 / CONCESSION让步接收 / EXEMPT_PASS免检放行';
+COMMENT ON COLUMN qms_iqc_order.defect_details     IS '不良明细 JSON 数组';
+COMMENT ON COLUMN qms_iqc_order.sample_serial_nos  IS '抽样序列号列表 JSON';
+COMMENT ON COLUMN qms_iqc_order.switching_log      IS '抽样方案转移记录';
+COMMENT ON COLUMN qms_iqc_order.inspector          IS '检验员';
+COMMENT ON COLUMN qms_iqc_order.inspect_time       IS '检验时间';
+COMMENT ON COLUMN qms_iqc_order.remark             IS '备注';
+COMMENT ON COLUMN qms_iqc_order.create_emp         IS '创建人姓名（外部同步）';
+COMMENT ON COLUMN qms_iqc_order.update_emp         IS '更新人姓名（外部同步）';
+COMMENT ON COLUMN qms_iqc_order.created_by         IS '创建人用户ID';
+COMMENT ON COLUMN qms_iqc_order.created_at         IS '创建时间';
+COMMENT ON COLUMN qms_iqc_order.updated_by         IS '更新人用户ID';
+COMMENT ON COLUMN qms_iqc_order.updated_at         IS '更新时间';
+COMMENT ON COLUMN qms_iqc_order.deleted_at         IS '软删除时间，为空表示未删除';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_qms_iqc_order_no
     ON qms_iqc_order (order_no) WHERE deleted_at IS NULL;

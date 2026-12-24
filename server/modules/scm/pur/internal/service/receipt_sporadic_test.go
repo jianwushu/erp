@@ -14,6 +14,7 @@ func TestNormalizeAndValidateReceiptMode(t *testing.T) {
 	activeSupID := uuid.New()
 	inactiveSupID := uuid.New()
 	poID := uuid.New()
+	receiveID := uuid.New()
 
 	svc := &Service{
 		mdm: &stubMDM{
@@ -42,9 +43,21 @@ func TestNormalizeAndValidateReceiptMode(t *testing.T) {
 		}
 	})
 
+	t.Run("sporadic rejects direct receipt without receiveId", func(t *testing.T) {
+		req := SaveReceiptReq{
+			PurchaseMode: model.PurchaseModeSporadic,
+			PlatformType: "jd",
+			ShopName:     "京东自营",
+		}
+		if _, _, err := svc.normalizeAndValidateReceiptMode(ctx, &req); err == nil {
+			t.Fatalf("expected error when sporadic receipt has no source receiveId")
+		}
+	})
+
 	t.Run("sporadic rejects linked PO", func(t *testing.T) {
 		req := SaveReceiptReq{
 			PurchaseMode: model.PurchaseModeSporadic,
+			ReceiveID:    &receiveID,
 			OrderID:      &poID,
 			PlatformType: "jd",
 		}
@@ -54,15 +67,19 @@ func TestNormalizeAndValidateReceiptMode(t *testing.T) {
 	})
 
 	t.Run("sporadic without supplier requires platform or shop", func(t *testing.T) {
-		req := SaveReceiptReq{PurchaseMode: model.PurchaseModeSporadic}
+		req := SaveReceiptReq{
+			PurchaseMode: model.PurchaseModeSporadic,
+			ReceiveID:    &receiveID,
+		}
 		if _, _, err := svc.normalizeAndValidateReceiptMode(ctx, &req); err == nil {
 			t.Fatalf("expected error when sporadic receipt lacks supplier, platform and shop")
 		}
 	})
 
-	t.Run("sporadic without supplier passes with platform", func(t *testing.T) {
+	t.Run("sporadic without supplier passes with receiveId and platform", func(t *testing.T) {
 		req := SaveReceiptReq{
 			PurchaseMode: model.PurchaseModeSporadic,
+			ReceiveID:    &receiveID,
 			PlatformType: "jd",
 			ShopName:     "京东自营",
 		}
@@ -78,6 +95,7 @@ func TestNormalizeAndValidateReceiptMode(t *testing.T) {
 	t.Run("sporadic with inactive supplier fails", func(t *testing.T) {
 		req := SaveReceiptReq{
 			PurchaseMode: model.PurchaseModeSporadic,
+			ReceiveID:    &receiveID,
 			SupplierID:   &inactiveSupID,
 			PlatformType: "taobao",
 		}

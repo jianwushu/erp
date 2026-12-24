@@ -18,6 +18,21 @@ CREATE TABLE IF NOT EXISTS mdm_category (
     deleted_at timestamptz
 );
 
+-- mdm_category 字段备注
+COMMENT ON COLUMN mdm_category.id         IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_category.cat_code   IS '分类编码';
+COMMENT ON COLUMN mdm_category.cat_name   IS '分类名称';
+COMMENT ON COLUMN mdm_category.parent_id  IS '上级分类ID，顶级为空';
+COMMENT ON COLUMN mdm_category.ancestors  IS '祖先分类ID数组（从根到父级），用于子树查询';
+COMMENT ON COLUMN mdm_category.sort       IS '排序值，升序';
+COMMENT ON COLUMN mdm_category.status     IS '状态：active启用 / disabled停用';
+COMMENT ON COLUMN mdm_category.remark     IS '备注';
+COMMENT ON COLUMN mdm_category.created_by IS '创建人用户ID';
+COMMENT ON COLUMN mdm_category.created_at IS '创建时间';
+COMMENT ON COLUMN mdm_category.updated_by IS '更新人用户ID';
+COMMENT ON COLUMN mdm_category.updated_at IS '更新时间';
+COMMENT ON COLUMN mdm_category.deleted_at IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_category_code
     ON mdm_category (cat_code) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mdm_category_parent
@@ -40,6 +55,19 @@ CREATE TABLE IF NOT EXISTS mdm_unit (
     deleted_at timestamptz
 );
 
+-- mdm_unit 字段备注
+COMMENT ON COLUMN mdm_unit.id         IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_unit.unit_code  IS '计量单位编码';
+COMMENT ON COLUMN mdm_unit.unit_name  IS '计量单位名称';
+COMMENT ON COLUMN mdm_unit.precision  IS '数量精度（小数位数）';
+COMMENT ON COLUMN mdm_unit.status     IS '状态：active启用 / disabled停用';
+COMMENT ON COLUMN mdm_unit.remark     IS '备注';
+COMMENT ON COLUMN mdm_unit.created_by IS '创建人用户ID';
+COMMENT ON COLUMN mdm_unit.created_at IS '创建时间';
+COMMENT ON COLUMN mdm_unit.updated_by IS '更新人用户ID';
+COMMENT ON COLUMN mdm_unit.updated_at IS '更新时间';
+COMMENT ON COLUMN mdm_unit.deleted_at IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_unit_code
     ON mdm_unit (unit_code) WHERE deleted_at IS NULL;
 
@@ -58,6 +86,20 @@ CREATE TABLE IF NOT EXISTS mdm_tax_rate (
     updated_at timestamptz   NOT NULL DEFAULT now(),
     deleted_at timestamptz
 );
+
+-- mdm_tax_rate 字段备注
+COMMENT ON COLUMN mdm_tax_rate.id         IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_tax_rate.tax_code   IS '税率编码';
+COMMENT ON COLUMN mdm_tax_rate.tax_name   IS '税率名称';
+COMMENT ON COLUMN mdm_tax_rate.rate       IS '税率（小数，如 0.13 表示 13%）';
+COMMENT ON COLUMN mdm_tax_rate.is_default IS '是否默认税率';
+COMMENT ON COLUMN mdm_tax_rate.status     IS '状态：active启用 / disabled停用';
+COMMENT ON COLUMN mdm_tax_rate.remark     IS '备注';
+COMMENT ON COLUMN mdm_tax_rate.created_by IS '创建人用户ID';
+COMMENT ON COLUMN mdm_tax_rate.created_at IS '创建时间';
+COMMENT ON COLUMN mdm_tax_rate.updated_by IS '更新人用户ID';
+COMMENT ON COLUMN mdm_tax_rate.updated_at IS '更新时间';
+COMMENT ON COLUMN mdm_tax_rate.deleted_at IS '软删除时间，为空表示未删除';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_tax_rate_code
     ON mdm_tax_rate (tax_code) WHERE deleted_at IS NULL;
@@ -79,6 +121,21 @@ CREATE TABLE IF NOT EXISTS mdm_currency (
     deleted_at    timestamptz
 );
 
+-- mdm_currency 字段备注
+COMMENT ON COLUMN mdm_currency.id            IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_currency.currency_code IS '币种编码';
+COMMENT ON COLUMN mdm_currency.currency_name IS '币种名称';
+COMMENT ON COLUMN mdm_currency.symbol        IS '货币符号';
+COMMENT ON COLUMN mdm_currency.exchange_rate IS '对本位币汇率';
+COMMENT ON COLUMN mdm_currency.is_base       IS '是否本位币';
+COMMENT ON COLUMN mdm_currency.status        IS '状态：active启用 / disabled停用';
+COMMENT ON COLUMN mdm_currency.remark        IS '备注';
+COMMENT ON COLUMN mdm_currency.created_by    IS '创建人用户ID';
+COMMENT ON COLUMN mdm_currency.created_at    IS '创建时间';
+COMMENT ON COLUMN mdm_currency.updated_by    IS '更新人用户ID';
+COMMENT ON COLUMN mdm_currency.updated_at    IS '更新时间';
+COMMENT ON COLUMN mdm_currency.deleted_at    IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_currency_code
     ON mdm_currency (currency_code) WHERE deleted_at IS NULL;
 
@@ -97,6 +154,20 @@ CREATE TABLE IF NOT EXISTS mdm_payment_term (
     updated_at  timestamptz  NOT NULL DEFAULT now(),
     deleted_at  timestamptz
 );
+
+-- mdm_payment_term 字段备注
+COMMENT ON COLUMN mdm_payment_term.id          IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_payment_term.term_code   IS '结算条件编码';
+COMMENT ON COLUMN mdm_payment_term.term_name   IS '结算条件名称';
+COMMENT ON COLUMN mdm_payment_term.credit_days IS '信用天数';
+COMMENT ON COLUMN mdm_payment_term.stages      IS '分期付款阶段 JSON';
+COMMENT ON COLUMN mdm_payment_term.status      IS '状态：active启用 / disabled停用';
+COMMENT ON COLUMN mdm_payment_term.remark      IS '备注';
+COMMENT ON COLUMN mdm_payment_term.created_by  IS '创建人用户ID';
+COMMENT ON COLUMN mdm_payment_term.created_at  IS '创建时间';
+COMMENT ON COLUMN mdm_payment_term.updated_by  IS '更新人用户ID';
+COMMENT ON COLUMN mdm_payment_term.updated_at  IS '更新时间';
+COMMENT ON COLUMN mdm_payment_term.deleted_at  IS '软删除时间，为空表示未删除';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_payment_term_code
     ON mdm_payment_term (term_code) WHERE deleted_at IS NULL;
@@ -140,6 +211,43 @@ CREATE TABLE IF NOT EXISTS mdm_item (
     deleted_at          timestamptz
 );
 
+-- mdm_item 字段备注
+COMMENT ON COLUMN mdm_item.id                  IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_item.item_code           IS '物料编码';
+COMMENT ON COLUMN mdm_item.item_name           IS '物料名称';
+COMMENT ON COLUMN mdm_item.spec                IS '规格';
+COMMENT ON COLUMN mdm_item.model               IS '型号';
+COMMENT ON COLUMN mdm_item.barcode             IS '条码';
+COMMENT ON COLUMN mdm_item.category_id         IS '物料分类ID';
+COMMENT ON COLUMN mdm_item.item_type           IS '物料类型：raw原材料 / semi半成品 / finished成品 / goods商品 / service服务';
+COMMENT ON COLUMN mdm_item.need_stock          IS '是否需入库（服务/耗材等非入库物料为 false）';
+COMMENT ON COLUMN mdm_item.supply_type         IS '供应类型：buy外购 / make自制 / outsource委外';
+COMMENT ON COLUMN mdm_item.base_unit_id        IS '基本计量单位ID';
+COMMENT ON COLUMN mdm_item.track_mode          IS '批次序列号管理方式：none不管控 / batch批次 / serial序列号';
+COMMENT ON COLUMN mdm_item.enable_expiry       IS '是否启用有效期管理';
+COMMENT ON COLUMN mdm_item.shelf_life_days     IS '保质期（天）';
+COMMENT ON COLUMN mdm_item.need_inspect        IS '物料检验标志：true待检 / false免检';
+COMMENT ON COLUMN mdm_item.safety_stock        IS '安全库存';
+COMMENT ON COLUMN mdm_item.min_stock           IS '最低库存';
+COMMENT ON COLUMN mdm_item.max_stock           IS '最高库存';
+COMMENT ON COLUMN mdm_item.lead_time_days      IS '采购提前期（天）';
+COMMENT ON COLUMN mdm_item.ref_pur_price       IS '参考采购价';
+COMMENT ON COLUMN mdm_item.ref_sal_price       IS '参考销售价';
+COMMENT ON COLUMN mdm_item.std_cost            IS '标准材料成本';
+COMMENT ON COLUMN mdm_item.std_labor_cost      IS '标准人工成本';
+COMMENT ON COLUMN mdm_item.std_overhead_cost   IS '标准制造费用';
+COMMENT ON COLUMN mdm_item.default_tax_rate_id IS '默认税率ID';
+COMMENT ON COLUMN mdm_item.default_wh_id       IS '默认仓库ID';
+COMMENT ON COLUMN mdm_item.cover_file_id       IS '封面文件ID';
+COMMENT ON COLUMN mdm_item.ext_attrs           IS '扩展属性 JSON';
+COMMENT ON COLUMN mdm_item.status              IS '状态：active启用 / disabled停用';
+COMMENT ON COLUMN mdm_item.remark              IS '备注';
+COMMENT ON COLUMN mdm_item.created_by          IS '创建人用户ID';
+COMMENT ON COLUMN mdm_item.created_at          IS '创建时间';
+COMMENT ON COLUMN mdm_item.updated_by          IS '更新人用户ID';
+COMMENT ON COLUMN mdm_item.updated_at          IS '更新时间';
+COMMENT ON COLUMN mdm_item.deleted_at          IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_item_code
     ON mdm_item (item_code) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mdm_item_category
@@ -161,6 +269,17 @@ CREATE TABLE IF NOT EXISTS mdm_item_uom (
     updated_at      timestamptz    NOT NULL DEFAULT now()
 );
 
+-- mdm_item_uom 字段备注
+COMMENT ON COLUMN mdm_item_uom.id              IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_item_uom.item_id         IS '物料ID';
+COMMENT ON COLUMN mdm_item_uom.unit_id         IS '辅助计量单位ID';
+COMMENT ON COLUMN mdm_item_uom.conversion_rate IS '换算率（1 辅助单位 = conversion_rate 基本单位）';
+COMMENT ON COLUMN mdm_item_uom.barcode         IS '辅助单位条码';
+COMMENT ON COLUMN mdm_item_uom.is_pur_default  IS '是否采购默认单位';
+COMMENT ON COLUMN mdm_item_uom.is_sal_default  IS '是否销售默认单位';
+COMMENT ON COLUMN mdm_item_uom.created_at      IS '创建时间';
+COMMENT ON COLUMN mdm_item_uom.updated_at      IS '更新时间';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_item_uom_item_unit
     ON mdm_item_uom (item_id, unit_id);
 
@@ -173,6 +292,14 @@ CREATE TABLE IF NOT EXISTS mdm_item_image (
     sort       int         NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- mdm_item_image 字段备注
+COMMENT ON COLUMN mdm_item_image.id         IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_item_image.item_id    IS '物料ID';
+COMMENT ON COLUMN mdm_item_image.file_id    IS '文件ID';
+COMMENT ON COLUMN mdm_item_image.is_cover   IS '是否封面';
+COMMENT ON COLUMN mdm_item_image.sort       IS '排序值，升序';
+COMMENT ON COLUMN mdm_item_image.created_at IS '创建时间';
 
 CREATE INDEX IF NOT EXISTS idx_mdm_item_image_item
     ON mdm_item_image (item_id);
@@ -202,6 +329,30 @@ CREATE TABLE IF NOT EXISTS mdm_supplier (
     updated_at          timestamptz   NOT NULL DEFAULT now(),
     deleted_at          timestamptz
 );
+
+-- mdm_supplier 字段备注
+COMMENT ON COLUMN mdm_supplier.id                  IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_supplier.supplier_code       IS '供应商编码';
+COMMENT ON COLUMN mdm_supplier.supplier_name       IS '供应商名称';
+COMMENT ON COLUMN mdm_supplier.short_name          IS '简称';
+COMMENT ON COLUMN mdm_supplier.category            IS '供应商分类';
+COMMENT ON COLUMN mdm_supplier.grade               IS '供应商等级（A/B/C）';
+COMMENT ON COLUMN mdm_supplier.credit_score        IS '信用评分';
+COMMENT ON COLUMN mdm_supplier.status              IS '状态：potential潜在 / active合作中 / frozen冻结 / blacklist黑名单';
+COMMENT ON COLUMN mdm_supplier.tax_no              IS '纳税人识别号';
+COMMENT ON COLUMN mdm_supplier.bank_name           IS '开户银行';
+COMMENT ON COLUMN mdm_supplier.bank_account        IS '银行账号';
+COMMENT ON COLUMN mdm_supplier.default_tax_rate_id IS '默认税率ID';
+COMMENT ON COLUMN mdm_supplier.currency_code       IS '默认币种';
+COMMENT ON COLUMN mdm_supplier.payment_term_id     IS '结算条件ID';
+COMMENT ON COLUMN mdm_supplier.owner_id            IS '负责人用户ID';
+COMMENT ON COLUMN mdm_supplier.dept_id             IS '所属部门ID';
+COMMENT ON COLUMN mdm_supplier.remark              IS '备注';
+COMMENT ON COLUMN mdm_supplier.created_by          IS '创建人用户ID';
+COMMENT ON COLUMN mdm_supplier.created_at          IS '创建时间';
+COMMENT ON COLUMN mdm_supplier.updated_by          IS '更新人用户ID';
+COMMENT ON COLUMN mdm_supplier.updated_at          IS '更新时间';
+COMMENT ON COLUMN mdm_supplier.deleted_at          IS '软删除时间，为空表示未删除';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_supplier_code
     ON mdm_supplier (supplier_code) WHERE deleted_at IS NULL;
@@ -235,6 +386,33 @@ CREATE TABLE IF NOT EXISTS mdm_customer (
     deleted_at          timestamptz
 );
 
+-- mdm_customer 字段备注
+COMMENT ON COLUMN mdm_customer.id                  IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_customer.customer_code       IS '客户编码';
+COMMENT ON COLUMN mdm_customer.customer_name       IS '客户名称';
+COMMENT ON COLUMN mdm_customer.short_name          IS '简称';
+COMMENT ON COLUMN mdm_customer.category            IS '客户分类';
+COMMENT ON COLUMN mdm_customer.grade               IS '客户等级（A/B/C）';
+COMMENT ON COLUMN mdm_customer.credit_score        IS '信用评分';
+COMMENT ON COLUMN mdm_customer.status              IS '状态：potential潜在 / active合作中 / frozen冻结 / blacklist黑名单';
+COMMENT ON COLUMN mdm_customer.credit_limit        IS '信用额度';
+COMMENT ON COLUMN mdm_customer.credit_days         IS '信用账期（天）';
+COMMENT ON COLUMN mdm_customer.price_level         IS '价格级别';
+COMMENT ON COLUMN mdm_customer.tax_no              IS '纳税人识别号';
+COMMENT ON COLUMN mdm_customer.bank_name           IS '开户银行';
+COMMENT ON COLUMN mdm_customer.bank_account        IS '银行账号';
+COMMENT ON COLUMN mdm_customer.default_tax_rate_id IS '默认税率ID';
+COMMENT ON COLUMN mdm_customer.currency_code       IS '默认币种';
+COMMENT ON COLUMN mdm_customer.payment_term_id     IS '结算条件ID';
+COMMENT ON COLUMN mdm_customer.salesman_id         IS '业务员用户ID';
+COMMENT ON COLUMN mdm_customer.dept_id             IS '所属部门ID';
+COMMENT ON COLUMN mdm_customer.remark              IS '备注';
+COMMENT ON COLUMN mdm_customer.created_by          IS '创建人用户ID';
+COMMENT ON COLUMN mdm_customer.created_at          IS '创建时间';
+COMMENT ON COLUMN mdm_customer.updated_by          IS '更新人用户ID';
+COMMENT ON COLUMN mdm_customer.updated_at          IS '更新时间';
+COMMENT ON COLUMN mdm_customer.deleted_at          IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_customer_code
     ON mdm_customer (customer_code) WHERE deleted_at IS NULL;
 
@@ -253,6 +431,19 @@ CREATE TABLE IF NOT EXISTS mdm_partner_contact (
     updated_at   timestamptz  NOT NULL DEFAULT now()
 );
 
+-- mdm_partner_contact 字段备注
+COMMENT ON COLUMN mdm_partner_contact.id           IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_partner_contact.partner_type IS '伙伴类型：supplier供应商 / customer客户';
+COMMENT ON COLUMN mdm_partner_contact.partner_id   IS '伙伴ID';
+COMMENT ON COLUMN mdm_partner_contact.name         IS '联系人姓名';
+COMMENT ON COLUMN mdm_partner_contact.title        IS '职务';
+COMMENT ON COLUMN mdm_partner_contact.phone        IS '联系电话';
+COMMENT ON COLUMN mdm_partner_contact.email        IS '邮箱';
+COMMENT ON COLUMN mdm_partner_contact.is_default   IS '是否默认联系人';
+COMMENT ON COLUMN mdm_partner_contact.remark       IS '备注';
+COMMENT ON COLUMN mdm_partner_contact.created_at   IS '创建时间';
+COMMENT ON COLUMN mdm_partner_contact.updated_at   IS '更新时间';
+
 CREATE INDEX IF NOT EXISTS idx_mdm_partner_contact_partner
     ON mdm_partner_contact (partner_type, partner_id);
 
@@ -269,6 +460,18 @@ CREATE TABLE IF NOT EXISTS mdm_partner_address (
     created_at   timestamptz  NOT NULL DEFAULT now(),
     updated_at   timestamptz  NOT NULL DEFAULT now()
 );
+
+-- mdm_partner_address 字段备注
+COMMENT ON COLUMN mdm_partner_address.id           IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_partner_address.partner_type IS '伙伴类型：supplier供应商 / customer客户';
+COMMENT ON COLUMN mdm_partner_address.partner_id   IS '伙伴ID';
+COMMENT ON COLUMN mdm_partner_address.label        IS '地址标签（如收货地址/开票地址）';
+COMMENT ON COLUMN mdm_partner_address.address      IS '详细地址';
+COMMENT ON COLUMN mdm_partner_address.receiver     IS '收件人';
+COMMENT ON COLUMN mdm_partner_address.phone        IS '联系电话';
+COMMENT ON COLUMN mdm_partner_address.is_default   IS '是否默认地址';
+COMMENT ON COLUMN mdm_partner_address.created_at   IS '创建时间';
+COMMENT ON COLUMN mdm_partner_address.updated_at   IS '更新时间';
 
 CREATE INDEX IF NOT EXISTS idx_mdm_partner_address_partner
     ON mdm_partner_address (partner_type, partner_id);
@@ -292,6 +495,23 @@ CREATE TABLE IF NOT EXISTS mdm_warehouse (
     deleted_at      timestamptz
 );
 
+-- mdm_warehouse 字段备注
+COMMENT ON COLUMN mdm_warehouse.id              IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_warehouse.wh_code         IS '仓库编码';
+COMMENT ON COLUMN mdm_warehouse.wh_name         IS '仓库名称';
+COMMENT ON COLUMN mdm_warehouse.wh_type         IS '仓库类型：normal普通仓 / defect不良品仓 / transit在途仓 / virtual虚拟仓';
+COMMENT ON COLUMN mdm_warehouse.manager_id      IS '仓库负责人用户ID';
+COMMENT ON COLUMN mdm_warehouse.address         IS '仓库地址';
+COMMENT ON COLUMN mdm_warehouse.allow_negative  IS '是否允许负库存';
+COMMENT ON COLUMN mdm_warehouse.enable_location IS '是否启用库位管理';
+COMMENT ON COLUMN mdm_warehouse.status          IS '状态：active启用 / disabled停用';
+COMMENT ON COLUMN mdm_warehouse.remark          IS '备注';
+COMMENT ON COLUMN mdm_warehouse.created_by      IS '创建人用户ID';
+COMMENT ON COLUMN mdm_warehouse.created_at      IS '创建时间';
+COMMENT ON COLUMN mdm_warehouse.updated_by      IS '更新人用户ID';
+COMMENT ON COLUMN mdm_warehouse.updated_at      IS '更新时间';
+COMMENT ON COLUMN mdm_warehouse.deleted_at      IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_warehouse_code
     ON mdm_warehouse (wh_code) WHERE deleted_at IS NULL;
 
@@ -311,6 +531,20 @@ CREATE TABLE IF NOT EXISTS mdm_location (
     deleted_at   timestamptz
 );
 
+-- mdm_location 字段备注
+COMMENT ON COLUMN mdm_location.id           IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_location.warehouse_id IS '所属仓库ID';
+COMMENT ON COLUMN mdm_location.loc_code     IS '库位编码';
+COMMENT ON COLUMN mdm_location.loc_name     IS '库位名称';
+COMMENT ON COLUMN mdm_location.zone         IS '库区';
+COMMENT ON COLUMN mdm_location.status       IS '状态：active启用 / disabled停用';
+COMMENT ON COLUMN mdm_location.remark       IS '备注';
+COMMENT ON COLUMN mdm_location.created_by   IS '创建人用户ID';
+COMMENT ON COLUMN mdm_location.created_at   IS '创建时间';
+COMMENT ON COLUMN mdm_location.updated_by   IS '更新人用户ID';
+COMMENT ON COLUMN mdm_location.updated_at   IS '更新时间';
+COMMENT ON COLUMN mdm_location.deleted_at   IS '软删除时间，为空表示未删除';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_location_wh_code
     ON mdm_location (warehouse_id, loc_code) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mdm_location_warehouse
@@ -324,6 +558,12 @@ CREATE TABLE IF NOT EXISTS mdm_role_ext (
     updated_at    timestamptz NOT NULL DEFAULT now()
 );
 
+-- mdm_role_ext 字段备注
+COMMENT ON COLUMN mdm_role_ext.id            IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_role_ext.role_id       IS '角色ID';
+COMMENT ON COLUMN mdm_role_ext.all_warehouse IS '是否授权全部仓库';
+COMMENT ON COLUMN mdm_role_ext.updated_at    IS '更新时间';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_role_ext_role
     ON mdm_role_ext (role_id);
 
@@ -334,6 +574,12 @@ CREATE TABLE IF NOT EXISTS mdm_role_warehouse (
     warehouse_id uuid        NOT NULL,
     created_at   timestamptz NOT NULL DEFAULT now()
 );
+
+-- mdm_role_warehouse 字段备注
+COMMENT ON COLUMN mdm_role_warehouse.id           IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_role_warehouse.role_id      IS '角色ID';
+COMMENT ON COLUMN mdm_role_warehouse.warehouse_id IS '仓库ID';
+COMMENT ON COLUMN mdm_role_warehouse.created_at   IS '创建时间';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_role_warehouse_pair
     ON mdm_role_warehouse (role_id, warehouse_id);
@@ -363,6 +609,28 @@ CREATE TABLE IF NOT EXISTS mdm_bom (
     updated_at     timestamptz    NOT NULL DEFAULT now(),
     deleted_at     timestamptz
 );
+
+-- mdm_bom 字段备注
+COMMENT ON COLUMN mdm_bom.id             IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_bom.bom_code       IS 'BOM 编码';
+COMMENT ON COLUMN mdm_bom.parent_item_id IS '父项物料ID';
+COMMENT ON COLUMN mdm_bom.bom_name       IS 'BOM 名称';
+COMMENT ON COLUMN mdm_bom.bom_type       IS 'BOM 类型：standard标准 / engineering工程 / customer客户定制 / trial试产';
+COMMENT ON COLUMN mdm_bom.version        IS '版本号';
+COMMENT ON COLUMN mdm_bom.is_default     IS '是否默认 BOM';
+COMMENT ON COLUMN mdm_bom.base_qty       IS '基准产出数量';
+COMMENT ON COLUMN mdm_bom.effective_from IS '生效时间';
+COMMENT ON COLUMN mdm_bom.effective_to   IS '失效时间';
+COMMENT ON COLUMN mdm_bom.doc_status     IS '单据状态：draft草稿 / pending待审核 / approved已审核 / rejected已驳回 / voided已作废';
+COMMENT ON COLUMN mdm_bom.cover_file_id  IS '封面文件ID';
+COMMENT ON COLUMN mdm_bom.source_bom_id  IS '来源 BOM ID（定制派生追溯）';
+COMMENT ON COLUMN mdm_bom.custom_attrs   IS '定制属性 JSON';
+COMMENT ON COLUMN mdm_bom.remark         IS '备注';
+COMMENT ON COLUMN mdm_bom.created_by     IS '创建人用户ID';
+COMMENT ON COLUMN mdm_bom.created_at     IS '创建时间';
+COMMENT ON COLUMN mdm_bom.updated_by     IS '更新人用户ID';
+COMMENT ON COLUMN mdm_bom.updated_at     IS '更新时间';
+COMMENT ON COLUMN mdm_bom.deleted_at     IS '软删除时间，为空表示未删除';
 
 ALTER TABLE mdm_bom ADD COLUMN IF NOT EXISTS source_bom_id uuid;
 ALTER TABLE mdm_bom ADD COLUMN IF NOT EXISTS custom_attrs jsonb NOT NULL DEFAULT '{}'::jsonb;
@@ -398,6 +666,25 @@ CREATE TABLE IF NOT EXISTS mdm_bom_item (
     updated_at    timestamptz    NOT NULL DEFAULT now()
 );
 
+-- mdm_bom_item 字段备注
+COMMENT ON COLUMN mdm_bom_item.id            IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_bom_item.bom_id        IS '所属 BOM ID';
+COMMENT ON COLUMN mdm_bom_item.line_no       IS '行号';
+COMMENT ON COLUMN mdm_bom_item.child_item_id IS '子件物料ID';
+COMMENT ON COLUMN mdm_bom_item.unit_id       IS '计量单位ID';
+COMMENT ON COLUMN mdm_bom_item.qty           IS '单位用量';
+COMMENT ON COLUMN mdm_bom_item.scrap_rate    IS '损耗率（小数）';
+COMMENT ON COLUMN mdm_bom_item.position_no   IS '位号';
+COMMENT ON COLUMN mdm_bom_item.is_key        IS '是否关键件';
+COMMENT ON COLUMN mdm_bom_item.item_role     IS '物料角色：required必需 / optional可选 / phantom虚拟件';
+COMMENT ON COLUMN mdm_bom_item.option_group  IS '可选组（同组内择一）';
+COMMENT ON COLUMN mdm_bom_item.sort          IS '排序值，升序';
+COMMENT ON COLUMN mdm_bom_item.issue_wh_id   IS '默认发料仓库ID';
+COMMENT ON COLUMN mdm_bom_item.child_bom_id  IS '下级 BOM ID';
+COMMENT ON COLUMN mdm_bom_item.remark        IS '备注';
+COMMENT ON COLUMN mdm_bom_item.created_at    IS '创建时间';
+COMMENT ON COLUMN mdm_bom_item.updated_at    IS '更新时间';
+
 ALTER TABLE mdm_bom_item ADD COLUMN IF NOT EXISTS item_role varchar(16) NOT NULL DEFAULT 'required';
 ALTER TABLE mdm_bom_item ADD COLUMN IF NOT EXISTS option_group varchar(64) NOT NULL DEFAULT '';
 ALTER TABLE mdm_bom_item ADD COLUMN IF NOT EXISTS sort int NOT NULL DEFAULT 0;
@@ -423,6 +710,20 @@ CREATE TABLE IF NOT EXISTS mdm_bom_substitute (
     updated_at      timestamptz    NOT NULL DEFAULT now()
 );
 
+-- mdm_bom_substitute 字段备注
+COMMENT ON COLUMN mdm_bom_substitute.id              IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_bom_substitute.bom_id          IS '所属 BOM ID';
+COMMENT ON COLUMN mdm_bom_substitute.bom_item_id     IS 'BOM 子件行ID';
+COMMENT ON COLUMN mdm_bom_substitute.sub_item_id     IS '替代物料ID';
+COMMENT ON COLUMN mdm_bom_substitute.conversion_rate IS '替代换算率';
+COMMENT ON COLUMN mdm_bom_substitute.priority        IS '优先级（越小越优先）';
+COMMENT ON COLUMN mdm_bom_substitute.sub_type        IS '替代类型：replace完全替代 / partial部分替代';
+COMMENT ON COLUMN mdm_bom_substitute.group_no        IS '替代组号';
+COMMENT ON COLUMN mdm_bom_substitute.status          IS '状态：active启用 / disabled停用';
+COMMENT ON COLUMN mdm_bom_substitute.remark          IS '备注';
+COMMENT ON COLUMN mdm_bom_substitute.created_at      IS '创建时间';
+COMMENT ON COLUMN mdm_bom_substitute.updated_at      IS '更新时间';
+
 ALTER TABLE mdm_bom_substitute ADD COLUMN IF NOT EXISTS sub_type varchar(16) NOT NULL DEFAULT 'replace';
 ALTER TABLE mdm_bom_substitute ADD COLUMN IF NOT EXISTS group_no varchar(32) NOT NULL DEFAULT '';
 ALTER TABLE mdm_bom_substitute ADD COLUMN IF NOT EXISTS status varchar(16) NOT NULL DEFAULT 'active';
@@ -446,6 +747,17 @@ CREATE TABLE IF NOT EXISTS mdm_bom_image (
     sort       int          NOT NULL DEFAULT 0,
     created_at timestamptz  NOT NULL DEFAULT now()
 );
+
+-- mdm_bom_image 字段备注
+COMMENT ON COLUMN mdm_bom_image.id         IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_bom_image.bom_id     IS '所属 BOM ID';
+COMMENT ON COLUMN mdm_bom_image.file_id    IS '文件ID';
+COMMENT ON COLUMN mdm_bom_image.tag        IS '图片标签：assembly装配图 / exploded爆炸图 / blueprint图纸 / label标签';
+COMMENT ON COLUMN mdm_bom_image.caption    IS '图片说明';
+COMMENT ON COLUMN mdm_bom_image.version    IS '图版本号';
+COMMENT ON COLUMN mdm_bom_image.is_cover   IS '是否封面';
+COMMENT ON COLUMN mdm_bom_image.sort       IS '排序值，升序';
+COMMENT ON COLUMN mdm_bom_image.created_at IS '创建时间';
 
 CREATE INDEX IF NOT EXISTS idx_mdm_bom_image_bom
     ON mdm_bom_image (bom_id);
