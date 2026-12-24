@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Grid, Refresh, Search } from '@element-plus/icons-vue'
-import type { ColumnDef, ColumnPreset } from './useColumnConfig'
+import type { ColumnDef, ColumnPreset } from '../../composables/useColumnConfig'
 
 defineOptions({ name: 'ListRightToolbar' })
 

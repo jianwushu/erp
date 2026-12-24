@@ -1,15 +1,26 @@
 <script setup lang="ts">
 /**
  * 销售价目变更专属新建/编辑/查看页（/sal/price-change/edit 新建，可选 ?priceListId=xxx 预填；?id=xxx 编辑；?id=xxx&mode=view 查看）。
- * 权限：新建需 sal:price_change:add，编辑需 sal:price_change:edit，查看需 sal:price_change:list；无权限提示并返回列表。
+ * 风格 A+：顶栏源单胶囊、未保存指示、主/次/更多三段式操作。
+ * 权限：新建需 sal:price_change:add，编辑需 sal:price_change:edit，查看需 sal:price_change:list。
  */
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, unifiedStatusMeta } from '@/erp-kit'
+import {
+  DocFormPage,
+  unifiedStatusMeta,
+  type DocFormPageSourceRef,
+  type DocFormPageStatusType,
+} from '@/erp-kit'
 import PriceChangeForm from '../form.vue'
-import type { SalPriceChange } from '../../../api'
+import {
+  deletePriceChange,
+  submitPriceChange,
+  type SalPriceChange,
+} from '../../../api'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,6 +36,7 @@ const mode = computed<'create' | 'edit' | 'view'>(() => {
 const allowed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const dirty = ref(false)
 const detail = ref<SalPriceChange | null>(null)
 const formRef = ref<InstanceType<typeof PriceChangeForm> | null>(null)
 let leavingAfterSave = false
@@ -66,7 +78,7 @@ const STATUS_LABEL_OVERRIDES: Record<string, string> = {
 
 const statusMeta = computed(() => {
   const d = detail.value
-  if (!d) return { label: '', tagType: 'info' as const }
+  if (!d) return { label: '', tagType: 'info' as DocFormPageStatusType }
   const key = d.status || d.docStatus
   const m = unifiedStatusMeta(key, d.statusLabel, d.statusTag)
   if (!d.statusLabel && STATUS_LABEL_OVERRIDES[key]) {
@@ -75,17 +87,40 @@ const statusMeta = computed(() => {
   return { label: m.label, tagType: m.tagType }
 })
 
+const sourceRef = computed<DocFormPageSourceRef | null>(() => {
+  const d = detail.value
+  if (!d?.priceListBillNo) return null
+  return {
+    label: '销售价目表',
+    billNo: d.priceListBillNo,
+    onClick: () => {
+      if (d.priceListId) {
+        router.push({ path: '/sal/price-list/edit', query: { id: d.priceListId, mode: 'view' } })
+      } else {
+        router.push({ path: '/sal/price-list', query: { billNo: d.priceListBillNo } })
+      }
+    },
+  }
+})
+
+const editable = computed(() => detail.value?.docStatus === 'draft' || detail.value?.docStatus === 'rejected')
+const canSave = computed(() => {
+  if (mode.value === 'create') return hasPerm('sal:price_change:add')
+  if (mode.value === 'edit') return hasPerm('sal:price_change:edit') && (!detail.value || editable.value)
+  return false
+})
+
 const canSubmit = computed(
   () =>
     mode.value === 'edit' &&
     !!detail.value &&
-    (detail.value.docStatus === 'draft' || detail.value.docStatus === 'rejected') &&
+    editable.value &&
     hasPerm('sal:price_change:submit'),
 )
 
-const canEdit = computed(
-  () => mode.value === 'view' && detail.value?.docStatus === 'draft' && hasPerm('sal:price_change:edit'),
-)
+const canEditInView = computed(() => mode.value === 'view' && detail.value?.docStatus === 'draft' && hasPerm('sal:price_change:edit'))
+const canSubmitInView = computed(() => mode.value === 'view' && editable.value && hasPerm('sal:price_change:submit'))
+const canDeleteInView = computed(() => mode.value === 'view' && detail.value?.docStatus === 'draft' && hasPerm('sal:price_change:remove'))
 
 function switchToEdit() {
   if (!changeId.value) return
@@ -98,6 +133,27 @@ function leaveToList() {
     closeRouteTab(route.path, '/sal/price-change')
   } else {
     router.replace('/sal/price-change')
+  }
+}
+
+async function handleCancelEdit() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+        type: 'warning',
+        confirmButtonText: '放弃修改',
+        cancelButtonText: '继续编辑',
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  if (changeId.value) {
+    await formRef.value?.reload()
+    void router.replace({ path: route.path, query: { id: changeId.value, mode: 'view' } })
+  } else {
+    leaveToList()
   }
 }
 
@@ -119,14 +175,39 @@ async function handleSubmit() {
     const ok = await formRef.value.handleSubmit()
     if (ok) leaveToList()
   } catch {
-    // 用户取消提交确认
+    // 用户取消确认
   } finally {
     saving.value = false
   }
 }
 
+async function handleViewSubmit() {
+  if (!detail.value) return
+  await ElMessageBox.confirm(
+    `确认提交销售价目变更单「${detail.value.billNo}」审批？审批通过后将自动反写目标价目表，且不可反审核。`,
+    '提交审批确认',
+  )
+  await submitPriceChange(detail.value.id)
+  ElMessage.success('已提交审批')
+  await formRef.value?.reload()
+}
+
+async function handleDelete() {
+  if (!detail.value) return
+  await ElMessageBox.confirm(`确认删除草稿价目变更单「${detail.value.billNo}」？`, '删除确认', { type: 'warning' })
+  await deletePriceChange(detail.value.id)
+  ElMessage.success('已删除')
+  leaveToList()
+}
+
+function handleSaved(saved: SalPriceChange) {
+  leavingAfterSave = true
+  dirty.value = false
+  detail.value = saved
+}
+
 function handleBack() {
-  router.push('/sal/price-change')
+  leaveToList()
 }
 
 onBeforeRouteLeave(async () => {
@@ -152,29 +233,46 @@ onBeforeRouteLeave(async () => {
     :mode="mode"
     :loading="loading"
     :bill-no="detail?.billNo || ''"
-    :exec-label="statusMeta.label"
-    :exec-tag-type="statusMeta.tagType"
+    :status="statusMeta"
+    :dirty="dirty"
+    :source-ref="sourceRef"
     @back="handleBack"
   >
     <template #actions>
-      <template v-if="mode !== 'view'">
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        <el-button v-if="canSubmit" size="small" type="primary" plain :loading="saving" @click="handleSubmit">
+      <template v-if="mode === 'view'">
+        <el-button v-if="canEditInView" size="small" @click="switchToEdit">编辑</el-button>
+        <el-button v-if="canSubmitInView" size="small" type="primary" @click="handleViewSubmit">提交审批</el-button>
+        <el-dropdown v-if="canDeleteInView" trigger="click" @command="(cmd: string) => cmd === 'delete' && handleDelete()">
+          <el-button size="small">
+            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="delete" class="!text-red-600">删除草稿</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </template>
+      <template v-else>
+        <el-button size="small" @click="handleCancelEdit">取消</el-button>
+        <el-button v-if="canSave" size="small" :loading="saving" :type="canSubmit ? undefined : 'primary'" @click="handleSave">
+          保存草稿
+        </el-button>
+        <el-button v-if="canSubmit" size="small" type="primary" :loading="saving" @click="handleSubmit">
           提交审批
         </el-button>
       </template>
-      <template v-else>
-        <el-button v-if="canEdit" size="small" type="primary" plain @click="switchToEdit">编辑</el-button>
-      </template>
-      <el-button size="small" @click="handleBack">返回</el-button>
     </template>
+
     <PriceChangeForm
       ref="formRef"
       :order-id="changeId"
       :price-list-id="priceListId"
       :readonly="mode === 'view'"
-      @loaded="(d) => (detail = d)"
-      @loading="(v) => (loading = v)"
+      @loaded="detail = $event"
+      @loading="loading = $event"
+      @saved="handleSaved"
+      @dirty-change="dirty = $event"
     />
   </DocFormPage>
 </template>

@@ -141,6 +141,18 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 		s.bill.RegisterSource(billtype.SalOutbound, &outboundSourceProvider{})
 		s.bill.RegisterSource(billtype.SalShipment, &salTraceOnlyProvider{bt: billtype.SalShipment})
 		s.bill.RegisterSource(billtype.SalReturn, &salTraceOnlyProvider{bt: billtype.SalReturn})
+		for _, bt := range []string{
+			billtype.SalPriceList,
+			billtype.SalPriceChange,
+			billtype.SalQuotation,
+			billtype.SalOrder,
+			billtype.SalOrderChange,
+			billtype.SalOutbound,
+			billtype.SalShipment,
+			billtype.SalReturn,
+		} {
+			s.bill.RegisterDetailProvider(bt, &salDetailProvider{svc: s, bt: bt})
+		}
 		s.bill.RegisterReconcileChecker("sal", s)
 		s.bill.RegisterDashboardProvider("sal", s.DashboardMetrics)
 		// 注册单据生命周期规格：提交/审核/反审核统一由 bill 引擎驱动（含审批流同步回调）

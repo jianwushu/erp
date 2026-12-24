@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useSlots } from 'vue'
-import type { ColumnDef, ColumnPreset } from './useColumnConfig'
+import type { ColumnDef, ColumnPreset } from '../../composables/useColumnConfig'
 import ListRightToolbar from './ListRightToolbar.vue'
 
 defineOptions({ name: 'ListPageLayout' })

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
  * 采购发运专属页面（/logistics/pur-shipment/edit 新建；?id=xxx 编辑；?id=xxx&mode=view 查看）。
- * 权限：新建需 pur:shipment:add，编辑需 pur:shipment:edit，查看需 pur:shipment:list。
+ * 风格 A+：顶栏未保存指示与按钮主次分组。
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, unifiedStatusMeta } from '@/erp-kit'
+import { DocFormPage, unifiedStatusMeta, type DocFormPageStatusType } from '@/erp-kit'
 import ShipmentForm from '../form.vue'
 import type { PurShipment } from '../../../api'
 
@@ -33,6 +33,7 @@ const mode = computed<'create' | 'edit' | 'view'>(() => {
 const allowed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const dirty = ref(false)
 const doc = ref<PurShipment | null>(null)
 const formRef = ref<InstanceType<typeof ShipmentForm> | null>(null)
 let leavingAfterSave = false
@@ -59,8 +60,10 @@ watch(
 )
 
 const statusMeta = computed(() => {
-  if (!doc.value) return { label: '', tagType: 'info' as const }
-  return unifiedStatusMeta(doc.value.status, doc.value.statusLabel, doc.value.statusTag)
+  if (!doc.value) return { label: '', tagType: 'info' as DocFormPageStatusType }
+  const m = unifiedStatusMeta(doc.value.status, doc.value.statusLabel, doc.value.statusTag)
+  const tagType: DocFormPageStatusType = doc.value.status === 'in_progress' ? 'teal' : m.tagType
+  return { label: m.label, tagType }
 })
 
 const canEdit = computed(
@@ -73,6 +76,27 @@ function leaveToList() {
     closeRouteTab(route.path, '/logistics/pur-shipment')
   } else {
     router.replace('/logistics/pur-shipment')
+  }
+}
+
+async function handleCancelEdit() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+        type: 'warning',
+        confirmButtonText: '放弃修改',
+        cancelButtonText: '继续编辑',
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  if (docId.value) {
+    await formRef.value?.reload()
+    void router.replace({ path: route.path, query: { id: docId.value, mode: 'view' } })
+  } else {
+    leaveToList()
   }
 }
 
@@ -117,19 +141,18 @@ onBeforeRouteLeave(async () => {
     title="采购发运"
     :mode="mode"
     :loading="loading"
+    :dirty="dirty"
     :bill-no="doc?.shipmentNo || ''"
-    :exec-label="statusMeta.label"
-    :exec-tag-type="statusMeta.tagType"
+    :status="statusMeta"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
+        <el-button text size="small" @click="handleCancelEdit">取消</el-button>
+        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存草稿</el-button>
       </template>
       <template v-else>
-        <el-button v-if="canEdit" size="small" type="primary" plain @click="handleSwitchEdit">编辑</el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
+        <el-button v-if="canEdit" size="small" @click="handleSwitchEdit">编辑</el-button>
       </template>
     </template>
     <ShipmentForm
@@ -141,6 +164,7 @@ onBeforeRouteLeave(async () => {
       :initial-receipt-id="initialReceiptId"
       @loaded="(d) => (doc = d)"
       @loading="(v) => (loading = v)"
+      @dirty-change="(v) => (dirty = v)"
     />
   </DocFormPage>
 </template>

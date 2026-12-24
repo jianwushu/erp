@@ -3,12 +3,14 @@
  * 生产订单变更单专属新建/查看页：
  * - /mfg/order-change/edit                     → 新建（mfg:order_change:add，支持 ?moId= / ?orderId= 预填）
  * - /mfg/order-change/edit?id=xxx(&mode=view)  → 查看（mfg:order_change:list，有 id 一律按 view）
+ * 风格 A+：顶栏源单胶囊、未保存指示、主/次/更多三段式操作。
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage } from '@/erp-kit'
+import { DocFormPage, type DocFormPageSourceRef } from '@/erp-kit'
 import OrderChangeForm from '../form.vue'
 import { auditMfgOrderChange, deleteMfgOrderChange, type MfgOrderChange } from '../../../api'
 
@@ -27,6 +29,7 @@ const mode = computed<'create' | 'view'>(() => (docId.value ? 'view' : 'create')
 const allowed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const dirty = ref(false)
 const currentDetail = ref<MfgOrderChange | null>(null)
 const formRef = ref<InstanceType<typeof OrderChangeForm> | null>(null)
 let leavingAfterSave = false
@@ -51,6 +54,29 @@ watch(
   { immediate: true },
 )
 
+const sourceRef = computed<DocFormPageSourceRef | null>(() => {
+  const d = currentDetail.value
+  if (!d?.orderBillNo) return null
+  return {
+    label: '生产订单',
+    billNo: d.orderBillNo,
+    onClick: () => {
+      if (d.orderId) {
+        router.push({ path: '/mfg/order/edit', query: { id: d.orderId, mode: 'view' } })
+      } else {
+        router.push({ path: '/mfg/order', query: { billNo: d.orderBillNo } })
+      }
+    },
+  }
+})
+
+const canAuditInView = computed(
+  () => mode.value === 'view' && currentDetail.value?.docStatus === 'draft' && hasPerm('mfg:order_change:audit'),
+)
+const canDeleteInView = computed(
+  () => mode.value === 'view' && currentDetail.value?.docStatus === 'draft' && hasPerm('mfg:order_change:remove'),
+)
+
 function leaveToList() {
   leavingAfterSave = true
   if (closeRouteTab) {
@@ -58,6 +84,22 @@ function leaveToList() {
   } else {
     router.replace('/mfg/order-change')
   }
+}
+
+async function handleCancelCreate() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并返回吗？', '放弃修改', {
+        type: 'warning',
+        confirmButtonText: '放弃修改',
+        cancelButtonText: '继续编辑',
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  leaveToList()
 }
 
 async function handleSave() {
@@ -91,8 +133,14 @@ async function handleDelete() {
   leaveToList()
 }
 
+function handleSaved(saved: MfgOrderChange | null) {
+  leavingAfterSave = true
+  dirty.value = false
+  if (saved) currentDetail.value = saved
+}
+
 function handleBack() {
-  router.push('/mfg/order-change')
+  leaveToList()
 }
 
 onBeforeRouteLeave(async () => {
@@ -121,32 +169,27 @@ onBeforeRouteLeave(async () => {
     :doc-status="currentDetail?.docStatus || ''"
     :change-label="currentDetail ? `第 ${currentDetail.changeSeq} 次变更` : ''"
     change-tag-type="warning"
+    :dirty="dirty"
+    :source-ref="sourceRef"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode === 'create'">
+        <el-button size="small" @click="handleCancelCreate">取消</el-button>
         <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
       </template>
       <template v-else>
-        <el-button
-          v-if="currentDetail?.docStatus === 'draft' && hasPerm('mfg:order_change:audit')"
-          size="small"
-          type="success"
-          @click="handleAudit"
-        >
-          直审
-        </el-button>
-        <el-button
-          v-if="currentDetail?.docStatus === 'draft' && hasPerm('mfg:order_change:remove')"
-          size="small"
-          type="danger"
-          plain
-          @click="handleDelete"
-        >
-          删除
-        </el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
+        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">直审</el-button>
+        <el-dropdown v-if="canDeleteInView" trigger="click" @command="(cmd: string) => cmd === 'delete' && handleDelete()">
+          <el-button size="small">
+            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="delete" class="!text-red-600">删除草稿</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </template>
     </template>
 
@@ -155,8 +198,10 @@ onBeforeRouteLeave(async () => {
       :doc-id="docId"
       :readonly="mode === 'view'"
       :prefill-mo-id="prefillMoId"
-      @loaded="(doc) => (currentDetail = doc)"
-      @loading="(v) => (loading = v)"
+      @loaded="currentDetail = $event"
+      @loading="loading = $event"
+      @saved="handleSaved"
+      @dirty-change="dirty = $event"
     />
   </DocFormPage>
 </template>

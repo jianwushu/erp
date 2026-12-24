@@ -12,8 +12,8 @@ import {
   useColumnConfig,
   useFieldPerm,
   type ColumnDef,
+  type GalleryItem,
 } from '@/erp-kit'
-import type { GalleryItem } from '@/erp-kit/ImageGallery.vue'
 import { exportProvider } from '@/modules/platform/api'
 import {
   createItem,

@@ -113,6 +113,15 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 		s.bill.RegisterSource(billtype.MfgPick, &mfgTraceOnlyProvider{bt: billtype.MfgPick})
 		s.bill.RegisterSource(billtype.MfgReturn, &mfgTraceOnlyProvider{bt: billtype.MfgReturn})
 		s.bill.RegisterSource(billtype.MfgReceipt, &mfgTraceOnlyProvider{bt: billtype.MfgReceipt})
+		for _, bt := range []string{
+			billtype.MfgOrder,
+			billtype.MfgOrderChange,
+			billtype.MfgPick,
+			billtype.MfgReturn,
+			billtype.MfgReceipt,
+		} {
+			s.bill.RegisterDetailProvider(bt, &mfgDetailProvider{svc: s, bt: bt})
+		}
 		s.bill.RegisterUnlinkHook(billtype.PurRequisition, s.onShortagePRUnlinked)
 		s.bill.RegisterReconcileChecker("mfg", s)
 		s.bill.RegisterDashboardProvider("mfg", s.DashboardMetrics)

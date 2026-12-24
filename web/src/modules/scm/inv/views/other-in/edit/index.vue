@@ -1,15 +1,22 @@
 <script setup lang="ts">
 /**
  * 其他入库单专属页面（/inv/other-in/edit 新建；?id=xxx 编辑；?id=xxx&mode=view 查看）。
+ * 风格 A+：顶栏未保存指示、主/次/更多三段式操作。
  * 权限：新建需 inv:other_in:add，编辑需 inv:other_in:edit，查看需 inv:other_in:list。
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { DocFormPage } from '@/erp-kit'
 import OtherInForm from '../form.vue'
-import type { InvOtherInDoc } from '../../../api'
+import {
+  auditOtherInDoc,
+  deleteOtherInDoc,
+  unauditOtherInDoc,
+  type InvOtherInDoc,
+} from '../../../api'
 
 const LIST_PATH = '/inv/other-in'
 
@@ -26,14 +33,26 @@ const mode = computed<'create' | 'edit' | 'view'>(() => {
 const allowed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const dirty = ref(false)
 const doc = ref<InvOtherInDoc | null>(null)
 const formRef = ref<InstanceType<typeof OtherInForm> | null>(null)
 let leavingAfterSave = false
 
 const canSwitchToEdit = computed(() => {
   const status = doc.value?.docStatus
-  return (status === 'draft' || status === 'rejected') && hasPerm('inv:other_in:edit')
+  return mode.value === 'view' && (status === 'draft' || status === 'rejected') && hasPerm('inv:other_in:edit')
 })
+const canAuditInView = computed(() => {
+  const status = doc.value?.docStatus
+  return mode.value === 'view' && (status === 'draft' || status === 'pending') && hasPerm('inv:other_in:audit')
+})
+const canUnauditInView = computed(
+  () => mode.value === 'view' && doc.value?.docStatus === 'approved' && hasPerm('inv:other_in:unaudit'),
+)
+const canDeleteInView = computed(
+  () => mode.value === 'view' && doc.value?.docStatus === 'draft' && hasPerm('inv:other_in:remove'),
+)
+const hasMoreActions = computed(() => canUnauditInView.value || canDeleteInView.value)
 
 function checkPerm(): boolean {
   const perm = mode.value === 'create' ? 'inv:other_in:add' : mode.value === 'view' ? 'inv:other_in:list' : 'inv:other_in:edit'
@@ -65,6 +84,27 @@ function leaveToList() {
   }
 }
 
+async function handleCancelEdit() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+        type: 'warning',
+        confirmButtonText: '放弃修改',
+        cancelButtonText: '继续编辑',
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  if (docId.value) {
+    await formRef.value?.reload()
+    void router.replace({ path: route.path, query: { id: docId.value, mode: 'view' } })
+  } else {
+    leaveToList()
+  }
+}
+
 async function handleSave() {
   if (!formRef.value || saving.value) return
   saving.value = true
@@ -81,8 +121,40 @@ function handleSwitchToEdit() {
   router.replace({ path: route.path, query: { id: docId.value } })
 }
 
+async function handleAudit() {
+  if (!doc.value) return
+  await ElMessageBox.confirm(`确认审核过账其他入库单「${doc.value.billNo}」？审核后将立即增加库存。`, '审核过账确认')
+  await auditOtherInDoc(doc.value.id)
+  ElMessage.success('已审核过账')
+  await formRef.value?.reload()
+}
+
+async function handleMoreCommand(cmd: string) {
+  if (!doc.value) return
+  switch (cmd) {
+    case 'unaudit':
+      await ElMessageBox.confirm(`确认反审核其他入库单「${doc.value.billNo}」？`, '反审核确认', { type: 'warning' })
+      await unauditOtherInDoc(doc.value.id)
+      ElMessage.success('已反审核')
+      await formRef.value?.reload()
+      break
+    case 'delete':
+      await ElMessageBox.confirm(`确认删除草稿其他入库单「${doc.value.billNo}」？`, '删除确认', { type: 'warning' })
+      await deleteOtherInDoc(doc.value.id)
+      ElMessage.success('已删除')
+      leaveToList()
+      break
+  }
+}
+
+function handleSaved(saved: InvOtherInDoc) {
+  leavingAfterSave = true
+  dirty.value = false
+  doc.value = saved
+}
+
 function handleBack() {
-  router.push(LIST_PATH)
+  leaveToList()
 }
 
 onBeforeRouteLeave(async () => {
@@ -109,24 +181,41 @@ onBeforeRouteLeave(async () => {
     :loading="loading"
     :bill-no="doc?.billNo || ''"
     :doc-status="doc?.docStatus || ''"
+    :dirty="dirty"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode !== 'view'">
+        <el-button size="small" @click="handleCancelEdit">取消</el-button>
         <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
       </template>
       <template v-else>
-        <el-button v-if="canSwitchToEdit" size="small" type="primary" @click="handleSwitchToEdit">编辑</el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
+        <el-button v-if="canSwitchToEdit" size="small" @click="handleSwitchToEdit">编辑</el-button>
+        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">审核过账</el-button>
+        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
+          <el-button size="small">
+            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="canUnauditInView" command="unaudit">反审核</el-dropdown-item>
+              <el-dropdown-item v-if="canDeleteInView" command="delete" divided class="!text-red-600">
+                删除草稿
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </template>
     </template>
+
     <OtherInForm
       ref="formRef"
       :doc-id="docId"
       :readonly="mode === 'view'"
-      @loaded="(d) => (doc = d)"
-      @loading="(v) => (loading = v)"
+      @loaded="doc = $event"
+      @loading="loading = $event"
+      @saved="handleSaved"
+      @dirty-change="dirty = $event"
     />
   </DocFormPage>
 </template>

@@ -2,6 +2,7 @@
 // 后端列表/详情返回 status / statusLabel / statusTag，前端统一用本模块做展示与筛选。
 
 export type UnifiedStatusTag = 'primary' | 'success' | 'warning' | 'danger' | 'info'
+export type StatusTagType = UnifiedStatusTag
 
 export interface UnifiedStatusMeta {
   value: string

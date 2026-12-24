@@ -451,7 +451,11 @@ export interface PurRequisition {
   lastChangeType?: string
   remark?: string
   items?: PurRequisitionItem[]
+  createdByName?: string
+  updatedByName?: string
+  approvedByName?: string
   createdAt?: string
+  updatedAt?: string
   approvedAt?: string | null
 }
 
@@ -664,7 +668,11 @@ export interface PurOrder {
   remainStockQty?: string | number
   remark?: string
   items?: PurOrderItem[]
+  createdByName?: string
+  updatedByName?: string
+  approvedByName?: string
   createdAt?: string
+  updatedAt?: string
   approvedAt?: string | null
 }
 

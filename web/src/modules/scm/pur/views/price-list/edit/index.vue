@@ -1,12 +1,19 @@
 <script setup lang="ts">
 /**
  * 采购价目表专属新建 / 编辑 / 查看页（/pur/price-list/edit）。
+ * 风格 A+：顶栏未保存指示、源单胶囊、主/次/更多三段式动作。
  */
 import { computed, inject, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, type DocFormPageBadge } from '@/erp-kit'
+import {
+  DocFormPage,
+  type DocFormPageBadge,
+  type DocFormPageSourceRef,
+  type DocFormPageStatusType,
+} from '@/erp-kit'
 import { exportProvider } from '@/modules/platform/api'
 import {
   PRICE_LIST_EFF_STATUS_OPTIONS,
@@ -41,6 +48,7 @@ const replaceFromId = computed(() =>
 const allowed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const dirty = ref(false)
 const exporting = ref(false)
 const closing = ref(false)
 const doc = ref<PurPriceList | null>(null)
@@ -73,6 +81,13 @@ watch(
   { immediate: true },
 )
 
+const effMeta = computed<{ label: string; tagType: DocFormPageStatusType }>(() => {
+  const d = doc.value
+  if (!d?.effectiveStatus) return { label: '', tagType: 'info' }
+  const eff = metaOf(PRICE_LIST_EFF_STATUS_OPTIONS, d.effectiveStatus)
+  return { label: eff.label, tagType: (eff.tagType as DocFormPageStatusType) || 'info' }
+})
+
 const badges = computed<DocFormPageBadge[]>(() => {
   const d = doc.value
   if (!d) return []
@@ -90,11 +105,17 @@ const badges = computed<DocFormPageBadge[]>(() => {
   if (d.isDefault) {
     list.push({ label: '默认价目表', type: 'warning', effect: 'light' })
   }
-  if (d.effectiveStatus) {
-    const eff = metaOf(PRICE_LIST_EFF_STATUS_OPTIONS, d.effectiveStatus)
-    list.push({ label: eff.label, type: eff.tagType || 'info', effect: 'light' })
-  }
   return list
+})
+
+const sourceRef = computed<DocFormPageSourceRef | null>(() => {
+  if (!doc.value?.replacedFromId || !doc.value?.replacedFromBillNo) return null
+  return {
+    label: '旧价目表',
+    billNo: doc.value.replacedFromBillNo,
+    onClick: () =>
+      router.push({ path: '/pur/price-list/edit', query: { id: doc.value!.replacedFromId!, mode: 'view' } }),
+  }
 })
 
 const isEditableStatus = computed(
@@ -102,11 +123,19 @@ const isEditableStatus = computed(
 )
 
 const canSubmit = computed(
-  () => mode.value === 'edit' && isEditableStatus.value && hasPerm('pur:price_list:submit'),
+  () => (mode.value === 'create' || (mode.value === 'edit' && isEditableStatus.value)) && hasPerm('pur:price_list:submit'),
 )
 
 const canLaunchChangeOrReplace = computed(
   () => !!doc.value && doc.value.docStatus === 'approved' && !doc.value.closed,
+)
+
+const canExport = computed(() => Boolean(doc.value && hasPerm('pur:price_list:export')))
+const canReplace = computed(() => Boolean(doc.value && doc.value.docStatus === 'approved' && hasPerm('pur:price_list:add')))
+const canClose = computed(() => Boolean(canLaunchChangeOrReplace.value && hasPerm('pur:price_list:close')))
+const canDelete = computed(() => Boolean(isEditableStatus.value && hasPerm('pur:price_list:remove')))
+const hasMoreActions = computed(
+  () => canExport.value || canReplace.value || canClose.value || canDelete.value,
 )
 
 function leaveToList() {
@@ -115,6 +144,27 @@ function leaveToList() {
     closeRouteTab(route.path, '/pur/price-list')
   } else {
     router.replace('/pur/price-list')
+  }
+}
+
+async function handleCancelEdit() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+        type: 'warning',
+        confirmButtonText: '放弃修改',
+        cancelButtonText: '继续编辑',
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  if (docId.value) {
+    await formRef.value?.reload()
+    void router.replace({ path: route.path, query: { id: docId.value, mode: 'view' } })
+  } else {
+    leaveToList()
   }
 }
 
@@ -236,6 +286,13 @@ async function handleDelete() {
   leaveToList()
 }
 
+function handleMoreCommand(cmd: string) {
+  if (cmd === 'export') void handleExport()
+  else if (cmd === 'replace') goReplace()
+  else if (cmd === 'close') openCloseDialog()
+  else if (cmd === 'delete') void handleDelete()
+}
+
 function handleBack() {
   router.push('/pur/price-list')
 }
@@ -262,42 +319,56 @@ onBeforeRouteLeave(async () => {
     title="采购价目表"
     :mode="mode"
     :loading="loading"
+    :dirty="dirty"
     :bill-no="doc?.billNo || ''"
     :doc-status="doc?.docStatus || ''"
+    :sub-status="effMeta"
     :change-label="doc?.changed ? `已调价 (${doc.lastChangeBillNo || ''})` : ''"
     change-tag-type="warning"
     :closed="Boolean(doc?.closed)"
     :badges="badges"
+    :source-ref="sourceRef"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        <el-button v-if="canSubmit" size="small" type="primary" plain :loading="saving" @click="handleSubmitFromEdit">
+        <el-button text size="small" @click="handleCancelEdit">取消</el-button>
+        <el-button size="small" :type="canSubmit ? 'default' : 'primary'" :loading="saving" @click="handleSave">
+          保存草稿
+        </el-button>
+        <el-button v-if="canSubmit" size="small" type="primary" :loading="saving" @click="handleSubmitFromEdit">
           提交审批
         </el-button>
       </template>
+
       <template v-else-if="doc">
+        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
+          <el-button size="small" :loading="exporting">
+            <span>更多</span>
+            <el-icon class="ml-1"><MoreFilled /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="canExport" command="export">导出明细</el-dropdown-item>
+              <el-dropdown-item v-if="canReplace" command="replace">整表到期替换</el-dropdown-item>
+              <el-dropdown-item v-if="canClose" command="close" divided>手动截止</el-dropdown-item>
+              <el-dropdown-item v-if="canDelete" command="delete" divided class="!text-red-600">
+                删除单据
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
         <el-button
           v-if="isEditableStatus && hasPerm('pur:price_list:edit')"
           size="small"
-          type="primary"
-          plain
           @click="handleSwitchToEdit"
         >
           编辑
         </el-button>
+
         <el-button
-          v-perm="'pur:price_list:export'"
-          size="small"
-          :loading="exporting"
-          @click="handleExport"
-        >
-          导出
-        </el-button>
-        <el-button
-          v-if="isEditableStatus"
-          v-perm="'pur:price_list:submit'"
+          v-if="isEditableStatus && hasPerm('pur:price_list:submit')"
           size="small"
           type="primary"
           @click="handleSubmitFromView"
@@ -305,46 +376,14 @@ onBeforeRouteLeave(async () => {
           提交审批
         </el-button>
         <el-button
-          v-if="canLaunchChangeOrReplace"
-          v-perm="'pur:price_change:add'"
+          v-else-if="canLaunchChangeOrReplace && hasPerm('pur:price_change:add')"
           size="small"
-          type="warning"
+          type="primary"
           @click="goPriceChange"
         >
           发起价目变更
         </el-button>
-        <el-button
-          v-if="doc.docStatus === 'approved'"
-          v-perm="'pur:price_list:add'"
-          size="small"
-          type="success"
-          plain
-          @click="goReplace"
-        >
-          整表到期替换
-        </el-button>
-        <el-button
-          v-if="canLaunchChangeOrReplace"
-          v-perm="'pur:price_list:close'"
-          size="small"
-          type="danger"
-          plain
-          @click="openCloseDialog"
-        >
-          手动截止
-        </el-button>
-        <el-button
-          v-if="isEditableStatus"
-          v-perm="'pur:price_list:remove'"
-          size="small"
-          type="danger"
-          plain
-          @click="handleDelete"
-        >
-          删除
-        </el-button>
       </template>
-      <el-button size="small" @click="handleBack">返回</el-button>
     </template>
 
     <PriceListForm
@@ -355,6 +394,7 @@ onBeforeRouteLeave(async () => {
       :replace-from-id="replaceFromId"
       @loaded="(d) => (doc = d)"
       @loading="(v) => (loading = v)"
+      @dirty-change="(v) => (dirty = v)"
     />
 
     <el-dialog v-model="closeVisible" title="手动截止采购价目表" width="480px" destroy-on-close>

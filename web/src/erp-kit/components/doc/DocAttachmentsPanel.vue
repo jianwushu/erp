@@ -34,8 +34,8 @@ import {
   isImageMime,
 } from '@/modules/platform/api'
 import { hasPerm } from '@/kernel/directives/perm'
-import { useFieldPerm } from './useFieldPerm'
-import { formatDate, formatDateTime } from './date'
+import { useFieldPerm } from '../../composables/useFieldPerm'
+import { formatDate, formatDateTime } from '../../utils/date'
 
 const { canViewPurPrice, canViewSalPrice } = useFieldPerm()
 const canUploadPerm = computed(() => hasPerm(['bill:voucher:edit', 'bill:attachment:upload']))

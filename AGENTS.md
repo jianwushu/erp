@@ -60,7 +60,7 @@ pnpm build
 2. **数据一致性铁律**：
    - 严禁绕过 `inv` 库存核心直接写库存表；
    - 严禁业务代码自行修改 `linked_qty / executed_qty / exec_status`，一律经 `bill_link` 反写；
-   - 价税计算统一调用 `server/pkg/erpkit/pricing`（前端 `web/src/erp-kit/pricing.ts`），严禁 `float`；
+   - 价税计算统一调用 `server/pkg/erpkit/pricing`（前端 `web/src/erp-kit/utils/pricing.ts`），严禁 `float`；
    - 含价格/成本/毛利/伙伴联系方式的响应与 MCP 输出必须经 `server/pkg/erpkit/mask` 脱敏。
 3. **旧原型归档**：`legacy/` 目录仅供查阅参考，严禁被新代码 import。
 4. **底座定制与回馈**：本项目允许按 ERP 需求定制 `base-admin`，通用增强在对应模块 `README.md` 说明并同步回馈 `e:\Golang\base-admin`。

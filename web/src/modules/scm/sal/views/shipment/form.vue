@@ -7,9 +7,9 @@ import { hasPerm } from '@/kernel/directives/perm'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
-  DocAttachmentsPanel,
-  DocLogsPanel,
-  DocTraceGraph,
+  DocHeaderCard,
+  DocKvField,
+  DocBodyCard,
   unifiedStatusMeta,
   useFieldPerm,
 } from '@/erp-kit'
@@ -40,6 +40,7 @@ const emit = defineEmits<{
   (e: 'saved', doc: SalShipment): void
   (e: 'loaded', detail: SalShipment | null): void
   (e: 'loading', v: boolean): void
+  (e: 'dirtyChange', dirty: boolean): void
 }>()
 
 const { canViewPartnerContact } = useFieldPerm()
@@ -95,8 +96,10 @@ function resetForCreate() {
     remark: '',
   })
   currentDetail.value = null
+  activeTab.value = 'items'
   emit('loaded', null)
   initialSnapshot = snapshot()
+  emit('dirtyChange', false)
 }
 
 async function loadShipment(id: string) {
@@ -118,6 +121,7 @@ async function loadShipment(id: string) {
       remark: detail.remark || '',
     })
     initialSnapshot = snapshot()
+    emit('dirtyChange', false)
   } finally {
     loading.value = false
     emit('loading', false)
@@ -186,6 +190,7 @@ async function save(): Promise<SalShipment | null> {
       ElMessage.success('发运记录已更新')
     }
     initialSnapshot = snapshot()
+    emit('dirtyChange', false)
     return res
   } finally {
     saving.value = false
@@ -204,83 +209,116 @@ function isDirty(): boolean {
   return snapshot() !== initialSnapshot
 }
 
-defineExpose({ handleSave, isDirty, saving })
+watch(
+  form,
+  () => {
+    emit('dirtyChange', isDirty())
+  },
+  { deep: true },
+)
+
+async function reload() {
+  if (props.orderId) {
+    await loadShipment(props.orderId)
+  } else {
+    resetForCreate()
+  }
+}
+
+const customerViewLabel = computed(() => {
+  if (currentDetail.value?.customerName) return currentDetail.value.customerName
+  return customers.value.find((c) => c.id === form.customerId)?.customerName || ''
+})
+
+defineExpose({ handleSave, isDirty, reload, saving })
 </script>
 
 <template>
   <div v-loading="loading" class="space-y-3">
-    <div class="rounded-lg border border-gray-200 bg-white px-4 pt-3.5 pb-3">
-      <el-form :model="form" label-width="84px" size="small" :disabled="readonly">
-        <div class="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-          <el-form-item label="客户" required>
-            <el-select v-model="form.customerId" filterable style="width: 100%">
-              <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="物流状态">
-            <el-tag v-if="currentDetail" :type="statusMeta.tagType" size="small">
-              {{ statusMeta.label }}
-            </el-tag>
-            <span v-else class="text-xs text-gray-400">保存后为待发运</span>
-          </el-form-item>
-          <el-form-item label="关联出库单" class="md:col-span-2">
-            <el-select v-model="form.outboundIds" multiple filterable placeholder="选择已审核销售出库单（支持分批发货）" style="width: 100%">
-              <el-option v-for="ob in outbounds" :key="ob.id" :label="`${ob.billNo} (${ob.customerName || ''})`" :value="ob.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="承运商"><el-input v-model="form.carrier" placeholder="如：顺丰 / 德邦 / 自提" /></el-form-item>
-          <el-form-item label="运单号"><el-input v-model="form.trackingNo" placeholder="物流单号" /></el-form-item>
-          <el-form-item label="收货人"><el-input v-model="form.receiverName" /></el-form-item>
-          <el-form-item v-if="!readonly || canViewPartnerContact" label="联系电话"><el-input v-model="form.receiverPhone" /></el-form-item>
-          <el-form-item label="运费(含税)"><el-input v-model="form.freightAmount" /></el-form-item>
-          <el-form-item label="收货地址"><el-input v-model="form.shippingAddress" /></el-form-item>
-          <el-form-item label="备注" class="md:col-span-2"><el-input v-model="form.remark" type="textarea" :rows="2" /></el-form-item>
-        </div>
-      </el-form>
-    </div>
+    <DocHeaderCard>
+      <DocKvField label="客户" required :readonly="readonly" :value="customerViewLabel">
+        <el-select v-model="form.customerId" filterable style="width: 100%">
+          <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
+        </el-select>
+      </DocKvField>
+      <DocKvField label="物流状态" readonly :value="currentDetail ? statusMeta.label : '保存后为待发运'">
+        <template #view>
+          <el-tag v-if="currentDetail" :type="statusMeta.tagType" size="small">
+            {{ statusMeta.label }}
+          </el-tag>
+          <span v-else class="text-xs text-gray-400">保存后为待发运</span>
+        </template>
+      </DocKvField>
+      <DocKvField
+        label="关联出库单"
+        :span="2"
+        :readonly="readonly"
+        :value="selectedOutbounds.map((ob) => ob.billNo).join('、') || currentDetail?.outboundNos"
+      >
+        <el-select v-model="form.outboundIds" multiple filterable placeholder="选择已审核销售出库单（支持分批发货）" style="width: 100%">
+          <el-option v-for="ob in outbounds" :key="ob.id" :label="`${ob.billNo} (${ob.customerName || ''})`" :value="ob.id" />
+        </el-select>
+      </DocKvField>
 
-    <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
-      <el-tabs v-model="activeTab" class="erp-doc-body-tabs">
-        <el-tab-pane label="单据明细" name="items">
-          <el-descriptions v-if="currentDetail" :column="3" size="small" border class="mb-3">
-            <el-descriptions-item label="发货时间">{{ formatDate(currentDetail.shippedAt) }}</el-descriptions-item>
-            <el-descriptions-item label="签收时间">{{ formatDate(currentDetail.deliveredAt) }}</el-descriptions-item>
-            <el-descriptions-item label="签收回执">{{ currentDetail.receiptNote || '-' }}</el-descriptions-item>
-          </el-descriptions>
-          <el-table v-if="selectedOutbounds.length" :data="selectedOutbounds" border stripe size="small">
-            <el-table-column type="index" label="#" width="45" align="center" />
-            <el-table-column prop="billNo" label="出库单号" min-width="170" />
-            <el-table-column prop="customerName" label="客户" min-width="150" show-overflow-tooltip />
-            <el-table-column label="含税金额" width="130" align="right">
-              <template #default="{ row }">¥{{ formatMoney(row.totalAmountWithTax) }}</template>
-            </el-table-column>
-            <el-table-column label="状态" width="110" align="center">
-              <template #default="{ row }">
-                <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
-                  {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
-                </el-tag>
-              </template>
-            </el-table-column>
-          </el-table>
-          <el-empty v-else description="暂未关联出库单" :image-size="60" />
-        </el-tab-pane>
-        <el-tab-pane v-if="currentDetail" label="凭证附件" name="attachments">
-          <DocAttachmentsPanel
-            v-if="activeTab === 'attachments'"
-            bill-type="sal_shipment"
-            :bill-id="currentDetail.id"
-            :bill-no="currentDetail.shipmentNo"
-            :readonly="readonly"
-          />
-        </el-tab-pane>
-        <el-tab-pane v-if="currentDetail" label="关联追溯" name="trace">
-          <DocTraceGraph v-if="activeTab === 'trace'" bill-type="sal_shipment" :bill-id="currentDetail.id" embedded />
-        </el-tab-pane>
-        <el-tab-pane v-if="currentDetail" label="操作日志" name="logs">
-          <DocLogsPanel v-if="activeTab === 'logs'" bill-type="sal_shipment" :bill-id="currentDetail.id" />
-        </el-tab-pane>
-      </el-tabs>
-    </div>
+      <DocKvField label="承运商" :readonly="readonly" :value="form.carrier">
+        <el-input v-model="form.carrier" placeholder="如：顺丰 / 德邦 / 自提" />
+      </DocKvField>
+      <DocKvField label="运单号" :readonly="readonly" mono :value="form.trackingNo">
+        <el-input v-model="form.trackingNo" placeholder="物流单号" />
+      </DocKvField>
+      <DocKvField label="收货人" :readonly="readonly" :value="form.receiverName">
+        <el-input v-model="form.receiverName" />
+      </DocKvField>
+      <DocKvField v-if="!readonly || canViewPartnerContact" label="联系电话" :readonly="readonly" mono :value="form.receiverPhone">
+        <el-input v-model="form.receiverPhone" />
+      </DocKvField>
+
+      <DocKvField label="运费(含税)" :readonly="readonly" num :value="`¥${formatMoney(form.freightAmount)}`">
+        <el-input v-model="form.freightAmount" />
+      </DocKvField>
+      <DocKvField label="收货地址" :readonly="readonly" :span="3" :value="form.shippingAddress">
+        <el-input v-model="form.shippingAddress" />
+      </DocKvField>
+      <template v-if="readonly && currentDetail">
+        <DocKvField label="发货时间" readonly mono :value="formatDate(currentDetail.shippedAt)" />
+        <DocKvField label="签收时间" readonly mono :value="formatDate(currentDetail.deliveredAt)" />
+        <DocKvField label="签收回执" readonly :span="2" :value="currentDetail.receiptNote" />
+      </template>
+      <DocKvField label="备注" :span="4" :readonly="readonly" :value="form.remark">
+        <el-input v-model="form.remark" placeholder="备注说明" />
+      </DocKvField>
+    </DocHeaderCard>
+
+    <DocBodyCard
+      v-model="activeTab"
+      bill-type="sal_shipment"
+      :bill-id="currentDetail?.id"
+      :bill-no="currentDetail?.shipmentNo"
+      :readonly="readonly"
+      items-label="关联出库单"
+      :items-count="selectedOutbounds.length"
+    >
+      <el-table v-if="selectedOutbounds.length" :data="selectedOutbounds" class="erp-bill-table" :max-height="520" size="small" style="width: 100%">
+        <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
+        <el-table-column prop="billNo" label="出库单号" min-width="170" />
+        <el-table-column prop="customerName" label="客户" min-width="150" show-overflow-tooltip />
+        <el-table-column label="含税金额" width="130" align="right">
+          <template #default="{ row }">¥{{ formatMoney(row.totalAmountWithTax) }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="110" align="center">
+          <template #default="{ row }">
+            <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
+              {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
+            </el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-else description="暂未关联出库单" :image-size="60" />
+
+      <template #footer-left>
+        <span>共关联 <strong class="font-semibold text-slate-900">{{ selectedOutbounds.length }}</strong> 张出库单</span>
+      </template>
+    </DocBodyCard>
   </div>
 </template>
 

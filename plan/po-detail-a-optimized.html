@@ -1,0 +1,2115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>采购订单详情 · 风格 A+ 优化版</title>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-600: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --primary-border: #bfdbfe;
+      --success: #15803d;
+      --success-soft: #f0fdf4;
+      --success-border: #bbf7d0;
+      --teal: #0f766e;
+      --teal-soft: #f0fdfa;
+      --teal-border: #99f6e4;
+      --warning: #b45309;
+      --warning-soft: #fffbeb;
+      --warning-border: #fde68a;
+      --danger: #b91c1c;
+      --danger-soft: #fef2f2;
+      --danger-border: #fecaca;
+      --text: #0f172a;
+      --text-2: #334155;
+      --text-3: #475569;
+      --text-muted: #64748b;
+      --text-faint: #94a3b8;
+      --border: #e2e8f0;
+      --border-light: #f1f5f9;
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-pop: 0 10px 30px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      font-family: var(--sans);
+      color: var(--text);
+      background: var(--bg);
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select, textarea { font-family: inherit; }
+    .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+    .mono { font-family: var(--mono); }
+    .text-right { text-align: right; }
+    .text-center { text-align: center; }
+    .muted { color: var(--text-muted); }
+    .hidden { display: none !important; }
+
+    /* ========== 预览控制条（仅演示用，不属于产品页面） ========== */
+    .demo-bar {
+      background: #0f172a; color: #e2e8f0; padding: 8px 20px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; font-size: 12px; border-bottom: 1px solid #1e293b;
+    }
+    .demo-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .demo-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #38bdf8;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+    }
+    .demo-left strong { color: #f8fafc; font-weight: 600; }
+    .demo-sub { color: #94a3b8; }
+    .demo-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .demo-seg {
+      display: inline-flex; background: #1e293b; border: 1px solid #334155;
+      border-radius: 7px; padding: 2px;
+    }
+    .demo-seg button {
+      border: 0; background: transparent; color: #94a3b8; padding: 4px 10px;
+      font-size: 12px; border-radius: 5px; cursor: pointer; transition: all .15s;
+    }
+    .demo-seg button:hover { color: #e2e8f0; }
+    .demo-seg button.active { background: #334155; color: #fff; font-weight: 500; }
+    .demo-reset {
+      border: 1px solid #334155; background: transparent; color: #cbd5e1;
+      border-radius: 7px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+    }
+    .demo-reset:hover { border-color: #64748b; color: #fff; }
+
+    /* ========== 顶部栏 ========== */
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border); padding: 10px 24px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; flex-wrap: wrap;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .icon-btn {
+      width: 32px; height: 32px; border-radius: var(--radius-sm);
+      border: 1px solid transparent; background: transparent; color: var(--text-3);
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; flex: none; transition: all .15s;
+    }
+    .icon-btn:hover { background: var(--border-light); color: var(--text); }
+    .icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22); }
+    .title-block { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .crumb { font-size: 11px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+    .crumb i { font-style: normal; color: var(--text-faint); }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-row h1 { font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
+    .bill-no {
+      font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text-2);
+      background: #f1f5f9; border: 1px solid var(--border);
+      padding: 1px 7px; border-radius: 5px;
+    }
+    .src-chip {
+      display: inline-flex; align-items: center; gap: 4px; height: 24px;
+      padding: 0 8px; border: 1px solid var(--border); border-radius: 6px;
+      background: #fff; color: var(--text-3); font-size: 12px; cursor: pointer;
+      transition: all .15s;
+    }
+    .src-chip:hover { border-color: var(--primary-border); color: var(--primary); background: var(--primary-soft); }
+    .src-chip:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2); }
+    .src-chip b { font-family: var(--mono); font-weight: 600; }
+    .src-from { font-size: 11px; color: var(--text-muted); }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* ========== 徽标 ========== */
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 8px; border-radius: var(--radius-sm);
+      font-size: 12px; font-weight: 500; line-height: 1.45;
+      white-space: nowrap; border: 1px solid transparent;
+    }
+    .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; flex: none; }
+    .badge-success { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
+    .badge-partial { background: var(--teal-soft); color: var(--teal); border-color: var(--teal-border); }
+    .badge-partial .dot { background: linear-gradient(90deg, var(--teal) 0 50%, #cbd5e1 50% 100%); }
+    .badge-info { background: var(--teal-soft); color: var(--teal); border-color: var(--teal-border); }
+    .badge-neutral { background: #f8fafc; color: var(--text-3); border-color: var(--border); }
+    .badge-neutral .dot { background: var(--text-faint); }
+    .badge-editing { background: #fff; color: var(--text-2); border-color: var(--border); }
+    .badge-editing .dot { background: #d97706; animation: pulse 1.8s ease-in-out infinite; }
+    .badge-change { background: var(--warning-soft); color: var(--warning); border-color: var(--warning-border); }
+    .badge-danger { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+    .badge-nonstock {
+      background: #f8fafc; color: var(--text-muted); border-color: var(--border);
+      border-style: dashed; font-size: 11px; padding: 1px 6px;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .dirty-flag { font-size: 12px; color: var(--warning); display: inline-flex; align-items: center; gap: 4px; }
+    .dirty-flag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
+
+    /* ========== 按钮 ========== */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 32px; padding: 0 12px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: #fff; color: var(--text-2);
+      font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+      transition: background .15s, border-color .15s, color .15s, box-shadow .15s;
+    }
+    .btn svg { flex: none; }
+    .btn:hover { background: #f8fafc; border-color: #cbd5e1; color: var(--text); }
+    .btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-600); border-color: var(--primary-600); color: #fff; }
+    .btn-ghost { border-color: transparent; background: transparent; color: var(--text-muted); }
+    .btn-ghost:hover { background: var(--border-light); color: var(--text); }
+    .btn-dashed { border-style: dashed; color: var(--text-2); background: #fff; }
+    .btn-dashed:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+    .btn-sm { height: 28px; padding: 0 9px; font-size: 12px; }
+    .btn .btn-count {
+      font-size: 11px; font-weight: 500; background: rgba(255, 255, 255, 0.18);
+      padding: 1px 6px; border-radius: 99px; margin-left: 2px;
+    }
+    .link-btn {
+      border: 0; background: none; padding: 0; color: var(--primary);
+      font-size: 12px; font-weight: 500; cursor: pointer; display: inline-flex;
+      align-items: center; gap: 2px;
+    }
+    .link-btn:hover { text-decoration: underline; }
+    .link-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2); border-radius: 3px; }
+
+    /* ========== 下拉菜单 / 列设置浮层 ========== */
+    .menu-wrap { position: relative; display: inline-block; }
+    .menu, .cols-panel {
+      position: absolute; right: 0; top: calc(100% + 6px);
+      background: #fff; border: 1px solid var(--border); border-radius: 10px;
+      box-shadow: var(--shadow-pop); display: none; z-index: 40;
+    }
+    .menu.open, .cols-panel.open { display: block; }
+    .menu { min-width: 176px; padding: 4px; }
+    .menu button {
+      display: flex; width: 100%; align-items: center; gap: 8px;
+      border: 0; background: none; padding: 7px 10px; border-radius: 6px;
+      font-size: 12px; color: var(--text-2); cursor: pointer; text-align: left;
+    }
+    .menu button:hover { background: var(--border-light); color: var(--text); }
+    .menu button.danger { color: var(--danger); }
+    .menu button.danger:hover { background: var(--danger-soft); }
+    .menu-sep { height: 1px; background: var(--border-light); margin: 4px 6px; }
+    .cols-panel { width: 246px; padding: 12px; }
+    .cols-title { font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+    .cols-panel label {
+      display: flex; align-items: center; gap: 8px; padding: 5px 0;
+      font-size: 12px; color: var(--text-2); cursor: pointer;
+    }
+    .cols-panel input { accent-color: var(--primary); width: 14px; height: 14px; }
+    .cols-note {
+      font-size: 11px; color: var(--text-muted); line-height: 1.55;
+      margin: 6px 0 8px; padding-top: 8px; border-top: 1px dashed var(--border);
+    }
+    .col-badge {
+      font-size: 11px; font-weight: 600; color: var(--warning);
+      background: var(--warning-soft); border: 1px solid var(--warning-border);
+      padding: 0 5px; border-radius: 99px; line-height: 16px;
+    }
+
+    /* ========== 页面主体 / 卡片 ========== */
+    .page-body {
+      max-width: 1560px; margin: 0 auto; padding: 16px 24px 32px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
+    }
+    .header-card { padding: 16px 20px 0; overflow: hidden; }
+    .kv-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 24px; }
+    .kv-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .kv-item.span-2 { grid-column: span 2; }
+    .kv-item.span-3 { grid-column: span 3; }
+    .kv-label { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 4px; }
+    .label-hint {
+      width: 14px; height: 14px; border-radius: 50%; background: #f1f5f9;
+      color: var(--text-muted); font-size: 10px; display: inline-flex;
+      align-items: center; justify-content: center; cursor: help;
+    }
+    .kv-val {
+      font-size: 13px; color: var(--text); font-weight: 500;
+      display: flex; align-items: center; min-width: 0; min-height: 32px;
+    }
+    .kv-val.plain { min-height: 22px; }
+    .kv-val-remark { display: block; line-height: 1.6; }
+    .kv-val-remark.plain { padding-top: 1px; }
+    .edit-input, .edit-select {
+      width: 100%; height: 32px; padding: 0 10px;
+      border: 1px solid #cbd5e1; border-radius: var(--radius-sm);
+      font-size: 13px; color: var(--text); background: #fff; outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .edit-input:hover, .edit-select:hover { border-color: #94a3b8; }
+    .edit-input:focus, .edit-select:focus {
+      border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+    .edit-textarea {
+      height: auto; min-height: 32px; padding: 6px 10px; line-height: 1.45;
+      resize: none; display: block; overflow: hidden;
+    }
+    .readonly-box {
+      display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      background: #f8fafc; color: var(--text-3); font-weight: 400; width: 100%;
+    }
+    .readonly-box svg { flex: none; color: var(--text-faint); }
+    .field-hint { font-size: 11px; color: var(--danger); margin-top: -2px; }
+    .kv-item.has-error .edit-input {
+      border-color: var(--danger); box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.1);
+    }
+    .field-inline { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+    .field-inline .edit-select, .field-inline .edit-input { flex: 1; min-width: 0; }
+    .field-inline .edit-input.rate-input { flex: none; width: 96px; }
+    .field-inline .link-btn { flex: none; white-space: nowrap; }
+    .input-affix { position: relative; width: 100%; }
+    .input-affix span {
+      position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+      color: var(--text-muted); font-size: 13px; pointer-events: none;
+    }
+    .input-affix .edit-input { padding-left: 24px; }
+
+    /* ========== 整单收货进度条 ========== */
+    .exec-strip {
+      margin-top: 14px; padding: 9px 12px; background: #f8fafc;
+      border: 1px solid var(--border-light); border-radius: var(--radius-md);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+    }
+    .exec-left {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      font-size: 12px; color: var(--text-3);
+    }
+    .exec-label { color: var(--text-muted); }
+    .bar {
+      width: 140px; height: 6px; border-radius: 99px; background: #e2e8f0;
+      overflow: hidden; display: inline-block; flex: none;
+    }
+    .bar i { display: block; height: 100%; border-radius: 99px; background: var(--success); }
+    .bar i.partial { background: var(--teal); }
+    .exec-nums { color: var(--text); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .exec-nums span { color: var(--text-muted); font-weight: 400; }
+    .exec-pct { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .exec-pending { color: var(--teal); font-weight: 500; }
+    .exec-done { color: var(--success); font-weight: 500; }
+
+    /* ========== 审计条 ========== */
+    .audit-bar {
+      margin: 14px -20px 0; padding: 9px 20px; background: #f8fafc;
+      border-top: 1px solid var(--border-light);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-3);
+    }
+    .audit-items { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .audit { display: inline-flex; align-items: center; gap: 5px; }
+    .audit em { font-style: normal; color: var(--text-muted); }
+    .audit strong { color: var(--text); font-weight: 600; }
+    .audit time { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .audit-sep { width: 1px; height: 12px; background: var(--border); display: inline-block; }
+
+    /* ========== 明细卡片：页签 / 工具栏 ========== */
+    .detail-card { overflow: visible; }
+    .tabs-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--border);
+      min-height: 46px;
+    }
+    .tabs-nav { display: flex; gap: 20px; overflow-x: auto; scrollbar-width: none; }
+    .tabs-nav::-webkit-scrollbar { display: none; }
+    .tab-item {
+      position: relative; padding: 11px 2px; font-size: 13px; font-weight: 500;
+      color: var(--text-muted); cursor: pointer; border: 0; background: none;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .tab-item:hover { color: var(--text); }
+    .tab-item.active { color: var(--primary); font-weight: 600; }
+    .tab-item.active::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: -1px;
+      height: 2px; background: var(--primary); border-radius: 2px;
+    }
+    .tab-item:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2); border-radius: 4px; }
+    .tab-count {
+      font-size: 11px; background: #f1f5f9; color: var(--text-3);
+      padding: 0 6px; border-radius: 99px; font-weight: 500; line-height: 18px;
+    }
+    .tab-item.active .tab-count { background: var(--primary-soft); color: var(--primary); }
+
+    .table-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; padding: 10px 20px;
+      border-bottom: 1px solid var(--border-light); background: #fff;
+    }
+    .filter-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 5px; height: 28px;
+      padding: 0 10px; border-radius: 99px; border: 1px solid var(--border);
+      background: #fff; color: var(--text-3); font-size: 12px; cursor: pointer;
+      transition: all .15s;
+    }
+    .chip:hover { border-color: #cbd5e1; color: var(--text); }
+    .chip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .chip.active {
+      background: var(--primary-soft); border-color: var(--primary-border);
+      color: var(--primary); font-weight: 500;
+    }
+    .chip:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2); }
+    .chip-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+    .chip-dot.teal { background: var(--teal); }
+    .chip-dot.green { background: var(--success); }
+    .chip-dot.amber { background: #d97706; }
+    .toolbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+    .toolbar-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+    .toolbar-divider { width: 1px; height: 18px; background: var(--border); display: inline-block; flex: none; }
+    .tax-mode { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+    .tax-label { color: var(--text-muted); }
+    .tax-opt { color: var(--text-muted); transition: color .15s; }
+    .tax-opt.active { color: var(--text); font-weight: 600; }
+    .tax-switch {
+      position: relative; width: 34px; height: 18px; border-radius: 99px;
+      border: 0; background: #cbd5e1; cursor: pointer; padding: 0; flex: none;
+      transition: background .18s;
+    }
+    .tax-switch .tax-knob {
+      position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+      border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+      transition: transform .18s;
+    }
+    .tax-switch.on { background: var(--primary); }
+    .tax-switch.on .tax-knob { transform: translateX(16px); }
+    .tax-switch:hover:not([disabled]) { filter: brightness(0.96); }
+    .tax-switch:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22); }
+    .tax-switch[disabled] { cursor: default; opacity: 0.85; }
+    .tax-cur { color: var(--text-muted); }
+
+    /* ========== 明细表 ========== */
+    .table-scroll {
+      overflow: auto; max-height: clamp(260px, calc(100vh - 572px), 620px);
+      background: #fff; position: relative;
+    }
+    .bill-table {
+      width: 100%; border-collapse: separate; border-spacing: 0;
+      font-size: 13px; table-layout: fixed;
+    }
+    .bill-table th {
+      position: sticky; top: 0; z-index: 5; background: #f8fafc;
+      color: var(--text-3); font-weight: 500; font-size: 12px;
+      text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .bill-table td {
+      padding: 8px 10px; border-bottom: 1px solid var(--border-light);
+      vertical-align: middle; color: var(--text); background: #fff;
+    }
+    .bill-table tbody tr:last-child td { border-bottom: 0; }
+    .bill-table tbody tr:hover td { background: #f8fafc; }
+    .bill-table .col-idx { position: sticky; left: 0; z-index: 2; text-align: center; }
+    .bill-table th.col-idx { z-index: 6; }
+    .bill-table .col-mat { position: sticky; left: 44px; z-index: 2; box-shadow: 1px 0 0 var(--border-light); }
+    .bill-table th.col-mat { z-index: 6; }
+    .bill-table td.col-idx { color: var(--text-muted); font-size: 12px; }
+    .bill-table .mat-code {
+      font-family: var(--mono); font-size: 12px; font-weight: 600;
+      color: var(--text); line-height: 1.35; word-break: break-all;
+    }
+    .bill-table .mat-name {
+      font-size: 12px; color: var(--text-muted); margin-top: 2px; line-height: 1.4;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .bill-table tbody tr.row-changed td { background: #fffcf5; }
+    .bill-table tbody tr.row-changed:hover td { background: #fdf7ea; }
+    .bill-table tbody tr.row-changed td.col-idx { box-shadow: inset 3px 0 0 #d97706; }
+    .bill-table tbody tr.row-added td { background: #f4fbfa; }
+    .bill-table tbody tr.row-added:hover td { background: #eaf7f5; }
+    .bill-table tbody tr.row-added td.col-idx { box-shadow: inset 3px 0 0 #0f766e; }
+    .bill-table tbody tr.row-new td { background: #f8fbff; }
+    .bill-table tbody tr.row-new:hover td { background: #f1f7ff; }
+    .change-note {
+      font-size: 11px; color: var(--text-muted); margin-top: 3px;
+      white-space: nowrap; font-variant-numeric: tabular-nums;
+    }
+    .prog { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .prog-track {
+      width: 48px; height: 6px; border-radius: 99px; background: #e2e8f0;
+      overflow: hidden; flex: none;
+    }
+    .prog-track.empty { background: #f1f5f9; }
+    .prog-fill { display: block; height: 100%; border-radius: 99px; background: var(--success); }
+    .prog-fill.partial { background: var(--teal); }
+    .prog-text { display: flex; flex-direction: column; line-height: 1.25; gap: 1px; min-width: 0; }
+    .prog-text .num { font-size: 12px; color: var(--text); font-weight: 500; }
+    .prog-done { font-style: normal; font-size: 11px; color: var(--success); }
+    .prog-remain { font-style: normal; font-size: 11px; color: var(--text-muted); }
+    .date-cell { white-space: nowrap; padding-left: 4px !important; padding-right: 4px !important; }
+    .early-dot {
+      display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+      background: #d97706; margin-left: 5px; vertical-align: middle;
+    }
+    .cell-edit {
+      width: 100%; height: 28px; padding: 0 6px;
+      border: 1px solid transparent; border-radius: 5px; background: transparent;
+      font-size: 13px; color: var(--text); outline: none;
+      font-variant-numeric: tabular-nums;
+      transition: background .12s, border-color .12s, box-shadow .12s;
+    }
+    .cell-edit:hover { background: #fff; border-color: #cbd5e1; }
+    .cell-edit:focus {
+      background: #fff; border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+    .cell-edit.num { text-align: right; }
+    .bill-table td .cell-edit.num:not(:hover):not(:focus) { background: #f8fafc; }
+    .cell-edit.cell-code { display: block; font-family: var(--mono); font-size: 12px; font-weight: 600; }
+    .cell-edit.cell-name { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .cell-edit.cell-date { font-size: 12px; padding: 0 4px; }
+    .cell-edit.cell-select { font-size: 12px; padding: 0 4px; cursor: pointer; }
+    input[type="number"].cell-edit { -moz-appearance: textfield; appearance: textfield; }
+    input[type="number"].cell-edit::-webkit-outer-spin-button,
+    input[type="number"].cell-edit::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .row-actions { white-space: nowrap; }
+    .icon-btn-sm {
+      width: 26px; height: 26px; border: 0; background: transparent;
+      border-radius: 5px; color: var(--text-muted); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .icon-btn-sm:hover { background: #f1f5f9; color: var(--text); }
+    .icon-btn-sm.danger:hover { background: var(--danger-soft); color: var(--danger); }
+    .icon-btn-sm:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2); }
+    .empty-state {
+      padding: 40px 20px; text-align: center; color: var(--text-muted);
+      font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+
+    /* ========== 表尾汇总（常驻可见） ========== */
+    .table-footer {
+      padding: 12px 20px; background: #fafbfd; border-top: 1px solid var(--border);
+      border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+    }
+    .footer-left {
+      font-size: 12px; color: var(--text-muted);
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
+    .footer-left strong { color: var(--text); font-weight: 600; }
+    .footer-left .teal-text { color: var(--teal); }
+    .dot-sep { color: var(--text-faint); }
+    .summary-group { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+    .summary-item { font-size: 12px; color: var(--text-muted); }
+    .summary-item strong {
+      color: var(--text); font-size: 13px; font-weight: 600;
+      margin-left: 5px; font-variant-numeric: tabular-nums;
+    }
+    .summary-item.total strong {
+      color: var(--primary); font-size: 18px; font-weight: 700; letter-spacing: -0.01em;
+    }
+
+    /* ========== 业务面板：变更 / 发运 / 执行偏差 / 附件 / 追溯 / 日志 ========== */
+    .sub-panel { padding: 18px 20px 22px; }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 12px; font-size: 12px; color: var(--text-muted);
+    }
+    .mini-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+    .mini-table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 900px; }
+    .mini-table th {
+      background: #f8fafc; color: var(--text-3); font-weight: 500;
+      text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border);
+      white-space: nowrap; font-size: 12px;
+    }
+    .mini-table td {
+      padding: 10px 12px; border-bottom: 1px solid var(--border-light);
+      vertical-align: middle; color: var(--text);
+    }
+    .mini-table tbody tr:last-child td { border-bottom: 0; }
+    .mini-table tbody tr:hover td { background: #f8fafc; }
+    .mini-table .link-btn { font-size: 12px; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .kpi-card {
+      border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+      background: #fff; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+    }
+    .kpi-label { font-size: 12px; color: var(--text-muted); }
+    .kpi-value { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
+    .kpi-value.blue { color: var(--primary); }
+    .kpi-value.amber { color: var(--warning); }
+    .kpi-value.green { color: var(--success); }
+    .kpi-sub { font-size: 11px; color: var(--text-muted); }
+    .variance-note {
+      margin-top: 12px; padding: 10px 12px; background: #f8fafc;
+      border: 1px solid var(--border-light); border-radius: var(--radius-md);
+      font-size: 12px; color: var(--text-muted); line-height: 1.6;
+    }
+
+    .att-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+    .att-item {
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+      display: flex; align-items: center; gap: 10px; background: #fff;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .att-item:hover { border-color: #cbd5e1; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05); }
+    .att-ico {
+      width: 34px; height: 34px; border-radius: 8px; display: flex;
+      align-items: center; justify-content: center; font-size: 10px; font-weight: 700;
+      letter-spacing: 0.02em; flex: none;
+    }
+    .att-ico.pdf { background: #fef2f2; color: #b91c1c; }
+    .att-ico.xlsx { background: #f0fdf4; color: #15803d; }
+    .att-ico.img { background: #eff6ff; color: #1d4ed8; }
+    .att-ico.file { background: #f1f5f9; color: #475569; }
+    .att-main { min-width: 0; flex: 1; }
+    .att-name {
+      font-size: 13px; font-weight: 500; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .att-meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .trace-flow { display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; padding: 6px 0; }
+    .trace-node {
+      border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+      background: #fff; min-width: 196px; display: flex; flex-direction: column;
+      gap: 5px; align-items: flex-start;
+    }
+    .trace-node.current { border-color: var(--primary-border); background: var(--primary-soft); }
+    .trace-type { font-size: 11px; color: var(--text-muted); }
+    .trace-no { font-family: var(--mono); font-size: 13px; font-weight: 600; }
+    .trace-arrow { align-self: center; color: var(--text-faint); font-size: 16px; }
+    .log-list { display: flex; flex-direction: column; }
+    .log-row {
+      display: flex; align-items: baseline; gap: 14px; font-size: 12px;
+      padding: 10px 0; border-bottom: 1px solid var(--border-light);
+    }
+    .log-row:last-child { border-bottom: 0; }
+    .log-time { font-variant-numeric: tabular-nums; color: var(--text-muted); width: 148px; flex: none; }
+    .log-user { font-weight: 600; color: var(--text); width: 72px; flex: none; }
+    .log-desc { color: var(--text-2); flex: 1; min-width: 0; }
+
+    /* ========== 底部优化说明（可折叠） ========== */
+    .notes {
+      font-size: 12px; color: var(--text-3); background: #fff;
+      border: 1px dashed var(--border); border-radius: var(--radius-lg);
+      padding: 12px 16px;
+    }
+    .notes summary { cursor: pointer; font-weight: 600; color: var(--text); outline: none; }
+    .notes summary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2); border-radius: 4px; }
+    .notes ol {
+      margin: 10px 0 0 18px; display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+      gap: 4px 24px; color: var(--text-3); line-height: 1.7;
+    }
+
+    /* ========== Toast ========== */
+    .toast {
+      position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 12px);
+      background: #0f172a; color: #f8fafc; padding: 9px 16px; border-radius: 8px;
+      font-size: 12px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
+      opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+      z-index: 100; max-width: min(560px, 90vw); text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    /* ========== 响应式 ========== */
+    @media (max-width: 1100px) {
+      .kv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kv-item.span-2 { grid-column: span 2; }
+      .kv-item.span-3 { grid-column: span 2; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .page-body { padding: 14px 14px 24px; }
+      .topbar { padding: 10px 14px; }
+    }
+    @media (max-width: 680px) {
+      .kv-grid { grid-template-columns: 1fr; }
+      .kv-item.span-2, .kv-item.span-3 { grid-column: auto; }
+      .kpi-grid { grid-template-columns: 1fr; }
+      .title-row h1 { font-size: 16px; }
+      .summary-item.total strong { font-size: 16px; }
+      .log-row { flex-wrap: wrap; gap: 4px 10px; }
+      .log-time { width: auto; }
+      .notes ol { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      .demo-bar, .topbar-actions, .notes, .toast, .table-toolbar { display: none !important; }
+      .topbar { position: static; backdrop-filter: none; }
+      .table-scroll { max-height: none; overflow: visible; }
+      body { background: #fff; }
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-bar" id="demoBar">
+    <div class="demo-left">
+      <span class="demo-dot"></span>
+      <strong>单据详情页 · A+ 优化版</strong>
+      <span class="demo-sub">风格 A · 现代精简双卡 / 采购订单</span>
+    </div>
+    <div class="demo-right">
+      <div class="demo-seg" id="modeSwitch" role="group" aria-label="切换查看态或编辑态">
+        <button type="button" data-mode="view" class="active">查看态</button>
+        <button type="button" data-mode="edit">编辑态</button>
+      </div>
+      <div class="demo-seg" id="dataSwitch" role="group" aria-label="切换演示数据">
+        <button type="button" data-dataset="pending">待收货</button>
+        <button type="button" data-dataset="partial" class="active">部分收货 8</button>
+        <button type="button" data-dataset="done">已收货</button>
+        <button type="button" data-dataset="long">长单 24</button>
+      </div>
+      <button type="button" class="demo-reset" id="resetBtn" title="恢复当前数据的初始值">重置数据</button>
+    </div>
+  </div>
+
+  <div id="app"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /* =========================================================
+       图标
+    ========================================================= */
+    const ICON = {
+      back: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>',
+      lock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+      copy: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+      trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
+      cols: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>',
+      more: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
+      plus: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+      arrow: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>'
+    };
+
+    /* =========================================================
+       数据
+    ========================================================= */
+    const DATASETS = {
+      pending: {
+        title: '采购订单',
+        billNo: 'PO202612240052',
+        execStatus: '待收货',
+        supplier: '立创商城',
+        billDate: '2026-12-24',
+        expectedDate: '2027-01-20',
+        warehouse: '深圳主仓',
+        buyer: '王海涛',
+        requesterDept: '智能硬件研发部',
+        requester: '李思远',
+        currency: 'CNY 人民币',
+        exchangeRate: '1.0000',
+        extraFee: 0,
+        returns: 0,
+        source: '上游下推',
+        sourceRef: { type: '采购申请单', billNo: 'PR202612240015' },
+        remark: 'X2 样机二批试产备料，优先锁定主控芯片交期',
+        remarkPlaceholder: '订单备注、交付要求或特殊约定',
+        audit: {
+          creator: '王海涛', createdAt: '2026-12-24 11:10:02',
+          updater: '王海涛', updatedAt: '2026-12-24 11:10:02',
+          approver: '陈立群', approvedAt: '2026-12-24 11:25:40'
+        },
+        items: [
+          { code: 'IC-MCU-STM32H7', name: 'STM32H743VIT6 主控芯片 LQFP-100', unit: '颗', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 400, price: 42.00, taxRate: 13, received: 0, expectedDate: '2027-01-20' },
+          { code: 'CON-TYPEC-16P', name: 'USB Type-C 16Pin 贴片母座 沉板式', unit: '个', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 800, price: 2.00, taxRate: 13, received: 0, expectedDate: '2027-01-20' },
+          { code: 'CAP-TANT-100U', name: '钽电容 100uF 16V 贴片 7343', unit: '颗', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 1500, price: 1.00, taxRate: 13, received: 0, expectedDate: '2027-01-20' }
+        ],
+        changes: [],
+        shipments: [],
+        attachments: [
+          { name: '采购合同_PO202612240052.pdf', size: '1.1 MB', uploader: '王海涛', time: '2026-12-24 11:12' }
+        ],
+        traces: [
+          { type: '采购申请单', no: 'PR202612240015', status: '部分转单', current: false },
+          { type: '采购订单', no: 'PO202612240052', status: '待收货', current: true }
+        ],
+        logs: [
+          { time: '2026-12-24 11:25:40', user: '陈立群', desc: '审核通过' },
+          { time: '2026-12-24 11:10:02', user: '王海涛', desc: '由采购申请单 PR202612240015 下推生成采购订单（3 行）' }
+        ]
+      },
+
+      partial: {
+        title: '采购订单',
+        billNo: 'PO202612240041',
+        execStatus: '部分收货',
+        supplier: '立创商城',
+        billDate: '2026-12-24',
+        expectedDate: '2027-01-12',
+        warehouse: '深圳主仓',
+        buyer: '王海涛',
+        requesterDept: '智能硬件研发部',
+        requester: '李思远',
+        currency: 'CNY 人民币',
+        exchangeRate: '1.0000',
+        extraFee: 800,
+        returns: 0,
+        source: '上游下推',
+        sourceRef: { type: '采购申请单', billNo: 'PR202612240015' },
+        remark: 'X2 样机二批试产备料，主控芯片由 500 增至 600，新增充电线物料；运费含税 800 元',
+        remarkPlaceholder: '订单备注、交付要求或特殊约定',
+        audit: {
+          creator: '王海涛', createdAt: '2026-12-24 10:42:06',
+          updater: '王海涛', updatedAt: '2026-12-24 11:20:33',
+          approver: '陈立群', approvedAt: '2026-12-24 10:50:12'
+        },
+        items: [
+          { code: 'IC-MCU-STM32H7', name: 'STM32H743VIT6 主控芯片 LQFP-100', unit: '颗', nonStock: false, warehouse: '深圳主仓', changeStatus: '变更', changeNote: '500 → 600', qty: 600, price: 42.00, taxRate: 13, received: 600, expectedDate: '2027-01-12' },
+          { code: 'CON-TYPEC-16P', name: 'USB Type-C 16Pin 贴片母座 沉板式', unit: '个', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 1000, price: 2.00, taxRate: 13, received: 1000, expectedDate: '2027-01-12' },
+          { code: 'MEM-DDR4-8G', name: 'DDR4 8GB 2666MHz 工业级内存条', unit: '条', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 200, price: 185.00, taxRate: 13, received: 120, expectedDate: '2027-01-15' },
+          { code: 'FLASH-EMMC-32G', name: 'eMMC 32GB 5.1 工业级存储芯片', unit: '颗', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 300, price: 39.00, taxRate: 13, received: 0, expectedDate: '2027-01-15' },
+          { code: 'CAP-TANT-100U', name: '钽电容 100uF 16V 贴片 7343', unit: '颗', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 2000, price: 1.00, taxRate: 13, received: 2000, expectedDate: '2027-01-12' },
+          { code: 'CON-HDMI-19P', name: 'HDMI 2.0 19Pin 贴片母座 沉板式', unit: '个', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 500, price: 3.00, taxRate: 13, received: 200, expectedDate: '2027-01-15' },
+          { code: 'PCB-STENCIL-X2', name: 'X2 主板 SMT 钢网开模费（非入库）', unit: '项', nonStock: true, warehouse: '非入库', changeStatus: '原始', changeNote: '', qty: 1, price: 1200.00, taxRate: 6, received: 1, expectedDate: '2027-01-08' },
+          { code: 'ACC-CABLE-1M', name: '编织 Type-C 数据充电线 1.0m 黑色', unit: '条', nonStock: false, warehouse: '苏州分仓', changeStatus: '新增', changeNote: '', qty: 400, price: 8.00, taxRate: 13, received: 0, expectedDate: '2027-01-18' }
+        ],
+        changes: [
+          { seq: 1, billNo: 'COC202612240003', date: '2026-12-24', oldQty: 4501, newQty: 5001, oldIncl: 86248.00, newIncl: 94610.00, reason: '客户追加订单：主控芯片需求由 500 增至 600，新增充电线物料', status: '已生效' }
+        ],
+        shipments: [
+          { no: 'SHP202612240007', carrier: '顺丰速运', trackingNo: 'SF1234567890123', expectedArrival: '2026-12-24', status: '已签收', remark: '第一批：主控 / Type-C / 电容' },
+          { no: 'SHP202612240009', carrier: '德邦物流', trackingNo: 'DB9876543210987', expectedArrival: '2026-12-26', status: '在途', remark: '第二批：内存条 / HDMI 母座' }
+        ],
+        attachments: [
+          { name: '采购合同_PO202612240041.pdf', size: '1.2 MB', uploader: '王海涛', time: '2026-12-24 10:45' },
+          { name: '立创报价单_202612.xlsx', size: '356 KB', uploader: '王海涛', time: '2026-12-24 10:46' }
+        ],
+        traces: [
+          { type: '采购申请单', no: 'PR202612240015', status: '部分转单', current: false },
+          { type: '采购订单', no: 'PO202612240041', status: '部分收货', current: true },
+          { type: '采购发运单', no: 'SHP202612240007', status: '已签收', current: false },
+          { type: '采购入库单', no: 'GRN202612240018', status: '部分入库', current: false }
+        ],
+        logs: [
+          { time: '2026-12-24 15:10:26', user: '王海涛', desc: '审核采购入库单 GRN202612240018（入库 6 行，其中 2 行部分入库）' },
+          { time: '2026-12-24 13:05:40', user: '刘倩', desc: '采购发运单 SHP202612240007 已签收' },
+          { time: '2026-12-24 11:20:33', user: '陈立群', desc: '变更单 COC202612240003 审核通过：第 1 行数量 500 → 600，新增第 8 行' },
+          { time: '2026-12-24 10:50:12', user: '陈立群', desc: '审核通过' },
+          { time: '2026-12-24 10:42:06', user: '王海涛', desc: '由采购申请单 PR202612240015 下推生成采购订单（8 行）' }
+        ]
+      },
+
+      done: {
+        title: '采购订单',
+        billNo: 'PO202612230021',
+        execStatus: '已收货',
+        supplier: '立创商城',
+        billDate: '2026-12-18',
+        expectedDate: '2027-01-05',
+        warehouse: '深圳主仓',
+        buyer: '王海涛',
+        requesterDept: '星辰智能制造总部',
+        requester: '张明',
+        currency: 'CNY 人民币',
+        exchangeRate: '1.0000',
+        extraFee: 0,
+        returns: 0,
+        source: '上游下推',
+        sourceRef: { type: '采购申请单', billNo: 'PR202612230008' },
+        remark: 'X1 试产尾料补充，已全部收货入库',
+        remarkPlaceholder: '订单备注、交付要求或特殊约定',
+        audit: {
+          creator: '王海涛', createdAt: '2026-12-18 09:20:11',
+          updater: '王海涛', updatedAt: '2026-12-18 09:36:10',
+          approver: '陈立群', approvedAt: '2026-12-18 09:35:02'
+        },
+        items: [
+          { code: 'IC-MCU-STM32H7', name: 'STM32H743VIT6 主控芯片 LQFP-100', unit: '颗', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 300, price: 42.00, taxRate: 13, received: 300, expectedDate: '2027-01-05' },
+          { code: 'CON-TYPEC-16P', name: 'USB Type-C 16Pin 贴片母座 沉板式', unit: '个', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 600, price: 2.00, taxRate: 13, received: 600, expectedDate: '2027-01-05' },
+          { code: 'CAP-TANT-100U', name: '钽电容 100uF 16V 贴片 7343', unit: '颗', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 1000, price: 1.00, taxRate: 13, received: 1000, expectedDate: '2027-01-05' },
+          { code: 'MEM-DDR4-8G', name: 'DDR4 8GB 2666MHz 工业级内存条', unit: '条', nonStock: false, warehouse: '深圳主仓', changeStatus: '原始', changeNote: '', qty: 100, price: 185.00, taxRate: 13, received: 100, expectedDate: '2027-01-05' }
+        ],
+        changes: [],
+        shipments: [
+          { no: 'SHP202612220003', carrier: '顺丰速运', trackingNo: 'SF9876543210001', expectedArrival: '2026-12-22', status: '已签收', remark: '全部物料一次发运' }
+        ],
+        attachments: [
+          { name: '采购合同_PO202612230021.pdf', size: '0.9 MB', uploader: '王海涛', time: '2026-12-18 09:22' }
+        ],
+        traces: [
+          { type: '采购申请单', no: 'PR202612230008', status: '已转订单', current: false },
+          { type: '采购订单', no: 'PO202612230021', status: '已收货', current: true },
+          { type: '采购入库单', no: 'GRN202612230011', status: '已入库', current: false }
+        ],
+        logs: [
+          { time: '2026-12-22 14:20:05', user: '王海涛', desc: '审核采购入库单 GRN202612230011（4 行全部入库）' },
+          { time: '2026-12-18 09:35:02', user: '陈立群', desc: '审核通过' },
+          { time: '2026-12-18 09:20:11', user: '王海涛', desc: '由采购申请单 PR202612230008 下推生成采购订单（4 行）' }
+        ]
+      }
+    };
+
+    let LONG_DATA = null;
+    function buildLong() {
+      const base = DATASETS.partial;
+      const items = [];
+      for (let c = 0; c < 3; c++) {
+        base.items.forEach(it => {
+          items.push({
+            ...clone(it),
+            code: c === 0 ? it.code : it.code + '-B' + c,
+            name: c === 0 ? it.name : it.name + '（第 ' + (c + 1) + ' 批）'
+          });
+        });
+      }
+      return { ...clone(base), items };
+    }
+    function getDataset(name) {
+      if (name === 'long') {
+        if (!LONG_DATA) LONG_DATA = buildLong();
+        return LONG_DATA;
+      }
+      return DATASETS[name] || DATASETS.partial;
+    }
+
+    /* =========================================================
+       状态
+    ========================================================= */
+    const COL_KEY = 'erp-po-a-cols-v2';
+    function loadCols() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(COL_KEY) || '{}');
+        return {
+          warehouse: saved.warehouse !== false,
+          taxRate: saved.taxRate !== false
+        };
+      } catch (e) {
+        return { warehouse: true, taxRate: true };
+      }
+    }
+    function saveCols() {
+      try { localStorage.setItem(COL_KEY, JSON.stringify(state.cols)); } catch (e) {}
+    }
+
+    // 深拷贝数据集并补齐双侧单价（未税 price / 含税 priceWithTax）
+    function loadWork(name) {
+      const d = clone(getDataset(name));
+      d.items.forEach(it => {
+        const rate = Number(it.taxRate) || 0;
+        const price = Math.max(0, Number(it.price) || 0);
+        if (it.priceWithTax === undefined || it.priceWithTax === null || it.priceWithTax === '') {
+          it.priceWithTax = round2(price * (1 + rate / 100));
+        } else {
+          it.priceWithTax = Math.max(0, Number(it.priceWithTax) || 0);
+        }
+        if (it.price === undefined || it.price === null || it.price === '') {
+          it.price = round2(it.priceWithTax / (1 + rate / 100));
+        }
+      });
+      return d;
+    }
+
+    const state = {
+      dataset: 'partial',
+      mode: 'view',
+      activeTab: 'items',
+      filter: 'all',
+      taxMode: 'incl', // incl = 含税录入（默认，与采购订单表单 taxIncluded 默认一致）| excl = 未税录入
+      cols: loadCols(),
+      colsOpen: false,
+      moreOpen: false,
+      dirty: false,
+      work: null
+    };
+    state.work = loadWork(state.dataset);
+
+    // 预览参数：?mode=edit|view&data=pending|partial|done|long&tab=items|changes|shipments|variance|attachments|trace|logs&filter=all|pending|done|changed&tax=incl|excl
+    try {
+      const q = new URLSearchParams(window.location.search);
+      const mode = q.get('mode');
+      const data = q.get('data');
+      const tab = q.get('tab');
+      const filter = q.get('filter');
+      const tax = q.get('tax');
+      if (mode === 'edit' || mode === 'view') state.mode = mode;
+      if (data && ['pending', 'partial', 'done', 'long'].indexOf(data) >= 0) {
+        state.dataset = data;
+        state.work = loadWork(data);
+      }
+      if (tab && ['items', 'changes', 'shipments', 'variance', 'attachments', 'trace', 'logs'].indexOf(tab) >= 0) state.activeTab = tab;
+      if (filter && ['all', 'pending', 'done', 'changed'].indexOf(filter) >= 0) state.filter = filter;
+      if (tax === 'incl' || tax === 'excl') state.taxMode = tax;
+    } catch (e) {}
+
+    /* =========================================================
+       工具函数
+    ========================================================= */
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+    function clone(o) { return JSON.parse(JSON.stringify(o)); }
+    function round2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
+    function fmtInt(n) {
+      return Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+    }
+    function fmtNum(n) {
+      return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function fmtMoney(n) { return '¥' + fmtNum(n); }
+    function fmtRate(n) { return Number(n || 0).toFixed(4); }
+
+    function statusCls(status) {
+      if (status === '部分收货' || status === '部分入库' || status === '部分转单' || status === '在途') return 'badge-partial';
+      if (status === '已收货' || status === '已入库' || status === '已签收' || status === '已审核' || status === '已转订单' || status === '已生效') return 'badge-success';
+      return 'badge-neutral';
+    }
+    function isPending(it) {
+      const qty = Number(it.qty) || 0;
+      const recv = Math.min(Number(it.received) || 0, qty);
+      return qty > 0 && recv < qty;
+    }
+    function isDone(it) {
+      const qty = Number(it.qty) || 0;
+      const recv = Math.min(Number(it.received) || 0, qty);
+      return qty > 0 && recv >= qty;
+    }
+    function isChanged(it) { return !!it.changeStatus && it.changeStatus !== '原始'; }
+    function priceInclOf(it) {
+      const pwt = Number(it.priceWithTax);
+      if (it.priceWithTax !== undefined && it.priceWithTax !== null && it.priceWithTax !== '' && isFinite(pwt)) {
+        return round2(Math.max(0, pwt));
+      }
+      const price = Math.max(0, Number(it.price) || 0);
+      const rate = Number(it.taxRate) || 0;
+      return round2(price * (1 + rate / 100));
+    }
+    function priceExclOf(it) {
+      return round2(Math.max(0, Number(it.price) || 0));
+    }
+
+    function computeStats(items, extraFee, returnsAmount) {
+      let orderedQty = 0, receivedQty = 0, excl = 0, incl = 0, receivedIncl = 0;
+      let pendingRows = 0, doneRows = 0, changedRows = 0;
+      items.forEach(it => {
+        const qty = Math.max(0, Number(it.qty) || 0);
+        const price = priceExclOf(it);
+        const pwt = priceInclOf(it);
+        const recv = Math.min(Math.max(0, Number(it.received) || 0), qty);
+        const lineExcl = round2(qty * price);
+        const lineIncl = round2(qty * pwt);
+        excl += lineExcl;
+        incl += lineIncl;
+        orderedQty += qty;
+        receivedQty += recv;
+        if (qty > 0) receivedIncl += round2(lineIncl * recv / qty);
+        if (qty > 0 && recv < qty) pendingRows++;
+        if (qty > 0 && recv >= qty) doneRows++;
+        if (isChanged(it)) changedRows++;
+      });
+      excl = round2(excl);
+      incl = round2(incl);
+      const fee = round2(Math.max(0, Number(extraFee) || 0));
+      const returns = round2(Math.max(0, Number(returnsAmount) || 0));
+      receivedIncl = round2(receivedIncl);
+      const pct = orderedQty > 0 ? Math.min(100, Math.round((receivedQty / orderedQty) * 100)) : 0;
+      const totalIncl = round2(incl + fee);
+      return {
+        rows: items.length, pendingRows, doneRows, changedRows,
+        orderedQty, receivedQty, pct,
+        excl, incl, tax: round2(incl - excl), extraFee: fee, totalIncl,
+        receivedIncl, returns, netSpend: round2(receivedIncl - returns)
+      };
+    }
+    function statsOf(d) { return computeStats(d.items, d.extraFee, d.returns); }
+
+    function daysBetween(a, b) {
+      const da = new Date(a + 'T00:00:00');
+      const db = new Date(b + 'T00:00:00');
+      if (isNaN(da.getTime()) || isNaN(db.getTime())) return 0;
+      return Math.round((db - da) / 86400000);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+    }
+    function markDirty() {
+      state.dirty = true;
+      const f = document.getElementById('dirtyFlag');
+      if (f) f.classList.remove('hidden');
+    }
+    function autoGrow(el) {
+      el.style.height = 'auto';
+      const h = Math.min(el.scrollHeight, 120);
+      el.style.height = h + 'px';
+      el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
+    }
+    function autoGrowAll() {
+      document.querySelectorAll('textarea.edit-textarea').forEach(autoGrow);
+    }
+
+    /* =========================================================
+       渲染片段
+    ========================================================= */
+    function progressCell(it) {
+      const qty = Math.max(0, Number(it.qty) || 0);
+      const recv = Math.min(Math.max(0, Number(it.received) || 0), qty);
+      const pct = qty > 0 ? Math.min(100, Math.round((recv / qty) * 100)) : 0;
+      const remain = Math.max(0, qty - recv);
+      if (qty <= 0) {
+        return '<div class="prog" title="订单数量为 0"><span class="prog-track empty"></span><span class="prog-text"><span class="num">0 / 0</span><em class="prog-remain">数量为 0</em></span></div>';
+      }
+      const tip = '已收 ' + fmtInt(recv) + ' · 待收 ' + fmtInt(remain) + (it.nonStock ? ' · 非入库物料按收料单确认' : '');
+      const fill = pct > 0
+        ? '<span class="prog-track"><i class="prog-fill ' + (pct >= 100 ? '' : 'partial') + '" style="width:' + pct + '%"></i></span>'
+        : '<span class="prog-track empty"></span>';
+      const sub = pct >= 100
+        ? '<em class="prog-done">已收完</em>'
+        : '<em class="prog-remain">待收 ' + fmtInt(remain) + '</em>';
+      return '<div class="prog" title="' + tip + '">' + fill +
+        '<span class="prog-text"><span class="num">' + fmtInt(recv) + ' / ' + fmtInt(qty) + '</span>' + sub + '</span></div>';
+    }
+
+    function execStripInner(d, s) {
+      if (s.rows === 0) {
+        return '<div class="exec-left"><span class="exec-label">整单收货进度</span><span class="exec-pending">暂无明细</span></div>';
+      }
+      const pct = s.pct;
+      const bar = '<span class="bar"><i class="' + (pct >= 100 ? '' : 'partial') + '" style="width:' + pct + '%"></i></span>';
+      const nums = '<span class="exec-nums">' + fmtInt(s.receivedQty) + ' <span>/ ' + fmtInt(s.orderedQty) + '</span></span>';
+      const tail = s.pendingRows > 0 ? '' : '<span class="exec-done">· 全部收货完成</span>';
+      return '<div class="exec-left"><span class="exec-label">整单收货进度</span>' + bar + nums +
+        '<span class="exec-pct">' + pct + '%</span>' + tail + '</div>';
+    }
+
+    function footerInner(s, visibleCount, filtered) {
+      let left = '<span>共 <strong>' + s.rows + '</strong> 行明细</span>';
+      if (s.rows > 0) {
+        left += '<span class="dot-sep">·</span>';
+        left += s.pendingRows > 0
+          ? '<span><strong>' + s.doneRows + '</strong> 行已收完，<strong class="teal-text">' + s.pendingRows + '</strong> 行待收</span>'
+          : '<span class="exec-done">已全部收货</span>';
+      }
+      if (filtered) {
+        left += '<span class="dot-sep">·</span><span>当前显示 ' + visibleCount + ' 行，金额为整单合计</span>';
+      }
+      return '<div class="footer-left">' + left + '</div>' +
+        '<div class="summary-group">' +
+          '<span class="summary-item">未税金额<strong>' + fmtMoney(s.excl) + '</strong></span>' +
+          '<span class="summary-item">税额<strong>' + fmtMoney(s.tax) + '</strong></span>' +
+          '<span class="summary-item">运费/杂费<strong>' + fmtMoney(s.extraFee) + '</strong></span>' +
+          '<span class="summary-item total">含税总额<strong>' + fmtMoney(s.totalIncl) + '</strong></span>' +
+        '</div>';
+    }
+
+    function auditBar(d) {
+      const a = d.audit;
+      return '<div class="audit-items">' +
+          '<span class="audit"><em>创建</em><strong>' + esc(a.creator) + '</strong><time>' + esc(a.createdAt) + '</time></span>' +
+          '<span class="audit-sep"></span>' +
+          '<span class="audit"><em>审核</em><strong>' + esc(a.approver) + '</strong><time>' + esc(a.approvedAt) + '</time></span>' +
+          '<span class="audit-sep"></span>' +
+          '<span class="audit"><em>最后修改</em><strong>' + esc(a.updater) + '</strong><time>' + esc(a.updatedAt) + '</time></span>' +
+        '</div>';
+    }
+
+    function selectHtml(field, value, options) {
+      const list = options.indexOf(value) >= 0 ? options : [value].concat(options);
+      return '<select class="edit-select" data-field="' + field + '">' +
+        list.map(o => '<option value="' + esc(o) + '"' + (o === value ? ' selected' : '') + '>' + esc(o) + '</option>').join('') +
+        '</select>';
+    }
+
+    function headerCard(d, isEdit, stats) {
+      const dateInvalid = isEdit && d.billDate && d.expectedDate && d.expectedDate < d.billDate;
+      const v = (field) => {
+        if (!isEdit) {
+          if (field === 'remark') return d.remark ? esc(d.remark) : '<span class="muted">—</span>';
+          if (field === 'extraFee') return fmtMoney(d.extraFee);
+          if (field === 'exchangeRate') return fmtRate(d.exchangeRate);
+          return esc(d[field] == null ? '' : d[field]);
+        }
+        if (field === 'supplier') return selectHtml('supplier', d.supplier, ['立创商城', '深南电路', '精研精密五金', '欣旺达能源', '舜宇光学']);
+        if (field === 'billDate') return '<input class="edit-input" type="date" data-field="billDate" value="' + esc(d.billDate) + '" aria-label="订单日期" />';
+        if (field === 'expectedDate') return '<input class="edit-input" type="date" data-field="expectedDate" value="' + esc(d.expectedDate) + '" aria-label="预计交期" />';
+        if (field === 'warehouse') {
+          return '<div class="field-inline">' + selectHtml('warehouse', d.warehouse, ['深圳主仓', '苏州分仓', '成品仓', '原材料仓']) +
+            (d.items.length ? '<button type="button" class="link-btn" data-action="apply-wh" title="将默认收货仓应用到全部需入库明细行">应用全行</button>' : '') +
+            '</div>';
+        }
+        if (field === 'buyer') return selectHtml('buyer', d.buyer, ['王海涛', '陈立群', '刘倩', '李思远']);
+        if (field === 'requesterDept') return selectHtml('requesterDept', d.requesterDept, ['智能硬件研发部', '星辰智能制造总部', '采购部', '生产制造部']);
+        if (field === 'requester') return selectHtml('requester', d.requester, ['李思远', '王海涛', '张明', '陈晓']);
+        if (field === 'currency') return selectHtml('currency', d.currency, ['CNY 人民币', 'USD 美元', 'HKD 港币', 'EUR 欧元']);
+        if (field === 'exchangeRate') return '<input class="edit-input num" type="number" min="0" step="0.0001" data-field="exchangeRate" value="' + fmtRate(d.exchangeRate) + '" aria-label="汇率" />';
+        if (field === 'extraFee') {
+          return '<div class="input-affix"><span>¥</span><input class="edit-input num" type="number" min="0" step="0.01" data-field="extraFee" value="' + Number(d.extraFee || 0).toFixed(2) + '" aria-label="运费/杂费" /></div>';
+        }
+        if (field === 'remark') {
+          return '<textarea class="edit-input edit-textarea" rows="1" data-field="remark" placeholder="' +
+            esc(d.remarkPlaceholder || '订单备注、交付要求或特殊约定') + '">' + esc(d.remark) + '</textarea>';
+        }
+        return '';
+      };
+      const cls = isEdit ? '' : 'plain';
+      return '<section class="card header-card">' +
+        '<div class="kv-grid ' + (isEdit ? 'editing' : '') + '">' +
+          '<div class="kv-item span-2"><span class="kv-label">供应商</span><div class="kv-val ' + cls + '">' + v('supplier') + '</div></div>' +
+          '<div class="kv-item"><span class="kv-label">订单日期</span><div class="kv-val ' + cls + ' num">' + v('billDate') + '</div></div>' +
+          '<div class="kv-item ' + (dateInvalid ? 'has-error' : '') + '">' +
+            '<span class="kv-label">预计交期 <span class="label-hint" title="订单默认交期，明细行未单独指定时使用">?</span></span>' +
+            '<div class="kv-val ' + cls + ' num">' + v('expectedDate') + '</div>' +
+            (dateInvalid ? '<div class="field-hint">预计交期不能早于订单日期</div>' : '') +
+          '</div>' +
+          '<div class="kv-item"><span class="kv-label">默认收货仓</span><div class="kv-val ' + cls + '">' + v('warehouse') + '</div></div>' +
+          '<div class="kv-item"><span class="kv-label">采购员</span><div class="kv-val ' + cls + '">' + v('buyer') + '</div></div>' +
+          '<div class="kv-item"><span class="kv-label">需求部门</span><div class="kv-val ' + cls + '">' + v('requesterDept') + '</div></div>' +
+          '<div class="kv-item"><span class="kv-label">需求人</span><div class="kv-val ' + cls + '">' + v('requester') + '</div></div>' +
+          '<div class="kv-item"><span class="kv-label">币种 / 汇率</span><div class="kv-val ' + cls + '">' +
+            (isEdit
+              ? '<div class="field-inline">' + selectHtml('currency', d.currency, ['CNY 人民币', 'USD 美元', 'HKD 港币', 'EUR 欧元']) + v('exchangeRate') + '</div>'
+              : esc(d.currency) + ' <span class="muted" style="margin-left:6px;font-weight:400">· ' + fmtRate(d.exchangeRate) + '</span>') +
+          '</div></div>' +
+          '<div class="kv-item"><span class="kv-label">运费 / 杂费</span><div class="kv-val ' + cls + ' num">' + v('extraFee') + '</div></div>' +
+          '<div class="kv-item span-2"><span class="kv-label">整单备注</span><div class="kv-val kv-val-remark ' + cls + '">' + v('remark') + '</div></div>' +
+        '</div>' +
+        '<div class="exec-strip" id="headerProgress">' + execStripInner(d, stats) + '</div>' +
+        '<div class="audit-bar">' + auditBar(d) + '</div>' +
+      '</section>';
+    }
+
+    function topbar(d, isEdit, stats) {
+      const pending = stats.pendingRows;
+      const hasStockPending = d.items.some(it => isPending(it) && !it.nonStock);
+      const isPendingStatus = d.execStatus === '待收货';
+      let primaryView = '';
+      if (pending > 0) {
+        primaryView = '<button type="button" class="btn btn-primary" data-action="push-receive" title="将仍有待收数量的明细行下推生成采购收料单">下推收料<span class="btn-count">' + pending + ' 行待收</span></button>';
+      } else if (d.traces.some(t => t.type === '采购入库单')) {
+        primaryView = '<button type="button" class="btn btn-primary" data-action="view-grn" title="查看由本订单生成的采购入库单">查看入库单</button>';
+      }
+      const more = [];
+      if (pending > 0) {
+        if (hasStockPending) more.push({ action: 'push-receipt', label: '下推入库' });
+        more.push({ action: 'push-shipment', label: '下推发运' });
+        more.push({ action: 'new-change', label: '发起变更' });
+      }
+      if (isPendingStatus) more.push({ action: 'unaudit', label: '反审核' });
+      if (pending > 0) more.push({ action: 'close-doc', label: '关闭单据' });
+      more.push({ action: 'export', label: '导出 Excel' });
+      const moreHtml = more.map((m, i) => {
+        const prev = more[i - 1];
+        const sep = i > 0 && ((m.action === 'unaudit' || m.action === 'export') && prev && prev.action !== 'new-change') ? '<div class="menu-sep"></div>' : '';
+        return sep + '<button type="button" data-action="' + m.action + '" role="menuitem">' + m.label + '</button>';
+      }).join('');
+      return '<header class="topbar">' +
+        '<div class="topbar-left">' +
+          '<button type="button" class="icon-btn" data-action="back" title="返回列表" aria-label="返回列表">' + ICON.back + '</button>' +
+          '<div class="title-block">' +
+            '<nav class="crumb" aria-label="面包屑"><span>供应链</span><i>/</i><span>采购管理</span><i>/</i><span>采购订单</span></nav>' +
+            '<div class="title-row">' +
+              '<h1>' + esc(d.title) + '</h1>' +
+              '<span class="bill-no">' + esc(d.billNo) + '</span>' +
+              '<span class="badge ' + statusCls(d.execStatus) + '"><i class="dot"></i>' + esc(d.execStatus) + '</span>' +
+              (d.sourceRef ? '<button type="button" class="src-chip" data-action="open-source" title="打开源单' + esc(d.sourceRef.type) + '（来源：' + esc(d.source) + '）">源单 <b>' + esc(d.sourceRef.billNo) + '</b>' + ICON.arrow + '</button><span class="src-from">' + esc(d.source) + '</span>' : '') +
+              (isEdit
+                ? '<span class="badge badge-editing"><i class="dot"></i>编辑中</span><span id="dirtyFlag" class="dirty-flag ' + (state.dirty ? '' : 'hidden') + '">未保存</span>'
+                : '') +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="topbar-actions">' +
+          (isEdit
+            ? '<button type="button" class="btn btn-ghost" data-action="cancel">取消</button>' +
+              '<button type="button" class="btn" data-action="save-draft">保存草稿</button>' +
+              '<button type="button" class="btn btn-primary" data-action="submit" title="提交后进入审批流，审批通过前可撤回">提交审批</button>'
+            : '<div class="menu-wrap">' +
+                '<button type="button" class="btn" data-action="toggle-more" aria-haspopup="menu" aria-expanded="' + state.moreOpen + '">更多 ' + ICON.more + '</button>' +
+                '<div class="menu ' + (state.moreOpen ? 'open' : '') + '" role="menu">' + moreHtml + '</div>' +
+              '</div>' +
+              '<button type="button" class="btn" data-action="print">打印</button>' +
+              '<button type="button" class="btn" data-action="edit">编辑</button>' +
+              primaryView) +
+        '</div>' +
+      '</header>';
+    }
+
+    function tabsBar(d) {
+      const related = d.traces.filter(t => !t.current).length;
+      const tabs = [
+        { key: 'items', label: '订单明细', count: d.items.length, title: '' },
+        { key: 'changes', label: '变更记录', count: d.changes.length, title: '采购订单变更单' },
+        { key: 'shipments', label: '发运与签收', count: d.shipments.length, title: '采购发运与到货签收记录' },
+        { key: 'variance', label: '执行偏差', count: null, title: '提交固化预计花费 vs 实际执行' },
+        { key: 'attachments', label: '附件', count: d.attachments.length, title: '' },
+        { key: 'trace', label: '关联追溯', count: related, title: '关联上下游单据 ' + related + ' 张（含本单共 ' + d.traces.length + ' 个节点）' },
+        { key: 'logs', label: '操作日志', count: d.logs.length, title: '' }
+      ];
+      return '<div class="tabs-bar"><div class="tabs-nav" role="tablist">' +
+        tabs.map(t => '<button type="button" class="tab-item ' + (state.activeTab === t.key ? 'active' : '') +
+          '" data-tab="' + t.key + '" role="tab" aria-selected="' + (state.activeTab === t.key) + '"' +
+          (t.title ? ' title="' + esc(t.title) + '"' : '') + '>' + t.label +
+          (t.count != null ? ' <span class="tab-count">' + t.count + '</span>' : '') + '</button>').join('') +
+        '</div></div>';
+    }
+
+    function toolbar(d, isEdit, stats) {
+      const chips = [];
+      if (stats.rows > 1) {
+        chips.push({ key: 'all', label: '全部', count: stats.rows, dot: '' });
+        if (stats.pendingRows > 0) chips.push({ key: 'pending', label: '待收', count: stats.pendingRows, dot: 'teal' });
+        if (stats.doneRows > 0) chips.push({ key: 'done', label: '已收完', count: stats.doneRows, dot: 'green' });
+        if (stats.changedRows > 0) chips.push({ key: 'changed', label: '已变更', count: stats.changedRows, dot: 'amber' });
+      }
+      const hidden = ['warehouse', 'taxRate'].filter(k => !state.cols[k]).length;
+      const incl = state.taxMode === 'incl';
+      const currencyCode = String(d.currency || 'CNY').split(' ')[0];
+      const chipsHtml = chips.map(c => '<button type="button" class="chip ' + (state.filter === c.key ? 'active' : '') + '" data-filter="' + c.key + '">' +
+            (c.dot ? '<i class="chip-dot ' + c.dot + '"></i>' : '') + c.label + ' <b>' + c.count + '</b></button>').join('');
+      return '<div class="table-toolbar">' +
+        '<div class="toolbar-left">' +
+          '<div class="filter-chips">' + chipsHtml + '</div>' +
+          (chips.length ? '<span class="toolbar-divider"></span>' : '') +
+          '<div class="tax-mode" title="' + (isEdit
+            ? '切换计价口径后自动同步另一侧单价，金额保持不变'
+            : '当前单据的计价口径（查看态只读，进入编辑后可切换）') + '">' +
+            '<span class="tax-label">计价口径：</span>' +
+            '<span class="tax-opt ' + (!incl ? 'active' : '') + '">未税录入</span>' +
+            '<button type="button" class="tax-switch ' + (incl ? 'on' : '') + '" role="switch" aria-checked="' + incl + '" aria-label="切换计价口径" data-action="toggle-tax"' + (isEdit ? '' : ' disabled') + '><i class="tax-knob"></i></button>' +
+            '<span class="tax-opt ' + (incl ? 'active' : '') + '">含税录入</span>' +
+            '<span class="tax-cur">· 币种 ' + esc(currencyCode) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="toolbar-right">' +
+          (isEdit ? '<button type="button" class="btn btn-dashed btn-sm" data-action="add-row">' + ICON.plus + ' 新增明细行</button>' : '') +
+          '<div class="menu-wrap">' +
+            '<button type="button" class="btn btn-sm" data-action="toggle-cols" aria-expanded="' + state.colsOpen + '" title="设置明细表显示列">' +
+              ICON.cols + ' 列设置' + (hidden ? ' <span class="col-badge">' + (2 - hidden) + '/2</span>' : '') +
+            '</button>' +
+            '<div class="cols-panel ' + (state.colsOpen ? 'open' : '') + '">' +
+              '<div class="cols-title">显示列</div>' +
+              '<label><input type="checkbox" data-toggle-col="warehouse"' + (state.cols.warehouse ? ' checked' : '') + '> 收货仓库</label>' +
+              '<label><input type="checkbox" data-toggle-col="taxRate"' + (state.cols.taxRate ? ' checked' : '') + '> 税率</label>' +
+              '<div class="cols-note">未税单价、含税单价、变更状态、订单数量、含税金额、收货进度、预计交期始终显示；偏好保存在本机。</div>' +
+              '<button type="button" class="link-btn" data-action="reset-cols">恢复默认</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    function changeBadgeCls(s) {
+      if (s === '新增') return 'badge-info';
+      if (s === '取消') return 'badge-danger';
+      return 'badge-change';
+    }
+
+    function tableHtml(d, isEdit, pairs) {
+      const show = state.cols;
+      const taxInclMode = state.taxMode === 'incl';
+      const colCount = 10 + (show.warehouse ? 1 : 0) + (show.taxRate ? 1 : 0) + (isEdit ? 1 : 0);
+      const minW = 1152 + (show.warehouse ? 100 : 0) + (show.taxRate ? 70 : 0) + (isEdit ? 64 : 0);
+
+      const rows = pairs.map(({ it, idx }) => {
+        const changed = isChanged(it);
+        const isNew = !!it.isNew;
+        const qty = Number(it.qty) || 0;
+        const price = priceExclOf(it);
+        const priceWithTax = priceInclOf(it);
+        const rate = Number(it.taxRate) || 0;
+        const lineIncl = round2(qty * priceWithTax);
+        let early = 0;
+        if (!isEdit && it.expectedDate && d.expectedDate && it.expectedDate < d.expectedDate) {
+          early = daysBetween(it.expectedDate, d.expectedDate);
+        }
+        const dateTip = early > 0
+          ? '比订单预计交期 ' + d.expectedDate + ' 提前 ' + early + ' 天'
+          : '订单预计交期 ' + d.expectedDate;
+
+        const materialCell = (isEdit && isNew)
+          ? '<input class="cell-edit cell-code" data-edit="code" data-idx="' + idx + '" value="' + esc(it.code) + '" placeholder="物料编码" aria-label="物料编码" />' +
+            '<input class="cell-edit cell-name" data-edit="name" data-idx="' + idx + '" value="' + esc(it.name) + '" placeholder="物料名称 / 规格" aria-label="物料名称" />'
+          : '<div class="mat-code">' + (esc(it.code) || '—') + '</div>' +
+            '<div class="mat-name" title="' + esc(it.name) + '">' + (esc(it.name) || '—') + '</div>';
+
+        const changeCell = changed
+          ? '<span class="badge ' + changeBadgeCls(it.changeStatus) + '" title="' + esc(it.changeStatus) + '"><i class="dot"></i>' + esc(it.changeStatus) + '</span>' +
+            (it.changeNote ? '<div class="change-note" title="变更前 → 变更后">' + esc(it.changeNote) + '</div>' : '')
+          : '';
+
+        const whCell = show.warehouse
+          ? '<td>' + (isEdit
+              ? (it.nonStock
+                  ? '<span class="muted" style="font-size:12px">非入库 · 无需选仓</span>'
+                  : '<select class="cell-edit cell-select" data-edit="warehouse" data-idx="' + idx + '" aria-label="收货仓库">' +
+                    ['深圳主仓', '苏州分仓', '成品仓', '原材料仓'].map(w => '<option value="' + w + '"' + (w === it.warehouse ? ' selected' : '') + '>' + w + '</option>').join('') +
+                    '</select>')
+              : (it.nonStock
+                  ? '<span class="badge badge-nonstock" title="非入库物料，通过采购收料单确认">非入库</span>'
+                  : (it.warehouse ? esc(it.warehouse) : '<span class="muted">—</span>'))) + '</td>'
+          : '';
+
+        const qtyCell = isEdit
+          ? '<input class="cell-edit num" type="number" min="0" step="1" data-edit="qty" data-idx="' + idx + '" value="' + qty + '" aria-label="订单数量" />'
+          : '<strong class="num">' + fmtInt(qty) + '</strong>';
+
+        const priceExclCell = '<td class="text-right">' + ((isEdit && !taxInclMode)
+          ? '<input class="cell-edit num" type="number" min="0" step="0.01" data-edit="price" data-idx="' + idx + '" value="' + price.toFixed(2) + '" aria-label="未税单价" />'
+          : '<span class="num' + (isEdit ? ' muted' : '') + '"' + (isEdit ? ' data-calc-excl="' + idx + '" title="由含税单价与税率自动计算"' : '') + '>' + fmtNum(price) + '</span>') + '</td>';
+
+        const priceInclCell = '<td class="text-right">' + ((isEdit && taxInclMode)
+          ? '<input class="cell-edit num" type="number" min="0" step="0.01" data-edit="priceWithTax" data-idx="' + idx + '" value="' + priceWithTax.toFixed(2) + '" aria-label="含税单价" />'
+          : '<span class="num' + (isEdit ? ' muted' : '') + '"' + (isEdit ? ' data-calc-incl="' + idx + '" title="由未税单价与税率自动计算"' : '') + '>' + fmtNum(priceWithTax) + '</span>') + '</td>';
+
+        const taxCell = show.taxRate
+          ? '<td class="text-right">' + (isEdit
+              ? '<select class="cell-edit cell-select" data-edit="taxRate" data-idx="' + idx + '" aria-label="税率">' +
+                [13, 9, 6, 3, 0].map(t => '<option value="' + t + '"' + (Number(t) === rate ? ' selected' : '') + '>' + t + '%</option>').join('') + '</select>'
+              : '<span class="num muted">' + rate + '%</span>') + '</td>'
+          : '';
+
+        const dateCell = '<td class="date-cell" title="' + esc(dateTip) + '">' +
+            (isEdit
+              ? '<input class="cell-edit cell-date num" type="date" data-edit="expectedDate" data-idx="' + idx + '" value="' + esc(it.expectedDate) + '" aria-label="预计交期" />'
+              : '<span class="num">' + esc(it.expectedDate || '—') + '</span>' + (early > 0 ? '<i class="early-dot"></i>' : '')) +
+          '</td>';
+
+        const actionCell = isEdit
+          ? '<td class="text-center row-actions">' +
+              '<button type="button" class="icon-btn-sm" data-action="copy-row" data-idx="' + idx + '" title="复制该行" aria-label="复制第 ' + (idx + 1) + ' 行">' + ICON.copy + '</button>' +
+              '<button type="button" class="icon-btn-sm danger" data-action="del-row" data-idx="' + idx + '" title="删除该行" aria-label="删除第 ' + (idx + 1) + ' 行">' + ICON.trash + '</button>' +
+            '</td>'
+          : '';
+
+        const rowCls = it.changeStatus === '新增' ? 'row-added' : (changed ? 'row-changed' : '') + (isNew ? ' row-new' : '');
+        return '<tr data-row="' + idx + '" class="' + rowCls + '">' +
+          '<td class="col-idx mono">' + (idx + 1) + '</td>' +
+          '<td class="col-mat">' + materialCell + '</td>' +
+          '<td class="text-center muted">' + esc(it.unit || '—') + '</td>' +
+          '<td class="text-center">' + changeCell + '</td>' +
+          whCell +
+          '<td class="text-right">' + qtyCell + '</td>' +
+          priceExclCell + priceInclCell + taxCell +
+          '<td class="text-right"><strong class="num" data-amt="' + idx + '">' + fmtNum(lineIncl) + '</strong></td>' +
+          '<td data-prog-cell="' + idx + '">' + progressCell(it) + '</td>' +
+          dateCell + actionCell +
+        '</tr>';
+      }).join('');
+
+      const allEmpty = d.items.length === 0;
+      const body = pairs.length
+        ? rows
+        : '<tr><td colspan="' + colCount + '"><div class="empty-state">' +
+            (allEmpty ? '暂无明细行，点击右上角“新增明细行”开始录入' : '没有符合条件的明细行') +
+            (!allEmpty && state.filter !== 'all' ? '<button type="button" class="link-btn" data-filter="all">查看全部明细</button>' : '') +
+          '</div></td></tr>';
+
+      return '<table class="bill-table" style="min-width:' + minW + 'px">' +
+        '<colgroup>' +
+          '<col style="width:44px"><col>' +
+          '<col style="width:52px"><col style="width:88px">' +
+          (show.warehouse ? '<col style="width:100px">' : '') +
+          '<col style="width:92px">' +
+          '<col style="width:96px"><col style="width:96px">' +
+          (show.taxRate ? '<col style="width:70px">' : '') +
+          '<col style="width:124px"><col style="width:164px"><col style="width:116px">' +
+          (isEdit ? '<col style="width:64px">' : '') +
+        '</colgroup>' +
+        '<thead><tr>' +
+          '<th class="col-idx text-center">#</th>' +
+          '<th class="col-mat">物料</th>' +
+          '<th class="text-center">单位</th>' +
+          '<th class="text-center" title="仅已变更的行显示，原始行不占视觉噪音">变更状态</th>' +
+          (show.warehouse ? '<th>收货仓库</th>' : '') +
+          '<th class="text-right">订单数量</th>' +
+          '<th class="text-right" title="' + (taxInclMode ? '由含税单价与税率自动计算' : '录入项：未税单价') + '">未税单价</th>' +
+          '<th class="text-right" title="' + (taxInclMode ? '录入项：含税单价' : '由未税单价与税率自动计算') + '">含税单价</th>' +
+          (show.taxRate ? '<th class="text-right">税率</th>' : '') +
+          '<th class="text-right" title="= 订单数量 × 含税单价">含税金额</th>' +
+          '<th title="已收数量 / 订单数量">收货进度</th>' +
+          '<th>预计交期</th>' +
+          (isEdit ? '<th class="text-center">操作</th>' : '') +
+        '</tr></thead>' +
+        '<tbody>' + body + '</tbody>' +
+      '</table>';
+    }
+
+    function changesPanel(d, isEdit, stats) {
+      const rows = d.changes.map(c => '<tr>' +
+        '<td class="muted">第 ' + c.seq + ' 次</td>' +
+        '<td><button type="button" class="link-btn mono" data-action="open-change" data-no="' + esc(c.billNo) + '">' + esc(c.billNo) + '</button></td>' +
+        '<td class="num">' + esc(c.date) + '</td>' +
+        '<td class="text-right num">' + fmtInt(c.oldQty) + ' → ' + fmtInt(c.newQty) + '</td>' +
+        '<td class="text-right num">' + fmtMoney(c.oldIncl) + ' → ' + fmtMoney(c.newIncl) + '</td>' +
+        '<td>' + esc(c.reason) + '</td>' +
+        '<td class="text-center"><span class="badge ' + statusCls(c.status) + '"><i class="dot"></i>' + esc(c.status) + '</span></td>' +
+      '</tr>').join('');
+      return '<div class="sub-panel">' +
+        '<div class="panel-head"><span>共关联 ' + d.changes.length + ' 张采购订单变更单</span>' +
+          (!isEdit && stats.pendingRows > 0 ? '<button type="button" class="btn btn-dashed btn-sm" data-action="new-change">' + ICON.plus + ' 发起新变更</button>' : '') +
+        '</div>' +
+        (d.changes.length
+          ? '<div class="mini-table-wrap"><table class="mini-table">' +
+              '<thead><tr><th style="width:72px">次序</th><th style="width:164px">变更单号</th><th style="width:104px">变更日期</th>' +
+              '<th class="text-right" style="width:132px">数量变化</th><th class="text-right" style="width:220px">货品含税金额变化</th>' +
+              '<th>变更原因</th><th class="text-center" style="width:92px">状态</th></tr></thead>' +
+              '<tbody>' + rows + '</tbody></table></div>'
+          : '<div class="empty-state">本订单暂无变更记录</div>') +
+      '</div>';
+    }
+
+    function shipmentsPanel(d, isEdit, stats) {
+      const rows = d.shipments.map(s => '<tr>' +
+        '<td><button type="button" class="link-btn mono" data-action="open-shipment" data-no="' + esc(s.no) + '">' + esc(s.no) + '</button></td>' +
+        '<td>' + esc(s.carrier || '—') + '</td>' +
+        '<td><span class="mono muted">' + esc(s.trackingNo || '—') + '</span></td>' +
+        '<td class="num">' + esc(s.expectedArrival || '—') + '</td>' +
+        '<td class="text-center"><span class="badge ' + statusCls(s.status) + '"><i class="dot"></i>' + esc(s.status) + '</span></td>' +
+        '<td>' + (s.remark ? esc(s.remark) : '<span class="muted">—</span>') + '</td>' +
+      '</tr>').join('');
+      return '<div class="sub-panel">' +
+        '<div class="panel-head"><span>关联采购发运与到货签收记录（' + d.shipments.length + ' 条）</span>' +
+          (!isEdit && stats.pendingRows > 0 ? '<button type="button" class="btn btn-dashed btn-sm" data-action="push-shipment">' + ICON.plus + ' 下推发运</button>' : '') +
+        '</div>' +
+        (d.shipments.length
+          ? '<div class="mini-table-wrap"><table class="mini-table" style="min-width:820px">' +
+              '<thead><tr><th style="width:164px">发运单号</th><th style="width:112px">承运商</th><th style="width:160px">物流单号</th>' +
+              '<th style="width:116px">预计到货日</th><th class="text-center" style="width:92px">状态</th><th>备注</th></tr></thead>' +
+              '<tbody>' + rows + '</tbody></table></div>'
+          : '<div class="empty-state">暂无采购发运记录</div>') +
+      '</div>';
+    }
+
+    function variancePanel(d, stats) {
+      const pct = stats.totalIncl > 0 ? Math.round((stats.receivedIncl / stats.totalIncl) * 1000) / 10 : 0;
+      return '<div class="sub-panel">' +
+        '<div class="kpi-grid">' +
+          '<div class="kpi-card"><div class="kpi-label">提交固化预计花费（含税）</div><div class="kpi-value num">' + fmtMoney(stats.totalIncl) + '</div><div class="kpi-sub">订单含税总额，含运费/杂费</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">已入库金额（含税）</div><div class="kpi-value num blue">' + fmtMoney(stats.receivedIncl) + '</div><div class="kpi-sub">占预计花费 ' + pct + '%</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">已退料金额（含税）</div><div class="kpi-value num amber">' + fmtMoney(stats.returns) + '</div><div class="kpi-sub">取自已审核采购退料单</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">实际净花费（含税）</div><div class="kpi-value num green">' + fmtMoney(stats.netSpend) + '</div><div class="kpi-sub">已入库金额 − 已退料金额</div></div>' +
+        '</div>' +
+        '<div class="variance-note">已入库金额按已入库数量折算，不含运费/杂费；实际净花费 = 已入库金额 − 已退料金额。' +
+          (stats.pendingRows > 0 ? '仍有 ' + stats.pendingRows + ' 行待收，最终花费以全部收货后的入库与退料金额为准。' : '全部明细行已收货完成。') +
+        '</div>' +
+      '</div>';
+    }
+
+    function attachmentsPanel(d, isEdit) {
+      const list = d.attachments.map(a => {
+        const ext = (a.name.split('.').pop() || '').toLowerCase();
+        const kind = ext === 'pdf' ? 'pdf'
+          : ['xlsx', 'xls', 'csv'].indexOf(ext) >= 0 ? 'xlsx'
+          : ['png', 'jpg', 'jpeg', 'webp'].indexOf(ext) >= 0 ? 'img' : 'file';
+        const tag = kind === 'xlsx' ? 'XLS' : kind === 'file' ? 'FILE' : kind.toUpperCase();
+        return '<div class="att-item">' +
+          '<div class="att-ico ' + kind + '">' + tag + '</div>' +
+          '<div class="att-main"><div class="att-name" title="' + esc(a.name) + '">' + esc(a.name) + '</div>' +
+          '<div class="att-meta">' + esc(a.size) + ' · ' + esc(a.uploader) + ' · ' + esc(a.time) + '</div></div>' +
+          '<button type="button" class="btn btn-sm" data-action="preview-att">预览</button>' +
+        '</div>';
+      }).join('');
+      return '<div class="sub-panel">' +
+        '<div class="panel-head"><span>共 ' + d.attachments.length + ' 个附件</span>' +
+          (isEdit ? '<button type="button" class="btn btn-sm btn-dashed" data-action="upload">' + ICON.plus + ' 上传附件</button>' : '') +
+        '</div>' +
+        '<div class="att-list">' + (list || '<div class="empty-state">暂无附件</div>') + '</div>' +
+      '</div>';
+    }
+
+    function tracePanel(d) {
+      return '<div class="sub-panel"><div class="trace-flow">' +
+        d.traces.map((t, i) =>
+          (i > 0 ? '<span class="trace-arrow">→</span>' : '') +
+          '<div class="trace-node ' + (t.current ? 'current' : '') + '">' +
+            '<span class="trace-type">' + esc(t.type) + (t.current ? ' · 当前单据' : '') + '</span>' +
+            '<span class="trace-no">' + esc(t.no) + '</span>' +
+            '<span class="badge ' + statusCls(t.status) + '"><i class="dot"></i>' + esc(t.status) + '</span>' +
+            (t.current ? '' : '<button type="button" class="link-btn" data-action="open-trace" data-no="' + esc(t.no) + '">查看单据 →</button>') +
+          '</div>'
+        ).join('') +
+      '</div></div>';
+    }
+
+    function logsPanel(d) {
+      return '<div class="sub-panel"><div class="log-list">' +
+        d.logs.map(l => '<div class="log-row">' +
+          '<span class="log-time">' + esc(l.time) + '</span>' +
+          '<span class="log-user">' + esc(l.user) + '</span>' +
+          '<span class="log-desc">' + esc(l.desc) + '</span>' +
+        '</div>').join('') +
+      '</div></div>';
+    }
+
+    function subPanel(d, isEdit, stats) {
+      if (state.activeTab === 'changes') return changesPanel(d, isEdit, stats);
+      if (state.activeTab === 'shipments') return shipmentsPanel(d, isEdit, stats);
+      if (state.activeTab === 'variance') return variancePanel(d, stats);
+      if (state.activeTab === 'attachments') return attachmentsPanel(d, isEdit);
+      if (state.activeTab === 'trace') return tracePanel(d);
+      if (state.activeTab === 'logs') return logsPanel(d);
+      return '';
+    }
+
+    function detailCard(d, isEdit, stats, pairs) {
+      const itemsTab = state.activeTab === 'items';
+      return '<section class="card detail-card">' +
+        tabsBar(d) +
+        (itemsTab
+          ? toolbar(d, isEdit, stats) +
+            '<div class="table-scroll" id="tableScroll">' + tableHtml(d, isEdit, pairs) + '</div>' +
+            '<div class="table-footer" id="tableFooter">' + footerInner(stats, pairs.length, state.filter !== 'all') + '</div>'
+          : subPanel(d, isEdit, stats)) +
+      '</section>';
+    }
+
+    function notesHtml() {
+      const items = [
+        '整单收货进度上移到表头（进度条 + 已收/订单数量 + 百分比），明细行内保留待收数量',
+        '去掉跨单位数量合计，改为行数 + 已收完/待收行数统计；金额只汇总一次',
+        '查看态主操作贴合订单流程：下推收料（待收行数）/ 查看入库单；下推入库、下推发运、发起变更、反审核、关闭、导出收进“更多”',
+        '工具栏保留计价口径（未税录入 / 含税录入，查看态只读、编辑态可切换）与币种展示；切换口径时自动同步双侧单价，金额保持不变',
+        '编辑态表格改无边框单元格 + 数字右对齐 + 聚焦环；按当前口径编辑对应单价，另一侧单价随税率自动反算',
+        '编辑态支持新增、复制、删除明细行；数量、单价、税率、运费杂费改动实时重算行金额、表尾合计与整单进度',
+        '默认收货仓支持“应用全行”；非入库物料展示“非入库”标签，编辑态无需选仓',
+        '长单可用性：表头吸顶、序号与物料列冻结、表内滚动、表尾汇总常驻、顶栏吸顶',
+        '收货进度列加宽且 nowrap，待收数量作为第二行小字；0% 不画填充',
+        '变更状态去噪：原始行不显示；变更（琥珀）/ 新增（青）/ 取消（红）分色 + 前后值（500 → 600）',
+        '色彩语义收敛：主色只做交互与关键金额；部分收货/在途用青色，已收货/已签收用绿色',
+        '审计条对比度提升；按“创建 → 审核 → 最后修改”排序，只保留关键审计项',
+        '格式统一：日期 YYYY-MM-DD、金额千分位两位小数、空值“—”、数字用 tabular-nums',
+        '列设置浮层：收货仓库 / 税率可关，未税/含税单价等关键列锁定；偏好保存在本机',
+        '页签贴合订单业务：订单明细 / 变更记录 / 发运与签收 / 执行偏差 / 附件 / 关联追溯 / 操作日志',
+        '表头“预计交期”为订单默认交期，明细行早于默认交期时用琥珀圆点提示“提前 N 天”',
+        '新增面包屑、源单快捷入口、统一圆角/焦点态/按钮主次；提交按钮改“提交审批”并加校验与未保存提示'
+      ];
+      return '<details class="notes"><summary>本版优化点（对比采购申请单 A+ 版，共 ' + items.length + ' 项）</summary><ol>' +
+        items.map(t => '<li>' + t + '</li>').join('') + '</ol></details>';
+    }
+
+    /* =========================================================
+       主渲染
+    ========================================================= */
+    function render() {
+      const prevScrollEl = document.getElementById('tableScroll');
+      const prevScroll = prevScrollEl ? prevScrollEl.scrollTop : 0;
+      const d = state.work;
+      const isEdit = state.mode === 'edit';
+      const stats = statsOf(d);
+
+      if (state.filter === 'pending' && stats.pendingRows === 0) state.filter = 'all';
+      if (state.filter === 'done' && stats.doneRows === 0) state.filter = 'all';
+      if (state.filter === 'changed' && stats.changedRows === 0) state.filter = 'all';
+
+      const filterFn = {
+        all: () => true,
+        pending: isPending,
+        done: isDone,
+        changed: isChanged
+      }[state.filter] || (() => true);
+
+      const pairs = d.items
+        .map((it, idx) => ({ it, idx }))
+        .filter(({ it }) => filterFn(it));
+
+      document.getElementById('app').innerHTML =
+        '<div class="page">' +
+          topbar(d, isEdit, stats) +
+          '<main class="page-body">' +
+            headerCard(d, isEdit, stats) +
+            detailCard(d, isEdit, stats, pairs) +
+            notesHtml() +
+          '</main>' +
+        '</div>';
+
+      syncDemoBar();
+      autoGrowAll();
+      const sc = document.getElementById('tableScroll');
+      if (sc) sc.scrollTop = prevScroll;
+    }
+
+    function syncDemoBar() {
+      document.querySelectorAll('#modeSwitch button').forEach(b => {
+        b.classList.toggle('active', b.dataset.mode === state.mode);
+      });
+      document.querySelectorAll('#dataSwitch button').forEach(b => {
+        b.classList.toggle('active', b.dataset.dataset === state.dataset);
+      });
+    }
+
+    /* =========================================================
+       实时重算（不整页重绘，保留输入焦点）
+    ========================================================= */
+    function updateLive(idx) {
+      const d = state.work;
+      const stats = statsOf(d);
+      if (idx >= 0 && d.items[idx]) {
+        const it = d.items[idx];
+        const exclEl = document.querySelector('[data-calc-excl="' + idx + '"]');
+        if (exclEl) exclEl.textContent = fmtNum(priceExclOf(it));
+        const inclEl = document.querySelector('[data-calc-incl="' + idx + '"]');
+        if (inclEl) inclEl.textContent = fmtNum(priceInclOf(it));
+        const amtEl = document.querySelector('[data-amt="' + idx + '"]');
+        if (amtEl) amtEl.textContent = fmtNum(round2((Number(it.qty) || 0) * priceInclOf(it)));
+        const progEl = document.querySelector('[data-prog-cell="' + idx + '"]');
+        if (progEl) progEl.innerHTML = progressCell(it);
+      }
+      const hp = document.getElementById('headerProgress');
+      if (hp) hp.innerHTML = execStripInner(d, stats);
+      const tf = document.getElementById('tableFooter');
+      if (tf) {
+        const visible = document.querySelectorAll('.bill-table tbody tr[data-row]').length;
+        tf.innerHTML = footerInner(stats, visible, state.filter !== 'all');
+      }
+    }
+
+    /* =========================================================
+       交互动作
+    ========================================================= */
+    function addRow() {
+      const d = state.work;
+      state.filter = 'all';
+      d.items.push({
+        code: '', name: '', unit: '个', nonStock: false,
+        warehouse: (d.warehouse && d.warehouse !== '非入库') ? d.warehouse : '深圳主仓',
+        changeStatus: '原始', changeNote: '',
+        qty: 1, price: 0, priceWithTax: 0, taxRate: 13, received: 0,
+        expectedDate: d.expectedDate || '', isNew: true
+      });
+      state.dirty = true;
+      render();
+      const codes = document.querySelectorAll('input[data-edit="code"]');
+      const last = codes[codes.length - 1];
+      if (last) {
+        last.focus();
+        last.scrollIntoView({ block: 'center' });
+      }
+      showToast('已新增明细行，请填写物料编码与数量');
+    }
+
+    function copyRow(idx) {
+      const src = state.work.items[idx];
+      if (!src) return;
+      const copy = clone(src);
+      copy.received = 0;
+      copy.changeStatus = '原始';
+      copy.changeNote = '';
+      copy.isNew = true;
+      state.filter = 'all';
+      state.work.items.splice(idx + 1, 0, copy);
+      state.dirty = true;
+      render();
+      showToast('已复制第 ' + (idx + 1) + ' 行，收货进度已重置');
+    }
+
+    function delRow(idx) {
+      const it = state.work.items[idx];
+      if (!it) return;
+      state.work.items.splice(idx, 1);
+      state.dirty = true;
+      render();
+      showToast('已删除明细行');
+    }
+
+    function applyWarehouse() {
+      const d = state.work;
+      if (!d.warehouse) {
+        showToast('请先选择默认收货仓');
+        return;
+      }
+      let n = 0;
+      d.items.forEach(it => {
+        if (!it.nonStock) {
+          it.warehouse = d.warehouse;
+          n++;
+        }
+      });
+      state.dirty = true;
+      render();
+      showToast('已将默认收货仓「' + d.warehouse + '」应用到 ' + n + ' 行需入库明细');
+    }
+
+    function cancelEdit() {
+      if (state.dirty && !window.confirm('有未保存的修改，确定放弃并退出编辑吗？')) return;
+      state.work = loadWork(state.dataset);
+      state.taxMode = 'incl';
+      state.dirty = false;
+      state.mode = 'view';
+      state.filter = 'all';
+      state.activeTab = 'items';
+      state.moreOpen = false;
+      state.colsOpen = false;
+      render();
+      showToast('已放弃修改');
+    }
+
+    function submitDoc() {
+      const d = state.work;
+      if (d.billDate && d.expectedDate && d.expectedDate < d.billDate) {
+        showToast('预计交期不能早于订单日期，请先修正');
+        return;
+      }
+      if (!d.supplier) {
+        showToast('请选择供应商');
+        return;
+      }
+      if (d.items.length === 0) {
+        showToast('至少需要一行明细才能提交');
+        return;
+      }
+      const bad = d.items.findIndex(it => !it.code || !it.name || !(Number(it.qty) > 0));
+      if (bad >= 0) {
+        showToast('第 ' + (bad + 1) + ' 行明细未填写完整（物料编码、名称、数量）');
+        return;
+      }
+      state.dirty = false;
+      state.mode = 'view';
+      state.filter = 'all';
+      state.activeTab = 'items';
+      render();
+      showToast('已提交审批（原型演示）：进入审批流，审批通过前可撤回');
+    }
+
+    function backToList() {
+      if (state.mode === 'edit' && state.dirty && !window.confirm('有未保存的修改，确定离开吗？')) return;
+      showToast('返回采购订单列表（原型演示）');
+    }
+
+    function setTaxMode(mode) {
+      if (mode === state.taxMode) return;
+      if (state.mode !== 'edit') {
+        showToast('查看态不可切换计价口径，请进入编辑');
+        return;
+      }
+      state.work.items.forEach(it => {
+        const rate = Number(it.taxRate) || 0;
+        if (mode === 'incl') {
+          it.priceWithTax = round2((Number(it.price) || 0) * (1 + rate / 100));
+        } else {
+          it.price = round2((Number(it.priceWithTax) || 0) / (1 + rate / 100));
+        }
+      });
+      state.taxMode = mode;
+      markDirty();
+      render();
+      showToast(mode === 'incl' ? '已切换为含税录入：填含税单价，自动反算未税' : '已切换为未税录入：填未税单价，自动反算含税');
+    }
+
+    function setMode(mode) {
+      if (mode === state.mode) return;
+      state.mode = mode;
+      state.dirty = false;
+      state.moreOpen = false;
+      state.colsOpen = false;
+      if (mode === 'edit') state.activeTab = 'items';
+      render();
+    }
+
+    function setDataset(ds) {
+      if (ds === state.dataset) return;
+      if (state.dirty && !window.confirm('切换数据将丢弃当前未保存的修改，是否继续？')) return;
+      state.dataset = ds;
+      state.work = loadWork(ds);
+      state.taxMode = 'incl';
+      state.dirty = false;
+      state.filter = 'all';
+      state.activeTab = 'items';
+      state.moreOpen = false;
+      state.colsOpen = false;
+      render();
+    }
+
+    function resetData() {
+      if (state.dirty && !window.confirm('重置将丢弃当前修改，是否继续？')) return;
+      state.work = loadWork(state.dataset);
+      state.taxMode = 'incl';
+      state.dirty = false;
+      state.filter = 'all';
+      state.moreOpen = false;
+      state.colsOpen = false;
+      render();
+      showToast('已重置为初始数据');
+    }
+
+    /* =========================================================
+       事件（委托）
+    ========================================================= */
+    const app = document.getElementById('app');
+
+    app.addEventListener('click', function (e) {
+      // 阻止冒泡到 document，避免整页重绘后“点击在外部”的误判把刚打开的浮层关掉
+      e.stopPropagation();
+      const tabEl = e.target.closest('[data-tab]');
+      if (tabEl) {
+        state.activeTab = tabEl.dataset.tab;
+        state.moreOpen = false;
+        state.colsOpen = false;
+        render();
+        return;
+      }
+      const filterEl = e.target.closest('[data-filter]');
+      if (filterEl) {
+        state.filter = filterEl.dataset.filter;
+        state.moreOpen = false;
+        state.colsOpen = false;
+        render();
+        return;
+      }
+      const actEl = e.target.closest('[data-action]');
+      const inPopover = e.target.closest('.menu-wrap');
+      const hadPopover = state.moreOpen || state.colsOpen;
+      if (!inPopover && hadPopover) {
+        state.moreOpen = false;
+        state.colsOpen = false;
+      }
+      if (!actEl) {
+        if (!inPopover && hadPopover) render();
+        return;
+      }
+      const action = actEl.dataset.action;
+      const idx = actEl.dataset.idx !== undefined ? Number(actEl.dataset.idx) : -1;
+
+      switch (action) {
+        case 'toggle-more':
+          state.moreOpen = !state.moreOpen;
+          state.colsOpen = false;
+          render();
+          break;
+        case 'toggle-cols':
+          state.colsOpen = !state.colsOpen;
+          state.moreOpen = false;
+          render();
+          break;
+        case 'reset-cols':
+          state.cols = { warehouse: true, taxRate: true };
+          saveCols();
+          state.colsOpen = true;
+          render();
+          showToast('已恢复默认显示列');
+          break;
+        case 'toggle-tax':
+          setTaxMode(state.taxMode === 'incl' ? 'excl' : 'incl');
+          break;
+        case 'add-row':
+          addRow();
+          break;
+        case 'copy-row':
+          copyRow(idx);
+          break;
+        case 'del-row':
+          delRow(idx);
+          break;
+        case 'apply-wh':
+          applyWarehouse();
+          break;
+        case 'edit':
+          setMode('edit');
+          break;
+        case 'cancel':
+          cancelEdit();
+          break;
+        case 'save-draft':
+          state.dirty = false;
+          state.moreOpen = false;
+          render();
+          showToast('草稿已保存（原型演示）');
+          break;
+        case 'submit':
+          submitDoc();
+          break;
+        case 'push-receive': {
+          const s = statsOf(state.work);
+          showToast('将打开下推收料弹窗，默认带出 ' + s.pendingRows + ' 行待收明细（原型演示）');
+          if (hadPopover) render();
+          break;
+        }
+        case 'push-receipt':
+          state.moreOpen = false;
+          render();
+          showToast('将打开下推入库弹窗，仅包含需入库物料（原型演示）');
+          break;
+        case 'push-shipment':
+          state.moreOpen = false;
+          render();
+          showToast('将打开下推发运弹窗（原型演示）');
+          break;
+        case 'new-change':
+          state.moreOpen = false;
+          render();
+          showToast('将打开采购订单变更单新建页（原型演示）');
+          break;
+        case 'unaudit':
+          state.moreOpen = false;
+          render();
+          showToast('反审核需要二次确认，且订单不能存在下游单据（原型演示）');
+          break;
+        case 'close-doc':
+          state.moreOpen = false;
+          render();
+          showToast('关闭单据需要填写关闭原因，关闭后剩余数量不再接收（原型演示）');
+          break;
+        case 'export':
+          state.moreOpen = false;
+          render();
+          showToast('已导出 Excel（原型演示）');
+          break;
+        case 'print':
+          showToast('已调起打印预览（原型演示）');
+          if (hadPopover) render();
+          break;
+        case 'view-grn':
+          state.activeTab = 'trace';
+          render();
+          break;
+        case 'open-source':
+          showToast('打开源单 ' + state.work.sourceRef.type + ' ' + state.work.sourceRef.billNo + '（原型演示）');
+          if (hadPopover) render();
+          break;
+        case 'open-change':
+          showToast('打开变更单 ' + (actEl.dataset.no || '') + '（原型演示）');
+          if (hadPopover) render();
+          break;
+        case 'open-shipment':
+          showToast('打开发运单 ' + (actEl.dataset.no || '') + '（原型演示）');
+          if (hadPopover) render();
+          break;
+        case 'preview-att':
+          showToast('打开附件预览（原型演示）');
+          if (hadPopover) render();
+          break;
+        case 'upload':
+          showToast('选择文件上传（原型演示）');
+          if (hadPopover) render();
+          break;
+        case 'open-trace':
+          showToast('打开关联单据 ' + (actEl.dataset.no || '') + '（原型演示）');
+          if (hadPopover) render();
+          break;
+        case 'back':
+          backToList();
+          if (hadPopover) render();
+          break;
+        default:
+          break;
+      }
+    });
+
+    app.addEventListener('input', function (e) {
+      const el = e.target;
+      if (el.matches('textarea[data-field="remark"]')) {
+        state.work.remark = el.value;
+        autoGrow(el);
+        markDirty();
+        return;
+      }
+      const field = el.dataset.field;
+      if (field === 'extraFee' || field === 'exchangeRate') {
+        let v = parseFloat(el.value);
+        if (!isFinite(v) || v < 0) v = 0;
+        state.work[field] = field === 'extraFee' ? v : el.value;
+        markDirty();
+        if (field === 'extraFee') updateLive(-1);
+        return;
+      }
+      const edit = el.dataset.edit;
+      if (!edit) return;
+      const idx = Number(el.dataset.idx);
+      const it = state.work.items[idx];
+      if (!it) return;
+      if (edit === 'qty') {
+        let v = parseFloat(el.value);
+        if (!isFinite(v) || v < 0) v = 0;
+        it.qty = v;
+        markDirty();
+        updateLive(idx);
+      } else if (edit === 'price') {
+        let v = parseFloat(el.value);
+        if (!isFinite(v) || v < 0) v = 0;
+        it.price = v;
+        it.priceWithTax = round2(v * (1 + (Number(it.taxRate) || 0) / 100));
+        markDirty();
+        updateLive(idx);
+      } else if (edit === 'priceWithTax') {
+        let v = parseFloat(el.value);
+        if (!isFinite(v) || v < 0) v = 0;
+        it.priceWithTax = v;
+        it.price = round2(v / (1 + (Number(it.taxRate) || 0) / 100));
+        markDirty();
+        updateLive(idx);
+      } else if (edit === 'code' || edit === 'name') {
+        it[edit] = el.value;
+        markDirty();
+      }
+    });
+
+    app.addEventListener('change', function (e) {
+      const el = e.target;
+      if (el.matches('input[type="checkbox"][data-toggle-col]')) {
+        state.cols[el.dataset.toggleCol] = el.checked;
+        saveCols();
+        state.colsOpen = true;
+        render();
+        return;
+      }
+      const field = el.dataset.field;
+      if (field) {
+        state.work[field] = el.value;
+        markDirty();
+        if (field === 'billDate' || field === 'expectedDate') render();
+        return;
+      }
+      const edit = el.dataset.edit;
+      const idx = Number(el.dataset.idx);
+      const it = state.work.items[idx];
+      if (!it) return;
+      if (edit === 'expectedDate') {
+        it.expectedDate = el.value;
+        markDirty();
+        render();
+      } else if (edit === 'warehouse') {
+        it.warehouse = el.value;
+        markDirty();
+      } else if (edit === 'taxRate') {
+        it.taxRate = Number(el.value) || 0;
+        const factor = 1 + it.taxRate / 100;
+        if (state.taxMode === 'incl') {
+          it.price = round2((Number(it.priceWithTax) || 0) / factor);
+        } else {
+          it.priceWithTax = round2((Number(it.price) || 0) * factor);
+        }
+        markDirty();
+        updateLive(idx);
+      }
+    });
+
+    document.getElementById('modeSwitch').addEventListener('click', function (e) {
+      const b = e.target.closest('button[data-mode]');
+      if (b) setMode(b.dataset.mode);
+    });
+    document.getElementById('dataSwitch').addEventListener('click', function (e) {
+      const b = e.target.closest('button[data-dataset]');
+      if (b) setDataset(b.dataset.dataset);
+    });
+    document.getElementById('resetBtn').addEventListener('click', resetData);
+
+    document.addEventListener('click', function (e) {
+      if ((state.moreOpen || state.colsOpen) && !e.target.closest('#app')) {
+        state.moreOpen = false;
+        state.colsOpen = false;
+        render();
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && (state.moreOpen || state.colsOpen)) {
+        state.moreOpen = false;
+        state.colsOpen = false;
+        render();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

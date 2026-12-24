@@ -14,6 +14,7 @@ import (
 	"base-admin/pkg/appkit/pgdb"
 	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
+	"base-admin/pkg/erpkit/mask"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -33,6 +34,24 @@ func (s *Service) getSource(bt string) (api.SourceProvider, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	p, ok := s.sources[bt]
+	return p, ok
+}
+
+// RegisterDetailProvider 注册单据追溯速览提供者（按需懒加载概览与前 N 行明细）。
+func (s *Service) RegisterDetailProvider(bt string, provider api.DetailProvider) {
+	bt = strings.TrimSpace(bt)
+	if bt == "" || provider == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.detailProviders[bt] = provider
+}
+
+func (s *Service) getDetailProvider(bt string) (api.DetailProvider, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p, ok := s.detailProviders[bt]
 	return p, ok
 }
 
@@ -754,6 +773,119 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 	})
 
 	return &api.TraceGraph{Nodes: nodes, Edges: edges}, nil
+}
+
+// TraceDetail 按需查询单张单据的追溯速览概览与精简明细行（已执行字段权限脱敏）。
+func (s *Service) TraceDetail(ctx context.Context, bt string, billID uuid.UUID, maxLines int) (*api.TraceDetail, error) {
+	bt = strings.TrimSpace(bt)
+	if bt == "" || billID == uuid.Nil {
+		return nil, httpx.BadRequest("billType 与 billId 不能为空")
+	}
+	if !billtype.IsValid(bt) {
+		return nil, httpx.BadRequest("不支持的单据类型: " + bt)
+	}
+	if maxLines <= 0 || maxLines > 10 {
+		maxLines = 5
+	}
+
+	var detail *api.TraceDetail
+	if dp, ok := s.getDetailProvider(bt); ok {
+		var err error
+		detail, err = dp.TraceDetail(ctx, billID, maxLines)
+		if err != nil {
+			return nil, err
+		}
+		if detail == nil {
+			return nil, httpx.NotFound("单据不存在或已删除")
+		}
+	} else if sp, ok := s.getSource(bt); ok {
+		sum, err := sp.Summary(ctx, billID)
+		if err != nil {
+			return nil, err
+		}
+		if sum == nil {
+			return nil, httpx.NotFound("单据不存在或已删除")
+		}
+		detail = summaryToTraceDetail(bt, sum)
+	} else {
+		return nil, httpx.NotFound("未注册该单据类型的追溯提供者")
+	}
+
+	if detail.BillType == "" {
+		detail.BillType = bt
+	}
+	if detail.BillTypeName == "" {
+		if meta, ok := billtype.Lookup(bt); ok {
+			detail.BillTypeName = meta.Name
+		} else {
+			detail.BillTypeName = bt
+		}
+	}
+	if detail.BillID == "" {
+		detail.BillID = billID.String()
+	}
+
+	if detail.AmountPerm == "" {
+		detail.AmountPerm = defaultTraceAmountPerm(bt)
+	}
+	if detail.AmountPerm != "" && !mask.HasFieldPerm(ctx, detail.AmountPerm, mask.S2) {
+		detail.AmountMasked = true
+		detail.AmountWithTax = nil
+		for i := range detail.Lines {
+			detail.Lines[i].Amount = nil
+		}
+	}
+	return detail, nil
+}
+
+func defaultTraceAmountPerm(bt string) string {
+	switch {
+	case bt == billtype.PurRequisition:
+		return mask.PermPurEstPrice
+	case strings.HasPrefix(bt, "pur_") && bt != billtype.PurShipment:
+		return mask.PermPurPrice
+	case strings.HasPrefix(bt, "sal_") && bt != billtype.SalShipment:
+		return mask.PermSalPrice
+	case strings.HasPrefix(bt, "mfg_"):
+		return mask.PermInvCost
+	default:
+		return ""
+	}
+}
+
+func summaryToTraceDetail(bt string, sum *api.DocSummary) *api.TraceDetail {
+	d := &api.TraceDetail{
+		BillType:     bt,
+		BillID:       sum.BillID,
+		BillNo:       sum.BillNo,
+		StatusLabel:  sum.StatusLabel,
+		StatusTag:    sum.StatusTag,
+		BillDate:     sum.BillDate,
+		TotalQty:     sum.TotalQty,
+		Remark:       sum.Remark,
+		AmountPerm:   defaultTraceAmountPerm(bt),
+	}
+	if sum.AmountWithTax != "" {
+		v := sum.AmountWithTax
+		d.AmountWithTax = &v
+	}
+	if len(sum.Extra) > 0 {
+		keys := make([]string, 0, len(sum.Extra))
+		for k := range sum.Extra {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if v := strings.TrimSpace(sum.Extra[k]); v != "" {
+				label := k
+				if k == "mfgStatus" {
+					label = "生产状态"
+				}
+				d.Fields = append(d.Fields, api.TraceDetailField{Label: label, Value: v})
+			}
+		}
+	}
+	return d
 }
 
 func traceNodeKey(bt string, id uuid.UUID) string {

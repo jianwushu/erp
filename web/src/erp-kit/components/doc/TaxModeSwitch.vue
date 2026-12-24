@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useFieldPerm, type ErpFieldPermRequirement } from './useFieldPerm'
+import { useFieldPerm, type ErpFieldPermRequirement } from '../../composables/useFieldPerm'
 
 const props = withDefaults(
   defineProps<{

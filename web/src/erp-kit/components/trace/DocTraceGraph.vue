@@ -12,13 +12,18 @@ import {
   Refresh,
   TopRight,
 } from '@element-plus/icons-vue'
-import { traceBill, type TraceGraph, type TraceNode } from '@/modules/bill/api'
+import {
+  getTraceNodeDetail,
+  traceBill,
+  type TraceDetail,
+  type TraceGraph,
+  type TraceNode,
+} from '@/modules/bill/api'
 import {
   aggregateEdges,
   buildMindmapLayout,
   collectNodePath,
   computeDefaultCollapsedKeys,
-  type AggregatedEdge,
   type MindmapEdgeLayout,
   type MindmapNodeLayout,
   type TraceViewMode,
@@ -59,9 +64,13 @@ const hoveredNodeKey = ref<string | null>(null)
 const copiedKey = ref<string | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
-// 鼠标长驻留明细浮卡状态
+// 鼠标长驻留明细浮卡状态（按需懒加载 + 前端内存缓存）
 const dwellNodeKey = ref<string | null>(null)
 const dwellPos = ref<{ x: number; y: number }>({ x: 0, y: 0 })
+const popoverRef = ref<HTMLElement | null>(null)
+const detailCache = ref<Map<string, TraceDetail>>(new Map())
+const detailLoadingKey = ref<string | null>(null)
+const detailFailedKey = ref<string | null>(null)
 let dwellShowTimer: ReturnType<typeof setTimeout> | null = null
 let dwellHideTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -114,14 +123,6 @@ const STATUS_LABEL_MAP: Record<string, string> = {
   shipped: '已发货',
   delivered: '已签收',
   cancelled: '已取消',
-  closed: '已关闭',
-}
-
-const MFG_STATUS_LABEL_MAP: Record<string, string> = {
-  planned: '计划中',
-  released: '已下达',
-  in_progress: '生产中',
-  completed: '已完工',
   closed: '已关闭',
 }
 
@@ -248,70 +249,65 @@ const activePath = computed(() => {
   return null
 })
 
-// 鼠标长驻留浮卡的数据
+// 鼠标长驻留浮卡的概览数据（主数据来自按需缓存接口，加载前先用节点摘要兜底）
 const dwellNode = computed(() => {
   if (!dwellNodeKey.value) return null
   return nodeMap.value.get(dwellNodeKey.value) || null
 })
 
-interface DwellLinkRow {
-  peerKey: string
-  peerBillNo: string
-  peerTypeName: string
-  qty: string
-  lineCount: number
-  ratioPct: number
-  showRatio: boolean
-  traceOnly: boolean
-}
-
-const dwellUpstream = computed<DwellLinkRow[]>(() => {
-  if (!dwellNodeKey.value) return []
-  return allAggregatedEdges.value
-    .filter((e) => e.to === dwellNodeKey.value)
-    .map((e: AggregatedEdge) => {
-      const peer = nodeMap.value.get(e.from)
-      return {
-        peerKey: e.from,
-        peerBillNo: peer?.billNo || peer?.billId?.slice(0, 8) || e.from,
-        peerTypeName: peer?.billTypeName || peer?.billType || '',
-        qty: formatQty(e.displayQty),
-        lineCount: e.lineCount,
-        ratioPct: e.ratioPct,
-        showRatio: false,
-        traceOnly: e.traceOnly,
-      }
-    })
+const dwellDetail = computed<TraceDetail | null>(() => {
+  if (!dwellNodeKey.value) return null
+  return detailCache.value.get(dwellNodeKey.value) || null
 })
 
-const dwellDownstream = computed<DwellLinkRow[]>(() => {
-  if (!dwellNodeKey.value) return []
-  return allAggregatedEdges.value
-    .filter((e) => e.from === dwellNodeKey.value)
-    .map((e: AggregatedEdge) => {
-      const peer = nodeMap.value.get(e.to)
-      return {
-        peerKey: e.to,
-        peerBillNo: peer?.billNo || peer?.billId?.slice(0, 8) || e.to,
-        peerTypeName: peer?.billTypeName || peer?.billType || '',
-        qty: formatQty(e.displayQty),
-        lineCount: e.lineCount,
-        ratioPct: e.ratioPct,
-        showRatio: !e.traceOnly && e.parentActiveOutCount > 1 && e.ratioPct > 0,
-        traceOnly: e.traceOnly,
-      }
-    })
+const dwellOverviewFields = computed(() => {
+  const node = dwellNode.value
+  if (!node) return []
+  const detail = dwellDetail.value
+  const list: Array<{ label: string; value: string; muted?: boolean; emphasize?: boolean }> = []
+
+  // 优先展示业务主表核心维度（供应商/客户/仓库/业务员/交期/主产品等）
+  if (detail?.fields?.length) {
+    for (const f of detail.fields) {
+      if (f.value) list.push({ label: f.label, value: f.value })
+    }
+  } else if (node.extra) {
+    for (const [k, v] of Object.entries(node.extra)) {
+      if (!v || k === 'mfgStatus') continue
+      list.push({ label: k, value: v })
+    }
+  }
+
+  // 补充关键日期/数量/金额概览（避免重复字段）
+  const hasLabel = (lbl: string) => list.some((it) => it.label === lbl)
+  const billDate = detail?.billDate || node.billDate
+  if (billDate && !hasLabel('业务日期')) {
+    list.push({ label: '业务日期', value: billDate })
+  }
+  const totalQty = detail?.totalQty || node.totalQty
+  if (hasPositiveNumber(totalQty) && !hasLabel('单据数量')) {
+    list.push({ label: '总数量', value: formatQty(totalQty) })
+  }
+  if (detail?.amountMasked) {
+    list.push({ label: '金额', value: '***', muted: true })
+  } else {
+    const amt = detail?.amountWithTax ?? (hasPositiveNumber(node.amountWithTax) ? node.amountWithTax : '')
+    if (hasPositiveNumber(amt)) {
+      list.push({ label: '含税金额', value: `¥${amt}`, emphasize: true })
+    }
+  }
+  return list
 })
 
-const dwellExtraEntries = computed(() => {
-  const extra = dwellNode.value?.extra
-  if (!extra) return []
-  return Object.entries(extra)
-    .filter(([, v]) => Boolean(v))
-    .map(([k, v]) => ({
-      label: k === 'mfgStatus' ? '生产状态' : k,
-      value: k === 'mfgStatus' ? MFG_STATUS_LABEL_MAP[v] || v : v,
-    }))
+const dwellShowLineAmount = computed(() => {
+  const detail = dwellDetail.value
+  if (!detail || detail.amountMasked || !detail.lines?.length) return false
+  return detail.lines.some((l) => l.amount !== undefined && l.amount !== '')
+})
+
+const dwellRemark = computed(() => {
+  const raw = (dwellDetail.value?.remark || dwellNode.value?.remark || '').trim()
+  return raw
 })
 
 // 按深度汇总当前视图的业务阶段链
@@ -351,6 +347,9 @@ async function loadTrace() {
   loading.value = true
   try {
     graph.value = await traceBill(props.billType, props.billId, props.maxHops)
+    detailCache.value = new Map()
+    detailLoadingKey.value = null
+    detailFailedKey.value = null
     viewMode.value = 'focus'
     collapsedKeys.value = new Set()
     const center = graph.value.nodes.find((n) => n.isCenter) || graph.value.nodes[0]
@@ -583,18 +582,18 @@ function clearDwell() {
   dwellNodeKey.value = null
 }
 
-function computeDwellPosition(item: MindmapNodeLayout) {
+function computeDwellPosition(item: MindmapNodeLayout, measuredH?: number) {
   const el = viewportRef.value
   if (!el) return { x: 16, y: 16 }
   const rect = el.getBoundingClientRect()
-  const popW = 316
-  const popH = 270
+  const popW = Math.min(392, Math.max(280, rect.width - 20))
+  const popH = measuredH || 260
   const nodeLeft = translateX.value + item.x * scale.value
   const nodeTop = translateY.value + item.y * scale.value
   const nodeRight = nodeLeft + item.width * scale.value
   const nodeBottom = nodeTop + item.height * scale.value
 
-  // 优先放在节点正下方，空间不足放上方，再不足放右侧
+  // 优先放在节点正下方，空间不足放上方，再不足放右侧或左侧
   let x = nodeLeft
   let y = nodeBottom + 10
   if (y + popH > rect.height - 10) {
@@ -610,6 +609,39 @@ function computeDwellPosition(item: MindmapNodeLayout) {
   return { x: Math.round(x), y: Math.round(y) }
 }
 
+function adjustDwellPosition(item: MindmapNodeLayout) {
+  nextTick(() => {
+    if (dwellNodeKey.value !== item.key || !popoverRef.value) return
+    const h = popoverRef.value.offsetHeight
+    if (h > 0) {
+      dwellPos.value = computeDwellPosition(item, h)
+    }
+  })
+}
+
+async function ensureDwellDetail(item: MindmapNodeLayout) {
+  const { node } = item
+  if (detailCache.value.has(node.key)) {
+    adjustDwellPosition(item)
+    return
+  }
+  detailLoadingKey.value = node.key
+  detailFailedKey.value = null
+  try {
+    const detail = await getTraceNodeDetail(node.billType, node.billId, 5)
+    const next = new Map(detailCache.value)
+    next.set(node.key, detail)
+    detailCache.value = next
+  } catch {
+    detailFailedKey.value = node.key
+  } finally {
+    if (detailLoadingKey.value === node.key) {
+      detailLoadingKey.value = null
+    }
+    adjustDwellPosition(item)
+  }
+}
+
 function handleNodeMouseEnter(item: MindmapNodeLayout) {
   hoveredNodeKey.value = item.key
   if (dwellHideTimer) {
@@ -622,6 +654,8 @@ function handleNodeMouseEnter(item: MindmapNodeLayout) {
     if (isDragging.value) return
     dwellPos.value = computeDwellPosition(item)
     dwellNodeKey.value = item.key
+    adjustDwellPosition(item)
+    void ensureDwellDetail(item)
   }, 450)
 }
 
@@ -1110,23 +1144,24 @@ defineExpose({ reload: loadTrace, fitView })
         </div>
       </div>
 
-      <!-- 鼠标长驻留单据明细浮卡 -->
+      <!-- 鼠标长驻留单据概览浮卡（按需加载） -->
       <transition name="el-fade-in-linear">
         <div
           v-if="dwellNode"
-          class="absolute z-40 w-[316px] rounded-xl border border-slate-200 bg-white/98 p-3.5 text-xs shadow-xl backdrop-blur-xs select-text"
+          ref="popoverRef"
+          class="absolute z-40 w-[392px] max-w-[calc(100%-20px)] rounded-xl border border-slate-200 bg-white/98 p-3.5 text-xs shadow-xl backdrop-blur-xs select-text"
           :style="{ left: `${dwellPos.x}px`, top: `${dwellPos.y}px` }"
           @mouseenter="handlePopoverMouseEnter"
           @mouseleave="handlePopoverMouseLeave"
           @mousedown.stop
           @click.stop
         >
-          <!-- 标题与状态 -->
+          <!-- 紧凑头部：类型 + 单号 + 复制 + 状态 + 打开详情 -->
           <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
             <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <span
-                  class="rounded px-1.5 py-0.5 text-[11px] font-medium"
+                  class="rounded px-1.5 py-0.5 text-[11px] leading-none font-medium"
                   :class="[
                     getDomainTheme(dwellNode.billType).badgeBg,
                     getDomainTheme(dwellNode.billType).badgeText,
@@ -1136,18 +1171,33 @@ defineExpose({ reload: loadTrace, fitView })
                 </span>
                 <span
                   v-if="dwellNode.isCenter"
-                  class="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-medium text-white"
+                  class="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] leading-none font-medium text-white"
                 >
-                  当前单据
+                  当前
+                </span>
+                <el-tag
+                  v-if="getStatusBadge(dwellNode)"
+                  size="small"
+                  :type="getStatusBadge(dwellNode)!.tagType"
+                  class="!h-[18px] !px-1.5 !text-[10px]"
+                >
+                  {{ getStatusBadge(dwellNode)!.label }}
+                </el-tag>
+                <span
+                  v-if="getSubBadge(dwellNode)"
+                  class="rounded border px-1.5 py-0.5 text-[10px] leading-none font-medium"
+                  :class="getSubBadge(dwellNode)!.className"
+                >
+                  {{ getSubBadge(dwellNode)!.label }}
                 </span>
               </div>
-              <div class="mt-1 flex items-center gap-1.5">
-                <span class="font-mono text-sm font-bold text-slate-900">
+              <div class="mt-1.5 flex items-center gap-1.5">
+                <span class="truncate font-mono text-sm font-bold text-slate-900">
                   {{ dwellNode.billNo || dwellNode.billId.slice(0, 8) }}
                 </span>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 transition hover:bg-blue-50 hover:text-blue-600"
+                  class="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 transition hover:bg-blue-50 hover:text-blue-600"
                   @click="copyBillNo(dwellNode)"
                 >
                   <el-icon :size="11">
@@ -1159,125 +1209,127 @@ defineExpose({ reload: loadTrace, fitView })
               </div>
             </div>
 
-            <div class="flex shrink-0 flex-col items-end gap-1">
-              <el-tag
-                v-if="getStatusBadge(dwellNode)"
-                size="small"
-                :type="getStatusBadge(dwellNode)!.tagType"
-                class="!h-[18px] !px-1.5 !text-[10px]"
-              >
-                状态：{{ getStatusBadge(dwellNode)!.label }}
-              </el-tag>
-              <span
-                v-if="getSubBadge(dwellNode)"
-                class="rounded border px-1.5 py-0.5 text-[10px] leading-none font-medium"
-                :class="getSubBadge(dwellNode)!.className"
-              >
-                {{ getSubBadge(dwellNode)!.label }}
-              </span>
-            </div>
-          </div>
-
-          <!-- 关键业务指标 -->
-          <div class="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
-            <div class="flex items-center justify-between">
-              <span class="text-slate-400">业务日期</span>
-              <span class="font-medium tabular-nums text-slate-700">{{ dwellNode.billDate || '-' }}</span>
-            </div>
-            <div v-if="hasPositiveNumber(dwellNode.amountWithTax)" class="flex items-center justify-between">
-              <span class="text-slate-400">含税金额</span>
-              <span class="font-semibold tabular-nums text-slate-800">¥{{ dwellNode.amountWithTax }}</span>
-            </div>
-            <div v-if="hasPositiveNumber(dwellNode.totalQty)" class="flex items-center justify-between">
-              <span class="text-slate-400">单据数量</span>
-              <span class="font-medium tabular-nums text-slate-700">{{ formatQty(dwellNode.totalQty) }}</span>
-            </div>
-            <div v-if="hasPositiveNumber(dwellNode.completedQty)" class="flex items-center justify-between">
-              <span class="text-slate-400">已完工量</span>
-              <span class="font-medium tabular-nums text-emerald-700">{{ formatQty(dwellNode.completedQty) }}</span>
-            </div>
-            <div
-              v-for="item in dwellExtraEntries"
-              :key="item.label"
-              class="flex items-center justify-between"
-            >
-              <span class="text-slate-400">{{ item.label }}</span>
-              <span class="font-medium text-slate-700">{{ item.value }}</span>
-            </div>
-          </div>
-
-          <!-- 上下游流转关系明细 -->
-          <div
-            v-if="dwellUpstream.length > 0 || dwellDownstream.length > 0"
-            class="mt-2.5 space-y-2 border-t border-slate-100 pt-2 text-[11px]"
-          >
-            <div v-if="dwellUpstream.length > 0">
-              <div class="mb-1 font-medium text-slate-400">上游来源 ({{ dwellUpstream.length }})</div>
-              <div class="max-h-20 space-y-1 overflow-y-auto pr-0.5">
-                <div
-                  v-for="row in dwellUpstream"
-                  :key="row.peerKey"
-                  class="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1"
-                >
-                  <div class="flex min-w-0 items-center gap-1">
-                    <span class="shrink-0 text-slate-400">{{ row.peerTypeName }}</span>
-                    <span class="truncate font-mono font-medium text-slate-700">{{ row.peerBillNo }}</span>
-                  </div>
-                  <span class="shrink-0 tabular-nums text-slate-500">
-                    {{ row.traceOnly ? '关联 ' : '' }}{{ row.qty }} · {{ row.lineCount }}行
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div v-if="dwellDownstream.length > 0">
-              <div class="mb-1 font-medium text-slate-400">下游去向 ({{ dwellDownstream.length }})</div>
-              <div class="max-h-24 space-y-1 overflow-y-auto pr-0.5">
-                <div
-                  v-for="row in dwellDownstream"
-                  :key="row.peerKey"
-                  class="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1"
-                >
-                  <div class="flex min-w-0 items-center gap-1">
-                    <span class="shrink-0 text-slate-400">{{ row.peerTypeName }}</span>
-                    <span class="truncate font-mono font-medium text-slate-700">{{ row.peerBillNo }}</span>
-                  </div>
-                  <span class="shrink-0 tabular-nums text-slate-600">
-                    {{ row.traceOnly ? '关联 ' : '' }}{{ row.qty }}
-                    <span v-if="row.showRatio" class="text-amber-600">({{ row.ratioPct }}%)</span>
-                    · {{ row.lineCount }}行
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 备注 -->
-          <div
-            v-if="dwellNode.remark"
-            class="mt-2 rounded bg-slate-50 px-2 py-1 text-[11px] text-slate-500"
-          >
-            <span class="text-slate-400">备注：</span>{{ dwellNode.remark }}
-          </div>
-
-          <!-- 底部操作 -->
-          <div class="mt-2.5 flex items-center justify-end gap-2 border-t border-slate-100 pt-2">
-            <el-button
-              size="small"
-              plain
-              @click="selectedNodeKey = dwellNode.key"
-            >
-              高亮流转路径
-            </el-button>
             <el-button
               v-if="canNavigateNode(dwellNode)"
               size="small"
               type="primary"
+              plain
               :icon="TopRight"
+              class="shrink-0 !px-2"
               @click="navigateToNode(dwellNode)"
             >
-              打开单据
+              打开
             </el-button>
+          </div>
+
+          <!-- 单据核心概览属性 -->
+          <div
+            v-if="dwellOverviewFields.length > 0"
+            class="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]"
+          >
+            <div
+              v-for="item in dwellOverviewFields"
+              :key="item.label"
+              class="flex min-w-0 items-center justify-between gap-2"
+            >
+              <span class="shrink-0 text-slate-400">{{ item.label }}</span>
+              <span
+                class="truncate text-right tabular-nums"
+                :class="
+                  item.muted
+                    ? 'text-slate-400'
+                    : item.emphasize
+                      ? 'font-semibold text-slate-800'
+                      : 'font-medium text-slate-700'
+                "
+                :title="item.value"
+              >
+                {{ item.value }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 单据物料明细概览（按需懒加载，最多显示前 5 行） -->
+          <div
+            v-if="detailLoadingKey === dwellNode.key || (dwellDetail && dwellDetail.lineCount > 0)"
+            class="mt-2.5 border-t border-slate-100 pt-2 text-[11px]"
+          >
+            <div class="mb-1.5 flex items-center justify-between">
+              <span class="font-medium text-slate-500">明细概览</span>
+              <span v-if="dwellDetail && dwellDetail.lineCount > 0" class="text-[10px] text-slate-400 tabular-nums">
+                共 {{ dwellDetail.lineCount }} 行
+              </span>
+            </div>
+
+            <!-- 首次加载局部占位 -->
+            <div v-if="detailLoadingKey === dwellNode.key" class="space-y-1.5 py-1">
+              <div class="h-5 animate-pulse rounded bg-slate-100" />
+              <div class="h-5 animate-pulse rounded bg-slate-100/80" />
+            </div>
+
+            <div v-else-if="dwellDetail?.lines?.length" class="space-y-1">
+              <div
+                v-for="line in dwellDetail.lines"
+                :key="line.lineNo"
+                class="flex items-center justify-between gap-2 rounded-md bg-slate-50/90 px-2 py-1"
+              >
+                <div class="min-w-0 flex-1">
+                  <div class="truncate font-medium text-slate-700" :title="line.itemName">
+                    {{ line.itemName }}
+                  </div>
+                  <div
+                    v-if="line.itemCode || line.spec"
+                    class="truncate text-[10px] text-slate-400"
+                    :title="[line.itemCode, line.spec].filter(Boolean).join(' · ')"
+                  >
+                    {{ [line.itemCode, line.spec].filter(Boolean).join(' · ') }}
+                  </div>
+                </div>
+                <div class="flex shrink-0 items-center gap-2.5 tabular-nums">
+                  <span class="font-medium text-slate-700">
+                    {{ line.qty }}{{ line.unitName ? ` ${line.unitName}` : '' }}
+                  </span>
+                  <span
+                    v-if="dwellShowLineAmount && line.amount"
+                    class="min-w-[54px] text-right font-medium text-slate-600"
+                  >
+                    ¥{{ line.amount }}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                v-if="dwellDetail.lineCount > dwellDetail.lines.length"
+                class="pt-0.5 text-center text-[10px] text-slate-400"
+              >
+                仅展示前 {{ dwellDetail.lines.length }} 行，
+                <button
+                  v-if="canNavigateNode(dwellNode)"
+                  type="button"
+                  class="text-blue-600 hover:underline"
+                  @click="navigateToNode(dwellNode)"
+                >
+                  打开单据查看全部
+                </button>
+                <span v-else>其余共 {{ dwellDetail.lineCount }} 行</span>
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-else-if="detailFailedKey === dwellNode.key"
+            class="mt-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-400"
+          >
+            明细概览暂不可用
+          </div>
+
+          <!-- 备注（单行截断） -->
+          <div
+            v-if="dwellRemark"
+            class="mt-2 truncate rounded bg-slate-50 px-2 py-1 text-[11px] text-slate-500"
+            :title="dwellRemark"
+          >
+            <span class="text-slate-400">备注：</span>{{ dwellRemark }}
           </div>
         </div>
       </transition>

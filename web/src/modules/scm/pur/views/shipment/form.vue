@@ -1,21 +1,20 @@
 <script setup lang="ts">
-import { hasPerm } from '@/kernel/directives/perm'
 /**
- * 采购发运表单主体（新建 / 编辑 / 查看共用，供 edit/index.vue 挂载）。
- * 通过 defineExpose 暴露 handleSave / isDirty / saving。
+ * 采购发运表单主体（新建 / 编辑 / 查看共用，风格 A+ 双卡布局）。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { hasPerm } from '@/kernel/directives/perm'
 import {
-  DocAttachmentsPanel,
-  DocAuditInfo,
-  DocLogsPanel,
-  DocTraceGraph,
+  DocBodyCard,
+  DocHeaderCard,
+  DocKvField,
   formatDate,
   useFieldPerm,
 } from '@/erp-kit'
 import {
   createShipment,
+  formatMoney,
   getShipment,
   listOrders,
   listPurOrgOptions,
@@ -42,6 +41,7 @@ const emit = defineEmits<{
   (e: 'saved', doc: PurShipment): void
   (e: 'loaded', doc: PurShipment | null): void
   (e: 'loading', v: boolean): void
+  (e: 'dirtyChange', dirty: boolean): void
 }>()
 
 const { canViewPartnerContact, canViewPurPrice } = useFieldPerm()
@@ -49,7 +49,7 @@ const { canViewPartnerContact, canViewPurPrice } = useFieldPerm()
 const loading = ref(false)
 const saving = ref(false)
 const refsLoaded = ref(false)
-const activeTab = ref('info')
+const activeTab = ref('attachments')
 
 const suppliers = ref<PurSupplierOption[]>([])
 const orders = ref<PurOrder[]>([])
@@ -77,6 +77,19 @@ function snapshot(): string {
   return JSON.stringify(form)
 }
 
+function isDirty(): boolean {
+  if (props.readonly) return false
+  return snapshot() !== initialSnapshot
+}
+
+watch(
+  form,
+  () => {
+    emit('dirtyChange', isDirty())
+  },
+  { deep: true },
+)
+
 const filteredOrders = computed(() => {
   if (!form.supplierId) return orders.value
   return orders.value.filter((o) => o.supplierId === form.supplierId)
@@ -87,9 +100,18 @@ const filteredReceipts = computed(() => {
   return receipts.value.filter((r) => r.supplierId === form.supplierId)
 })
 
+const supplierDisplay = computed(
+  () => currentDetail.value?.supplierName || suppliers.value.find((s) => s.id === form.supplierId)?.supplierName || '',
+)
+const orderNosDisplay = computed(
+  () => currentDetail.value?.orderNos || form.orderIds.map((id) => orders.value.find((o) => o.id === id)?.billNo || id).join('、'),
+)
+const receiptNosDisplay = computed(
+  () => currentDetail.value?.receiptNos || form.receiptIds.map((id) => receipts.value.find((r) => r.id === id)?.billNo || id).join('、'),
+)
+
 function resetForCreate() {
   currentDetail.value = null
-  activeTab.value = 'info'
   emit('loaded', null)
   const matchedOrder = props.initialOrderId
     ? orders.value.find((o) => o.id === props.initialOrderId)
@@ -114,6 +136,7 @@ function resetForCreate() {
     remark: '',
   })
   initialSnapshot = snapshot()
+  emit('dirtyChange', false)
 }
 
 function fillForm(row: PurShipment) {
@@ -142,6 +165,7 @@ async function loadDoc(id: string) {
     emit('loaded', detail)
     fillForm(detail)
     initialSnapshot = snapshot()
+    emit('dirtyChange', false)
   } finally {
     loading.value = false
     emit('loading', false)
@@ -215,6 +239,7 @@ async function handleSave(): Promise<boolean> {
       ElMessage.success('采购发运记录创建成功')
     }
     initialSnapshot = snapshot()
+    emit('dirtyChange', false)
     emit('saved', res)
     return true
   } finally {
@@ -222,142 +247,157 @@ async function handleSave(): Promise<boolean> {
   }
 }
 
-function isDirty(): boolean {
-  if (props.readonly) return false
-  return snapshot() !== initialSnapshot
+async function reload() {
+  if (props.docId) await loadDoc(props.docId)
 }
 
-defineExpose({ handleSave, isDirty, saving })
+defineExpose({ handleSave, isDirty, reload, saving })
 </script>
 
 <template>
-  <div v-loading="loading" class="space-y-3">
-    <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
-      <el-tabs v-model="activeTab" class="erp-doc-body-tabs">
-        <el-tab-pane label="物流与收发货信息" name="info">
-          <el-form :model="form" :disabled="readonly" label-width="108px" size="small">
-            <div class="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-              <el-form-item label="供应商" required>
-                <el-select v-model="form.supplierId" filterable placeholder="选择供应商" class="w-full">
-                  <el-option v-for="s in suppliers" :key="s.id" :label="s.supplierName" :value="s.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="预计到货日">
-                <el-date-picker
-                  v-model="form.expectedArrivalAt"
-                  type="date"
-                  value-format="YYYY-MM-DD"
-                  placeholder="选择预计到货日"
-                  class="!w-full"
-                />
-              </el-form-item>
+  <div v-loading="loading" class="space-y-3.5">
+    <!-- ==================== 卡 1：物流与收发货主卡 ==================== -->
+    <DocHeaderCard :audit-doc="currentDetail">
+      <DocKvField label="供应商" required :readonly="readonly" :value="supplierDisplay">
+        <el-select v-model="form.supplierId" filterable size="small" placeholder="选择供应商" style="width: 100%">
+          <el-option v-for="s in suppliers" :key="s.id" :label="s.supplierName" :value="s.id" />
+        </el-select>
+      </DocKvField>
 
-              <el-form-item label="关联采购订单" class="md:col-span-2">
-                <el-select
-                  v-model="form.orderIds"
-                  multiple
-                  filterable
-                  collapse-tags
-                  collapse-tags-tooltip
-                  placeholder="可多选采购订单（同一订单支持登记多个物流单号）"
-                  class="w-full"
-                >
-                  <el-option
-                    v-for="o in filteredOrders"
-                    :key="o.id"
-                    :label="`${o.billNo}${o.supplierName ? ' · ' + o.supplierName : ''}`"
-                    :value="o.id"
-                  />
-                </el-select>
-              </el-form-item>
+      <DocKvField label="承运商" :readonly="readonly" :value="form.carrier">
+        <el-input v-model="form.carrier" size="small" placeholder="如 顺丰 / 德邦 / 专车物流" />
+      </DocKvField>
 
-              <el-form-item label="关联采购入库" class="md:col-span-2">
-                <el-select
-                  v-model="form.receiptIds"
-                  multiple
-                  filterable
-                  collapse-tags
-                  collapse-tags-tooltip
-                  placeholder="选填，可关联对应的采购入库单"
-                  class="w-full"
-                >
-                  <el-option
-                    v-for="r in filteredReceipts"
-                    :key="r.id"
-                    :label="`${r.billNo}${r.supplierName ? ' · ' + r.supplierName : ''}`"
-                    :value="r.id"
-                  />
-                </el-select>
-              </el-form-item>
+      <DocKvField label="运单号" mono :readonly="readonly" :value="form.trackingNo">
+        <el-input v-model="form.trackingNo" size="small" placeholder="物流运单号 / 快递单号" />
+      </DocKvField>
 
-              <el-form-item label="承运商">
-                <el-input v-model="form.carrier" placeholder="如 顺丰 / 德邦 / 专车物流" />
-              </el-form-item>
-              <el-form-item label="运单号">
-                <el-input v-model="form.trackingNo" placeholder="物流运单号 / 快递单号" />
-              </el-form-item>
+      <DocKvField label="预计到货日" num :readonly="readonly" :value="form.expectedArrivalAt">
+        <el-date-picker
+          v-model="form.expectedArrivalAt"
+          type="date"
+          size="small"
+          value-format="YYYY-MM-DD"
+          placeholder="选择预计到货日"
+          style="width: 100%"
+        />
+      </DocKvField>
 
-              <el-form-item label="运费(含税)">
-                <el-input v-model="form.freightAmount" :disabled="readonly || !canViewPurPrice" />
-              </el-form-item>
-              <el-form-item label="运费承担方">
-                <el-radio-group v-model="form.freightPayer">
-                  <el-radio value="supplier">供方承担</el-radio>
-                  <el-radio value="buyer">我方承担</el-radio>
-                </el-radio-group>
-              </el-form-item>
-
-              <el-form-item label="供方发货人">
-                <el-input v-model="form.senderName" placeholder="选填" />
-              </el-form-item>
-              <el-form-item label="发货人电话">
-                <el-input
-                  v-model="form.senderPhone"
-                  :disabled="readonly || !canViewPartnerContact"
-                  :placeholder="canViewPartnerContact ? '选填' : '无权查看'"
-                />
-              </el-form-item>
-
-              <el-form-item label="收货地址" class="md:col-span-2">
-                <el-input v-model="form.shippingAddress" placeholder="收货仓库地址或交货地点" />
-              </el-form-item>
-
-              <el-form-item v-if="currentDetail?.receiptNote" label="签收回执备注" class="md:col-span-2">
-                <el-input :model-value="currentDetail.receiptNote" disabled />
-              </el-form-item>
-
-              <el-form-item label="备注" class="md:col-span-2">
-                <el-input v-model="form.remark" type="textarea" :rows="2" />
-              </el-form-item>
-            </div>
-          </el-form>
-        </el-tab-pane>
-
-        <el-tab-pane v-if="currentDetail" label="凭证附件" name="attachments">
-          <DocAttachmentsPanel
-            v-if="activeTab === 'attachments'"
-            bill-type="pur_shipment"
-            :bill-id="currentDetail.id"
-            :bill-no="currentDetail.shipmentNo"
+      <DocKvField label="关联采购订单" :span="2" mono :readonly="readonly" :value="orderNosDisplay">
+        <el-select
+          v-model="form.orderIds"
+          multiple
+          filterable
+          collapse-tags
+          collapse-tags-tooltip
+          size="small"
+          placeholder="可多选采购订单"
+          style="width: 100%"
+        >
+          <el-option
+            v-for="o in filteredOrders"
+            :key="o.id"
+            :label="`${o.billNo}${o.supplierName ? ' · ' + o.supplierName : ''}`"
+            :value="o.id"
           />
-        </el-tab-pane>
+        </el-select>
+      </DocKvField>
 
-        <el-tab-pane v-if="currentDetail" label="关联追溯" name="trace">
-          <DocTraceGraph v-if="activeTab === 'trace'" bill-type="pur_shipment" :bill-id="currentDetail.id" embedded />
-        </el-tab-pane>
+      <DocKvField label="关联采购入库" :span="2" mono :readonly="readonly" :value="receiptNosDisplay">
+        <el-select
+          v-model="form.receiptIds"
+          multiple
+          filterable
+          collapse-tags
+          collapse-tags-tooltip
+          size="small"
+          placeholder="选填，关联对应采购入库单"
+          style="width: 100%"
+        >
+          <el-option
+            v-for="r in filteredReceipts"
+            :key="r.id"
+            :label="`${r.billNo}${r.supplierName ? ' · ' + r.supplierName : ''}`"
+            :value="r.id"
+          />
+        </el-select>
+      </DocKvField>
 
-        <el-tab-pane v-if="currentDetail" label="操作日志" name="logs">
-          <DocLogsPanel v-if="activeTab === 'logs'" bill-type="pur_shipment" :bill-id="currentDetail.id" />
-        </el-tab-pane>
-      </el-tabs>
+      <DocKvField
+        v-if="canViewPurPrice"
+        label="运费(含税)"
+        num
+        :readonly="readonly"
+        :value="`¥${formatMoney(form.freightAmount || 0)}`"
+      >
+        <el-input v-model="form.freightAmount" size="small">
+          <template #prefix>¥</template>
+        </el-input>
+      </DocKvField>
 
-      <DocAuditInfo v-if="currentDetail" :doc="currentDetail" />
-    </div>
+      <DocKvField
+        label="运费承担方"
+        :readonly="readonly"
+        :value="form.freightPayer === 'buyer' ? '我方承担' : '供方承担'"
+      >
+        <el-radio-group v-model="form.freightPayer" size="small">
+          <el-radio value="supplier">供方承担</el-radio>
+          <el-radio value="buyer">我方承担</el-radio>
+        </el-radio-group>
+      </DocKvField>
+
+      <DocKvField label="供方发货人" :readonly="readonly" :value="form.senderName">
+        <el-input v-model="form.senderName" size="small" placeholder="选填" />
+      </DocKvField>
+
+      <DocKvField
+        label="发货人电话"
+        num
+        :readonly="readonly"
+        :locked="!readonly && !canViewPartnerContact"
+        :value="canViewPartnerContact ? form.senderPhone : '无权查看'"
+      >
+        <el-input v-model="form.senderPhone" size="small" placeholder="选填" />
+      </DocKvField>
+
+      <DocKvField label="收货地址" :span="2" :readonly="readonly" :value="form.shippingAddress">
+        <el-input v-model="form.shippingAddress" size="small" placeholder="收货仓库地址或交货地点" />
+      </DocKvField>
+
+      <DocKvField
+        v-if="currentDetail?.receiptNote"
+        label="签收回执备注"
+        :span="2"
+        readonly
+        :value="currentDetail.receiptNote"
+      />
+
+      <DocKvField
+        label="备注"
+        :span="currentDetail?.receiptNote ? 4 : 2"
+        multiline
+        :readonly="readonly"
+        :value="form.remark"
+      >
+        <el-input
+          v-model="form.remark"
+          type="textarea"
+          size="small"
+          :autosize="{ minRows: 1, maxRows: 4 }"
+          placeholder="备注说明"
+        />
+      </DocKvField>
+    </DocHeaderCard>
+
+    <!-- ==================== 卡 2：附件 / 追溯 / 日志 ==================== -->
+    <DocBodyCard
+      v-if="currentDetail"
+      v-model="activeTab"
+      :show-items="false"
+      bill-type="pur_shipment"
+      :bill-id="currentDetail.id"
+      :bill-no="currentDetail.shipmentNo"
+      :readonly="readonly"
+    />
   </div>
 </template>
-
-<style scoped>
-.erp-doc-body-tabs :deep(.el-tabs__header) {
-  margin-bottom: 12px;
-}
-</style>

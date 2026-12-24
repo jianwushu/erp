@@ -4,12 +4,14 @@
  * - /mfg/pick/edit           → 新建（mfg:pick:add）
  * - /mfg/pick/edit?id=xxx    → 编辑（mfg:pick:edit）
  * - /mfg/pick/edit?id=xxx&mode=view → 查看（mfg:pick:list）
+ * 风格 A+：顶栏源单胶囊、未保存指示、主/次/更多三段式操作。
  */
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage } from '@/erp-kit'
+import { DocFormPage, type DocFormPageSourceRef } from '@/erp-kit'
 import PickForm from '../form.vue'
 import {
   auditMfgPick,
@@ -35,6 +37,7 @@ const mode = computed<'create' | 'edit' | 'view'>(() => {
 const allowed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const dirty = ref(false)
 const currentDoc = ref<MfgPickView | null>(null)
 const formRef = ref<InstanceType<typeof PickForm> | null>(null)
 let leavingAfterSave = false
@@ -67,17 +70,61 @@ const execMeta = computed(() => {
   return { label: m.label, tagType: m.tagType || ('info' as const) }
 })
 
+const sourceRef = computed<DocFormPageSourceRef | null>(() => {
+  const d = currentDoc.value
+  if (!d?.orderBillNo) return null
+  return {
+    label: '生产订单',
+    billNo: d.orderBillNo,
+    onClick: () => {
+      if (d.orderId) {
+        router.push({ path: '/mfg/order/edit', query: { id: d.orderId, mode: 'view' } })
+      } else {
+        router.push({ path: '/mfg/order', query: { billNo: d.orderBillNo } })
+      }
+    },
+  }
+})
+
 const canEdit = computed(
   () => !!currentDoc.value && (currentDoc.value.docStatus === 'draft' || currentDoc.value.docStatus === 'rejected'),
 )
+const canAudit = computed(() => currentDoc.value?.docStatus === 'draft' && hasPerm('mfg:pick:audit'))
 const canPushReturn = computed(
-  () => !!currentDoc.value && currentDoc.value.docStatus === 'approved' && Number(currentDoc.value.remainReturnQty || 0) > 0,
+  () =>
+    !!currentDoc.value &&
+    currentDoc.value.docStatus === 'approved' &&
+    Number(currentDoc.value.remainReturnQty || 0) > 0 &&
+    hasPerm('mfg:return:add'),
 )
 const canPushReceipt = computed(
-  () => !!currentDoc.value && currentDoc.value.docStatus === 'approved' && Number(currentDoc.value.remainReceiptQty || 0) > 0,
+  () =>
+    !!currentDoc.value &&
+    currentDoc.value.docStatus === 'approved' &&
+    Number(currentDoc.value.remainReceiptQty || 0) > 0 &&
+    hasPerm('mfg:receipt:add'),
 )
 const canUnaudit = computed(
-  () => !!currentDoc.value && currentDoc.value.docStatus === 'approved' && currentDoc.value.canUnaudit !== false,
+  () =>
+    !!currentDoc.value &&
+    currentDoc.value.docStatus === 'approved' &&
+    currentDoc.value.canUnaudit !== false &&
+    hasPerm('mfg:pick:unaudit'),
+)
+const canDelete = computed(() => currentDoc.value?.docStatus === 'draft' && hasPerm('mfg:pick:remove'))
+
+const viewPrimaryAction = computed(() => {
+  if (canAudit.value) return 'audit'
+  if (canPushReceipt.value) return 'pushReceipt'
+  if (canPushReturn.value) return 'pushReturn'
+  return ''
+})
+
+const hasMoreActions = computed(
+  () =>
+    (canPushReturn.value && viewPrimaryAction.value !== 'pushReturn') ||
+    canUnaudit.value ||
+    canDelete.value,
 )
 
 function leaveToList() {
@@ -86,6 +133,27 @@ function leaveToList() {
     closeRouteTab(route.path, '/mfg/pick')
   } else {
     router.replace('/mfg/pick')
+  }
+}
+
+async function handleCancelEdit() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm('当前有未保存的修改，确定放弃并退出编辑吗？', '放弃修改', {
+        type: 'warning',
+        confirmButtonText: '放弃修改',
+        cancelButtonText: '继续编辑',
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  if (docId.value) {
+    await formRef.value?.reload()
+    void router.replace({ path: route.path, query: { id: docId.value, mode: 'view' } })
+  } else {
+    leaveToList()
   }
 }
 
@@ -152,8 +220,28 @@ async function handleDelete() {
   leaveToList()
 }
 
+async function handleMoreCommand(cmd: string) {
+  switch (cmd) {
+    case 'pushReturn':
+      await handlePushReturn()
+      break
+    case 'unaudit':
+      await handleUnaudit()
+      break
+    case 'delete':
+      await handleDelete()
+      break
+  }
+}
+
+function handleSaved(saved: MfgPickView | null) {
+  leavingAfterSave = true
+  dirty.value = false
+  if (saved) currentDoc.value = saved
+}
+
 function handleBack() {
-  router.push('/mfg/pick')
+  leaveToList()
 }
 
 onBeforeRouteLeave(async () => {
@@ -180,69 +268,41 @@ onBeforeRouteLeave(async () => {
     :loading="loading"
     :bill-no="currentDoc?.billNo || ''"
     :doc-status="currentDoc?.docStatus || ''"
-    :exec-label="execMeta.label"
-    :exec-tag-type="execMeta.tagType"
+    :sub-status="execMeta"
+    :dirty="dirty"
+    :source-ref="sourceRef"
     @back="handleBack"
   >
     <template #actions>
       <template v-if="mode !== 'view'">
+        <el-button size="small" @click="handleCancelEdit">取消</el-button>
         <el-button size="small" type="primary" :loading="saving" @click="handleSave">保存</el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
       </template>
       <template v-else>
-        <el-button
-          v-if="canEdit && hasPerm('mfg:pick:edit')"
-          size="small"
-          type="primary"
-          plain
-          @click="handleSwitchToEdit"
-        >
-          编辑
-        </el-button>
-        <el-button
-          v-if="currentDoc?.docStatus === 'draft' && hasPerm('mfg:pick:audit')"
-          size="small"
-          type="success"
-          @click="handleAudit"
-        >
-          审核过账
-        </el-button>
-        <el-button
-          v-if="canPushReturn && hasPerm('mfg:return:add')"
-          size="small"
-          type="warning"
-          plain
-          @click="handlePushReturn"
-        >
-          下推退料
-        </el-button>
-        <el-button
-          v-if="canPushReceipt && hasPerm('mfg:receipt:add')"
-          size="small"
-          type="primary"
-          @click="handlePushReceipt"
-        >
+        <el-button v-if="canEdit && hasPerm('mfg:pick:edit')" size="small" @click="handleSwitchToEdit">编辑</el-button>
+        <el-button v-if="viewPrimaryAction === 'audit'" size="small" type="primary" @click="handleAudit">审核过账</el-button>
+        <el-button v-else-if="viewPrimaryAction === 'pushReceipt'" size="small" type="primary" @click="handlePushReceipt">
           下推入库
         </el-button>
-        <el-button
-          v-if="canUnaudit && hasPerm('mfg:pick:unaudit')"
-          size="small"
-          type="warning"
-          plain
-          @click="handleUnaudit"
-        >
-          反审核
+        <el-button v-else-if="viewPrimaryAction === 'pushReturn'" size="small" type="primary" @click="handlePushReturn">
+          下推退料
         </el-button>
-        <el-button
-          v-if="currentDoc?.docStatus === 'draft' && hasPerm('mfg:pick:remove')"
-          size="small"
-          type="danger"
-          plain
-          @click="handleDelete"
-        >
-          删除
-        </el-button>
-        <el-button size="small" @click="handleBack">返回</el-button>
+        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
+          <el-button size="small">
+            更多<el-icon class="ml-1"><MoreFilled /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="canPushReturn && viewPrimaryAction !== 'pushReturn'" command="pushReturn">
+                下推退料
+              </el-dropdown-item>
+              <el-dropdown-item v-if="canUnaudit" command="unaudit">反审核</el-dropdown-item>
+              <el-dropdown-item v-if="canDelete" command="delete" divided class="!text-red-600">
+                删除草稿
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </template>
     </template>
 
@@ -250,8 +310,10 @@ onBeforeRouteLeave(async () => {
       ref="formRef"
       :doc-id="docId"
       :readonly="mode === 'view'"
-      @loaded="(doc) => (currentDoc = doc)"
-      @loading="(v) => (loading = v)"
+      @loaded="currentDoc = $event"
+      @loading="loading = $event"
+      @saved="handleSaved"
+      @dirty-change="dirty = $event"
     />
   </DocFormPage>
 </template>

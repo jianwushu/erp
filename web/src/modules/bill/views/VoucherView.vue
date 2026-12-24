@@ -17,8 +17,7 @@ import {
   UploadFilled,
   View,
 } from '@element-plus/icons-vue'
-import { ListPageLayout, useColumnConfig } from '@/erp-kit'
-import { formatDate, formatDateTime } from '@/erp-kit/date'
+import { formatDate, formatDateTime, ListPageLayout, useColumnConfig } from '@/erp-kit'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
   addVoucherRef,

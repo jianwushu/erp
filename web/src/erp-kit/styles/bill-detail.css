@@ -1,0 +1,567 @@
+/* =========================================================
+   ERP 单据详情页 A+ 视觉规范（双卡精简布局 · 与 Element Plus 协同）
+   ========================================================= */
+
+:root {
+  --erp-primary: #2563eb;
+  --erp-primary-soft: #eff6ff;
+  --erp-primary-border: #bfdbfe;
+  --erp-success: #15803d;
+  --erp-success-soft: #f0fdf4;
+  --erp-success-border: #bbf7d0;
+  --erp-teal: #0f766e;
+  --erp-teal-soft: #f0fdfa;
+  --erp-teal-border: #99f6e4;
+  --erp-warning: #b45309;
+  --erp-warning-soft: #fffbeb;
+  --erp-warning-border: #fde68a;
+  --erp-danger: #b91c1c;
+  --erp-danger-soft: #fef2f2;
+  --erp-danger-border: #fecaca;
+  --erp-text: #0f172a;
+  --erp-text-2: #334155;
+  --erp-text-3: #475569;
+  --erp-text-muted: #64748b;
+  --erp-text-faint: #94a3b8;
+  --erp-border: #e2e8f0;
+  --erp-border-light: #f1f5f9;
+}
+
+.erp-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* ========== 卡片容器 ========== */
+.erp-bill-card {
+  background: #ffffff;
+  border: 1px solid var(--erp-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.erp-header-card {
+  padding: 16px 20px 18px;
+  overflow: hidden;
+}
+
+.erp-header-card.has-audit {
+  padding-bottom: 0;
+}
+
+/* ========== 语义徽标 ========== */
+.erp-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.erp-status-badge .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.erp-status-badge.is-success {
+  background: var(--erp-success-soft);
+  color: var(--erp-success);
+  border-color: var(--erp-success-border);
+}
+
+.erp-status-badge.is-primary {
+  background: var(--erp-primary-soft);
+  color: var(--erp-primary);
+  border-color: var(--erp-primary-border);
+}
+
+.erp-status-badge.is-partial,
+.erp-status-badge.is-teal {
+  background: var(--erp-teal-soft);
+  color: var(--erp-teal);
+  border-color: var(--erp-teal-border);
+}
+
+.erp-status-badge.is-partial .dot {
+  background: linear-gradient(90deg, var(--erp-teal) 0 50%, #cbd5e1 50% 100%);
+}
+
+.erp-status-badge.is-warning {
+  background: var(--erp-warning-soft);
+  color: var(--erp-warning);
+  border-color: var(--erp-warning-border);
+}
+
+.erp-status-badge.is-danger {
+  background: var(--erp-danger-soft);
+  color: var(--erp-danger);
+  border-color: var(--erp-danger-border);
+}
+
+.erp-status-badge.is-neutral {
+  background: #f8fafc;
+  color: var(--erp-text-3);
+  border-color: var(--erp-border);
+}
+
+.erp-status-badge.is-neutral .dot {
+  background: var(--erp-text-faint);
+}
+
+.erp-status-badge.is-editing {
+  background: #ffffff;
+  color: var(--erp-text-2);
+  border-color: var(--erp-border);
+}
+
+.erp-status-badge.is-editing .dot {
+  background: #d97706;
+  animation: erp-pulse 1.8s ease-in-out infinite;
+}
+
+.erp-status-badge.is-nonstock {
+  background: #f8fafc;
+  color: var(--erp-text-muted);
+  border-color: var(--erp-border);
+  border-style: dashed;
+  font-size: 11px;
+  padding: 1px 6px;
+}
+
+@keyframes erp-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.erp-dirty-flag {
+  font-size: 12px;
+  color: var(--erp-warning);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.erp-dirty-flag::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--erp-warning);
+}
+
+/* ========== 表头 KV 网格 ========== */
+.erp-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+
+.erp-kv-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.erp-kv-item.span-2 { grid-column: span 2; }
+.erp-kv-item.span-3 { grid-column: span 3; }
+.erp-kv-item.span-4 { grid-column: span 4; }
+
+.erp-kv-label {
+  font-size: 12px;
+  color: var(--erp-text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.4;
+}
+
+.erp-kv-label .req-star {
+  color: var(--erp-danger);
+  font-weight: 600;
+}
+
+.erp-kv-val {
+  font-size: 13px;
+  color: var(--erp-text);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 32px;
+}
+
+.erp-kv-val.is-plain {
+  min-height: 22px;
+  line-height: 1.5;
+}
+
+.erp-kv-val.is-multiline.is-plain {
+  display: block;
+  padding-top: 1px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.erp-readonly-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--erp-border);
+  border-radius: 6px;
+  background: #f8fafc;
+  color: var(--erp-text-3);
+  font-weight: 400;
+  width: 100%;
+  font-size: 13px;
+}
+
+.erp-field-hint {
+  font-size: 11px;
+  color: var(--erp-danger);
+  margin-top: -1px;
+}
+
+/* ========== 整单执行进度条 & 审计条 ========== */
+.erp-exec-strip {
+  margin-top: 14px;
+  padding: 9px 12px;
+  background: #f8fafc;
+  border: 1px solid var(--erp-border-light);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.erp-exec-bar {
+  width: 140px;
+  height: 6px;
+  border-radius: 99px;
+  background: #e2e8f0;
+  overflow: hidden;
+  display: inline-block;
+  flex: none;
+}
+
+.erp-exec-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--erp-success);
+  transition: width 0.25s ease;
+}
+
+.erp-exec-bar > i.is-partial {
+  background: var(--erp-teal);
+}
+
+.erp-audit-bar {
+  margin: 14px -20px 0;
+  padding: 9px 20px;
+  background: #f8fafc;
+  border-top: 1px solid var(--erp-border-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--erp-text-3);
+}
+
+/* ========== 明细卡片页签 & 工具栏 ========== */
+.erp-detail-tabs-wrap .el-tabs__header {
+  margin-bottom: 0;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--erp-border);
+}
+
+.erp-detail-tabs-wrap .el-tabs__nav-wrap::after {
+  display: none;
+}
+
+.erp-detail-tabs-wrap .el-tabs__item {
+  height: 44px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--erp-text-muted);
+}
+
+.erp-detail-tabs-wrap .el-tabs__item.is-active {
+  color: var(--erp-primary);
+  font-weight: 600;
+}
+
+.erp-detail-tabs-wrap .el-tabs__active-bar {
+  background-color: var(--erp-primary);
+  height: 2px;
+  border-radius: 2px;
+}
+
+.erp-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  background: #f1f5f9;
+  color: var(--erp-text-3);
+  padding: 0 6px;
+  border-radius: 99px;
+  font-weight: 500;
+  line-height: 18px;
+  margin-left: 6px;
+}
+
+.is-active .erp-tab-count {
+  background: var(--erp-primary-soft);
+  color: var(--erp-primary);
+}
+
+.erp-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--erp-border-light);
+  background: #ffffff;
+}
+
+.erp-filter-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.erp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 99px;
+  border: 1px solid var(--erp-border);
+  background: #ffffff;
+  color: var(--erp-text-3);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.erp-chip:hover {
+  border-color: #cbd5e1;
+  color: var(--erp-text);
+}
+
+.erp-chip.is-active {
+  background: var(--erp-primary-soft);
+  border-color: var(--erp-primary-border);
+  color: var(--erp-primary);
+  font-weight: 500;
+}
+
+.erp-chip b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.erp-chip-dot.is-teal { background: var(--erp-teal); }
+.erp-chip-dot.is-green { background: var(--erp-success); }
+.erp-chip-dot.is-amber { background: #d97706; }
+
+/* ========== 明细表（Element Plus 无边框高效编辑 + 变更行着色） ========== */
+.erp-bill-table.el-table {
+  --el-table-header-bg-color: #f8fafc;
+  --el-table-header-text-color: #475569;
+  --el-table-border-color: #f1f5f9;
+  --el-table-row-hover-bg-color: #f8fafc;
+  font-size: 13px;
+}
+
+.erp-bill-table.el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 8px 0;
+  border-bottom-color: var(--erp-border);
+}
+
+.erp-bill-table.el-table td.el-table__cell {
+  padding: 7px 0;
+  vertical-align: middle;
+}
+
+.erp-bill-table.el-table tr.erp-row-changed > td.el-table__cell {
+  background-color: #fffcf5 !important;
+}
+
+.erp-bill-table.el-table tr.erp-row-changed:hover > td.el-table__cell {
+  background-color: #fdf7ea !important;
+}
+
+.erp-bill-table.el-table tr.erp-row-changed > td.el-table__cell:first-child {
+  box-shadow: inset 3px 0 0 #d97706;
+}
+
+.erp-bill-table.el-table tr.erp-row-added > td.el-table__cell {
+  background-color: #f4fbfa !important;
+}
+
+.erp-bill-table.el-table tr.erp-row-added:hover > td.el-table__cell {
+  background-color: #eaf7f5 !important;
+}
+
+.erp-bill-table.el-table tr.erp-row-added > td.el-table__cell:first-child {
+  box-shadow: inset 3px 0 0 #0f766e;
+}
+
+/* 无边框单元格编辑输入（默认安静，hover/focus 显框） */
+.erp-bill-table .erp-cell-input .el-input__wrapper,
+.erp-bill-table .erp-cell-select .el-select__wrapper {
+  box-shadow: 0 0 0 1px transparent inset;
+  background-color: transparent;
+  border-radius: 5px;
+  padding-left: 6px;
+  padding-right: 6px;
+  transition: background-color 0.12s, box-shadow 0.12s;
+}
+
+.erp-bill-table .erp-cell-input.is-num .el-input__wrapper {
+  background-color: #f8fafc;
+}
+
+.erp-bill-table .erp-cell-input.is-num .el-input__inner {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-bill-table .erp-cell-input .el-input__wrapper:hover,
+.erp-bill-table .erp-cell-select .el-select__wrapper:hover {
+  background-color: #ffffff;
+  box-shadow: 0 0 0 1px #cbd5e1 inset;
+}
+
+.erp-bill-table .erp-cell-input .el-input__wrapper.is-focus,
+.erp-bill-table .erp-cell-select .el-select__wrapper.is-focused {
+  background-color: #ffffff;
+  box-shadow: 0 0 0 1px var(--erp-primary) inset, 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+/* ========== 表尾汇总 ========== */
+.erp-table-footer {
+  padding: 12px 20px;
+  background: #fafbfd;
+  border-top: 1px solid var(--erp-border);
+  border-radius: 0 0 12px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.erp-summary-group {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.erp-summary-item {
+  font-size: 12px;
+  color: var(--erp-text-muted);
+}
+
+.erp-summary-item strong {
+  color: var(--erp-text);
+  font-size: 13px;
+  font-weight: 600;
+  margin-left: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-summary-item.is-total strong {
+  color: var(--erp-primary);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* ========== 子面板 & 4-KPI 卡片 ========== */
+.erp-sub-panel {
+  padding: 16px 20px 20px;
+}
+
+.erp-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.erp-kpi-card {
+  border: 1px solid var(--erp-border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.erp-kpi-card__label {
+  font-size: 12px;
+  color: var(--erp-text-muted);
+  line-height: 1.4;
+}
+
+.erp-kpi-card__value {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--erp-text);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.erp-kpi-card__sub {
+  font-size: 12px;
+  color: var(--erp-text-muted);
+  line-height: 1.4;
+}
+
+@media (max-width: 1100px) {
+  .erp-kv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .erp-kv-item.span-3,
+  .erp-kv-item.span-4 { grid-column: span 2; }
+  .erp-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 680px) {
+  .erp-kv-grid { grid-template-columns: 1fr; }
+  .erp-kv-item.span-2,
+  .erp-kv-item.span-3,
+  .erp-kv-item.span-4 { grid-column: auto; }
+  .erp-kpi-grid { grid-template-columns: 1fr; }
+}

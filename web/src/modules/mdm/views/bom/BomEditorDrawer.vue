@@ -3,8 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { ImageGallery, toRfc3339Date } from '@/erp-kit'
-import type { GalleryItem } from '@/erp-kit/ImageGallery.vue'
+import { ImageGallery, toRfc3339Date, type GalleryItem } from '@/erp-kit'
 import {
   BOM_ITEM_ROLE_OPTIONS,
   BOM_SUB_STATUS_OPTIONS,

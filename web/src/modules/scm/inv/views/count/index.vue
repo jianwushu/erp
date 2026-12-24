@@ -15,7 +15,7 @@ import BatchSerialInput from '../../../components/BatchSerialInput.vue'
 import {
   formatLocationLabel,
   normalizeLocationId,
-} from '../../../components/useWarehouseLocations'
+} from '../../../composables/useWarehouseLocations'
 import {
   auditCountDiff,
   COUNT_PLAN_STATUS_OPTIONS,
