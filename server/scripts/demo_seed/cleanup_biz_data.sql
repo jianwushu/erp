@@ -35,6 +35,7 @@ DECLARE
         'pur_order_change_item', 'pur_order_change',
         'pur_return_item', 'pur_return', 'pur_shipment',
         'pur_receipt_item', 'pur_receipt',
+        'pur_receive_item', 'pur_receive',
         'pur_order_item', 'pur_order',
         'pur_quote_item', 'pur_quote',
         'pur_rfq_supplier', 'pur_rfq_item', 'pur_rfq',
@@ -49,6 +50,7 @@ DECLARE
         'inv_reserve', 'inv_ledger', 'inv_cost', 'inv_stock',
         -- 5. bill 运行时表（保留 bill_code_rule / bill_convert_rule / bill_param）
         'bill_attachment', 'bill_ai_draft', 'bill_reconcile_log',
+        'bill_voucher_ref', 'bill_voucher',
         'bill_doc_log', 'bill_link', 'bill_code_seq',
         -- 6. workflow 审批运行数据（保留 wf_definition / wf_delegate）
         'wf_cc', 'wf_history', 'wf_task', 'wf_instance',

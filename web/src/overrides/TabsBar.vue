@@ -79,6 +79,9 @@ function hasAnyClosable(): boolean {
 }
 
 function resolveTabTitle(tab: TabItem): string {
+  if (tab.customTitle) {
+    return tab.customTitle
+  }
   if (tab.i18nKey && te(tab.i18nKey)) {
     return t(tab.i18nKey)
   }
@@ -185,7 +188,7 @@ onBeforeUnmount(() => {
         <el-icon v-else-if="tab.icon && iconRegistry[tab.icon]" :size="13">
           <component :is="iconRegistry[tab.icon]" />
         </el-icon>
-        <span class="max-w-36 truncate">{{ resolveTabTitle(tab) }}</span>
+        <span class="max-w-52 truncate" :title="resolveTabTitle(tab)">{{ resolveTabTitle(tab) }}</span>
         <span
           v-if="!tab.affix"
           class="inline-flex items-center justify-center w-4 h-4 -mr-1 rounded-full transition-colors"

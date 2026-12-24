@@ -64,6 +64,7 @@ type BomMindMapItemNode struct {
 	OwnerBomCode              string                     `json:"ownerBomCode,omitempty"`
 	OwnerBomName              string                     `json:"ownerBomName,omitempty"`
 	OwnerBomVersion           string                     `json:"ownerBomVersion,omitempty"`
+	OwnerBomDocStatus         string                     `json:"ownerBomDocStatus,omitempty"`
 	OwnerParentItemID         *uuid.UUID                 `json:"ownerParentItemId,omitempty"`
 	LineNo                    int                        `json:"lineNo"`
 	Level                 int                        `json:"level"`
@@ -321,6 +322,7 @@ func buildBomMindMapCore(
 				OwnerBomCode:       ownerBom.BomCode,
 				OwnerBomName:       ownerBom.BomName,
 				OwnerBomVersion:    ownerBom.Version,
+				OwnerBomDocStatus:  ownerBom.DocStatus,
 				OwnerParentItemID:  ownerParentID,
 				LineNo:             bi.LineNo,
 				Level:              level,

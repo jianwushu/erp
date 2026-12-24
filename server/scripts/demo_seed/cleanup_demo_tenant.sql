@@ -31,6 +31,7 @@ DECLARE
         'pur_order_change_item', 'pur_order_change',
         'pur_return_item', 'pur_return', 'pur_shipment',
         'pur_receipt_item', 'pur_receipt',
+        'pur_receive_item', 'pur_receive',
         'pur_order_item', 'pur_order',
         'pur_quote_item', 'pur_quote',
         'pur_rfq_supplier', 'pur_rfq_item', 'pur_rfq',
@@ -51,7 +52,7 @@ DECLARE
         'mdm_payment_term', 'mdm_currency', 'mdm_tax_rate', 'mdm_unit', 'mdm_category',
         -- 6. bill
         'bill_attachment', 'bill_ai_draft', 'bill_reconcile_log',
-        'bill_doc_log', 'bill_param',
+        'bill_doc_log', 'bill_voucher_ref', 'bill_voucher', 'bill_param',
         'bill_link', 'bill_convert_rule', 'bill_code_seq', 'bill_code_rule',
         -- 7. message / impexp / file / workflow / mcp / notice
         'msg_inbox', 'msg_channel_config',

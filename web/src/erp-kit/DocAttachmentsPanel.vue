@@ -67,7 +67,103 @@ const CATEGORIES = [
   { value: 'other', label: '其他附件', tagType: 'info' as const },
 ]
 
-const UPLOAD_CATEGORIES = CATEGORIES.filter((c) => c.value !== '')
+interface VoucherProfile {
+  categories: string[]
+  defaultCategory: string
+  allowContract?: boolean
+  allowInvoice?: boolean
+}
+
+const CONTRACT_PROFILE: VoucherProfile = {
+  categories: ['contract', 'invoice', 'payment_voucher', 'other'],
+  defaultCategory: 'contract',
+  allowContract: true,
+  allowInvoice: true,
+}
+
+const SHIPMENT_PROFILE: VoucherProfile = {
+  categories: ['delivery_note', 'other'],
+  defaultCategory: 'delivery_note',
+}
+
+const RECEIVE_PROFILE: VoucherProfile = {
+  categories: ['delivery_note', 'ec_order', 'receipt_ticket', 'quality_cert', 'invoice', 'other'],
+  defaultCategory: 'delivery_note',
+  allowInvoice: true,
+}
+
+const WAREHOUSE_IO_PROFILE: VoucherProfile = {
+  categories: ['delivery_note', 'quality_cert', 'invoice', 'other'],
+  defaultCategory: 'delivery_note',
+  allowInvoice: true,
+}
+
+const MFG_PROFILE: VoucherProfile = {
+  categories: ['quality_cert', 'other'],
+  defaultCategory: 'other',
+}
+
+const GENERAL_ATTACH_PROFILE: VoucherProfile = {
+  categories: ['other'],
+  defaultCategory: 'other',
+}
+
+const BILL_VOUCHER_PROFILES: Record<string, VoucherProfile> = {
+  pur_order: CONTRACT_PROFILE,
+  pur_order_change: CONTRACT_PROFILE,
+  pur_price_list: CONTRACT_PROFILE,
+  pur_price_change: CONTRACT_PROFILE,
+  sal_order: CONTRACT_PROFILE,
+  sal_order_change: CONTRACT_PROFILE,
+  sal_price_list: CONTRACT_PROFILE,
+  sal_price_change: CONTRACT_PROFILE,
+  sal_quotation: CONTRACT_PROFILE,
+
+  pur_shipment: SHIPMENT_PROFILE,
+  sal_shipment: SHIPMENT_PROFILE,
+
+  pur_receive: RECEIVE_PROFILE,
+  pur_receipt: WAREHOUSE_IO_PROFILE,
+  pur_return: WAREHOUSE_IO_PROFILE,
+  sal_outbound: WAREHOUSE_IO_PROFILE,
+  sal_return: WAREHOUSE_IO_PROFILE,
+
+  mfg_order: MFG_PROFILE,
+  mfg_order_change: MFG_PROFILE,
+  mfg_receipt: MFG_PROFILE,
+  mfg_pick: GENERAL_ATTACH_PROFILE,
+  mfg_return: GENERAL_ATTACH_PROFILE,
+  inv_init: GENERAL_ATTACH_PROFILE,
+  inv_other_in: GENERAL_ATTACH_PROFILE,
+  inv_other_out: GENERAL_ATTACH_PROFILE,
+  inv_transfer: GENERAL_ATTACH_PROFILE,
+  pur_requisition: GENERAL_ATTACH_PROFILE,
+  pur_rfq: GENERAL_ATTACH_PROFILE,
+  pur_quote: GENERAL_ATTACH_PROFILE,
+}
+
+const voucherProfile = computed<VoucherProfile>(() => BILL_VOUCHER_PROFILES[props.billType] || SHIPMENT_PROFILE)
+const allowContract = computed(() => Boolean(voucherProfile.value.allowContract))
+const allowInvoice = computed(() => Boolean(voucherProfile.value.allowInvoice))
+
+const uploadCategories = computed(() => {
+  const allowed = new Set(voucherProfile.value.categories)
+  return CATEGORIES.filter((c) => c.value !== '' && allowed.has(c.value))
+})
+
+const editCategories = computed(() => {
+  const list = uploadCategories.value
+  const cur = editForm.category
+  if (!cur || list.some((c) => c.value === cur)) return list
+  const extra = CATEGORIES.find((c) => c.value === cur)
+  return extra ? [...list, extra] : list
+})
+
+const filterCategories = computed(() => {
+  if (uploadCategories.value.length <= 1) return []
+  return [CATEGORIES[0], ...uploadCategories.value]
+})
+
 const ACCEPT_EXTS = '.pdf,.ofd,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.docx,.csv'
 
 const STATUS_META: Record<string, { label: string; tagType: 'warning' | 'success' | 'info' }> = {
@@ -254,7 +350,7 @@ const uploadForm = reactive({
 
 function openUpload(defaultCategory?: string) {
   selectedFile.value = null
-  const cat = defaultCategory || (activeCategory.value || 'contract')
+  const cat = defaultCategory || activeCategory.value || voucherProfile.value.defaultCategory
   uploadForm.category = cat
   uploadForm.codeMode = cat === 'contract' ? 'auto' : 'manual'
   uploadForm.docNo = ''
@@ -506,19 +602,21 @@ function formatAmount(val?: string | number | null) {
     <!-- 顶部统计与快捷操作栏 -->
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <el-radio-group v-model="activeCategory" size="small">
-          <el-radio-button v-for="c in CATEGORIES" :key="c.value" :value="c.value">
+        <el-radio-group v-if="filterCategories.length" v-model="activeCategory" size="small">
+          <el-radio-button v-for="c in filterCategories" :key="c.value" :value="c.value">
             {{ c.label }}
           </el-radio-button>
         </el-radio-group>
-        <el-tag v-if="pendingContractCount > 0" size="small" type="warning" effect="plain">
+        <el-tag v-if="allowContract && pendingContractCount > 0" size="small" type="warning" effect="plain">
           待补传合同 {{ pendingContractCount }} 份
         </el-tag>
-        <el-tag v-if="invoiceAmountTotal" size="small" type="success" effect="plain">
+        <el-tag v-if="allowInvoice && invoiceAmountTotal" size="small" type="success" effect="plain">
           已登发票合计：¥{{ invoiceAmountTotal }}（{{ invoiceCount }} 张）
         </el-tag>
-        <el-tag v-else-if="contractCount || invoiceCount" size="small" type="info" effect="plain">
-          合同 {{ contractCount }} 份 · 发票 {{ invoiceCount }} 张
+        <el-tag v-else-if="(allowContract && contractCount) || (allowInvoice && invoiceCount)" size="small" type="info" effect="plain">
+          <template v-if="allowContract && contractCount">合同 {{ contractCount }} 份</template>
+          <template v-if="allowContract && contractCount && allowInvoice && invoiceCount"> · </template>
+          <template v-if="allowInvoice && invoiceCount">发票 {{ invoiceCount }} 张</template>
         </el-tag>
       </div>
 
@@ -537,7 +635,7 @@ function formatAmount(val?: string | number | null) {
           批量删除{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
         </el-button>
         <el-button
-          v-if="canAddNew"
+          v-if="canAddNew && allowContract"
           size="small"
           type="primary"
           plain
@@ -548,7 +646,7 @@ function formatAmount(val?: string | number | null) {
           一键生成合同号
         </el-button>
         <el-button v-if="canAddNew" size="small" type="primary" :icon="Plus" @click="openUpload()">
-          登记 / 上传凭证
+          {{ allowContract || allowInvoice ? '登记 / 上传凭证' : '上传附件' }}
         </el-button>
       </div>
     </div>
@@ -556,15 +654,27 @@ function formatAmount(val?: string | number | null) {
     <!-- 凭证表格 -->
     <el-empty
       v-if="!loading && !rows.length"
-      description="暂无凭证或合同（可先一键生成合同号用于拟定合同，盖章后再回传扫描件）"
+      :description="
+        allowContract
+          ? '暂无凭证或合同（可先一键生成合同号用于拟定合同，盖章后再回传扫描件）'
+          : '暂无凭证附件'
+      "
       :image-size="64"
     >
       <div v-if="canAddNew" class="flex justify-center gap-2">
-        <el-button size="small" type="primary" :loading="quickGenerating" @click="handleQuickGenerateContract">
-          一键生成合同号
-        </el-button>
-        <el-button size="small" type="primary" plain @click="openUpload('contract')">登记/上传合同</el-button>
-        <el-button size="small" type="success" plain @click="openUpload('invoice')">上传发票</el-button>
+        <template v-if="allowContract">
+          <el-button size="small" type="primary" :loading="quickGenerating" @click="handleQuickGenerateContract">
+            一键生成合同号
+          </el-button>
+          <el-button size="small" type="primary" plain @click="openUpload('contract')">登记/上传合同</el-button>
+          <el-button v-if="allowInvoice" size="small" type="success" plain @click="openUpload('invoice')">上传发票</el-button>
+        </template>
+        <template v-else>
+          <el-button size="small" type="primary" plain @click="openUpload()">
+            {{ uploadCategories[0]?.value === 'delivery_note' ? '上传物流/送货回单' : '上传附件' }}
+          </el-button>
+          <el-button v-if="allowInvoice" size="small" type="success" plain @click="openUpload('invoice')">上传发票</el-button>
+        </template>
       </div>
     </el-empty>
 
@@ -709,7 +819,7 @@ function formatAmount(val?: string | number | null) {
       <el-form label-width="96px" size="small">
         <el-form-item label="凭证分类" required>
           <el-select v-model="uploadForm.category" class="w-full">
-            <el-option v-for="c in UPLOAD_CATEGORIES" :key="c.value" :label="c.label" :value="c.value" />
+            <el-option v-for="c in uploadCategories" :key="c.value" :label="c.label" :value="c.value" />
           </el-select>
         </el-form-item>
 
@@ -776,7 +886,7 @@ function formatAmount(val?: string | number | null) {
       <el-form label-width="88px" size="small">
         <el-form-item label="凭证分类">
           <el-select v-model="editForm.category" class="w-full">
-            <el-option v-for="c in UPLOAD_CATEGORIES" :key="c.value" :label="c.label" :value="c.value" />
+            <el-option v-for="c in editCategories" :key="c.value" :label="c.label" :value="c.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="合同/票据号">

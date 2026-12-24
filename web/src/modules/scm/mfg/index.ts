@@ -1,8 +1,9 @@
-import { defineModule } from '@/kernel/module'
+import type { LocaleGlobLoaders } from '@/kernel/i18n'
+import type { ViewLoader } from '@/kernel/module'
 
-export default defineModule({
+export default {
   name: 'mfg',
-  locales: import.meta.glob('./locales/*.ts') as any,
+  locales: import.meta.glob('./locales/*.ts') as LocaleGlobLoaders,
   views: {
     'mfg/order/index': () => import('./views/order/index.vue'),
     'mfg/order/edit/index': () => import('./views/order/edit/index.vue'),
@@ -14,5 +15,5 @@ export default defineModule({
     'mfg/return/edit/index': () => import('./views/return/edit/index.vue'),
     'mfg/receipt/index': () => import('./views/receipt/index.vue'),
     'mfg/receipt/edit/index': () => import('./views/receipt/edit/index.vue'),
-  },
-})
+  } satisfies Record<string, ViewLoader>,
+}

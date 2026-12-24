@@ -3,7 +3,8 @@
  * 单据专属页面壳（新建 / 编辑页复用）：顶部固定操作栏（返回、标题、单号、状态徽标、操作按钮）+ 可滚动内容区。
  * 页面内容由默认插槽提供，各单据在表单组件内自行渲染表头卡片、明细页签与合计栏。
  */
-import { computed } from 'vue'
+import { computed, inject, onActivated, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ArrowLeft } from '@element-plus/icons-vue'
 
 export type DocFormPageStatusType = 'primary' | 'success' | 'warning' | 'danger' | 'info'
@@ -58,6 +59,20 @@ const docStatusMeta = computed(() => {
   if (!props.docStatus) return null
   return DOC_STATUS_MAP[props.docStatus] || { label: props.docStatus, type: 'info' as DocFormPageStatusType }
 })
+
+const route = useRoute()
+const ownPath = route.path
+const setTabTitle = inject<((path: string, title: string) => void) | null>('erp:setTabTitle', null)
+
+function syncTabTitle() {
+  if (!setTabTitle || !props.title) return
+  const prefix = props.mode === 'create' ? '新建' : props.mode === 'view' ? '查看' : '编辑'
+  const base = `${prefix}${props.title}`
+  setTabTitle(ownPath, props.billNo ? `${base} · ${props.billNo}` : base)
+}
+
+watch(() => [props.title, props.mode, props.billNo] as const, syncTabTitle, { immediate: true })
+onActivated(syncTabTitle)
 </script>
 
 <template>

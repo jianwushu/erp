@@ -237,12 +237,16 @@ watch(
 
 defineExpose({ reload: () => loadMindMap(false), fitToView })
 
+function isEditableDocStatus(status?: string): boolean {
+  return status === 'draft' || status === 'rejected'
+}
+
 // 记录各 BOM ID 的可编辑状态（草稿/驳回态且具备编辑权限）
 const editableBomMap = computed(() => {
   const m = new Map<string, boolean>()
   const canEditPerm = hasPerm('mdm:bom:edit')
   for (const b of mindMap.value?.boms || []) {
-    m.set(b.id, canEditPerm && (b.docStatus === 'draft' || b.docStatus === 'rejected'))
+    m.set(b.id, canEditPerm && isEditableDocStatus(b.docStatus))
   }
   return m
 })
@@ -250,6 +254,10 @@ const editableBomMap = computed(() => {
 function isBomEditable(bomId?: string): boolean {
   if (!bomId) return false
   return !!editableBomMap.value.get(bomId)
+}
+
+function isSubBomEditable(it: BomMindMapItemNode): boolean {
+  return hasPerm('mdm:bom:edit') && isEditableDocStatus(it.activeChildBomDocStatus)
 }
 
 // ==================== 双方向树布局引擎（LR 左右 / TB 上下） ====================
@@ -849,6 +857,7 @@ async function mutateBomAndReload(bomId: string, mutator: (detail: MdmBom) => vo
 }
 
 async function deleteItemNode(it: BomMindMapItemNode) {
+  if (!isBomEditable(it.bomId)) return
   await ElMessageBox.confirm(`确认从当前 BOM 移除子件「${it.itemCode} - ${it.itemName}」？`, '删除子件节点', {
     type: 'warning',
   })
@@ -863,6 +872,7 @@ async function deleteItemNode(it: BomMindMapItemNode) {
 
 // 3. 在 BOM 节点下新增 / 编辑子件弹窗
 async function openAddItemDialog(bomId: string) {
+  if (!isBomEditable(bomId)) return
   await ensureDictsLoaded()
   addItemTargetBomId.value = bomId
   addItemEditingId.value = null
@@ -881,6 +891,7 @@ async function openAddItemDialog(bomId: string) {
 }
 
 async function openEditItemDialog(it: BomMindMapItemNode) {
+  if (!isBomEditable(it.bomId)) return
   await ensureDictsLoaded()
   await ensureChildBomOptions(it.childItemId)
   addItemTargetBomId.value = it.bomId
@@ -956,6 +967,7 @@ async function confirmAddItemNode() {
 
 // 4. 替代料新增 / 删除
 async function deleteSubNode(bomId: string, bomItemId: string, sub: BomMindMapSubstituteNode) {
+  if (!isBomEditable(bomId)) return
   await ElMessageBox.confirm(`确认移除替代料「${sub.subItemCode} - ${sub.subItemName}」？`, '删除替代料', {
     type: 'warning',
   })
@@ -971,6 +983,7 @@ async function deleteSubNode(bomId: string, bomItemId: string, sub: BomMindMapSu
 }
 
 async function openAddSubDialog(it: BomMindMapItemNode) {
+  if (!isBomEditable(it.bomId)) return
   await ensureDictsLoaded()
   addSubTargetBomId.value = it.bomId
   addSubTargetItemId.value = it.id
@@ -1138,7 +1151,7 @@ function openCloneDialog(b: BomMindMapBomBranch) {
 }
 
 function openCloneChildBomDialog(it: BomMindMapItemNode) {
-  if (!it.activeChildBomId) return
+  if (!it.activeChildBomId || !isBomEditable(it.bomId)) return
   const matchedSub = (it.availableChildBoms || []).find((cb) => cb.id === it.activeChildBomId)
   const srcCode = matchedSub?.bomCode || it.activeChildBomCode || it.itemCode
   const srcName = matchedSub?.bomName || it.activeChildBomName || it.itemName
@@ -1551,7 +1564,11 @@ function fmtNum(v?: string | number | null): string {
                     子结构
                   </el-button>
                   <el-button
-                    v-if="row.itemData.activeChildBomId && hasPerm('mdm:bom:edit')"
+                    v-if="
+                      row.itemData.activeChildBomId &&
+                      isBomEditable(row.itemData.bomId) &&
+                      isSubBomEditable(row.itemData)
+                    "
                     link
                     type="primary"
                     size="small"
@@ -1589,7 +1606,7 @@ function fmtNum(v?: string | number | null): string {
                     class="!p-0 !text-[11px]"
                     @click="navigateToOwnerBom(row.itemData)"
                   >
-                    前往维护
+                    {{ isEditableDocStatus(row.itemData.ownerBomDocStatus) ? '前往维护' : '前往查看' }}
                   </el-button>
                 </div>
                 <span

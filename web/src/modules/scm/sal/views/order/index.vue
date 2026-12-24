@@ -316,6 +316,7 @@ async function confirmPushOutbound() {
     ElMessage.success(`已生成销售出库单草稿：${ob.billNo}`)
     pushDialogVisible.value = false
     refresh()
+    router.push({ path: '/sal/outbound/edit', query: { id: ob.id } })
   } finally {
     pushing.value = false
   }

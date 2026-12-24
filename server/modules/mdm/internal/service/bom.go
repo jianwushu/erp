@@ -1512,7 +1512,10 @@ func (s *Service) DeleteBom(ctx context.Context, id uuid.UUID) error {
 		return httpx.BadRequestKey("mdm.err.bomStatusNotDeletable")
 	}
 	var refCnt int64
-	if err := pgdb.DB(ctx).Model(&model.BomItem{}).Where("child_bom_id = ?", id).Count(&refCnt).Error; err != nil {
+	if err := pgdb.DB(ctx).Model(&model.BomItem{}).
+		Joins("JOIN mdm_bom ON mdm_bom.id = mdm_bom_item.bom_id AND mdm_bom.deleted_at IS NULL").
+		Where("mdm_bom_item.child_bom_id = ?", id).
+		Count(&refCnt).Error; err != nil {
 		return err
 	}
 	if refCnt > 0 {
@@ -1524,7 +1527,18 @@ func (s *Service) DeleteBom(ctx context.Context, id uuid.UUID) error {
 	if refCnt > 0 {
 		return httpx.BadRequest("该 BOM 存在衍生定制/克隆版本，不允许删除")
 	}
-	return pgdb.DB(ctx).Where("id = ?", id).Delete(&model.Bom{}).Error
+	return s.InTx(ctx, func(txCtx context.Context) error {
+		if err := pgdb.DB(txCtx).Where("bom_id = ?", id).Delete(&model.BomSubstitute{}).Error; err != nil {
+			return err
+		}
+		if err := pgdb.DB(txCtx).Where("bom_id = ?", id).Delete(&model.BomItem{}).Error; err != nil {
+			return err
+		}
+		if err := pgdb.DB(txCtx).Where("bom_id = ?", id).Delete(&model.BomImage{}).Error; err != nil {
+			return err
+		}
+		return pgdb.DB(txCtx).Where("id = ?", id).Delete(&model.Bom{}).Error
+	})
 }
 
 func (s *Service) SubmitBom(ctx context.Context, id uuid.UUID) (*BomResp, error) {

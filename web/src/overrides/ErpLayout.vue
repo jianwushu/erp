@@ -24,6 +24,7 @@ const {
   cachedTabNames,
   isTrackableRoute,
   syncRoute,
+  setTabTitle,
   refreshTab,
   closeTab,
   closeLeft,
@@ -164,6 +165,8 @@ function onCloseAll() {
   const nextPath = closeAll(route.path)
   if (nextPath) router.push(nextPath)
 }
+
+provide('erp:setTabTitle', setTabTitle)
 
 provide('erp:closeRouteTab', (targetPath: string, fallbackTo?: string) => {
   const nextPath = closeTab(targetPath, route.path)

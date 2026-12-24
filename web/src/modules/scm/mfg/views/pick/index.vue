@@ -91,14 +91,16 @@ const canUnaudit = (row: MfgPickView) => row.docStatus === 'approved' && row.can
 
 async function handlePushReturn(row: MfgPickView) {
   const res = await pushReturnFromPick(row.id)
-  ElMessage.success(`已下推生产退料单 ${res.billNo}（草稿），请在「生产退料」中核对过账`)
+  ElMessage.success(`已生成生产退料单草稿：${res.billNo}`)
   refresh()
+  router.push({ path: '/mfg/return/edit', query: { id: res.id } })
 }
 
 async function handlePushReceipt(row: MfgPickView) {
   const res = await pushReceiptFromPick(row.id)
-  ElMessage.success(`已下推完工入库单 ${res.billNo}（草稿），请在「生产入库」中核对过账`)
+  ElMessage.success(`已生成完工入库单草稿：${res.billNo}`)
   refresh()
+  router.push({ path: '/mfg/receipt/edit', query: { id: res.id } })
 }
 
 const traceVisible = ref(false)

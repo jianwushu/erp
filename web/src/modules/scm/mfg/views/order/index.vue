@@ -264,8 +264,9 @@ async function handleReReserve(row: MfgOrderView) {
 
 async function handlePushPick(row: MfgOrderView) {
   const res = await pushPickFromOrder(row.id)
-  ElMessage.success(`已下推生产领料单 ${res.billNo}（草稿），请在「生产领料」中核对过账`)
+  ElMessage.success(`已生成生产领料单草稿：${res.billNo}`)
   await refresh()
+  router.push({ path: '/mfg/pick/edit', query: { id: res.id } })
 }
 
 async function handleClose(row: MfgOrderView) {

@@ -131,15 +131,17 @@ async function handleUnaudit() {
 async function handlePushReturn() {
   if (!currentDoc.value) return
   const res = await pushReturnFromPick(currentDoc.value.id)
-  ElMessage.success(`已下推生产退料单 ${res.billNo}（草稿），请在「生产退料」中核对过账`)
+  ElMessage.success(`已生成生产退料单草稿：${res.billNo}`)
   await formRef.value?.reload()
+  router.push({ path: '/mfg/return/edit', query: { id: res.id } })
 }
 
 async function handlePushReceipt() {
   if (!currentDoc.value) return
   const res = await pushReceiptFromPick(currentDoc.value.id)
-  ElMessage.success(`已下推完工入库单 ${res.billNo}（草稿），请在「生产入库」中核对过账`)
+  ElMessage.success(`已生成完工入库单草稿：${res.billNo}`)
   await formRef.value?.reload()
+  router.push({ path: '/mfg/receipt/edit', query: { id: res.id } })
 }
 
 async function handleDelete() {
