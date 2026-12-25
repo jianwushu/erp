@@ -460,11 +460,6 @@ VALUES
   )
 ON CONFLICT (id) DO NOTHING;
 
--- 9. 系统内置参数（与 core/sql/seed.sql 及 core.InitTenant 保持一致）
-INSERT INTO sys_config (id, tenant_id, name, key, value, is_builtin, remark)
-VALUES
-  ('00000099-0000-7000-8000-000100060001', '00000000-0000-7000-8000-000000000099', '登录验证码开关',   'sys.captcha.enabled',   'true',      true, 'true开启 false关闭'),
-  ('00000099-0000-7000-8000-000100060002', '00000000-0000-7000-8000-000000000099', '新用户初始密码',   'sys.user.initPassword', 'Admin@123', true, '新增用户或重置密码未填写时使用'),
-  ('00000099-0000-7000-8000-000100060003', '00000000-0000-7000-8000-000000000099', '登录最大失败次数', 'sys.login.maxRetry',    '5',         true, '连续失败达到此次数将锁定账号'),
-  ('00000099-0000-7000-8000-000100060004', '00000000-0000-7000-8000-000000000099', '账号锁定时长(分)', 'sys.login.lockMinutes', '15',        true, '登录失败锁定分钟数')
-ON CONFLICT DO NOTHING;
+-- 9. 补齐租户共有预设数据（sys_config / bill_code_rule / bill_convert_rule / bill_param / 通用单位税率币种结算条件）
+--    先执行 scripts/tenant_seed/seed_tenant_common.sql 注册函数，此处幂等复制平台预设到演示租户
+SELECT erp_seed_tenant_common('00000000-0000-7000-8000-000000000099');

@@ -148,9 +148,32 @@ VALUES
   ('00000000-0000-7000-8000-000000004176', 'pur_platform_type', '其他渠道',   '{"en-US":"Other"}'::jsonb,         'other',         'info',    6, 1)
 ON CONFLICT DO NOTHING;
 
--- 存量库清理：移除已下线的零散支付方式字典（当前无财务模块）
+-- 存量库清理：移除已下线的零散支付方式字典（当前无财务模块）与走审批流采购单据的废弃直审按钮权限
 DELETE FROM sys_dict_data WHERE dict_code = 'pur_pay_method';
 DELETE FROM sys_dict_type WHERE code = 'pur_pay_method';
+
+DELETE FROM sys_role_menu
+WHERE menu_id IN (
+  SELECT id FROM sys_menu
+  WHERE perms IN (
+    'pur:price_list:audit',
+    'pur:price_change:audit',
+    'pur:requisition:audit',
+    'pur:rfq:audit',
+    'pur:order:audit',
+    'pur:order_change:audit'
+  )
+);
+
+DELETE FROM sys_menu
+WHERE perms IN (
+  'pur:price_list:audit',
+  'pur:price_change:audit',
+  'pur:requisition:audit',
+  'pur:rfq:audit',
+  'pur:order:audit',
+  'pur:order_change:audit'
+);
 
 -- 3. 存量库幂等迁移：将采购发运归入「物流管理」一级目录
 UPDATE sys_menu

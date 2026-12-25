@@ -1,4 +1,4 @@
--- bill 单据中台模块种子数据（可重复执行，UUID 段：00000000-0000-7000-8000-0000000010xx ~ 12xx）
+-- bill 单据中台模块种子数据（可重复执行，UUID 段：00000000-0000-7000-8000-0000000010xx ~ 14xx）
 
 -- 1. 一级目录「单据与配置」与二级菜单/按钮权限（与 bill/perms.go 严格一致）
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
@@ -138,11 +138,86 @@ VALUES
   ('00000000-0000-7000-8000-000000001173', 'bill_voucher_status', '已作废', '{"en-US":"Voided"}'::jsonb,       'voided',       'info',    3, 1)
 ON CONFLICT (id) DO NOTHING;
 
--- 3. 预置采购流程管控规则（仅保留 4 条采购路线开关与超收容差；拆单/合单全由前台手动作业）
+-- 3. 预置单据编码规则（32 条，不区分租户的通用预设；各租户按个性化要求修改即可）
+INSERT INTO bill_code_rule (id, bill_type, name, prefix, date_fmt, seq_len, reset_policy, allow_gap, remark)
+VALUES
+  -- 单据中台扩展规则 (bill)
+  ('00000000-0000-7000-8000-000000001301', 'bill_voucher_contract', '合同编号',       'ZCW', 'yyyyMMdd', 3, 'day', true,  '合同编号默认规则：ZCW + 年月日 + 3位按日重置流水号'),
+  -- 采购 (pur)
+  ('00000000-0000-7000-8000-000000001302', 'pur_requisition',  '采购申请单',     'PR',  'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001303', 'pur_price_list',   '采购价目表',     'PPL', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001304', 'pur_price_change', '采购价目变更单', 'PPC', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001305', 'pur_rfq',          '采购询价单',     'RFQ', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001306', 'pur_quote',        '供应商报价单',   'PQ',  'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001307', 'pur_order',        '采购订单',       'PO',  'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001308', 'pur_order_change', '采购订单变更单', 'POC', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001309', 'pur_receive',      '采购收料单',     'PRV', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001310', 'pur_receipt',      '采购入库单',     'GRN', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001311', 'pur_return',       '采购退料单',     'PRT', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001312', 'pur_shipment',     '采购发运单',     'PSH', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  -- 销售 (sal)
+  ('00000000-0000-7000-8000-000000001313', 'sal_quotation',    '销售报价单',     'SQ',  'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001314', 'sal_price_list',   '销售价目表',     'SPL', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001315', 'sal_price_change', '销售价目变更单', 'SPC', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001316', 'sal_order',        '销售订单',       'SO',  'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001317', 'sal_order_change', '销售订单变更单', 'SOC', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001318', 'sal_outbound',     '销售出库单',     'SOT', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001319', 'sal_shipment',     '发运物流单',     'SHP', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001320', 'sal_return',       '销售退货单',     'SRT', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  -- 库存 (inv)
+  ('00000000-0000-7000-8000-000000001321', 'inv_init',         '期初库存单',     'INI', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001322', 'inv_other_in',     '其他入库单',     'OIN', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001323', 'inv_other_out',    '其他出库单',     'OOT', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001324', 'inv_transfer',     '调拨单',         'TRF', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001325', 'inv_count_plan',   '盘点方案',       'CNP', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001326', 'inv_count',        '盘点单',         'CNT', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001327', 'inv_count_diff',   '盘盈盘亏单',     'CND', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  -- 生产 (mfg)
+  ('00000000-0000-7000-8000-000000001328', 'mfg_order',        '生产订单',       'MO',  'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001329', 'mfg_order_change', '生产订单变更单', 'MOC', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001330', 'mfg_pick',         '生产领料单',     'MPK', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001331', 'mfg_return',       '生产退料单',     'MRT', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则'),
+  ('00000000-0000-7000-8000-000000001332', 'mfg_receipt',      '生产入库单',     'MRC', 'yyyyMMdd', 4, 'day', false, '系统预置编码规则')
+ON CONFLICT DO NOTHING;
+
+-- 4. 预置采购流程管控规则（仅保留 4 条采购路线开关与超收容差；拆单/合单全由前台手动作业）
 INSERT INTO bill_convert_rule (id, rule_code, name, src_type, tgt_type, enabled, merge_policy, split_policy, over_tolerance, require_src_approved, field_mapping, remark)
 VALUES
   ('00000000-0000-7000-8000-000000001201', 'pur_req_to_po',          '采购申请转采购订单', 'pur_requisition', 'pur_order',   true, 'none', 'none', 0, true, '{}'::jsonb, '采购申请下推采购订单（停用时强制请购先走询比价）'),
   ('00000000-0000-7000-8000-000000001202', 'pur_po_to_receive',      '采购订单转采购收料', 'pur_order',       'pur_receive', true, 'none', 'none', 0, true, '{}'::jsonb, '采购订单下推采购收料单（支持配置超收容差）'),
   ('00000000-0000-7000-8000-000000001212', 'pur_receive_to_receipt', '采购收料转采购入库', 'pur_receive',     'pur_receipt', true, 'none', 'none', 0, true, '{}'::jsonb, '采购收料单需入库行下推采购入库单（支持配置超收容差）'),
   ('00000000-0000-7000-8000-000000001203', 'pur_po_to_receipt',      '采购订单转采购入库', 'pur_order',       'pur_receipt', true, 'none', 'none', 0, true, '{}'::jsonb, '采购订单直接下推采购入库单（停用时强制先收料后入库）')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
+
+-- 5. 预置业务参数（16 条，不区分租户的通用预设；各租户按个性化要求修改即可）
+INSERT INTO bill_param (id, param_key, module, name, value_type, param_value, options, remark)
+VALUES
+  ('00000000-0000-7000-8000-000000001401', 'bill.price.tax_included',           'bill', '默认按含税单价录入',         'bool',    'true',    '[]'::jsonb, '单据行默认以含税单价录入并反推未税单价'),
+  ('00000000-0000-7000-8000-000000001402', 'bill.push.over_tolerance',          'bill', '下推超额容差(%)',            'decimal', '0',       '[]'::jsonb, '全局默认下推超额容差百分比，转换规则或物料可覆盖'),
+  ('00000000-0000-7000-8000-000000001403', 'bill.voucher.post_done_grace_days', 'bill', '完结单据补传凭证宽限天数',   'int',     '0',       '[]'::jsonb, '单据完结后允许普通用户一次性补传待归档文件的天数，0 表示完结即锁定'),
+  ('00000000-0000-7000-8000-000000001404', 'inv.cost.scope',                    'inv',  '库存成本核算范围',           'enum',    'tenant',  '["tenant","warehouse"]'::jsonb, 'tenant 全局移动加权 / warehouse 按仓库移动加权'),
+  ('00000000-0000-7000-8000-000000001405', 'inv.allow_negative',                'inv',  '允许负库存出库',             'bool',    'false',   '[]'::jsonb, '全局负库存开关（仓库级可覆盖为更严格）'),
+  ('00000000-0000-7000-8000-000000001406', 'pur.tax.deductible',                'pur',  '采购进项税可抵扣',           'bool',    'true',    '[]'::jsonb, 'true 时入库成本取未税金额，false 时取价税合计'),
+  ('00000000-0000-7000-8000-000000001407', 'pur.compare.weight_price',          'pur',  '采购比价价格权重',           'decimal', '60',      '[]'::jsonb, '候选供应商比价综合评分的价格权重'),
+  ('00000000-0000-7000-8000-000000001408', 'pur.compare.weight_lead',           'pur',  '采购比价交期权重',           'decimal', '20',      '[]'::jsonb, '候选供应商比价综合评分的交期权重'),
+  ('00000000-0000-7000-8000-000000001409', 'pur.compare.weight_credit',         'pur',  '采购比价信誉权重',           'decimal', '20',      '[]'::jsonb, '候选供应商比价综合评分的供应商信誉权重'),
+  ('00000000-0000-7000-8000-000000001410', 'sal.margin.min_rate',               'sal',  '销售最低毛利率红线(%)',      'decimal', '10',      '[]'::jsonb, '低于该毛利率时销售订单标记为低毛利（lowMargin）'),
+  ('00000000-0000-7000-8000-000000001411', 'sal.order.reserve_on_approve',      'sal',  '销售订单审核后自动锁库',     'bool',    'true',    '[]'::jsonb, 'true 时销售订单审核通过后自动执行库存硬预留'),
+  ('00000000-0000-7000-8000-000000001412', 'sal.order.reserve_partial',         'sal',  '销售锁库允许部分预留',       'bool',    'true',    '[]'::jsonb, '现货不足时是否允许按可用量部分锁库'),
+  ('00000000-0000-7000-8000-000000001413', 'mfg.order.auto_release_on_approve', 'mfg',  '生产订单审核后自动下达预扣', 'bool',    'true',    '[]'::jsonb, 'true 时生产订单审批通过后自动执行下达并预扣库存'),
+  ('00000000-0000-7000-8000-000000001414', 'mfg.reserve.mode',                  'mfg',  '生产预扣模式',               'enum',    'partial', '["partial","strict"]'::jsonb, 'partial 有多少扣多少并触发缺料处理 / strict 齐套才允许下达'),
+  ('00000000-0000-7000-8000-000000001415', 'mfg.shortage.buffer_days',          'mfg',  '缺料采购提前缓冲天数',       'int',     '2',       '[]'::jsonb, '人工触发缺料补采时，采购申请需求日期 = 工单开工日 - 缓冲天数'),
+  ('00000000-0000-7000-8000-000000001416', 'mfg.pick.allow_over',               'mfg',  '允许生产超领',               'bool',    'true',    '[]'::jsonb, '允许超过工单BOM应领数量领料（超领触发审批条件 overPick=true）')
+ON CONFLICT DO NOTHING;
+
+-- 6. 存量库幂等清理：移除已下线/未使用的编码规则、转换规则与业务参数
+DELETE FROM bill_code_rule
+WHERE bill_type IN ('mdm_item', 'mdm_supplier', 'mdm_customer', 'mdm_bom', 'pur_rfq_award');
+
+DELETE FROM bill_convert_rule
+WHERE rule_code NOT IN (
+  'pur_req_to_po', 'pur_po_to_receive', 'pur_receive_to_receipt', 'pur_po_to_receipt'
+);
+
+DELETE FROM bill_param
+WHERE param_key IN ('erp.mcp.max_sensitivity', 'mfg.shortage.action');

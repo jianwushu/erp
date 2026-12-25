@@ -158,3 +158,34 @@ VALUES
   ('00000000-0000-7000-8000-000000002183', 'mdm_bom_image_tag', '工程图纸',   '{"en-US":"Blueprint"}'::jsonb, 'blueprint', 'info',    3, 1),
   ('00000000-0000-7000-8000-000000002184', 'mdm_bom_image_tag', '包装标签',   '{"en-US":"Label"}'::jsonb,     'label',     'success', 4, 1)
 ON CONFLICT (id) DO NOTHING;
+
+-- 3. 通用基础主数据预设（不区分租户的通用预设；启用多租户时默认归属平台租户，新租户可通过 erp_seed_tenant_common 复制后按需修改）
+INSERT INTO mdm_unit (id, unit_code, unit_name, precision, status, remark)
+VALUES
+  ('00000000-0000-7000-8000-000000002201', 'PCS', '个',   0, 'active', '系统预置常用计量单位'),
+  ('00000000-0000-7000-8000-000000002202', 'SET', '套',   0, 'active', '系统预置常用计量单位'),
+  ('00000000-0000-7000-8000-000000002203', 'BOX', '箱',   0, 'active', '系统预置常用计量单位'),
+  ('00000000-0000-7000-8000-000000002204', 'KG',  '千克', 2, 'active', '系统预置常用计量单位'),
+  ('00000000-0000-7000-8000-000000002205', 'M',   '米',   2, 'active', '系统预置常用计量单位')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO mdm_tax_rate (id, tax_code, tax_name, rate, is_default, status, remark)
+VALUES
+  ('00000000-0000-7000-8000-000000002211', 'VAT13', '增值税 13%', 13.0000, true,  'active', '系统预置常用税率（默认）'),
+  ('00000000-0000-7000-8000-000000002212', 'VAT9',  '增值税 9%',   9.0000, false, 'active', '系统预置常用税率'),
+  ('00000000-0000-7000-8000-000000002213', 'VAT6',  '服务税 6%',   6.0000, false, 'active', '系统预置常用税率'),
+  ('00000000-0000-7000-8000-000000002214', 'VAT0',  '免税 0%',     0.0000, false, 'active', '系统预置常用税率')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO mdm_currency (id, currency_code, currency_name, symbol, exchange_rate, is_base, status, remark)
+VALUES
+  ('00000000-0000-7000-8000-000000002221', 'CNY', '人民币', '¥', 1.000000, true,  'active', '系统预置本位币'),
+  ('00000000-0000-7000-8000-000000002222', 'USD', '美元',   '$', 7.200000, false, 'active', '系统预置常用外币')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO mdm_payment_term (id, term_code, term_name, credit_days, stages, status, remark)
+VALUES
+  ('00000000-0000-7000-8000-000000002231', 'NET30', '月结30天',      30, '[{"name":"尾款","ratio":100,"days":30}]'::jsonb, 'active', '系统预置结算条件'),
+  ('00000000-0000-7000-8000-000000002232', 'PRE30', '预付30%货到70%', 15, '[{"name":"预付款","ratio":30,"days":0},{"name":"到货款","ratio":70,"days":15}]'::jsonb, 'active', '系统预置结算条件'),
+  ('00000000-0000-7000-8000-000000002233', 'COD',   '货到付款',       0, '[{"name":"货到款","ratio":100,"days":0}]'::jsonb, 'active', '系统预置结算条件')
+ON CONFLICT DO NOTHING;

@@ -5,7 +5,9 @@
 - **租户 ID**：`00000000-0000-7000-8000-000000000099`
 - **租户编码**：`demo_mfg`
 - **租户名称**：`星辰智能制造有限公司`
-- **数据范围**：仅预置**组织权限、单据配置与审批流定义、精简基础资料与 BOM 替代料**（不预置业务单据与库存流水），方便从零开展采购/销售/库存/生产全流程与替代料切换测试。
+- **数据范围**：
+  - 租户共有预设（`sys_config`、`bill_code_rule`、`bill_convert_rule`、`bill_param`、常用 `mdm_unit` / `mdm_tax_rate` / `mdm_currency` / `mdm_payment_term`）由 [`scripts/tenant_seed/seed_tenant_common.sql`](../tenant_seed/seed_tenant_common.sql) 从系统预设种子自动复制，**任何新建业务租户均可复用**；
+  - 本目录仅存放 `demo_mfg` 专属的**组织权限、定制超收容差与审批流定义、精简物料/伙伴/仓库与 BOM 替代料**（不预置业务单据与库存流水），方便从零开展采购/销售/库存/生产全流程与替代料切换测试。
 - **隔离说明**：与平台内置租户（`00000000-0000-7000-8000-000000000001`）完全隔离；所有记录均可由 `cleanup_demo_tenant.sql` 一键安全清除且零残留。
 
 ## 2. 预设演示账号（统一初始密码：`Admin@123`）
@@ -52,11 +54,14 @@
 在 `server/` 目录下执行：
 
 ```powershell
-# 1. 初始化全量表结构 + 多租户改造 + 模块基础种子（菜单/权限/字典/BOTP）
+# 1. 初始化全量表结构 + 多租户改造 + 模块预设种子（菜单/权限/字典/编码规则/业务参数/通用基础档案）+ 租户共有初始化函数
 go run ./cmd/dbinit -mode init
 
 # 2. 导入演示租户基础资料种子 (01~03) 与演示图片，并执行对账校验
 .\scripts\demo_seed\seed_all.ps1
+
+# 2.1（可选）新增测试租户后，可一键复制租户共有预设数据（不区分租户，各租户可再个性化修改）
+# psql "$DB_DSN" -c "SELECT erp_seed_tenant_common_by_code('test_tenant');"
 
 # 3. 启动只读自检（验证表/列/权限码/租户一致性）
 go run ./cmd/server --check

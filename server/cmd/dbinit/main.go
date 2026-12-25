@@ -40,6 +40,7 @@ var moduleOrder = []string{
 }
 
 var demoSQLFiles = []string{
+	"scripts/tenant_seed/seed_tenant_common.sql",
 	"scripts/demo_seed/sql/01_tenant_org_rbac.sql",
 	"scripts/demo_seed/sql/02_bill_wf_config.sql",
 	"scripts/demo_seed/sql/03_mdm_master_bom.sql",
@@ -177,7 +178,7 @@ func runInit(ctx context.Context, db *sql.DB) error {
 		fmt.Printf("  ✓ %s\n", p)
 	}
 
-	fmt.Println("==> [3/3] 执行全部模块 seed.sql ...")
+	fmt.Println("==> [3/4] 执行全部模块 seed.sql ...")
 	for _, mod := range moduleOrder {
 		p := filepath.Join("modules", mod, "sql", "seed.sql")
 		if _, err := os.Stat(p); os.IsNotExist(err) {
@@ -187,6 +188,15 @@ func runInit(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("%s: %w", p, err)
 		}
 		fmt.Printf("  ✓ %s\n", p)
+	}
+
+	commonSeedSQL := "scripts/tenant_seed/seed_tenant_common.sql"
+	if _, err := os.Stat(commonSeedSQL); err == nil {
+		fmt.Println("==> [4/4] 安装租户共有预设初始化函数 ...")
+		if err := execSQLFile(ctx, db, commonSeedSQL); err != nil {
+			return fmt.Errorf("%s: %w", commonSeedSQL, err)
+		}
+		fmt.Printf("  ✓ %s\n", commonSeedSQL)
 	}
 
 	fmt.Println("✓ 数据库表结构、多租户隔离与基础种子初始化完成！")
