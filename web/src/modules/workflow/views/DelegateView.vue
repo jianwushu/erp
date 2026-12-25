@@ -221,7 +221,7 @@ onMounted(async () => {
       </el-table-column>
       <el-table-column :label="t('common.actions')" width="180" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'workflow:delegate:manage'" link type="primary" @click="openDialog(row)">
               {{ t('common.edit') }}
             </el-button>

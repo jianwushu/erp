@@ -2,13 +2,14 @@ package ext
 
 import (
 	"context"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
-// DBScope 包装请求级或非 HTTP 作用域级数据库会话（单租户直连，tenant 模块替换为 RLS 专用连接）。
+// DBScope 包装请求级或非 HTTP 作用域级数据库会话（单租户直连；tenant 模块可替换该扩展位）。
 type DBScope interface {
 	// WrapMiddleware 返回一个 Gin 中间件，用于设置/清理请求级 DB 上下文。
 	WrapMiddleware() gin.HandlerFunc
@@ -77,12 +78,45 @@ type OrderedMiddleware struct {
 	Handler gin.HandlerFunc
 }
 
+// JobScopeTenant 租户级任务：每个租户各自一份实例，在租户上下文中执行。
+// JobScopePlatform 平台级任务：仅平台租户拥有实例，在平台上下文（可跨租户）中执行。
+const (
+	JobScopeTenant   = "tenant"
+	JobScopePlatform = "platform"
+)
+
+// JobParamOption 下拉类型任务参数的候选项。
+type JobParamOption struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// JobParam 描述任务参数，供前端动态渲染表单与服务端校验。
+type JobParam struct {
+	Key         string           `json:"key"`
+	Label       string           `json:"label"`
+	Type        string           `json:"type"` // string | number | boolean | select | datetime
+	Required    bool             `json:"required"`
+	Default     any              `json:"default,omitempty"`
+	Options     []JobParamOption `json:"options,omitempty"`
+	Placeholder string           `json:"placeholder,omitempty"`
+	Desc        string           `json:"desc,omitempty"`
+}
+
 // Job 定时任务定义，各模块可向 JobRegistry 注册，由 scheduler 模块统一调度。
+// 注册项即前台任务下拉选项与参数表单的数据源。
 type Job struct {
 	Key         string
 	Name        string
+	Description string
 	DefaultCron string
-	Run         func(ctx context.Context) error
+	// Timeout 单次执行超时时间，<=0 时由调度器使用默认值（300s），最大 24h。
+	Timeout time.Duration
+	// Scope 任务作用域：tenant（默认）| platform。
+	Scope  string
+	Params []JobParam
+	// Run 在调度器准备好的上下文中执行一次任务：租户任务已绑定租户上下文，平台任务已声明平台上下文。
+	Run func(ctx context.Context, params map[string]any) error
 }
 
 // ApprovalRequest 通用审批提交请求。
@@ -132,11 +166,15 @@ type TenantRunner interface {
 	AsPlatform(ctx context.Context) context.Context
 	// Validate 校验租户是否存在、启用且未过期（供绕过 HTTP 租户中间件的入口如 /mcp 使用）。
 	Validate(ctx context.Context, tenantID uuid.UUID) error
+	// PlatformTenantID 返回平台租户固定 ID；未启用租户模块时返回 uuid.Nil。
+	PlatformTenantID() uuid.UUID
 }
 
 type DefaultTenantRunner struct{}
 
 func (DefaultTenantRunner) Validate(context.Context, uuid.UUID) error { return nil }
+
+func (DefaultTenantRunner) PlatformTenantID() uuid.UUID { return uuid.Nil }
 
 func (DefaultTenantRunner) Each(ctx context.Context, fn func(tctx context.Context) error) error {
 	return fn(ctx)

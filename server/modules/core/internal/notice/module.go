@@ -7,7 +7,6 @@ import (
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/ext"
 	"base-admin/pkg/appkit/httpx"
-	"base-admin/pkg/appkit/schema"
 )
 
 type Module struct {
@@ -18,8 +17,6 @@ type Module struct {
 func New() *Module { return &Module{} }
 
 func (m *Module) Name() string { return "notice" }
-
-func (m *Module) DependsOn() []string { return []string{"core"} }
 
 func (m *Module) Setup(k *boot.Kernel) error {
 	if err := k.I18n.Register(m.Name(), locales.FS); err != nil {
@@ -68,18 +65,6 @@ func (m *Module) Setup(k *boot.Kernel) error {
 		},
 	))
 	return nil
-}
-
-func (m *Module) Schema() schema.Requirement {
-	return schema.Requirement{
-		Module:     "core",
-		SchemaFile: "server/modules/core/sql/schema.sql",
-		SeedFile:   "server/modules/core/sql/seed.sql",
-		TenantFile: "server/modules/core/sql/tenant.sql",
-		Tables: []schema.TableSpec{
-			{Name: "notice_item", Columns: []string{"id", "title", "type", "content", "status", "version"}, Tenant: true},
-		},
-	}
 }
 
 func (m *Module) Routes(r *boot.Router) {

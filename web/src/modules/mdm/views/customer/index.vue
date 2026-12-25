@@ -407,7 +407,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column :label="t('mdm.common.actions')" width="120" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'mdm:customer:edit'" link type="primary" @click="openEdit(row)">
               {{ t('mdm.common.edit') }}
             </el-button>

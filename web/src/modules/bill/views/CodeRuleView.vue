@@ -161,7 +161,7 @@ onMounted(load)
       />
       <el-table-column :label="t('bill.common.actions')" width="90" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'bill:code_rule:edit'" link type="primary" @click="openEdit(row)">
               {{ t('bill.common.edit') }}
             </el-button>

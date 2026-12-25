@@ -3,13 +3,13 @@
  * 采购价目变更单专属新建 / 编辑 / 查看页（/pur/price-change/edit）。
  * 风格 A+：顶栏未保存指示、源单胶囊、主/次/更多三段式动作。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, type DocFormPageBadge, type DocFormPageSourceRef } from '@/erp-kit'
+import { confirmWithdrawWorkflow, DocActionBar, DocFormPage, type DocActionItem, type DocActionMoreGroup, type DocFormPageBadge, type DocFormPageSourceRef } from '@/erp-kit'
 import {
   PRICE_SCOPE_OPTIONS,
   PRICE_TYPE_OPTIONS,
@@ -19,11 +19,12 @@ import {
   type PurPriceChange,
 } from '@/modules/scm/pur/api'
 import PriceChangeForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
@@ -192,7 +193,11 @@ async function handleDelete() {
 }
 
 function handleBack() {
-  router.push('/pur/price-change')
+  if (closeRouteTab) {
+    closeRouteTab(route.path, '/pur/price-change')
+  } else {
+    router.push('/pur/price-change')
+  }
 }
 
 onBeforeRouteLeave(async () => {
@@ -209,6 +214,30 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewSecondaryAction = computed<DocActionItem | null>(() =>
+  isEditableStatus.value && hasPerm('pur:price_change:edit') ? { key: 'edit', label: t('pur.common.actions.edit') } : null,
+)
+const viewPrimaryAction = computed<DocActionItem | null>(() =>
+  isEditableStatus.value && hasPerm('pur:price_change:submit') ? { key: 'submit', label: t('pur.common.actions.submit') } : null,
+)
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const stateItems: DocActionItem[] = []
+  if (doc.value?.docStatus === 'pending' && doc.value?.wfInstanceId && hasPerm('workflow:instance:withdraw')) {
+    stateItems.push({ key: 'withdraw', label: '撤回审批' })
+  }
+  const dangerItems: DocActionItem[] = []
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('pur.common.actions.deleteDoc'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'edit') handleSwitchToEdit()
+  else if (cmd === 'submit') void handleSubmitFromView()
+  else if (cmd === 'withdraw' && doc.value) {
+    void confirmWithdrawWorkflow(doc.value.wfInstanceId, doc.value.billNo).then((ok) => {
+      if (ok) void formRef.value?.reload()
+    })
+  } else if (cmd === 'delete') void handleDelete()
+}
 </script>
 
 <template>
@@ -238,33 +267,13 @@ onBeforeRouteLeave(async () => {
       </template>
 
       <template v-else-if="doc">
-        <el-dropdown v-if="canDelete" trigger="click" @command="(c: string) => c === 'delete' && handleDelete()">
-          <el-button size="small">
-            <span>{{ t('pur.common.actions.more') }}</span>
-            <el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="delete" class="!text-red-600">{{ t('pur.common.actions.deleteDoc') }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-
-        <el-button
-          v-if="isEditableStatus && hasPerm('pur:price_change:edit')"
-          size="small"
-          @click="handleSwitchToEdit"
-        >
-          {{ t('pur.common.actions.edit') }}
-        </el-button>
-        <el-button
-          v-if="isEditableStatus && hasPerm('pur:price_change:submit')"
-          size="small"
-          type="primary"
-          @click="handleSubmitFromView"
-        >
-          {{ t('pur.common.actions.submit') }}
-        </el-button>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('pur.common.actions.more')"
+          @action="handleViewBarAction"
+        />
       </template>
     </template>
 

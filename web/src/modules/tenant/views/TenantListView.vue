@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
@@ -7,7 +7,7 @@ import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import { formatDateTime } from '@/utils/time'
 import {
   createTenant,
@@ -17,7 +17,7 @@ import {
   updateTenant,
   type SysTenant,
   type SysTenantPackage,
-} from '@/modules/tenant/api'
+} from '../api'
 
 const PLATFORM_TENANT_ID = '00000000-0000-7000-8000-000000000001'
 
@@ -30,7 +30,7 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   { keyword: '', status: '' as number | '' },
 )
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'code', label: t('tenant.list.code'), locked: true },
   { key: 'name', label: t('tenant.list.name') },
   { key: 'domain', label: t('tenant.list.domain') },
@@ -38,8 +38,11 @@ const listColumnDefs: ColumnDef[] = [
   { key: 'contactName', label: t('tenant.list.contactName') },
   { key: 'expireAt', label: t('tenant.list.expireAt') },
   { key: 'status', label: t('common.status') },
+  { key: 'createdBy', label: t('common.createdBy') },
   { key: 'createdAt', label: t('common.createdAt') },
-]
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -191,12 +194,10 @@ onMounted(async () => {
           <DictTag code="sys_common_status" :value="String(row.status)" />
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('createdAt')" :label="t('common.createdAt')" width="170">
-        <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
-      </el-table-column>
+      <AuditColumns :is-visible="isColVisible" />
       <el-table-column :label="t('common.actions')" width="140" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'tenant:edit'" link type="primary" @click="openDialog(row)">{{ t('common.edit') }}</el-button>
             <el-button
               v-if="row.id !== PLATFORM_TENANT_ID"

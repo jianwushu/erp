@@ -22,7 +22,7 @@ export interface ActionColWidthOptions {
   minWidth?: number
   /** 最大列宽（px），默认 260 */
   maxWidth?: number
-  /** 按钮间距（px），与 .erp-row-actions gap 一致，默认 10 */
+  /** 按钮间距（px），与 .ba-row-actions gap 一致，默认 10 */
   gap?: number
   /** 单元格左右内边距总和（px），Element Plus 默认 24 */
   cellPadding?: number

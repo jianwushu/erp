@@ -3,15 +3,28 @@
  * 采购申请单专属新建 / 编辑 / 查看页（/pur/requisition/edit）。
  * 风格 A+：顶栏面包屑 + 主次/更多动作分层 + 未保存状态指示。
  */
-import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, toRfc3339Date, unifiedStatusMeta, type DocFormPageStatusType } from '@/erp-kit'
+import {
+  confirmWithdrawWorkflow,
+  DocActionBar,
+  DocFormPage,
+  SplitMergeWorkbench,
+  toRfc3339Date,
+  unifiedStatusMeta,
+  type DocActionItem,
+  type DocActionMoreGroup,
+  type DocFormPageStatusType,
+  type WorkbenchSourceLine,
+  type WorkbenchTargetPayload,
+} from '@/erp-kit'
 import {
   addDaysStr,
+  batchPushRequisitionsToOrders,
   closeRequisition,
   deleteRequisition,
   listPurOrgOptions,
@@ -25,13 +38,15 @@ import {
   type PurSupplierOption,
 } from '@/modules/scm/pur/api'
 import RequisitionForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
+const copyFromId = computed(() => (!docId.value && typeof route.query.copyFrom === 'string' ? route.query.copyFrom : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
   if (!docId.value) return 'create'
   return route.query.mode === 'view' ? 'view' : 'edit'
@@ -273,10 +288,181 @@ async function handlePushRfq() {
   router.push(rfq?.id ? { path: '/pur/rfq/edit', query: { id: rfq.id } } : { path: '/pur/rfq' })
 }
 
+const wbVisible = ref(false)
+const wbSourceLines = ref<WorkbenchSourceLine[]>([])
+const wbSubmitting = ref(false)
+const batchResultVisible = ref(false)
+const batchResultBills = ref<Array<{ id: string; billNo: string; lineCount: number; totalQty: string | number }>>([])
+
+const wbPartnerOptions = computed(() =>
+  suppliers.value.map((s) => ({ id: s.id, label: `${s.supplierCode} ${s.supplierName}` })),
+)
+
+function openReqDetailWorkbench() {
+  if (!doc.value) return
+  const supMap = new Map(suppliers.value.map((s) => [s.id, s.supplierName]))
+  const lines: WorkbenchSourceLine[] = []
+  for (const it of doc.value.items || []) {
+    const rem = Number(it.qty || 0) - Number(it.linkedQty || 0)
+    if (!it.id || it.closed || rem <= 1e-9) continue
+    const supId = it.suggestedSupplierId || it.suggestSupplierId || undefined
+    const supName = it.suggestSupplierName || (supId ? supMap.get(supId) : undefined)
+    lines.push({
+      srcId: doc.value.id,
+      srcBillNo: doc.value.billNo,
+      srcLineId: it.id,
+      lineNo: it.lineNo ?? 0,
+      itemId: it.itemId,
+      itemCode: it.itemCode,
+      itemName: it.itemName || it.itemCode || it.itemId,
+      unitId: it.unitId || '',
+      unitName: it.unitName,
+      partnerId: supId,
+      partnerName: supName,
+      remainQty: Number(rem.toFixed(6)),
+      price: Number(it.estPrice || 0),
+      priceWithTax: Number(it.estPriceWithTax || 0),
+      taxRate: Number(it.taxRate || 0),
+      expectedDate: it.requiredDate || undefined,
+      remark: it.remark || '',
+    })
+  }
+  if (lines.length === 0) {
+    ElMessage.warning(t('erpKit.workbench.noPushableLines'))
+    return
+  }
+  wbSourceLines.value = lines
+  wbVisible.value = true
+}
+
+async function handleReqDetailWorkbenchSubmit(targets: WorkbenchTargetPayload[]) {
+  wbSubmitting.value = true
+  try {
+    const res = await batchPushRequisitionsToOrders({
+      targets: targets.map((t) => ({
+        supplierId: t.partnerId || undefined,
+        warehouseId: t.warehouseId || undefined,
+        remark: t.remark || undefined,
+        items: t.items.map((it) => ({
+          itemId: it.itemId,
+          unitId: it.unitId,
+          qty: String(it.qty),
+          price: String(it.price),
+          priceWithTax: String(it.priceWithTax),
+          taxRate: String(it.taxRate),
+          remark: it.remark || undefined,
+          sources: it.sources.map((s) => ({
+            srcId: s.srcId,
+            srcLineId: s.srcLineId,
+            qty: String(s.qty),
+          })),
+        })),
+      })),
+    })
+    wbVisible.value = false
+    await formRef.value?.reload()
+    if (res.bills.length === 1) {
+      ElMessage.success(t('erpKit.workbench.draftCreated', { billNo: res.bills[0].billNo }))
+      router.push({ path: '/pur/order/edit', query: { id: res.bills[0].id } })
+    } else if (res.bills.length > 1) {
+      batchResultBills.value = res.bills
+      batchResultVisible.value = true
+    }
+  } finally {
+    wbSubmitting.value = false
+  }
+}
+
+const viewSecondaryAction = computed<DocActionItem | null>(() => {
+  if (!doc.value) return null
+  if (isEditableStatus.value && hasPerm('pur:requisition:edit')) {
+    return { key: 'edit', label: t('pur.common.actions.edit') }
+  }
+  return null
+})
+
+const viewPrimaryAction = computed<DocActionItem | null>(() => {
+  if (!doc.value) return null
+  if ((doc.value.status === 'draft' || doc.value.status === 'rejected') && hasPerm('pur:requisition:submit')) {
+    return { key: 'submit', label: t('pur.common.actions.submit') }
+  }
+  if (canPush.value && hasPerm('pur:requisition:push')) {
+    return {
+      key: 'workbenchPo',
+      label: t('pur.workbench.actWorkbenchPo'),
+      badge: pendingRowCount.value > 0 ? t('pur.requisition.pendingRowsBadge', { count: pendingRowCount.value }) : undefined,
+    }
+  }
+  if (canPush.value && hasPerm('pur:rfq:add')) {
+    return { key: 'pushRfq', label: t('pur.requisition.actPushRfqFull') }
+  }
+  if (doc.value.status === 'closed' && hasPerm('pur:requisition:reopen')) {
+    return { key: 'reopen', label: t('pur.common.actions.reopen') }
+  }
+  return null
+})
+
+const viewPushOptions = computed<DocActionItem[]>(() => {
+  if (viewPrimaryAction.value?.key !== 'workbenchPo') return []
+  const opts: DocActionItem[] = [
+    { key: 'pushOrder', label: t('pur.requisition.actPushPoFull') },
+  ]
+  if (hasPerm('pur:rfq:add')) {
+    opts.push({ key: 'pushRfq', label: t('pur.requisition.actPushRfqFull') })
+  }
+  return opts
+})
+
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  if (!doc.value) return []
+  const stateItems: DocActionItem[] = []
+  if (doc.value.docStatus === 'pending' && doc.value.wfInstanceId && hasPerm('workflow:instance:withdraw')) {
+    stateItems.push({ key: 'withdraw', label: '撤回审批' })
+  }
+  if (canUnaudit.value) stateItems.push({ key: 'unaudit', label: t('pur.common.actions.unaudit') })
+  if (canClose.value && hasPerm('pur:requisition:close')) stateItems.push({ key: 'close', label: t('pur.requisition.actCloseReq') })
+  if (doc.value.status === 'closed' && hasPerm('pur:requisition:reopen') && viewPrimaryAction.value?.key !== 'reopen') {
+    stateItems.push({ key: 'reopen', label: t('pur.common.actions.reopen') })
+  }
+  const dangerItems: DocActionItem[] = []
+  if (hasPerm('pur:requisition:add')) dangerItems.push({ key: 'copy', label: '复制单据' })
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('pur.common.actions.deleteDoc'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+
+function handleViewBarAction(cmd: string) {
+  switch (cmd) {
+    case 'edit':
+      handleSwitchToEdit()
+      break
+    case 'submit':
+      void handleSubmitFromView()
+      break
+    case 'workbenchPo':
+      openReqDetailWorkbench()
+      break
+    case 'pushOrder':
+      openPushOrder()
+      break
+    default:
+      handleMoreCommand(cmd)
+  }
+}
+
 function handleMoreCommand(cmd: string) {
   switch (cmd) {
     case 'pushRfq':
       void handlePushRfq()
+      break
+    case 'withdraw':
+      if (doc.value) {
+        void confirmWithdrawWorkflow(doc.value.wfInstanceId, doc.value.billNo).then((ok) => {
+          if (ok) void formRef.value?.reload()
+        })
+      }
+      break
+    case 'copy':
+      if (doc.value) void router.push({ path: route.path, query: { copyFrom: doc.value.id } })
       break
     case 'unaudit':
       void handleUnaudit()
@@ -333,7 +519,11 @@ async function handlePushOrder() {
 }
 
 function handleBack() {
-  router.push('/pur/requisition')
+  if (closeRouteTab) {
+    closeRouteTab(route.path, '/pur/requisition')
+  } else {
+    router.push('/pur/requisition')
+  }
 }
 
 onBeforeRouteLeave(async () => {
@@ -389,80 +579,21 @@ onBeforeRouteLeave(async () => {
       </template>
 
       <template v-else-if="doc">
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small">
-            <span>{{ t('pur.common.actions.more') }}</span>
-            <el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canPush && hasPerm('pur:rfq:add')" command="pushRfq">
-                {{ t('pur.requisition.actPushRfqFull') }}
-              </el-dropdown-item>
-              <el-dropdown-item v-if="canUnaudit" command="unaudit">
-                {{ t('pur.common.actions.unaudit') }}
-              </el-dropdown-item>
-              <el-dropdown-item
-                v-if="canClose && hasPerm('pur:requisition:close')"
-                command="close"
-              >
-                {{ t('pur.requisition.actCloseReq') }}
-              </el-dropdown-item>
-              <el-dropdown-item
-                v-if="doc.status === 'closed' && hasPerm('pur:requisition:reopen')"
-                command="reopen"
-              >
-                {{ t('pur.common.actions.reopen') }}
-              </el-dropdown-item>
-              <el-dropdown-item
-                v-if="canDelete"
-                command="delete"
-                divided
-                class="!text-red-600"
-              >
-                {{ t('pur.common.actions.deleteDoc') }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-
-        <el-button
-          v-if="isEditableStatus && hasPerm('pur:requisition:edit')"
-          size="small"
-          @click="handleSwitchToEdit"
-        >
-          {{ t('pur.common.actions.edit') }}
-        </el-button>
-
-        <el-button
-          v-if="(doc.status === 'draft' || doc.status === 'rejected') && hasPerm('pur:requisition:submit')"
-          size="small"
-          type="primary"
-          @click="handleSubmitFromView"
-        >
-          {{ t('pur.common.actions.submit') }}
-        </el-button>
-
-        <el-button
-          v-else-if="canPush && hasPerm('pur:requisition:push')"
-          size="small"
-          type="primary"
-          @click="openPushOrder"
-        >
-          <span>{{ t('pur.requisition.actPushPoFull') }}</span>
-          <span
-            v-if="pendingRowCount > 0"
-            class="ml-1.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[11px] font-medium leading-none"
-          >
-            {{ t('pur.requisition.pendingRowsBadge', { count: pendingRowCount }) }}
-          </span>
-        </el-button>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :push-options="viewPushOptions"
+          :more-groups="viewMoreGroups"
+          :more-label="t('pur.common.actions.more')"
+          @action="handleViewBarAction"
+        />
       </template>
     </template>
 
     <RequisitionForm
       ref="formRef"
       :doc-id="docId"
+      :copy-from-id="copyFromId"
       :readonly="mode === 'view'"
       @loaded="(d) => (doc = d)"
       @loading="(v) => (loading = v)"
@@ -496,6 +627,45 @@ onBeforeRouteLeave(async () => {
       <template #footer>
         <el-button @click="pushVisible = false">{{ t('pur.common.actions.cancel') }}</el-button>
         <el-button type="primary" :loading="pushing" @click="handlePushOrder">{{ t('pur.requisition.confirmPushPoBtn') }}</el-button>
+      </template>
+    </el-dialog>
+    <SplitMergeWorkbench
+      v-model="wbVisible"
+      :title="t('pur.workbench.titleReqToPo')"
+      :target-label="t('pur.workbench.targetPo')"
+      :partner-label="t('pur.workbench.supplierLabel')"
+      :require-partner="true"
+      :editable-partner="true"
+      :require-warehouse="false"
+      :partner-options="wbPartnerOptions"
+      :source-lines="wbSourceLines"
+      :submitting="wbSubmitting"
+      @submit="handleReqDetailWorkbenchSubmit"
+    />
+
+    <el-dialog v-model="batchResultVisible" :title="t('erpKit.workbench.batchResultTitle')" width="520px">
+      <el-table :data="batchResultBills" border size="small">
+        <el-table-column prop="billNo" :label="t('erpKit.workbench.colBillNo')" min-width="150" />
+        <el-table-column prop="lineCount" :label="t('erpKit.workbench.colLineCount')" width="70" align="center" />
+        <el-table-column prop="totalQty" :label="t('erpKit.workbench.colTotalQty')" width="90" align="right" />
+        <el-table-column :label="t('erpKit.workbench.colActions')" width="90" align="center">
+          <template #default="{ row }">
+            <el-button
+              link
+              type="primary"
+              size="small"
+              @click="
+                batchResultVisible = false;
+                router.push({ path: '/pur/order/edit', query: { id: row.id } })
+              "
+            >
+              {{ t('erpKit.workbench.goEdit') }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button type="primary" @click="batchResultVisible = false">{{ t('erpKit.workbench.close') }}</el-button>
       </template>
     </el-dialog>
   </DocFormPage>

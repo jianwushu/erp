@@ -6,15 +6,15 @@ export default {
   },
   login: {
     codeLabel: 'Tenant Code',
-    codePlaceholder: 'Enter tenant code',
+    codePlaceholder: 'Enter tenant code (e.g. platform)',
     selectLabel: 'Tenant',
     selectPlaceholder: 'Select a tenant',
   },
   platformLogin: {
     title: 'Platform Sign In',
     badge: 'Platform Console',
-    subtitle: 'Dedicated entry for platform operations and tenant administration',
-    submit: 'Sign In to Platform',
+    subtitle: 'Dedicated sign-in entry for multi-tenant operations and platform settings',
+    submit: 'Sign in to Platform Console',
   },
   list: {
     keyword: 'Keyword',

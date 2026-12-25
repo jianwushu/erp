@@ -8,6 +8,8 @@ export default {
   initPasswordPlaceholder: 'Leave blank to use default initial password',
   nickname: 'Nickname',
   dept: 'Department',
+  deptTree: 'Departments',
+  deptFilterPlaceholder: 'Search department',
   belongDept: 'Department',
   phone: 'Phone',
   email: 'Email',
@@ -20,4 +22,8 @@ export default {
   resetPwdPrompt: 'Enter a new password (leave blank to use the default password)',
   resetPwdTitle: 'Reset password for {name}',
   resetPwdSuccess: 'Password reset',
+  wecomUserId: 'WeCom UserID',
+  wecomUserIdPlaceholder: 'Optional, WeCom member UserID (for WeCom app push)',
+  feishuOpenId: 'Feishu OpenID',
+  feishuOpenIdPlaceholder: 'Optional, Feishu open_id (for Feishu app push; falls back to email)',
 }

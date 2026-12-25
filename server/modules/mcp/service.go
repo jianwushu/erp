@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/mcp/api"
 	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/authz"
@@ -25,9 +26,11 @@ import (
 )
 
 const (
-	patPrefix      = "ba_pat_"
-	rateLimitKey   = "mcp:rl:"
-	defaultRLLimit = 60
+	patPrefix         = "ba_pat_"
+	rateLimitKey      = "mcp:rl:"
+	patTenantCacheKey = "mcp:pat:"
+	patTenantCacheTTL = time.Hour
+	defaultRLLimit    = 60
 )
 
 type Config struct {
@@ -69,15 +72,48 @@ func policyFromCtx(ctx context.Context) (*tokenPolicy, bool) {
 }
 
 type Service struct {
-	k   *boot.Kernel
-	cfg Config
+	k       *boot.Kernel
+	cfg     Config
+	userDir coreapi.UserDirectory
 }
 
-func NewService(k *boot.Kernel, cfg Config) *Service {
+func NewService(k *boot.Kernel, cfg Config, userDirs ...coreapi.UserDirectory) *Service {
 	if cfg.RateLimitPerMin <= 0 {
 		cfg.RateLimitPerMin = defaultRLLimit
 	}
-	return &Service{k: k, cfg: cfg}
+	var userDir coreapi.UserDirectory
+	if len(userDirs) > 0 {
+		userDir = userDirs[0]
+	}
+	return &Service{k: k, cfg: cfg, userDir: userDir}
+}
+
+// fillTokenAuditNames 回填令牌列表的创建人 / 更新人显示名。
+func (s *Service) fillTokenAuditNames(ctx context.Context, list []McpToken) {
+	if s.userDir == nil || len(list) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(list)*2)
+	for i := range list {
+		if list[i].CreatedBy != nil {
+			ids = append(ids, *list[i].CreatedBy)
+		}
+		if list[i].UpdatedBy != nil {
+			ids = append(ids, *list[i].UpdatedBy)
+		}
+	}
+	names, err := s.userDir.UserNames(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range list {
+		if list[i].CreatedBy != nil {
+			list[i].CreatedByName = names[*list[i].CreatedBy]
+		}
+		if list[i].UpdatedBy != nil {
+			list[i].UpdatedByName = names[*list[i].UpdatedBy]
+		}
+	}
 }
 
 var _ api.Executor = (*Service)(nil)
@@ -102,9 +138,9 @@ type UpdateTokenReq struct {
 	Name           string   `json:"name"`
 	AllowWrite     bool     `json:"allowWrite"`
 	MaxSensitivity string   `json:"maxSensitivity"` // S0 | S1 | S2（空串保持 S1，禁止 S3）
-	AllowedTools   []string `json:"allowedTools"`
-	AllowedPerms   []string `json:"allowedPerms"`
-	ExpiresDays    *int     `json:"expiresDays"` // nil 保持原过期时间；0 改为长期有效；>0 从当前时间起顺延 N 天
+	AllowedTools   []string `json:"allowedTools"`   // nil 保持原值；空数组表示不限制工具
+	AllowedPerms   []string `json:"allowedPerms"`   // nil 保持原值；空数组表示不限制权限码
+	ExpiresDays    *int     `json:"expiresDays"`    // nil 保持原过期时间；0 改为长期有效；>0 从当前时间起顺延 N 天
 	Remark         string   `json:"remark"`
 }
 
@@ -129,6 +165,17 @@ func (s *Service) CreateToken(ctx context.Context, req CreateTokenReq, allowOthe
 	targetUserID := me.UserID
 	if allowOtherUser && req.UserID != nil && *req.UserID != uuid.Nil {
 		targetUserID = *req.UserID
+	}
+	if targetUserID != me.UserID {
+		sc, ok := authz.FromCtx(ctx)
+		if !ok || sc == nil || !sc.IsAdmin {
+			return nil, httpx.ForbiddenKey("mcp.forbidden_manage_other")
+		}
+		if loader := s.k.PrincipalLoader(); loader != nil {
+			if _, err := loader.LoadPrincipal(ctx, targetUserID); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	rawRand, err := auth.NewOpaqueToken(32)
@@ -175,6 +222,7 @@ func (s *Service) ListMyTokens(ctx context.Context) ([]McpToken, error) {
 	if err := pgdb.DB(ctx).Where("user_id = ?", me.UserID).Order("created_at DESC").Find(&list).Error; err != nil {
 		return nil, err
 	}
+	s.fillTokenAuditNames(ctx, list)
 	return list, nil
 }
 
@@ -193,6 +241,7 @@ func (s *Service) ListAllTokens(ctx context.Context, q httpx.PageQuery, keyword 
 	if err := db.Order("created_at DESC").Offset(offset).Limit(limit).Find(&list).Error; err != nil {
 		return httpx.PageResult[McpToken]{}, err
 	}
+	s.fillTokenAuditNames(ctx, list)
 	return httpx.PageResult[McpToken]{List: list, Total: total}, nil
 }
 
@@ -377,11 +426,43 @@ func (s *Service) authenticatePAT(ctx context.Context, plain string) (context.Co
 // findPAT 跨租户按 token_hash 查找 PAT；token_hash 在租户内唯一。
 // 返回 nil 表示未找到（或所属租户已停用/过期）。
 func (s *Service) findPAT(ctx context.Context, hash string) (*McpToken, uuid.UUID, error) {
+	runner := s.k.Ext.TenantRunner.Get()
+	lookupInTenant := func(tid uuid.UUID) (*McpToken, error) {
+		var tok McpToken
+		err := runner.With(ctx, tid, func(tctx context.Context) error {
+			return pgdb.DB(tctx).Where("token_hash = ?", hash).First(&tok).Error
+		})
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &tok, nil
+	}
+
+	// 1. 优先命中 hash -> tenantID 缓存，避免每次 PAT 认证都全租户扫描。
+	if s.k.Cache != nil {
+		if raw, err := s.k.Cache.Get(ctx, patTenantCacheKey+hash); err == nil {
+			if tid, parseErr := uuid.Parse(raw); parseErr == nil && tid != uuid.Nil {
+				tok, qErr := lookupInTenant(tid)
+				if qErr == nil && tok != nil {
+					return tok, tid, nil
+				}
+				if qErr != nil {
+					return nil, uuid.Nil, qErr
+				}
+				_ = s.k.Cache.Del(ctx, patTenantCacheKey+hash)
+			}
+		}
+	}
+
+	// 2. 未命中缓存：遍历启用租户查找；单个租户查询异常只记录日志，不阻断其他租户认证。
 	var (
 		found    *McpToken
 		tenantID uuid.UUID
 	)
-	err := s.k.Ext.TenantRunner.Get().Each(ctx, func(tctx context.Context) error {
+	scanErr := runner.Each(ctx, func(tctx context.Context) error {
 		if found != nil {
 			return nil
 		}
@@ -391,21 +472,27 @@ func (s *Service) findPAT(ctx context.Context, hash string) (*McpToken, uuid.UUI
 			return nil
 		}
 		if qErr != nil {
-			return qErr
+			if s.k.Logger != nil {
+				s.k.Logger.Warn("mcp: find PAT in tenant failed", zap.Error(qErr))
+			}
+			return nil
 		}
 		tid, ok := appkitTenant.IDFromCtx(tctx)
 		if !ok {
-			return httpx.Internal("tenant runner missing tenant id in context", nil)
+			return nil
 		}
 		found = &tok
 		tenantID = tid
 		return nil
 	})
-	if err != nil {
-		return nil, uuid.Nil, err
+	if scanErr != nil {
+		return nil, uuid.Nil, scanErr
 	}
 	if found == nil {
 		return nil, uuid.Nil, nil
+	}
+	if s.k.Cache != nil && tenantID != uuid.Nil {
+		_ = s.k.Cache.Set(ctx, patTenantCacheKey+hash, tenantID.String(), patTenantCacheTTL)
 	}
 	return found, tenantID, nil
 }

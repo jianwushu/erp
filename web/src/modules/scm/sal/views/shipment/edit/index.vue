@@ -4,18 +4,22 @@
  * 风格 A+：顶栏未保存指示、主/次/更多三段式操作。
  * 权限：新建需 sal:shipment:add，编辑需 sal:shipment:edit，查看需 sal:shipment:list。
  */
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
+  DocActionBar,
   DocFormPage,
   unifiedStatusMeta,
+  type DocActionItem,
+  type DocActionMoreGroup,
   type DocFormPageStatusType,
 } from '@/erp-kit'
 import ShipmentForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 import {
   deleteShipment,
   deliverShipment,
@@ -26,7 +30,7 @@ import {
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const shipmentId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
@@ -189,6 +193,25 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewSecondaryAction = computed<DocActionItem | null>(() =>
+  canEditInView.value ? { key: 'edit', label: t('sal.common.edit') } : null,
+)
+const viewPrimaryAction = computed<DocActionItem | null>(() => {
+  if (canDispatchInView.value) return { key: 'dispatch', label: t('sal.shipment.actionConfirmDispatch') }
+  if (canDeliverInView.value) return { key: 'deliver', label: t('sal.shipment.actionConfirmDeliver') }
+  return null
+})
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const dangerItems: DocActionItem[] = []
+  if (canDeleteInView.value) dangerItems.push({ key: 'delete', label: t('sal.shipment.actionDeleteRecord'), danger: true })
+  return [{ items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'edit') switchToEdit()
+  else if (cmd === 'dispatch') void handleDispatch()
+  else if (cmd === 'deliver') void handleDeliver()
+  else if (cmd === 'delete') void handleDelete()
+}
 </script>
 
 <template>
@@ -204,19 +227,13 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode === 'view'">
-        <el-button v-if="canEditInView" size="small" @click="switchToEdit">{{ t('sal.common.edit') }}</el-button>
-        <el-button v-if="canDispatchInView" size="small" type="primary" @click="handleDispatch">{{ t('sal.shipment.actionConfirmDispatch') }}</el-button>
-        <el-button v-else-if="canDeliverInView" size="small" type="primary" @click="handleDeliver">{{ t('sal.shipment.actionConfirmDeliver') }}</el-button>
-        <el-dropdown v-if="canDeleteInView" trigger="click" @command="(cmd: string) => cmd === 'delete' && handleDelete()">
-          <el-button size="small">
-            {{ t('sal.common.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="delete" class="!text-red-600">{{ t('sal.shipment.actionDeleteRecord') }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('sal.common.more')"
+          @action="handleViewBarAction"
+        />
       </template>
       <template v-else>
         <el-button size="small" @click="handleCancelEdit">{{ t('sal.common.cancel') }}</el-button>

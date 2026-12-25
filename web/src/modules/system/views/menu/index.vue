@@ -1,24 +1,18 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, ArrowDown, ArrowUp } from '@element-plus/icons-vue'
+import { Expand, Fold, Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import type { MenuNode } from '@/kernel/stores/auth'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { createMenu, deleteMenu, listMenus, updateMenu } from '@/modules/system/api'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { createMenu, deleteMenu, listMenus, updateMenu } from '../../api/menu'
 
 const { t } = useI18n()
 const loading = ref(false)
 const tree = ref<MenuNode[]>([])
-const expanded = ref(false)
-const expandVersion = ref(0)
+const tableRef = ref<any>(null)
 const dialogVisible = ref(false)
-
-function toggleExpandAll() {
-  expanded.value = !expanded.value
-  expandVersion.value += 1
-}
 const editingId = ref('')
 const saving = ref(false)
 
@@ -36,7 +30,7 @@ const form = reactive({
   status: 1,
 })
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('system.menu.name'), locked: true },
   { key: 'menuType', label: t('system.menu.type') },
   { key: 'module', label: t('system.menu.module') },
@@ -45,7 +39,11 @@ const listColumnDefs: ColumnDef[] = [
   { key: 'perms', label: t('system.menu.perms') },
   { key: 'sort', label: t('common.sort') },
   { key: 'status', label: t('common.status') },
-]
+  { key: 'createdBy', label: t('common.createdBy') },
+  { key: 'createdAt', label: t('common.createdAt') },
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -53,10 +51,79 @@ const {
   resetColumns: resetListColumns,
 } = useColumnConfig('system.menu.list', listColumnDefs)
 
+// ---------- 树形展开 / 收起状态 ----------
+// 展开状态由 expandedKeys 自行维护，刷新数据（新增/编辑/删除）后重新套用，
+// 避免更新菜单后节点展开状态被重置。
+const expandedKeys = ref<Set<string>>(new Set())
+let expansionInited = false
+
+function collectExpandableRows(nodes: MenuNode[], out: MenuNode[] = []) {
+  for (const n of nodes) {
+    if (n.children && n.children.length > 0) {
+      out.push(n)
+      collectExpandableRows(n.children, out)
+    }
+  }
+  return out
+}
+
+const expandableRows = computed(() => collectExpandableRows(tree.value))
+
+const allExpanded = computed(
+  () =>
+    expandableRows.value.length > 0 &&
+    expandableRows.value.every((row) => expandedKeys.value.has(row.id)),
+)
+
+function setExpanded(id: string, expanded: boolean) {
+  const next = new Set(expandedKeys.value)
+  if (expanded) next.add(id)
+  else next.delete(id)
+  expandedKeys.value = next
+}
+
+async function applyExpansion() {
+  await nextTick()
+  const table = tableRef.value
+  if (!table) return
+  for (const row of collectExpandableRows(tree.value)) {
+    table.toggleRowExpansion(row, expandedKeys.value.has(row.id))
+  }
+}
+
+function onExpandChange(row: MenuNode, expanded: boolean | MenuNode[]) {
+  // 树形表格的 expand-change 第二参数为 boolean，普通展开行则为数组
+  if (typeof expanded !== 'boolean') return
+  setExpanded(row.id, expanded)
+}
+
+function toggleExpandAll() {
+  const expand = !allExpanded.value
+  const next = new Set(expandedKeys.value)
+  for (const row of expandableRows.value) {
+    if (expand) next.add(row.id)
+    else next.delete(row.id)
+  }
+  expandedKeys.value = next
+  const table = tableRef.value
+  if (!table) return
+  for (const row of expandableRows.value) {
+    table.toggleRowExpansion(row, expand)
+  }
+}
+
 async function load() {
   loading.value = true
   try {
     tree.value = (await listMenus()) || []
+    if (!expansionInited) {
+      // 首次加载默认全部展开
+      expansionInited = true
+      const next = new Set(expandedKeys.value)
+      for (const row of collectExpandableRows(tree.value)) next.add(row.id)
+      expandedKeys.value = next
+    }
+    await applyExpansion()
   } finally {
     loading.value = false
   }
@@ -100,6 +167,12 @@ async function submit() {
       ElMessage.success(t('system.menu.created'))
     }
     dialogVisible.value = false
+    if (form.parentId) {
+      // 新增子菜单或移动父级后，确保目标父节点处于展开状态
+      const next = new Set(expandedKeys.value)
+      next.add(form.parentId)
+      expandedKeys.value = next
+    }
     await load()
   } finally {
     saving.value = false
@@ -114,6 +187,9 @@ async function onDelete(row: MenuNode) {
   }
   await deleteMenu(row.id)
   ElMessage.success(t('common.deleted'))
+  const next = new Set(expandedKeys.value)
+  next.delete(row.id)
+  expandedKeys.value = next
   await load()
 }
 
@@ -130,12 +206,20 @@ onMounted(load)
   >
     <template #toolbar>
       <el-button v-perm="'system:menu:add'" type="primary" :icon="Plus" @click="openCreate(null)">{{ t('system.menu.addMenu') }}</el-button>
-      <el-button :icon="expanded ? ArrowUp : ArrowDown" @click="toggleExpandAll">
-        {{ expanded ? t('system.menu.collapseAll') : t('system.menu.expandAll') }}
+      <el-button :icon="allExpanded ? Fold : Expand" :disabled="expandableRows.length === 0" @click="toggleExpandAll">
+        {{ allExpanded ? t('system.menu.collapseAll') : t('system.menu.expandAll') }}
       </el-button>
     </template>
 
-    <el-table :key="expandVersion" :data="tree" v-loading="loading" height="100%" row-key="id" :default-expand-all="expanded" border>
+    <el-table
+      ref="tableRef"
+      :data="tree"
+      v-loading="loading"
+      height="100%"
+      row-key="id"
+      border
+      @expand-change="onExpandChange"
+    >
       <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.menu.name')" min-width="180" show-overflow-tooltip />
       <el-table-column v-if="isColVisible('menuType')" prop="menuType" :label="t('system.menu.type')" width="100">
         <template #default="{ row }">
@@ -152,9 +236,10 @@ onMounted(load)
       <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="95">
         <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
       </el-table-column>
+      <AuditColumns :is-visible="isColVisible" />
       <el-table-column :label="t('common.actions')" width="200" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'system:menu:add'" link type="primary" @click="openCreate(row.id)">{{ t('system.menu.addChild') }}</el-button>
             <el-button v-perm="'system:menu:edit'" link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
             <el-button v-perm="'system:menu:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>

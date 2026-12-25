@@ -3,20 +3,21 @@
  * 采购订单变更专属页面（/pur/order-change/edit 新建，支持 ?orderId=xxx 预填；?id=xxx 一律按查看）。
  * 风格 A+：顶栏未保存指示、源单胶囊、主/更多操作分层。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, type DocFormPageSourceRef } from '@/erp-kit'
+import { confirmWithdrawWorkflow, DocActionBar, DocFormPage, type DocActionItem, type DocActionMoreGroup, type DocFormPageSourceRef } from '@/erp-kit'
 import OrderChangeForm from '../form.vue'
 import { deleteOrderChange, type PurOrderChange } from '@/modules/scm/pur/api'
+import { useTabActions } from '@/kernel'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const prefillOrderId = computed(() => (typeof route.query.orderId === 'string' ? route.query.orderId : ''))
@@ -114,8 +115,28 @@ async function handleDelete() {
   leaveToList()
 }
 
+async function handleCancelEdit() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm(t('pur.common.messages.discardConfirmText'), t('pur.common.messages.discardConfirmTitle'), {
+        type: 'warning',
+        confirmButtonText: t('pur.common.actions.discardChanges'),
+        cancelButtonText: t('pur.common.actions.continueEditing'),
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  leaveToList()
+}
+
 function handleBack() {
-  router.push('/pur/order-change')
+  if (closeRouteTab) {
+    closeRouteTab(route.path, '/pur/order-change')
+  } else {
+    router.push('/pur/order-change')
+  }
 }
 
 onBeforeRouteLeave(async () => {
@@ -132,6 +153,26 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewPrimaryAction = computed<DocActionItem | null>(() =>
+  canSubmit.value ? { key: 'submit', label: t('pur.common.actions.submit'), loading: saving.value } : null,
+)
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const stateItems: DocActionItem[] = []
+  if (doc.value?.docStatus === 'pending' && doc.value?.wfInstanceId && hasPerm('workflow:instance:withdraw')) {
+    stateItems.push({ key: 'withdraw', label: '撤回审批' })
+  }
+  const dangerItems: DocActionItem[] = []
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('pur.common.actions.deleteDoc'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'submit') void handleSubmit()
+  else if (cmd === 'withdraw' && doc.value) {
+    void confirmWithdrawWorkflow(doc.value.wfInstanceId, doc.value.billNo).then((ok) => {
+      if (ok) leaveToList()
+    })
+  } else if (cmd === 'delete') void handleDelete()
+}
 </script>
 
 <template>
@@ -150,24 +191,16 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button text size="small" @click="handleBack">{{ t('pur.common.actions.cancel') }}</el-button>
+        <el-button text size="small" @click="handleCancelEdit">{{ t('pur.common.actions.cancel') }}</el-button>
         <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('pur.common.actions.saveDraft') }}</el-button>
       </template>
       <template v-else-if="doc">
-        <el-dropdown v-if="canDelete" trigger="click" @command="(c: string) => c === 'delete' && handleDelete()">
-          <el-button size="small">
-            <span>{{ t('pur.common.actions.more') }}</span>
-            <el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="delete" class="!text-red-600">{{ t('pur.common.actions.deleteDoc') }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-        <el-button v-if="canSubmit" size="small" type="primary" :loading="saving" @click="handleSubmit">
-          {{ t('pur.common.actions.submit') }}
-        </el-button>
+        <DocActionBar
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('pur.common.actions.more')"
+          @action="handleViewBarAction"
+        />
       </template>
     </template>
     <OrderChangeForm

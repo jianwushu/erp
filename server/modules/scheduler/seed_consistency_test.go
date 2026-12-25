@@ -29,9 +29,9 @@ func TestLocalesParity(t *testing.T) {
 }
 
 func TestHashJobKeyDeterministic(t *testing.T) {
-	k1 := hashJobKey("erp.inv.snapshot")
-	k2 := hashJobKey("erp.inv.snapshot")
-	k3 := hashJobKey("erp.fin.reconcile")
+	k1 := hashJobKey("demo.stock.snapshot")
+	k2 := hashJobKey("demo.stock.snapshot")
+	k3 := hashJobKey("demo.fin.reconcile")
 
 	if k1 != k2 {
 		t.Fatalf("expected deterministic hash for identical keys, got %d vs %d", k1, k2)

@@ -73,7 +73,6 @@ type SaveOrderReq struct {
 	PaymentTermID *uuid.UUID      `json:"paymentTermId"`
 	ExpectedDate  *time.Time      `json:"expectedDate"`
 	SourceQuoteID *uuid.UUID      `json:"sourceQuoteId"`
-	SourceOppID   *uuid.UUID      `json:"sourceOppId"`
 	PlanTrackNo   string          `json:"planTrackNo"`
 	SourceChannel string          `json:"sourceChannel"`
 	Remark        string          `json:"remark"`
@@ -92,7 +91,6 @@ type OrderItemDTO struct {
 	UnitName          string           `json:"unitName,omitempty"`
 	Qty               decimal.Decimal  `json:"qty"`
 	BaseQty           decimal.Decimal  `json:"baseQty"`
-	PlannedQty        decimal.Decimal  `json:"plannedQty"`
 	LinkedQty         decimal.Decimal  `json:"linkedQty"`
 	ExecutedQty       decimal.Decimal  `json:"executedQty"`
 	ReturnedQty       decimal.Decimal  `json:"returnedQty"`
@@ -141,10 +139,7 @@ type OrderDTO struct {
 	PaymentTermID   *uuid.UUID      `json:"paymentTermId,omitempty"`
 	ExpectedDate    *time.Time      `json:"expectedDate,omitempty"`
 	SourceQuoteID   *uuid.UUID      `json:"sourceQuoteId,omitempty"`
-	SourceOppID     *uuid.UUID      `json:"sourceOppId,omitempty"`
 	PlanTrackNo     string          `json:"planTrackNo"`
-	CreditExceeded  bool            `json:"creditExceeded"`
-	CreditWarning   string          `json:"creditWarning"`
 	BelowFloorPrice bool            `json:"belowFloorPrice"`
 	LowMargin       bool            `json:"lowMargin"`
 	Reserved        bool            `json:"reserved"`
@@ -529,7 +524,6 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDTO,
 			PaymentTermID: req.PaymentTermID,
 			ExpectedDate:  req.ExpectedDate,
 			SourceQuoteID: req.SourceQuoteID,
-			SourceOppID:   req.SourceOppID,
 			PlanTrackNo:   trackNo,
 			SourceChannel: channel,
 			DocStatus:     docstate.Draft,
@@ -557,8 +551,6 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDTO,
 		}
 		margin := s.calcOrderEstimateMargin(txCtx, req.WarehouseID, totals.AmountLocal, items)
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
-			"credit_exceeded":       false,
-			"credit_warning":        "",
 			"below_floor_price":     belowFloor,
 			"low_margin":            margin.LowMargin,
 			"total_qty":             totals.TotalQty,
@@ -567,7 +559,6 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDTO,
 			"total_amount_with_tax": totals.AmountWithTax,
 			"base_amount":           totals.AmountLocal,
 			"base_amount_with_tax":  totals.AmountWithTaxLocal,
-			"est_revenue":           margin.EstRevenue,
 			"est_cost":              margin.EstCost,
 			"est_profit":            margin.EstProfit,
 			"est_margin_rate":       margin.EstMarginRate,
@@ -625,8 +616,6 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 			"tax_included":          req.TaxIncluded,
 			"payment_term_id":       req.PaymentTermID,
 			"expected_date":         req.ExpectedDate,
-			"credit_exceeded":       false,
-			"credit_warning":        "",
 			"below_floor_price":     belowFloor,
 			"low_margin":            margin.LowMargin,
 			"total_qty":             totals.TotalQty,
@@ -635,7 +624,6 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 			"total_amount_with_tax": totals.AmountWithTax,
 			"base_amount":           totals.AmountLocal,
 			"base_amount_with_tax":  totals.AmountWithTaxLocal,
-			"est_revenue":           margin.EstRevenue,
 			"est_cost":              margin.EstCost,
 			"est_profit":            margin.EstProfit,
 			"est_margin_rate":       margin.EstMarginRate,
@@ -747,7 +735,6 @@ func (s *Service) beforeOrderSubmit(txCtx context.Context, id uuid.UUID) error {
 	margin := s.calcOrderEstimateMargin(txCtx, hdr.WarehouseID, hdr.BaseAmount, hdr.Items)
 	return pgdb.DB(txCtx).Model(&model.SalOrder{}).Where("id = ?", hdr.ID).Updates(map[string]any{
 		"low_margin":      margin.LowMargin,
-		"est_revenue":     margin.EstRevenue,
 		"est_cost":        margin.EstCost,
 		"est_profit":      margin.EstProfit,
 		"est_margin_rate": margin.EstMarginRate,
@@ -837,11 +824,8 @@ func (s *Service) onOrderApprove(txCtx context.Context, id uuid.UUID) error {
 	}
 
 	return pgdb.DB(txCtx).Model(&model.SalOrder{}).Where("id = ?", hdr.ID).Updates(map[string]any{
-		"credit_exceeded": false,
-		"credit_warning":  "",
 		"low_margin":      margin.LowMargin,
 		"reserved":        reserved,
-		"est_revenue":     margin.EstRevenue,
 		"est_cost":        margin.EstCost,
 		"est_profit":      margin.EstProfit,
 		"est_margin_rate": margin.EstMarginRate,
@@ -889,11 +873,25 @@ func (s *Service) orderOpenRemainQty(ctx context.Context, orderID uuid.UUID) (de
 func (s *Service) loadOpenOrderDownstreamNos(ctx context.Context, orderID uuid.UUID) ([]string, []string, error) {
 	var outboundNos, returnNos []string
 	pendingStatuses := []string{docstate.Draft, docstate.Pending, docstate.Rejected}
-	if err := pgdb.DB(ctx).Model(&model.SalOutbound{}).
-		Select("bill_no").
-		Where("order_id = ? AND doc_status IN ?", orderID, pendingStatuses).
-		Order("bill_no ASC").
-		Pluck("bill_no", &outboundNos).Error; err != nil {
+	linkedOutIDs := make([]uuid.UUID, 0)
+	if s.bill != nil {
+		if linkMap, err := s.bill.ListDownstreamLineLinks(ctx, billtype.SalOrder, []uuid.UUID{orderID}, billtype.SalOutbound); err == nil {
+			seen := make(map[uuid.UUID]struct{})
+			for _, ln := range linkMap[orderID] {
+				if _, ok := seen[ln.TgtID]; !ok {
+					seen[ln.TgtID] = struct{}{}
+					linkedOutIDs = append(linkedOutIDs, ln.TgtID)
+				}
+			}
+		}
+	}
+	outDB := pgdb.DB(ctx).Model(&model.SalOutbound{}).Select("bill_no")
+	if len(linkedOutIDs) > 0 {
+		outDB = outDB.Where("(order_id = ? OR id IN ?) AND doc_status IN ?", orderID, linkedOutIDs, pendingStatuses)
+	} else {
+		outDB = outDB.Where("order_id = ? AND doc_status IN ?", orderID, pendingStatuses)
+	}
+	if err := outDB.Order("bill_no ASC").Pluck("bill_no", &outboundNos).Error; err != nil {
 		return nil, nil, err
 	}
 	if err := pgdb.DB(ctx).Model(&model.SalReturn{}).
@@ -1243,6 +1241,59 @@ func (s *Service) recalcOrderActuals(txCtx context.Context, orderID uuid.UUID) e
 		Scan(&outSum).Error; err != nil {
 		return err
 	}
+	// 补充多订单合并下推（i.so_id IS NULL）按 bill_link 数量比例分摊的实际收入与成本
+	if s.bill != nil {
+		if linkMap, err := s.bill.ListDownstreamLineLinks(txCtx, billtype.SalOrder, []uuid.UUID{orderID}, billtype.SalOutbound); err == nil {
+			qtyByOut := make(map[uuid.UUID]decimal.Decimal)
+			outIDs := make([]uuid.UUID, 0)
+			for _, ln := range linkMap[orderID] {
+				if ln.TgtStatus != docstate.Approved || !ln.Qty.IsPositive() {
+					continue
+				}
+				if _, ok := qtyByOut[ln.TgtID]; !ok {
+					outIDs = append(outIDs, ln.TgtID)
+				}
+				qtyByOut[ln.TgtID] = qtyByOut[ln.TgtID].Add(ln.Qty)
+			}
+			if len(outIDs) > 0 {
+				var mergedItems []model.SalOutboundItem
+				if err := pgdb.DB(txCtx).
+					Joins("JOIN sal_outbound AS h ON h.id = sal_outbound_item.outbound_id AND h.deleted_at IS NULL").
+					Where("sal_outbound_item.outbound_id IN ? AND sal_outbound_item.so_id IS NULL AND h.doc_status = ?", outIDs, docstate.Approved).
+					Find(&mergedItems).Error; err != nil {
+					return err
+				}
+				type outAgg struct {
+					qty, rev, revTax, cost decimal.Decimal
+				}
+				aggMap := make(map[uuid.UUID]*outAgg)
+				for _, mi := range mergedItems {
+					a := aggMap[mi.OutboundID]
+					if a == nil {
+						a = &outAgg{}
+						aggMap[mi.OutboundID] = a
+					}
+					a.qty = a.qty.Add(mi.Qty)
+					a.rev = a.rev.Add(mi.BaseAmount)
+					a.revTax = a.revTax.Add(mi.BaseAmountWithTax)
+					a.cost = a.cost.Add(mi.CostAmount)
+				}
+				for outID, a := range aggMap {
+					if !a.qty.IsPositive() {
+						continue
+					}
+					share := qtyByOut[outID]
+					if share.GreaterThan(a.qty) {
+						share = a.qty
+					}
+					ratio := share.Div(a.qty)
+					outSum.Rev = outSum.Rev.Add(a.rev.Mul(ratio))
+					outSum.RevTax = outSum.RevTax.Add(a.revTax.Mul(ratio))
+					outSum.Cost = outSum.Cost.Add(a.cost.Mul(ratio))
+				}
+			}
+		}
+	}
 	var retSum sumRow
 	if err := pgdb.DB(txCtx).Table("sal_return_item AS i").
 		Select("COALESCE(SUM(i.base_amount), 0) AS rev, COALESCE(SUM(i.base_amount_with_tax), 0) AS rev_tax, COALESCE(SUM(i.cost_amount), 0) AS cost").
@@ -1281,10 +1332,7 @@ func (s *Service) toOrderDTO(ctx context.Context, hdr *model.SalOrder, withItems
 		PaymentTermID:              hdr.PaymentTermID,
 		ExpectedDate:               hdr.ExpectedDate,
 		SourceQuoteID:              hdr.SourceQuoteID,
-		SourceOppID:                hdr.SourceOppID,
 		PlanTrackNo:                hdr.PlanTrackNo,
-		CreditExceeded:             hdr.CreditExceeded,
-		CreditWarning:              hdr.CreditWarning,
 		BelowFloorPrice:            hdr.BelowFloorPrice,
 		LowMargin:                  hdr.LowMargin,
 		Reserved:                   hdr.Reserved,
@@ -1299,7 +1347,7 @@ func (s *Service) toOrderDTO(ctx context.Context, hdr *model.SalOrder, withItems
 		TotalAmountWithTax:         decPtr(hdr.TotalAmountWithTax),
 		BaseAmount:                 decPtr(hdr.BaseAmount),
 		BaseAmountWithTax:          decPtr(hdr.BaseAmountWithTax),
-		EstRevenue:                 decPtr(hdr.EstRevenue),
+		EstRevenue:                 decPtr(hdr.BaseAmount),
 		EstCost:                    decPtr(hdr.EstCost),
 		EstProfit:                  decPtr(hdr.EstProfit),
 		EstMarginRate:              decPtr(hdr.EstMarginRate),
@@ -1340,15 +1388,17 @@ func (s *Service) toOrderDTO(ctx context.Context, hdr *model.SalOrder, withItems
 		}
 	}
 	if withItems && len(hdr.Items) > 0 {
-		ids := make([]uuid.UUID, 0, len(hdr.Items))
+		itemIDs := make([]uuid.UUID, 0, len(hdr.Items))
+		lineIDs := make([]uuid.UUID, 0, len(hdr.Items))
 		for _, it := range hdr.Items {
-			ids = append(ids, it.ItemID)
+			itemIDs = append(itemIDs, it.ItemID)
+			lineIDs = append(lineIDs, it.ID)
 		}
 		var itemMap map[uuid.UUID]mdmapi.ItemInfo
 		if s.mdm != nil {
-			itemMap, _ = s.mdm.GetItems(ctx, ids)
+			itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
 		}
-		lineChanges, _ := loadSalOrderLineChanges(ctx, ids)
+		lineChanges, _ := loadSalOrderLineChanges(ctx, lineIDs)
 		dto.Items = make([]OrderItemDTO, 0, len(hdr.Items))
 		for _, it := range hdr.Items {
 			line := OrderItemDTO{
@@ -1359,7 +1409,6 @@ func (s *Service) toOrderDTO(ctx context.Context, hdr *model.SalOrder, withItems
 				UnitID:            it.UnitID,
 				Qty:               it.Qty,
 				BaseQty:           it.BaseQty,
-				PlannedQty:        it.PlannedQty,
 				LinkedQty:         it.LinkedQty,
 				ExecutedQty:       it.ExecutedQty,
 				ReturnedQty:       it.ReturnedQty,

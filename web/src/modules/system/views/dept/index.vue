@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { createDept, deleteDept, listDepts, updateDept, type SysDept } from '@/modules/system/api'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { createDept, deleteDept, listDepts, updateDept, type SysDept } from '../../api/dept'
 
 const { t } = useI18n()
 const loading = ref(false)
@@ -24,13 +24,17 @@ const form = reactive({
   status: 1,
 })
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('system.dept.name'), locked: true },
   { key: 'leader', label: t('system.dept.leader') },
   { key: 'phone', label: t('system.dept.phone') },
   { key: 'sort', label: t('common.sort') },
   { key: 'status', label: t('common.status') },
-]
+  { key: 'createdBy', label: t('common.createdBy') },
+  { key: 'createdAt', label: t('common.createdAt') },
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -118,9 +122,10 @@ onMounted(load)
       <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="95">
         <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
       </el-table-column>
+      <AuditColumns :is-visible="isColVisible" />
       <el-table-column :label="t('common.actions')" width="200" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'system:dept:add'" link type="primary" @click="openCreate(row.id)">{{ t('system.dept.addChild') }}</el-button>
             <el-button v-perm="'system:dept:edit'" link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
             <el-button v-perm="'system:dept:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>

@@ -773,7 +773,7 @@ onMounted(async () => {
 
       <el-table-column :label="t('bill.common.actions')" width="245" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-if="canPreview(row)" link type="primary" size="small" :icon="View" @click="handlePreview(row)">
               {{ t('bill.voucher.preview') }}
             </el-button>

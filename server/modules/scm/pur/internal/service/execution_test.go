@@ -24,6 +24,7 @@ type stubMDM struct {
 	uomRatio   decimal.Decimal
 }
 
+func (m *stubMDM) RegisterRefChecker(_ string, _ mdmapi.RefChecker) {}
 func (m *stubMDM) GetItems(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]mdmapi.ItemInfo, error) {
 	out := make(map[uuid.UUID]mdmapi.ItemInfo)
 	for _, id := range ids {

@@ -82,11 +82,11 @@ func (m *Module) Schema() schema.Requirement {
 			{Name: "mfg_order_change_item", Columns: []string{"id", "change_id", "line_no", "change_type", "order_bom_id", "child_item_id", "unit_id", "old_required_qty", "new_required_qty", "issued_qty", "old_issue_wh_id", "new_issue_wh_id", "remark"}, Tenant: true},
 			{Name: "mfg_shortage_log", Columns: []string{"id", "order_id", "order_bom_id", "order_bill_no", "item_id", "warehouse_id", "plan_track_no", "required_qty", "available_qty", "in_transit_qty", "shortage_qty", "pr_qty", "action_taken", "pr_id", "pr_bill_no", "est_amount", "est_amount_with_tax", "notified", "resolved", "resolved_at", "remark"}, Tenant: true},
 			{Name: "mfg_pick", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "warehouse_id", "pick_type", "kit_qty", "is_over_pick", "over_reason", "plan_track_no", "source_channel", "doc_status", "post_seq", "total_qty", "total_cost_amount", "remark", "version", "approved_by", "approved_at"}, Tenant: true},
-			{Name: "mfg_pick_item", Columns: []string{"id", "pick_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "over_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
+			{Name: "mfg_pick_item", Columns: []string{"id", "pick_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "over_qty", "warehouse_id", "location_id", "batch_no", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
 			{Name: "mfg_return", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "warehouse_id", "return_type", "return_reason", "plan_track_no", "source_channel", "doc_status", "post_seq", "total_qty", "total_cost_amount", "remark", "version", "approved_by", "approved_at"}, Tenant: true},
-			{Name: "mfg_return_item", Columns: []string{"id", "return_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
+			{Name: "mfg_return_item", Columns: []string{"id", "return_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
 			{Name: "mfg_receipt", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "warehouse_id", "plan_track_no", "source_channel", "doc_status", "post_seq", "total_good_qty", "total_scrap_qty", "total_cost_amount", "remark", "version", "approved_by", "approved_at"}, Tenant: true},
-			{Name: "mfg_receipt_item", Columns: []string{"id", "receipt_id", "line_no", "order_id", "item_id", "unit_id", "good_qty", "scrap_qty", "warehouse_id", "location_id", "batch_no", "serial_nos", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
+			{Name: "mfg_receipt_item", Columns: []string{"id", "receipt_id", "line_no", "order_id", "item_id", "unit_id", "good_qty", "scrap_qty", "warehouse_id", "location_id", "batch_no", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
 		},
 	}
 }
@@ -115,6 +115,7 @@ func (m *Module) Routes(r *boot.Router) {
 	g.POST("/orders/:id/substitute", r.Perm(PermOrderSubstitute), r.OperLog("生产订单替代料替换", httpx.OpUpdate), m.h.ApplySubstitute)
 	g.POST("/orders/:id/close", r.Perm(PermOrderClose), r.OperLog("生产订单结案核算", httpx.OpUpdate), m.h.CloseOrder)
 	g.GET("/orders/:id/kit-pick-suggest", r.Perm(PermPickList), m.h.SuggestKitPick)
+	g.POST("/orders/:id/batch-push-pick", r.Perm(PermPickAdd), r.OperLog("生产订单手动拆单下推领料", httpx.OpCreate), m.h.BatchPushOrderToPicks)
 	g.POST("/orders/:id/push-pick", r.Perm(PermPickAdd), r.OperLog("生产订单下推领料", httpx.OpCreate), m.h.PushPickFromOrder)
 
 	// 生产订单变更单（MOC）

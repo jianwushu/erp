@@ -14,6 +14,11 @@ const (
 	defaultSheetName = "Sheet1"
 	importGroupKey   = "import_group"
 	errorColTitle    = "错误信息"
+	// maxParseRows 限制单次解析的最大数据行数，避免超大表格耗尽内存。
+	maxParseRows = 5000
+	// 限制 xlsx 解压后的总大小与单工作表 XML 大小，防范 zip bomb。
+	maxUnzipBytes    = 128 << 20
+	maxUnzipXMLBytes = 32 << 20
 )
 
 // GenerateTemplate 根据列定义生成标准 .xlsx 导入模板：
@@ -132,7 +137,10 @@ func GenerateTemplate(cols []ColumnDef) ([]byte, error) {
 // 2. 支持主子表分组键合并（import_group）：同分组首行之后的主表列（IsHeader=true）留空自动继承，填写不一致则报错；
 // 3. 校验 Required 必填字段。
 func ParseExcel(data []byte, cols []ColumnDef) ([]Row, []RowError, error) {
-	f, err := excelize.OpenReader(bytes.NewReader(data))
+	f, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{
+		UnzipSizeLimit:    maxUnzipBytes,
+		UnzipXMLSizeLimit: maxUnzipXMLBytes,
+	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("open excel: %w", err)
 	}
@@ -149,6 +157,9 @@ func ParseExcel(data []byte, cols []ColumnDef) ([]Row, []RowError, error) {
 	}
 	if len(rawRows) == 0 {
 		return nil, nil, nil
+	}
+	if len(rawRows)-1 > maxParseRows {
+		return nil, nil, fmt.Errorf("excel rows exceed limit %d", maxParseRows)
 	}
 
 	// 建立表头名称/Key 到 ColumnDef.Key 的映射

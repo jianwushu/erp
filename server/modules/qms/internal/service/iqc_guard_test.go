@@ -46,14 +46,14 @@ func TestFindMissingInspectionLines(t *testing.T) {
 	}
 
 	orders := []model.QmsIqcOrder{
-		// itemA LOT-A1 通过
-		{ItemID: itemA, LotNo: "LOT-A1", Status: "COMPLETED", Result: "PASS"},
+		// itemA LOT-A1 通过且数量足额
+		{ItemID: itemA, LotNo: "LOT-A1", LotQty: decimal.NewFromInt(10), Status: "COMPLETED", Result: "PASS"},
 		// itemA LOT-A2 不合格
-		{ItemID: itemA, LotNo: "LOT-A2", Status: "COMPLETED", Result: "FAIL"},
-		// itemB 无批次，检验单自动生成批次且特采放行
-		{ItemID: itemB, LotNo: "LOT-202612230001", Status: "COMPLETED", Result: "CONCESSION"},
+		{ItemID: itemA, LotNo: "LOT-A2", LotQty: decimal.NewFromInt(5), Status: "COMPLETED", Result: "FAIL"},
+		// itemB 无批次，检验单自动生成批次且足额特采放行
+		{ItemID: itemB, LotNo: "LOT-202612230001", LotQty: decimal.NewFromInt(20), Status: "COMPLETED", Result: "CONCESSION"},
 		// itemC 只有待检单
-		{ItemID: itemC, LotNo: "LOT-C1", Status: "PENDING", Result: "PENDING"},
+		{ItemID: itemC, LotNo: "LOT-C1", LotQty: decimal.NewFromInt(8), Status: "PENDING", Result: "PENDING"},
 	}
 
 	missing := findMissingInspectionLines(lines, orders)

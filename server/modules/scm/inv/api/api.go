@@ -167,17 +167,6 @@ type LedgerResult struct {
 	PostedAt    time.Time       `json:"postedAt"`
 }
 
-// LedgerPostedEvent 写入 bill_outbox（inv.ledger.posted）的事件负载。
-type LedgerPostedEvent struct {
-	BillType   string         `json:"billType"`
-	BillID     uuid.UUID      `json:"billId"`
-	BillNo     string         `json:"billNo"`
-	PostSeq    int            `json:"postSeq"`
-	IsReversal bool           `json:"isReversal"`
-	PostedAt   time.Time      `json:"postedAt"`
-	Ledgers    []LedgerResult `json:"ledgers"`
-}
-
 // ReserveLine 单条预留请求明细。
 type ReserveLine struct {
 	BillLineID  uuid.UUID       `json:"billLineId"`
@@ -325,6 +314,7 @@ type Service interface {
 	GetAvgCost(ctx context.Context, whID, itemID uuid.UUID) (decimal.Decimal, error)
 	ActiveLedgerBillIDs(ctx context.Context, billType string) (map[uuid.UUID]bool, error)
 	GetSerialPoolSummaries(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.UUID]SerialPoolSummary, error)
+	SyncSerialPool(ctx context.Context, existingPoolID *uuid.UUID, rawSerials []string) (*uuid.UUID, int, error)
 	CheckDuplicateSerialsAcrossLines(ctx context.Context, lines []SerialLineRef) error
 	CheckDuplicateInboundBatches(ctx context.Context, excludeBillType string, excludeBillID uuid.UUID, lines []BatchCheckLine) error
 }

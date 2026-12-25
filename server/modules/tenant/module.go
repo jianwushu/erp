@@ -19,10 +19,17 @@ type Module struct {
 	tables  *tenantTableRegistry
 	k       *boot.Kernel
 	cfg     Config
+	userDir coreapi.UserDirectory
 	authSvc coreapi.AuthService
 }
 
-func New() *Module { return &Module{} }
+func New(userDirs ...coreapi.UserDirectory) *Module {
+	var userDir coreapi.UserDirectory
+	if len(userDirs) > 0 {
+		userDir = userDirs[0]
+	}
+	return &Module{userDir: userDir}
+}
 
 // WithAuthAPI 注入 core 认证委托契约，供平台专属登录入口复用核心登录流程。
 func (m *Module) WithAuthAPI(authSvc coreapi.AuthService) *Module {
@@ -55,7 +62,7 @@ func (m *Module) Setup(k *boot.Kernel) error {
 
 	m.scope = newCallbackDBScope()
 	runner := newCallbackTenantRunner(k.DB, k.Logger)
-	m.svc = newService(k, cfg, m.scope, runner)
+	m.svc = newService(k, cfg, m.scope, runner, m.userDir)
 	m.h = newHandler(m.svc, m.authSvc)
 
 	// 替换单槽扩展点

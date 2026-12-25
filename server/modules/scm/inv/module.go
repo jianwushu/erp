@@ -2,6 +2,7 @@ package inv
 
 import (
 	"context"
+	"time"
 
 	billapi "base-admin/modules/bill/api"
 	erpimpexp "base-admin/pkg/appkit/impexp"
@@ -65,8 +66,11 @@ func (m *Module) Setup(k *boot.Kernel) error {
 		k.Ext.JobRegistry.Add(m.Name(), ext.Job{
 			Key:         "inv.reconcile.daily",
 			Name:        "供应链不变式每日全量对账（I1~I10）",
+			Description: "全量对账检查供应链不变式 I1~I10（平台级任务，一次覆盖全部租户）",
 			DefaultCron: "0 2 * * *",
-			Run: func(ctx context.Context) error {
+			Timeout:     30 * time.Minute,
+			Scope:       ext.JobScopePlatform,
+			Run: func(ctx context.Context, _ map[string]any) error {
 				return m.billSvc.RunReconcileAllTenants(ctx)
 			},
 		})
@@ -267,6 +271,7 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/count-plans/:id", r.Perm(PermCountList), m.h.GetCountPlan)
 	g.POST("/count-plans", r.Perm(PermCountAdd), m.h.CreateCountPlan)
 	g.POST("/count-plans/:id/start", r.Perm(PermCountFreeze), m.h.StartCountPlan)
+	g.POST("/count-plans/:id/cancel", r.Perm(PermCountFreeze), m.h.CancelCountPlan)
 	g.GET("/counts", r.Perm(PermCountList), m.h.ListCounts)
 	g.GET("/counts/:id", r.Perm(PermCountList), m.h.GetCount)
 	g.PUT("/counts/:id/items", r.Perm(PermCountEdit), m.h.UpdateCountItems)

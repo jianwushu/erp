@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { request } from '@/kernel/http'
@@ -28,9 +28,11 @@ const form = reactive({
 
 async function loadCaptcha() {
   try {
+    const tenantCode = String(form.extra?.tenantCode || '').trim()
     const res = await request<{ enabled: boolean; captchaId?: string; image?: string }>({
       url: '/system/auth/captcha',
       method: 'GET',
+      params: tenantCode ? { tenantCode } : undefined,
     })
     captchaEnabled.value = !!res?.enabled
     form.captchaId = res?.captchaId || ''
@@ -41,6 +43,14 @@ async function loadCaptcha() {
     captchaImage.value = ''
   }
 }
+
+// 租户选择变化后按租户配置刷新验证码开关
+watch(
+  () => form.extra?.tenantCode,
+  () => {
+    void loadCaptcha()
+  },
+)
 
 async function onSubmit() {
   if (!form.username || !form.password) return

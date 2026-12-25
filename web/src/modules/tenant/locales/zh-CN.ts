@@ -6,7 +6,7 @@ export default {
   },
   login: {
     codeLabel: '租户编码',
-    codePlaceholder: '请输入租户编码',
+    codePlaceholder: '请输入租户编码（如 platform）',
     selectLabel: '选择租户',
     selectPlaceholder: '请选择租户',
   },

@@ -171,7 +171,78 @@ func signDingTalkURL(webhookURL, secret string, timestampMs int64) (string, erro
 	return u.String(), nil
 }
 
-// isValidWebhookURL 校验 Webhook 地址协议与主机，避免 file:// 等非 HTTP(S) 目标。
+// isDisallowedIP 判断目标 IP 是否属于回环、私网、链路本地、组播、未指定或运营商级 NAT 地址。
+func isDisallowedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+		return true // 100.64.0.0/10 CGNAT
+	}
+	return false
+}
+
+// resolveAllowedIPs 解析主机名并拒绝任一不安全地址，防止 Webhook/SMTP 访问内网（SSRF）。
+func resolveAllowedIPs(ctx context.Context, host string) ([]net.IP, error) {
+	h := strings.TrimSpace(host)
+	if h == "" {
+		return nil, errors.New("empty host")
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		if isDisallowedIP(ip) {
+			return nil, fmt.Errorf("address %s is not allowed", ip)
+		}
+		return []net.IP{ip}, nil
+	}
+	rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(rctx, h)
+	if err != nil {
+		return nil, fmt.Errorf("resolve host %q: %w", h, err)
+	}
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("no address found for host %q", h)
+	}
+	out := make([]net.IP, 0, len(addrs))
+	for _, a := range addrs {
+		if isDisallowedIP(a.IP) {
+			return nil, fmt.Errorf("host %q resolves to disallowed address %s", h, a.IP)
+		}
+		out = append(out, a.IP)
+	}
+	return out, nil
+}
+
+// safeDialContext 在建立连接前解析并校验目标地址，阻断 DNS 重绑定与内网访问。
+func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	ips, err := resolveAllowedIPs(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	dialer := &net.Dialer{Timeout: externalPushTimeout}
+	var lastErr error
+	for _, ip := range ips {
+		conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if dialErr == nil {
+			return conn, nil
+		}
+		lastErr = dialErr
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no allowed address for host %q", host)
+	}
+	return nil, lastErr
+}
+
+// isValidWebhookURL 校验 Webhook 地址协议、主机，并拒绝字面量内网/回环地址。
 func isValidWebhookURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -180,7 +251,13 @@ func isValidWebhookURL(raw string) bool {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return false
 	}
-	return u.Host != ""
+	if u.Host == "" {
+		return false
+	}
+	if ip := net.ParseIP(u.Hostname()); ip != nil && isDisallowedIP(ip) {
+		return false
+	}
+	return true
 }
 
 // dispatchExternal 按渠道类型执行单次外部推送（5s 超时）。
@@ -271,7 +348,8 @@ func sanitizeMailHeader(s string) string {
 }
 
 func sendSMTP(ctx context.Context, ch ChannelConfig, title, content, category, level, actionURL string) error {
-	if strings.TrimSpace(ch.SMTPHost) == "" {
+	host := strings.TrimSpace(ch.SMTPHost)
+	if host == "" {
 		return fmt.Errorf("smtp host is empty")
 	}
 	from := strings.TrimSpace(ch.SMTPFrom)
@@ -288,7 +366,14 @@ func sendSMTP(ctx context.Context, ch ChannelConfig, title, content, category, l
 	if port <= 0 {
 		port = 587
 	}
-	addr := fmt.Sprintf("%s:%d", ch.SMTPHost, port)
+	if port > 65535 {
+		return fmt.Errorf("invalid smtp port %d", port)
+	}
+	allowedIPs, err := resolveAllowedIPs(ctx, host)
+	if err != nil {
+		return err
+	}
+	addr := net.JoinHostPort(allowedIPs[0].String(), strconv.Itoa(port))
 	var auth smtp.Auth
 	if ch.SMTPUser != "" {
 		auth = smtp.PlainAuth("", ch.SMTPUser, ch.SMTPPass, ch.SMTPHost)
@@ -305,7 +390,7 @@ func sendSMTP(ctx context.Context, ch ChannelConfig, title, content, category, l
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
-	client, err := smtp.NewClient(conn, ch.SMTPHost)
+	client, err := smtp.NewClient(conn, host)
 	if err != nil {
 		_ = conn.Close()
 		return err
@@ -313,7 +398,7 @@ func sendSMTP(ctx context.Context, ch ChannelConfig, title, content, category, l
 	defer func() { _ = client.Close() }()
 
 	if ok, _ := client.Extension("STARTTLS"); ok {
-		if err := client.StartTLS(&tls.Config{ServerName: ch.SMTPHost}); err != nil {
+		if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
 			return err
 		}
 	}

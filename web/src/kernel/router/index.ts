@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { getAccessToken, PLATFORM_LOGIN_PATH, resolveLoginPath } from '../http'
+import { getAccessToken, resolveLoginPath } from '../http'
 import { resolveView } from '../module'
 import { useAuthStore, type MenuNode } from '../stores/auth'
 import { overrides } from '@/overrides'
@@ -92,7 +92,9 @@ router.beforeEach(async (to) => {
   const token = getAccessToken()
   if (to.meta.public) {
     if (token && to.path === '/login') return '/dashboard'
-    if (token && to.path === PLATFORM_LOGIN_PATH) {
+    // 模块注册的独立登录入口（meta.loginEntry）：已登录且入口一致时直接进首页
+    const entry = to.meta.loginEntry as string | undefined
+    if (token && entry) {
       const auth = useAuthStore()
       if (!auth.loaded) {
         try {
@@ -103,12 +105,12 @@ router.beforeEach(async (to) => {
           return true
         }
       }
-      if (auth.isPlatform) return '/dashboard'
+      if (auth.loginEntry === entry) return '/dashboard'
     }
     return true
   }
   if (!token) {
-    return { path: '/login', query: { redirect: to.fullPath } }
+    return { path: resolveLoginPath(), query: { redirect: to.fullPath } }
   }
 
   const auth = useAuthStore()

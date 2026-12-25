@@ -1,6 +1,6 @@
 # `sal` 销售管理模块（WP-13 + WP-14）
 
-覆盖从价目到退货的完整销售闭环（共 15 张表）：`销售价目表(SPL) / 销售价目变更单(SPC) → 销售报价(SQ) → 销售订单(SO) / 订单变更单(SOC) → 销售出库(SOT) / 发运(SHP) → 销售退货(SRT)`，并提供 4 级取价（含底价红线）、客户信用控制、数据权限隔离、多仓/库位校验、10w+ 序列号池与销售分析报表。
+覆盖从价目到退货的完整销售闭环（共 15 张表）：`销售价目表(SPL) / 销售价目变更单(SPC) → 销售报价(SQ) → 销售订单(SO) / 订单变更单(SOC) → 销售出库(SOT) / 发运(SHP) → 销售退货(SRT)`，并提供 4 级取价（含底价红线）、数据权限隔离、多仓/库位校验、10w+ 序列号池与销售分析报表。
 
 ## 人工执行的 SQL
 
@@ -20,6 +20,9 @@ ALTER TABLE sal_outbound_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
 ALTER TABLE sal_outbound_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
 ALTER TABLE sal_return_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
 ALTER TABLE sal_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
+ALTER TABLE sal_order DROP COLUMN IF EXISTS credit_exceeded;
+ALTER TABLE sal_order DROP COLUMN IF EXISTS credit_warning;
+ALTER TABLE sal_order_item DROP COLUMN IF EXISTS planned_qty;
 ```
 
 ## 单据生命周期（与采购 `pur` 完全对齐）

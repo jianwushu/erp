@@ -453,6 +453,68 @@ func (s *Service) StartCountPlan(ctx context.Context, planID uuid.UUID) (*CountD
 	return s.GetCount(ctx, createdCountID)
 }
 
+// CancelCountPlan 取消未完成的盘点方案，并同事务解冻对应库存冻结记录（防止盘点中途放弃导致库存永久锁死）。
+func (s *Service) CancelCountPlan(ctx context.Context, planID uuid.UUID) (*model.InvCountPlan, error) {
+	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var plan model.InvCountPlan
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", planID).First(&plan).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return httpx.NotFound("盘点方案不存在")
+			}
+			return err
+		}
+		if err := s.checkWarehousePerm(txCtx, plan.WarehouseID); err != nil {
+			return err
+		}
+		if plan.Status == model.CountStatusCompleted || plan.Status == model.CountStatusCancelled {
+			return httpx.BadRequest("已完成或已取消的盘点方案不允许再次取消")
+		}
+		var approvedDiffCnt int64
+		if err := db.Model(&model.InvCountDiff{}).
+			Joins("JOIN inv_count c ON c.id = inv_count_diff.count_id AND c.deleted_at IS NULL").
+			Where("c.plan_id = ? AND inv_count_diff.doc_status = ?", plan.ID, docstate.Approved).
+			Count(&approvedDiffCnt).Error; err != nil {
+			return err
+		}
+		if approvedDiffCnt > 0 {
+			return httpx.BadRequest("该盘点方案存在已审核过账的盘盈盘亏单，不允许取消")
+		}
+		if err := s.Unfreeze(txCtx, plan.ID); err != nil {
+			return err
+		}
+		now := time.Now()
+		uid := currentUserID(txCtx)
+		if err := db.Model(&model.InvCount{}).
+			Where("plan_id = ? AND status <> ?", plan.ID, model.CountStatusCompleted).
+			Updates(map[string]any{
+				"status":     model.CountStatusCancelled,
+				"updated_by": uid,
+				"updated_at": now,
+			}).Error; err != nil {
+			return err
+		}
+		if err := db.Model(&model.InvCountDiff{}).
+			Where("count_id IN (SELECT id FROM inv_count WHERE plan_id = ?) AND doc_status <> ?", plan.ID, docstate.Approved).
+			Updates(map[string]any{
+				"doc_status": docstate.Voided,
+				"updated_by": uid,
+				"updated_at": now,
+			}).Error; err != nil {
+			return err
+		}
+		return db.Model(&model.InvCountPlan{}).Where("id = ?", plan.ID).Updates(map[string]any{
+			"status":     model.CountStatusCancelled,
+			"version":    gorm.Expr("version + 1"),
+			"updated_by": uid,
+			"updated_at": now,
+		}).Error
+	}); err != nil {
+		return nil, err
+	}
+	return s.GetCountPlan(ctx, planID)
+}
+
 func buildFreezeTargets(plan model.InvCountPlan, stocks []model.InvStock) []invapi.FreezeTarget {
 	if plan.CountType == model.CountTypeFull {
 		return []invapi.FreezeTarget{{
@@ -589,7 +651,6 @@ func (s *Service) GetCount(ctx context.Context, id uuid.UUID) (*CountDetailResp,
 		bq, dq, dr, uc, da := r.BookQty, r.DiffQty, r.DiffRate, r.UnitCost, r.DiffAmount
 		it := itemMap[r.ItemID]
 		loc := locMap[r.LocationID]
-		sns := splitSerialNos(r.SerialNos)
 		snCnt := r.SerialCount
 		var snPreview []string
 		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
@@ -597,9 +658,6 @@ func (s *Service) GetCount(ctx context.Context, id uuid.UUID) (*CountDetailResp,
 				snCnt = sum.Count
 				snPreview = sum.Preview
 			}
-		} else if len(sns) > 0 {
-			snCnt = len(sns)
-			snPreview = previewOfSlice(sns)
 		}
 		views = append(views, CountItemView{
 			ID:            r.ID,
@@ -623,7 +681,6 @@ func (s *Service) GetCount(ctx context.Context, id uuid.UUID) (*CountDetailResp,
 			UnitCost:      &uc,
 			DiffAmount:    &da,
 			NeedRecount:   r.NeedRecount,
-			SerialNos:     sns,
 			SerialPoolID:  r.SerialPoolID,
 			SerialCount:   snCnt,
 			SerialPreview: snPreview,
@@ -698,18 +755,13 @@ func (s *Service) UpdateCountItems(ctx context.Context, countID uuid.UUID, req U
 				v := *in.RecountQty
 				row.RecountQty = &v
 			}
-			if in.SerialPoolID != nil && *in.SerialPoolID != uuid.Nil {
-				pid := *in.SerialPoolID
-				row.SerialPoolID = &pid
-				row.SerialNos = ""
-				if sums, sErr := s.GetSerialPoolSummaries(txCtx, []uuid.UUID{pid}); sErr == nil {
-					row.SerialCount = sums[pid].Count
+			if in.SerialPoolID != nil || in.SerialNos != nil {
+				pid, cnt, sErr := s.SyncSerialPool(txCtx, in.SerialPoolID, in.SerialNos)
+				if sErr != nil {
+					return sErr
 				}
-			} else if in.SerialNos != nil {
-				norm := normalizeSerialNos(in.SerialNos)
-				row.SerialNos = strings.Join(norm, ",")
-				row.SerialPoolID = nil
-				row.SerialCount = len(norm)
+				row.SerialPoolID = pid
+				row.SerialCount = cnt
 			}
 			if strings.TrimSpace(in.Remark) != "" {
 				row.Remark = strings.TrimSpace(in.Remark)
@@ -731,7 +783,6 @@ func (s *Service) UpdateCountItems(ctx context.Context, countID uuid.UUID, req U
 				"diff_rate":      row.DiffRate,
 				"diff_amount":    row.DiffAmount,
 				"need_recount":   row.NeedRecount,
-				"serial_nos":     row.SerialNos,
 				"serial_pool_id": row.SerialPoolID,
 				"serial_count":   row.SerialCount,
 				"remark":         row.Remark,
@@ -832,7 +883,6 @@ func (s *Service) GenerateCountDiff(ctx context.Context, countID uuid.UUID) (*Co
 				Qty:         qty,
 				UnitCost:     it.UnitCost,
 				Amount:       amt,
-				SerialNos:    it.SerialNos,
 				SerialPoolID: it.SerialPoolID,
 				SerialCount:  it.SerialCount,
 				Remark:       it.Remark,
@@ -983,9 +1033,6 @@ func (s *Service) GetCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffDet
 				items[i].SerialCount = sum.Count
 				items[i].SerialPreview = sum.Preview
 			}
-		} else if sns := splitSerialNos(items[i].SerialNos); len(sns) > 0 {
-			items[i].SerialCount = len(sns)
-			items[i].SerialPreview = previewOfSlice(sns)
 		}
 	}
 	resp := &CountDiffDetailResp{
@@ -1054,7 +1101,6 @@ func (s *Service) AuditCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffD
 				UnitCostWithTax: it.UnitCostWithTax,
 				TaxAmount:       it.TaxAmount,
 				AmountWithTax:   it.AmountWithTax,
-				SerialNos:       splitSerialNos(it.SerialNos),
 				SerialPoolID:    uuidPtrVal(it.SerialPoolID),
 				Remark:      it.Remark,
 			})

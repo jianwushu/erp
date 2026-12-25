@@ -172,7 +172,7 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		EstProfit  decimal.Decimal `gorm:"column:est_profit"`
 	}
 	_ = applyDataScope(ctx, db.Model(&model.SalOrder{}), "dept_id", "owner_id").
-		Select("COUNT(*) AS cnt, COALESCE(SUM(base_amount_with_tax), 0) AS amt, COALESCE(SUM(est_revenue), 0) AS est_rev, COALESCE(SUM(est_profit), 0) AS est_profit").
+		Select("COUNT(*) AS cnt, COALESCE(SUM(base_amount_with_tax), 0) AS amt, COALESCE(SUM(base_amount), 0) AS est_rev, COALESCE(SUM(est_profit), 0) AS est_profit").
 		Where("doc_status = ? AND bill_date >= ?", docstate.Approved, monthStart).
 		Scan(&monthStats).Error
 

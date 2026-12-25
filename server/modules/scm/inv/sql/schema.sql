@@ -397,7 +397,8 @@ CREATE TABLE IF NOT EXISTS inv_init_item (
     unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
     tax_amount         numeric(20,2)  NOT NULL DEFAULT 0,
     amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
-    serial_nos         jsonb          NOT NULL DEFAULT '[]'::jsonb,
+    serial_pool_id     uuid,
+    serial_count       int            NOT NULL DEFAULT 0,
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
 
@@ -418,7 +419,8 @@ COMMENT ON COLUMN inv_init_item.tax_rate           IS '税率';
 COMMENT ON COLUMN inv_init_item.unit_cost_with_tax IS '单位成本（含税）';
 COMMENT ON COLUMN inv_init_item.tax_amount         IS '税额';
 COMMENT ON COLUMN inv_init_item.amount_with_tax    IS '金额（含税）';
-COMMENT ON COLUMN inv_init_item.serial_nos         IS '序列号列表';
+COMMENT ON COLUMN inv_init_item.serial_pool_id     IS '序列号池ID';
+COMMENT ON COLUMN inv_init_item.serial_count       IS '序列号数量';
 COMMENT ON COLUMN inv_init_item.remark             IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_init_item_init ON inv_init_item (init_id, line_no);
@@ -499,7 +501,8 @@ CREATE TABLE IF NOT EXISTS inv_other_in_item (
     unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
     tax_amount         numeric(20,2)  NOT NULL DEFAULT 0,
     amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
-    serial_nos         jsonb          NOT NULL DEFAULT '[]'::jsonb,
+    serial_pool_id     uuid,
+    serial_count       int            NOT NULL DEFAULT 0,
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
 
@@ -520,7 +523,8 @@ COMMENT ON COLUMN inv_other_in_item.tax_rate           IS '税率';
 COMMENT ON COLUMN inv_other_in_item.unit_cost_with_tax IS '单位成本（含税）';
 COMMENT ON COLUMN inv_other_in_item.tax_amount         IS '税额';
 COMMENT ON COLUMN inv_other_in_item.amount_with_tax    IS '金额（含税）';
-COMMENT ON COLUMN inv_other_in_item.serial_nos         IS '序列号列表';
+COMMENT ON COLUMN inv_other_in_item.serial_pool_id     IS '序列号池ID';
+COMMENT ON COLUMN inv_other_in_item.serial_count       IS '序列号数量';
 COMMENT ON COLUMN inv_other_in_item.remark             IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_other_in_item_doc ON inv_other_in_item (other_in_id, line_no);
@@ -600,7 +604,8 @@ CREATE TABLE IF NOT EXISTS inv_other_out_item (
     unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
     tax_amount         numeric(20,2)  NOT NULL DEFAULT 0,
     amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
-    serial_nos         jsonb          NOT NULL DEFAULT '[]'::jsonb,
+    serial_pool_id     uuid,
+    serial_count       int            NOT NULL DEFAULT 0,
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
 
@@ -620,7 +625,8 @@ COMMENT ON COLUMN inv_other_out_item.tax_rate           IS '税率';
 COMMENT ON COLUMN inv_other_out_item.unit_cost_with_tax IS '单位成本（含税）';
 COMMENT ON COLUMN inv_other_out_item.tax_amount         IS '税额';
 COMMENT ON COLUMN inv_other_out_item.amount_with_tax    IS '金额（含税）';
-COMMENT ON COLUMN inv_other_out_item.serial_nos         IS '序列号列表';
+COMMENT ON COLUMN inv_other_out_item.serial_pool_id     IS '序列号池ID';
+COMMENT ON COLUMN inv_other_out_item.serial_count       IS '序列号数量';
 COMMENT ON COLUMN inv_other_out_item.remark             IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_other_out_item_doc ON inv_other_out_item (other_out_id, line_no);
@@ -698,28 +704,38 @@ CREATE TABLE IF NOT EXISTS inv_transfer_item (
     batch_id         uuid           NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
     batch_no         varchar(64)    NOT NULL DEFAULT '',
     stock_status     varchar(16)    NOT NULL DEFAULT 'normal',
-    qty              numeric(20,6)  NOT NULL,
-    unit_cost        numeric(20,6)  NOT NULL DEFAULT 0,
-    amount           numeric(20,2)  NOT NULL DEFAULT 0,
-    serial_nos       jsonb          NOT NULL DEFAULT '[]'::jsonb,
-    remark           varchar(255)   NOT NULL DEFAULT ''
+    qty                numeric(20,6)  NOT NULL,
+    unit_cost          numeric(20,6)  NOT NULL DEFAULT 0,
+    amount             numeric(20,2)  NOT NULL DEFAULT 0,
+    tax_rate           numeric(8,4)   NOT NULL DEFAULT 0,
+    unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
+    tax_amount         numeric(20,2)  NOT NULL DEFAULT 0,
+    amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
+    serial_pool_id     uuid,
+    serial_count       int            NOT NULL DEFAULT 0,
+    remark             varchar(255)   NOT NULL DEFAULT ''
 );
 
 -- inv_transfer_item 字段备注
-COMMENT ON COLUMN inv_transfer_item.id               IS '主键ID（UUIDv7）';
-COMMENT ON COLUMN inv_transfer_item.transfer_id      IS '调拨单ID';
-COMMENT ON COLUMN inv_transfer_item.line_no          IS '行号';
-COMMENT ON COLUMN inv_transfer_item.item_id          IS '物料ID';
-COMMENT ON COLUMN inv_transfer_item.from_location_id IS '调出库位ID';
-COMMENT ON COLUMN inv_transfer_item.to_location_id   IS '调入库位ID';
-COMMENT ON COLUMN inv_transfer_item.batch_id         IS '批次ID（全零 UUID 表示未启用批次）';
-COMMENT ON COLUMN inv_transfer_item.batch_no         IS '批次号';
-COMMENT ON COLUMN inv_transfer_item.stock_status     IS '库存状态';
-COMMENT ON COLUMN inv_transfer_item.qty              IS '调拨数量';
-COMMENT ON COLUMN inv_transfer_item.unit_cost        IS '单位成本（未税）';
-COMMENT ON COLUMN inv_transfer_item.amount           IS '金额（未税）';
-COMMENT ON COLUMN inv_transfer_item.serial_nos       IS '序列号列表';
-COMMENT ON COLUMN inv_transfer_item.remark           IS '备注';
+COMMENT ON COLUMN inv_transfer_item.id                 IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_transfer_item.transfer_id        IS '调拨单ID';
+COMMENT ON COLUMN inv_transfer_item.line_no            IS '行号';
+COMMENT ON COLUMN inv_transfer_item.item_id            IS '物料ID';
+COMMENT ON COLUMN inv_transfer_item.from_location_id   IS '调出库位ID';
+COMMENT ON COLUMN inv_transfer_item.to_location_id     IS '调入库位ID';
+COMMENT ON COLUMN inv_transfer_item.batch_id           IS '批次ID（全零 UUID 表示未启用批次）';
+COMMENT ON COLUMN inv_transfer_item.batch_no           IS '批次号';
+COMMENT ON COLUMN inv_transfer_item.stock_status       IS '库存状态';
+COMMENT ON COLUMN inv_transfer_item.qty                IS '调拨数量';
+COMMENT ON COLUMN inv_transfer_item.unit_cost          IS '单位成本（未税）';
+COMMENT ON COLUMN inv_transfer_item.amount             IS '金额（未税）';
+COMMENT ON COLUMN inv_transfer_item.tax_rate           IS '税率';
+COMMENT ON COLUMN inv_transfer_item.unit_cost_with_tax IS '单位成本（含税）';
+COMMENT ON COLUMN inv_transfer_item.tax_amount         IS '税额';
+COMMENT ON COLUMN inv_transfer_item.amount_with_tax    IS '金额（含税）';
+COMMENT ON COLUMN inv_transfer_item.serial_pool_id     IS '序列号池ID';
+COMMENT ON COLUMN inv_transfer_item.serial_count       IS '序列号数量';
+COMMENT ON COLUMN inv_transfer_item.remark             IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_transfer_item_doc ON inv_transfer_item (transfer_id, line_no);
 
@@ -838,8 +854,9 @@ CREATE TABLE IF NOT EXISTS inv_count_item (
     diff_tax_amount    numeric(20,2)  NOT NULL DEFAULT 0,
     diff_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0,
     need_recount       boolean        NOT NULL DEFAULT false,
-    serial_nos   text           NOT NULL DEFAULT '',
-    remark       varchar(255)   NOT NULL DEFAULT ''
+    serial_pool_id     uuid,
+    serial_count       int            NOT NULL DEFAULT 0,
+    remark             varchar(255)   NOT NULL DEFAULT ''
 );
 
 -- inv_count_item 字段备注
@@ -863,7 +880,8 @@ COMMENT ON COLUMN inv_count_item.unit_cost_with_tax   IS '单位成本（含税�
 COMMENT ON COLUMN inv_count_item.diff_tax_amount      IS '差异税额';
 COMMENT ON COLUMN inv_count_item.diff_amount_with_tax IS '差异金额（含税）';
 COMMENT ON COLUMN inv_count_item.need_recount         IS '是否需要复盘';
-COMMENT ON COLUMN inv_count_item.serial_nos           IS '序列号列表（逗号分隔）';
+COMMENT ON COLUMN inv_count_item.serial_pool_id       IS '序列号池ID';
+COMMENT ON COLUMN inv_count_item.serial_count         IS '序列号数量';
 COMMENT ON COLUMN inv_count_item.remark               IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_count_item_count ON inv_count_item (count_id, line_no);
@@ -943,8 +961,9 @@ CREATE TABLE IF NOT EXISTS inv_count_diff_item (
     unit_cost_with_tax numeric(20,6)  NOT NULL DEFAULT 0,
     tax_amount         numeric(20,2)  NOT NULL DEFAULT 0,
     amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
-    serial_nos         text           NOT NULL DEFAULT '',
-    remark        varchar(255)   NOT NULL DEFAULT ''
+    serial_pool_id     uuid,
+    serial_count       int            NOT NULL DEFAULT 0,
+    remark             varchar(255)   NOT NULL DEFAULT ''
 );
 
 -- inv_count_diff_item 字段备注
@@ -964,121 +983,13 @@ COMMENT ON COLUMN inv_count_diff_item.tax_rate           IS '税率';
 COMMENT ON COLUMN inv_count_diff_item.unit_cost_with_tax IS '单位成本（含税）';
 COMMENT ON COLUMN inv_count_diff_item.tax_amount         IS '差异税额';
 COMMENT ON COLUMN inv_count_diff_item.amount_with_tax    IS '差异金额（含税）';
-COMMENT ON COLUMN inv_count_diff_item.serial_nos         IS '序列号列表（逗号分隔）';
+COMMENT ON COLUMN inv_count_diff_item.serial_pool_id     IS '序列号池ID';
+COMMENT ON COLUMN inv_count_diff_item.serial_count       IS '序列号数量';
 COMMENT ON COLUMN inv_count_diff_item.remark             IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_inv_count_diff_item_diff ON inv_count_diff_item (diff_id, line_no);
 
--- ============================================================================
--- 增量升级（可重复执行）：盘点单 / 盘盈亏单明细补序列号列
--- 已有数据库请在人工执行 schema.sql 时一并执行，平台不做自动迁移。
--- ============================================================================
-ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS serial_nos text NOT NULL DEFAULT '';
-ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_nos text NOT NULL DEFAULT '';
-
--- ============================================================================
--- 增量升级（可重复执行）：库存成本、流水及库内单据同步存储价税四元组（未税/含税/税率/税额）
--- ============================================================================
-ALTER TABLE inv_cost ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_cost ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_cost ADD COLUMN IF NOT EXISTS last_unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
-
-ALTER TABLE inv_ledger ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
-ALTER TABLE inv_ledger ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
-ALTER TABLE inv_ledger ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_ledger ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-
-ALTER TABLE inv_init ADD COLUMN IF NOT EXISTS tax_included boolean NOT NULL DEFAULT false;
-ALTER TABLE inv_init ADD COLUMN IF NOT EXISTS total_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_init ADD COLUMN IF NOT EXISTS total_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
-ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
-ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-
-ALTER TABLE inv_other_in ADD COLUMN IF NOT EXISTS tax_included boolean NOT NULL DEFAULT false;
-ALTER TABLE inv_other_in ADD COLUMN IF NOT EXISTS total_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_other_in ADD COLUMN IF NOT EXISTS total_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
-ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
-ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-
-ALTER TABLE inv_other_out ADD COLUMN IF NOT EXISTS tax_included boolean NOT NULL DEFAULT false;
-ALTER TABLE inv_other_out ADD COLUMN IF NOT EXISTS total_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_other_out ADD COLUMN IF NOT EXISTS total_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
-ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
-ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-
-ALTER TABLE inv_transfer ADD COLUMN IF NOT EXISTS total_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_transfer ADD COLUMN IF NOT EXISTS total_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN inv_transfer_item.tax_rate IS '税率';
-
-ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN inv_transfer_item.unit_cost_with_tax IS '单位成本（含税）';
-
-ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN inv_transfer_item.tax_amount IS '税额';
-
-ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN inv_transfer_item.amount_with_tax IS '金额（含税）';
-
-ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
-ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
-ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS diff_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS diff_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-
-ALTER TABLE inv_count_diff ADD COLUMN IF NOT EXISTS profit_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_count_diff ADD COLUMN IF NOT EXISTS profit_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_count_diff ADD COLUMN IF NOT EXISTS loss_tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_count_diff ADD COLUMN IF NOT EXISTS loss_amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS tax_rate numeric(8,4) NOT NULL DEFAULT 0;
-ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS unit_cost_with_tax numeric(20,6) NOT NULL DEFAULT 0;
-ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS tax_amount numeric(20,2) NOT NULL DEFAULT 0;
-ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS amount_with_tax numeric(20,2) NOT NULL DEFAULT 0;
-
--- 历史存量数据回填（可重复执行）：将此前未落库四元组的采购入库流水与库存成本表按源单补齐
--- 注意：全新建库按 inv → pur 顺序执行时 pur_receipt_item 尚未创建，需先判表存在
-DO $$
-BEGIN
-  IF to_regclass('pur_receipt_item') IS NOT NULL THEN
-    UPDATE inv_ledger l
-    SET
-        tax_rate           = ri.tax_rate,
-        amount_with_tax    = ri.base_amount_with_tax,
-        tax_amount         = ri.base_amount_with_tax - l.amount,
-        unit_cost_with_tax = CASE WHEN l.qty > 0 THEN ROUND(ri.base_amount_with_tax / l.qty, 6) ELSE 0 END
-    FROM pur_receipt_item ri
-    WHERE l.bill_type = 'pur_receipt'
-      AND l.bill_line_id = ri.id
-      AND l.amount_with_tax = 0
-      AND ri.base_amount_with_tax > 0;
-  END IF;
-END $$;
-
-UPDATE inv_cost c
-SET
-    amount_with_tax         = agg.sum_awt,
-    tax_amount              = agg.sum_awt - c.amount,
-    last_unit_cost_with_tax = CASE WHEN c.qty > 0 THEN ROUND(agg.sum_awt / c.qty, 6) ELSE c.last_unit_cost END
-FROM (
-    SELECT
-        cost_scope_id,
-        item_id,
-        SUM(CASE WHEN direction = 'in' THEN CASE WHEN amount_with_tax > 0 THEN amount_with_tax ELSE amount END
-                 ELSE -(CASE WHEN amount_with_tax > 0 THEN amount_with_tax ELSE amount END) END) AS sum_awt
-    FROM inv_ledger
-    GROUP BY cost_scope_id, item_id
-) agg
-WHERE c.scope_id = agg.cost_scope_id
-  AND c.item_id = agg.item_id
-  AND c.amount_with_tax = 0
-  AND c.amount > 0;
-
--- 8.1 单据序列号池表（支持大批量序列号草稿暂存、分页检索与批量过账）
+-- 14. 单据序列号池表（支持大批量序列号草稿暂存、分页检索与批量过账）
 CREATE TABLE IF NOT EXISTS inv_bill_serial (
     id          uuid         PRIMARY KEY,
     pool_id     uuid         NOT NULL,
@@ -1099,39 +1010,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_bill_serial_pool_sn
 CREATE INDEX IF NOT EXISTS idx_inv_bill_serial_pool_seq
     ON inv_bill_serial (pool_id, seq_no);
 
--- 8.2 增量升级（可重复执行）：库存作业单据与盘点明细接入序列号池（支持 10w+ 批量序列号）
-ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
-COMMENT ON COLUMN inv_init_item.serial_pool_id IS '序列号池ID';
-
-ALTER TABLE inv_init_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
-COMMENT ON COLUMN inv_init_item.serial_count IS '序列号数量';
-
-ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
-COMMENT ON COLUMN inv_other_in_item.serial_pool_id IS '序列号池ID';
-
-ALTER TABLE inv_other_in_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
-COMMENT ON COLUMN inv_other_in_item.serial_count IS '序列号数量';
-
-ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
-COMMENT ON COLUMN inv_other_out_item.serial_pool_id IS '序列号池ID';
-
-ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
-COMMENT ON COLUMN inv_other_out_item.serial_count IS '序列号数量';
-
-ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
-COMMENT ON COLUMN inv_transfer_item.serial_pool_id IS '序列号池ID';
-
-ALTER TABLE inv_transfer_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
-COMMENT ON COLUMN inv_transfer_item.serial_count IS '序列号数量';
-
-ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
-COMMENT ON COLUMN inv_count_item.serial_pool_id IS '序列号池ID';
-
-ALTER TABLE inv_count_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
-COMMENT ON COLUMN inv_count_item.serial_count IS '序列号数量';
-
-ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_pool_id uuid;
-COMMENT ON COLUMN inv_count_diff_item.serial_pool_id IS '序列号池ID';
-
-ALTER TABLE inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_count int NOT NULL DEFAULT 0;
-COMMENT ON COLUMN inv_count_diff_item.serial_count IS '序列号数量';
+-- 存量库幂等清理：单据序列号统一收敛至 inv_bill_serial，移除明细表冗余 serial_nos 列
+ALTER TABLE inv_init_item DROP COLUMN IF EXISTS serial_nos;
+ALTER TABLE inv_other_in_item DROP COLUMN IF EXISTS serial_nos;
+ALTER TABLE inv_other_out_item DROP COLUMN IF EXISTS serial_nos;
+ALTER TABLE inv_transfer_item DROP COLUMN IF EXISTS serial_nos;
+ALTER TABLE inv_count_item DROP COLUMN IF EXISTS serial_nos;
+ALTER TABLE inv_count_diff_item DROP COLUMN IF EXISTS serial_nos;

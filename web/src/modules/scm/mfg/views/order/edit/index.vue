@@ -6,20 +6,34 @@
  * - /mfg/order/edit?id=xxx&mode=view → 查看（mfg:order:list）
  * 风格 A+：未保存指示、主/次/更多三段式操作。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, unifiedStatusMeta, type DocFormPageStatusType } from '@/erp-kit'
+import {
+  confirmWithdrawWorkflow,
+  DocActionBar,
+  DocFormPage,
+  SplitMergeWorkbench,
+  unifiedStatusMeta,
+  type DocActionItem,
+  type DocActionMoreGroup,
+  type DocFormPageStatusType,
+  type WorkbenchSourceLine,
+  type WorkbenchTargetPayload,
+} from '@/erp-kit'
 import OrderForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 import {
   auditMfgOrder,
+  batchPushOrderToPicks,
   closeMfgOrder,
   deleteMfgOrder,
   pushPickFromOrder,
   reReserveMfgOrder,
+  unreleaseMfgOrder,
   releaseMfgOrder,
   unauditMfgOrder,
   type MfgOrderBomView,
@@ -30,9 +44,10 @@ import {
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
+const copyFromId = computed(() => (!docId.value && typeof route.query.copyFrom === 'string' ? route.query.copyFrom : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
   if (!docId.value) return 'create'
   return route.query.mode === 'view' ? 'view' : 'edit'
@@ -156,6 +171,14 @@ const canReReserve = computed(
     currentOrder.value.mfgStatus === 'released' &&
     hasStockShortage(currentOrder.value),
 )
+const canUnrelease = computed(
+  () =>
+    !!currentOrder.value &&
+    !currentOrder.value.closed &&
+    currentOrder.value.mfgStatus === 'released' &&
+    !(currentOrder.value.boms || []).some((b) => Number(b.issuedQty || 0) > 0) &&
+    hasPerm('mfg:order:release'),
+)
 const canClose = computed(
   () =>
     !!currentOrder.value &&
@@ -180,6 +203,7 @@ const hasMoreActions = computed(
     (canAudit.value && viewPrimaryAction.value !== 'audit') ||
     (canOpenShortage.value && viewPrimaryAction.value !== 'shortage') ||
     (canReReserve.value && (hasPerm('mfg:order:reserve') || hasPerm('mfg:order:substitute'))) ||
+    canUnrelease.value ||
     canContinue.value ||
     canUnaudit.value ||
     canClose.value ||
@@ -293,6 +317,18 @@ async function handleReReserve() {
   await formRef.value?.reload()
 }
 
+async function handleUnrelease() {
+  if (!currentOrder.value) return
+  await ElMessageBox.confirm(
+    `确认取消下达生产订单 ${currentOrder.value.billNo}？将释放已预扣库存并退回待下达状态。`,
+    '取消下达',
+    { type: 'warning' },
+  )
+  await unreleaseMfgOrder(currentOrder.value.id)
+  ElMessage.success('已取消下达并释放预扣库存')
+  await formRef.value?.reload()
+}
+
 async function handlePushPick() {
   if (!currentOrder.value) return
   const res = await pushPickFromOrder(currentOrder.value.id)
@@ -347,6 +383,17 @@ async function handleMoreCommand(cmd: string) {
     case 'reReserve':
       await handleReReserve()
       break
+    case 'unrelease':
+      await handleUnrelease()
+      break
+    case 'withdraw':
+      if (currentOrder.value && await confirmWithdrawWorkflow(currentOrder.value.wfInstanceId, currentOrder.value.billNo)) {
+        await formRef.value?.reload()
+      }
+      break
+    case 'copy':
+      if (currentOrder.value) void router.push({ path: route.path, query: { copyFrom: currentOrder.value.id } })
+      break
     case 'substitute':
       formRef.value?.openSubstitutes()
       break
@@ -386,6 +433,149 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const wbVisible = ref(false)
+const wbSourceLines = ref<WorkbenchSourceLine[]>([])
+const wbSubmitting = ref(false)
+const batchResultVisible = ref(false)
+const batchResultBills = ref<Array<{ id: string; billNo: string; lineCount: number; totalQty: string | number }>>([])
+
+function openMfgDetailWorkbench() {
+  if (!currentOrder.value) return
+  const lines: WorkbenchSourceLine[] = []
+  for (const b of currentOrder.value.boms || []) {
+    const rem = Number(b.requiredQty || 0) - Number(b.issuedQty || 0) + Number(b.returnedQty || 0)
+    if (!b.id || rem <= 1e-9) continue
+    lines.push({
+      srcId: currentOrder.value.id,
+      srcBillNo: currentOrder.value.billNo,
+      srcLineId: b.id,
+      lineNo: b.lineNo ?? 0,
+      itemId: b.childItemId,
+      itemCode: b.itemCode,
+      itemName: b.itemName || b.itemCode || b.childItemId,
+      unitId: b.unitId || '',
+      unitName: b.unitName,
+      warehouseId: b.issueWhId || undefined,
+      warehouseName: b.issueWhName || undefined,
+      remainQty: Number(rem.toFixed(6)),
+    })
+  }
+  if (lines.length === 0) {
+    ElMessage.warning(t('mfg.workbench.noPushableBomLines'))
+    return
+  }
+  wbSourceLines.value = lines
+  wbVisible.value = true
+}
+
+async function handleMfgDetailWorkbenchSubmit(targets: WorkbenchTargetPayload[]) {
+  if (!currentOrder.value) return
+  wbSubmitting.value = true
+  try {
+    const res = await batchPushOrderToPicks(currentOrder.value.id, {
+      targets: targets.map((t) => ({
+        warehouseId: t.warehouseId || undefined,
+        remark: t.remark || undefined,
+        items: t.items.map((it) => ({
+          warehouseId: it.warehouseId || undefined,
+          remark: it.remark || undefined,
+          sources: it.sources.map((s) => ({
+            srcId: s.srcId,
+            srcLineId: s.srcLineId,
+            qty: String(s.qty),
+          })),
+        })),
+      })),
+    })
+    wbVisible.value = false
+    await formRef.value?.reload()
+    if (res.bills.length === 1) {
+      ElMessage.success(t('erpKit.workbench.draftCreated', { billNo: res.bills[0].billNo }))
+      router.push({ path: '/mfg/pick/edit', query: { id: res.bills[0].id } })
+    } else if (res.bills.length > 1) {
+      batchResultBills.value = res.bills
+      batchResultVisible.value = true
+    }
+  } finally {
+    wbSubmitting.value = false
+  }
+}
+
+const mfgSecondaryAction = computed<DocActionItem | null>(() => {
+  if (canEditDoc.value && hasPerm('mfg:order:edit')) {
+    return { key: 'edit', label: t('mfg.common.actions.edit') }
+  }
+  return null
+})
+
+const mfgPrimaryAction = computed<DocActionItem | null>(() => {
+  switch (viewPrimaryAction.value) {
+    case 'submit':
+      return { key: 'submit', label: t('mfg.common.actions.submitApproval'), loading: saving.value }
+    case 'release':
+      return { key: 'release', label: t('mfg.order.actions.release') }
+    case 'pushPick':
+      return { key: 'pushPick', label: t('mfg.order.actions.pushPick') }
+    case 'shortage':
+      return { key: 'shortage', label: t('mfg.order.actions.shortageFull') }
+    case 'audit':
+      return { key: 'audit', label: t('mfg.common.actions.directAudit') }
+    default:
+      return null
+  }
+})
+
+const mfgPushOptions = computed<DocActionItem[]>(() => {
+  if (viewPrimaryAction.value === 'pushPick') {
+    return [{ key: 'workbenchPick', label: t('mfg.workbench.actWorkbenchPick') }]
+  }
+  return []
+})
+
+const mfgMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const extItems: DocActionItem[] = []
+  if (canAudit.value && viewPrimaryAction.value !== 'audit') extItems.push({ key: 'audit', label: t('mfg.common.actions.directAuditFull') })
+  if (canOpenShortage.value && viewPrimaryAction.value !== 'shortage') extItems.push({ key: 'shortage', label: t('mfg.order.actions.shortageFull') })
+  if (canReReserve.value && hasPerm('mfg:order:reserve')) extItems.push({ key: 'reReserve', label: t('mfg.order.actions.reReserveFull') })
+  if (canReReserve.value && hasPerm('mfg:order:substitute')) extItems.push({ key: 'substitute', label: t('mfg.order.actions.substituteFull') })
+  if (canContinue.value && hasPerm('mfg:order_change:add')) extItems.push({ key: 'change', label: t('mfg.order.actions.change') })
+
+  const stateItems: DocActionItem[] = []
+  if (currentOrder.value?.docStatus === 'pending' && currentOrder.value?.wfInstanceId && hasPerm('workflow:instance:withdraw')) {
+    stateItems.push({ key: 'withdraw', label: '撤回审批' })
+  }
+  if (canUnrelease.value) stateItems.push({ key: 'unrelease', label: '取消下达' })
+  if (canUnaudit.value) stateItems.push({ key: 'unaudit', label: t('mfg.common.actions.unaudit') })
+  if (canClose.value) stateItems.push({ key: 'close', label: t('mfg.order.actions.closeFull') })
+
+  const dangerItems: DocActionItem[] = []
+  if (hasPerm('mfg:order:add')) dangerItems.push({ key: 'copy', label: '复制单据' })
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('mfg.common.actions.deleteDraft'), danger: true })
+  return [{ items: extItems }, { items: stateItems }, { items: dangerItems }]
+})
+
+function handleMfgViewBarAction(cmd: string) {
+  switch (cmd) {
+    case 'edit':
+      handleSwitchToEdit()
+      break
+    case 'submit':
+      void handleSubmit()
+      break
+    case 'release':
+      void handleRelease()
+      break
+    case 'pushPick':
+      void handlePushPick()
+      break
+    case 'workbenchPick':
+      openMfgDetailWorkbench()
+      break
+    default:
+      handleMoreCommand(cmd)
+  }
+}
+
 </script>
 
 <template>
@@ -413,58 +603,64 @@ onBeforeRouteLeave(async () => {
         </el-button>
       </template>
       <template v-else>
-        <el-button v-if="canEditDoc && hasPerm('mfg:order:edit')" size="small" @click="handleSwitchToEdit">{{ t('mfg.common.actions.edit') }}</el-button>
-        <el-button v-if="viewPrimaryAction === 'submit'" size="small" type="primary" :loading="saving" @click="handleSubmit">
-          {{ t('mfg.common.actions.submitApproval') }}
-        </el-button>
-        <el-button v-else-if="viewPrimaryAction === 'release'" size="small" type="primary" @click="handleRelease">
-          {{ t('mfg.order.actions.release') }}
-        </el-button>
-        <el-button v-else-if="viewPrimaryAction === 'pushPick'" size="small" type="primary" @click="handlePushPick">
-          {{ t('mfg.order.actions.pushPick') }}
-        </el-button>
-        <el-button v-else-if="viewPrimaryAction === 'shortage'" size="small" type="primary" @click="formRef?.openShortage()">
-          {{ t('mfg.order.actions.shortageFull') }}
-        </el-button>
-        <el-button v-else-if="viewPrimaryAction === 'audit'" size="small" type="primary" @click="handleAudit">
-          {{ t('mfg.common.actions.directAudit') }}
-        </el-button>
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small">
-            {{ t('mfg.common.actions.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canAudit && viewPrimaryAction !== 'audit'" command="audit">{{ t('mfg.common.actions.directAuditFull') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canOpenShortage && viewPrimaryAction !== 'shortage'" command="shortage">
-                {{ t('mfg.order.actions.shortageFull') }}
-              </el-dropdown-item>
-              <el-dropdown-item v-if="canReReserve && hasPerm('mfg:order:reserve')" command="reReserve">
-                {{ t('mfg.order.actions.reReserveFull') }}
-              </el-dropdown-item>
-              <el-dropdown-item v-if="canReReserve && hasPerm('mfg:order:substitute')" command="substitute">
-                {{ t('mfg.order.actions.substituteFull') }}
-              </el-dropdown-item>
-              <el-dropdown-item v-if="canContinue" command="change">{{ t('mfg.order.actions.change') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canUnaudit" command="unaudit">{{ t('mfg.common.actions.unaudit') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canClose" command="close">{{ t('mfg.order.actions.closeFull') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canDelete" command="delete" divided class="!text-red-600">
-                {{ t('mfg.common.actions.deleteDraft') }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <DocActionBar
+          :secondary="mfgSecondaryAction"
+          :primary="mfgPrimaryAction"
+          :push-options="mfgPushOptions"
+          :more-groups="mfgMoreGroups"
+          :more-label="t('mfg.common.actions.more')"
+          @action="handleMfgViewBarAction"
+        />
       </template>
     </template>
 
     <OrderForm
       ref="formRef"
       :doc-id="docId"
+      :copy-from-id="copyFromId"
       :readonly="mode === 'view'"
       @loaded="(doc, chgs) => { currentOrder = doc; orderChanges = chgs }"
       @loading="(v) => (loading = v)"
       @saved="handleSaved"
       @dirty-change="dirty = $event"
     />
+    <SplitMergeWorkbench
+      v-model="wbVisible"
+      :title="t('mfg.workbench.titleOrderToPick')"
+      :target-label="t('mfg.workbench.targetPick')"
+      :require-partner="false"
+      :editable-partner="false"
+      :require-warehouse="false"
+      :allow-merge-same-item="false"
+      :source-lines="wbSourceLines"
+      :submitting="wbSubmitting"
+      @submit="handleMfgDetailWorkbenchSubmit"
+    />
+
+    <el-dialog v-model="batchResultVisible" :title="t('erpKit.workbench.batchResultTitle')" width="520px">
+      <el-table :data="batchResultBills" border size="small">
+        <el-table-column prop="billNo" :label="t('erpKit.workbench.colBillNo')" min-width="150" />
+        <el-table-column prop="lineCount" :label="t('erpKit.workbench.colLineCount')" width="70" align="center" />
+        <el-table-column prop="totalQty" :label="t('erpKit.workbench.colTotalQty')" width="90" align="right" />
+        <el-table-column :label="t('erpKit.workbench.colActions')" width="90" align="center">
+          <template #default="{ row }">
+            <el-button
+              link
+              type="primary"
+              size="small"
+              @click="
+                batchResultVisible = false;
+                router.push({ path: '/mfg/pick/edit', query: { id: row.id } })
+              "
+            >
+              {{ t('erpKit.workbench.goEdit') }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button type="primary" @click="batchResultVisible = false">{{ t('erpKit.workbench.close') }}</el-button>
+      </template>
+    </el-dialog>
   </DocFormPage>
 </template>

@@ -271,7 +271,7 @@ func (s *Service) toOrderView(r model.PurOrder, supMap map[uuid.UUID]mdmapi.Part
 		BaseAmount:                 decPtr(r.BaseAmount),
 		BaseAmountWithTax:          decPtr(r.BaseAmountWithTax),
 		ExtraFee:                   decPtr(r.ExtraFee),
-		EstAmountWithTax:           decPtr(r.EstAmountWithTax),
+		EstAmountWithTax:           decPtr(money.RoundAmount(r.BaseAmountWithTax.Add(r.ExtraFee))),
 		ActualReceiptAmount:        decPtr(r.ActualReceiptAmount),
 		ActualReceiptAmountWithTax: decPtr(r.ActualReceiptAmountWithTx),
 		ActualReturnAmount:         decPtr(r.ActualReturnAmount),
@@ -923,7 +923,6 @@ func (s *Service) CreateOrder(ctx context.Context, req SaveOrderReq) (*OrderDeta
 	head.TotalAmountWithTax = totals.AmountWithTax
 	head.BaseAmount = totals.AmountLocal
 	head.BaseAmountWithTax = totals.AmountWithTaxLocal
-	head.EstAmountWithTax = money.RoundAmount(totals.AmountWithTaxLocal.Add(head.ExtraFee))
 
 	// 构建上游单据关联（支持采购申请计入型关联与供应商报价仅追溯关联）
 	links := buildOrderBillLinks(items, false)
@@ -994,10 +993,39 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 	}
 	extraFee := money.RoundAmount(req.ExtraFee)
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
-		if err := s.validateOrderSourceConsistency(txCtx, head.SourcePrID, items); err != nil {
+		db := pgdb.DB(txCtx)
+		var oldItems []model.PurOrderItem
+		if err := db.Where("order_id = ?", id).Order("line_no ASC").Find(&oldItems).Error; err != nil {
 			return err
 		}
-		db := pgdb.DB(txCtx)
+		oldSnaps := make([]mergedLineSnapshot, 0, len(oldItems))
+		for _, oi := range oldItems {
+			oldSnaps = append(oldSnaps, mergedLineSnapshot{ID: oi.ID, LineNo: oi.LineNo, ItemID: oi.ItemID, UnitID: oi.UnitID, Qty: oi.Qty})
+		}
+		newSnaps := make([]mergedLineSnapshot, 0, len(items))
+		for _, ni := range items {
+			newSnaps = append(newSnaps, mergedLineSnapshot{
+				ID: ni.ID, LineNo: ni.LineNo, ItemID: ni.ItemID, UnitID: ni.UnitID, Qty: ni.Qty,
+				HasLink: ni.SrcLineID != nil && *ni.SrcLineID != uuid.Nil,
+			})
+		}
+		mergedLinks, mergedLineSet, err := s.preserveMergedLineLinks(txCtx, billtype.PurOrder, id, oldSnaps, newSnaps)
+		if err != nil {
+			return err
+		}
+		checkItems := make([]model.PurOrderItem, 0, len(items))
+		for _, it := range items {
+			if !mergedLineSet[it.ID] {
+				checkItems = append(checkItems, it)
+			}
+		}
+		allLinks := append(append([]billapi.LinkInput(nil), links...), mergedLinks...)
+
+		if len(checkItems) > 0 {
+			if err := s.validateOrderSourceConsistency(txCtx, head.SourcePrID, checkItems); err != nil {
+				return err
+			}
+		}
 		if err := db.Model(&model.PurOrder{}).Where("id = ?", id).Updates(map[string]any{
 			"bill_date":             billDate.Truncate(24 * time.Hour),
 			"supplier_id":           req.SupplierID,
@@ -1017,7 +1045,6 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 			"total_amount_with_tax": totals.AmountWithTax,
 			"base_amount":           totals.AmountLocal,
 			"base_amount_with_tax":  totals.AmountWithTaxLocal,
-			"est_amount_with_tax":   money.RoundAmount(totals.AmountWithTaxLocal.Add(extraFee)),
 			"remark":                req.Remark,
 			"version":               gorm.Expr("version + 1"),
 		}).Error; err != nil {
@@ -1030,8 +1057,8 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req SaveOrderRe
 			return err
 		}
 		if s.bill != nil {
-			if len(links) > 0 {
-				if err := s.bill.Link(txCtx, billtype.PurOrder, id, head.DocStatus, links); err != nil {
+			if len(allLinks) > 0 {
+				if err := s.bill.Link(txCtx, billtype.PurOrder, id, head.DocStatus, allLinks); err != nil {
 					return err
 				}
 			} else {
@@ -1101,14 +1128,9 @@ func (s *Service) UnauditOrder(ctx context.Context, id uuid.UUID) (*OrderDetailR
 }
 
 // onOrderApprove 采购订单审核生效的同事务业务效果（由 bill 引擎在状态置 approved 后调用）。
-// 反写上游 executed_qty 已由 bill.Execute 完成，此处仅固化预估金额快照。
-func (s *Service) onOrderApprove(txCtx context.Context, id uuid.UUID) error {
-	var head model.PurOrder
-	if err := pgdb.DB(txCtx).Where("id = ?", id).First(&head).Error; err != nil {
-		return err
-	}
-	estAmountWithTax := money.RoundAmount(head.BaseAmountWithTax.Add(head.ExtraFee))
-	return pgdb.DB(txCtx).Model(&model.PurOrder{}).Where("id = ?", id).Update("est_amount_with_tax", estAmountWithTax).Error
+// 反写上游 executed_qty 已由 bill.Execute 完成，此处无需额外落库。
+func (s *Service) onOrderApprove(_ context.Context, _ uuid.UUID) error {
+	return nil
 }
 
 // beforeOrderUnaudit 反审核前的业务守卫：兜底检查是否已有未删除的收料单或入库单直接关联。
@@ -1133,6 +1155,15 @@ func (s *Service) beforeOrderUnaudit(ctx context.Context, id uuid.UUID) error {
 	}
 	if grnCount > 0 {
 		return httpx.BadRequestKey("pur.error.has_downstream")
+	}
+	var chgCount int64
+	if err := pgdb.DB(ctx).Model(&model.PurOrderChange{}).
+		Where("order_id = ? AND doc_status <> ?", id, docstate.Voided).
+		Count(&chgCount).Error; err != nil {
+		return err
+	}
+	if chgCount > 0 {
+		return httpx.BadRequest("该采购订单存在关联的订单变更单，禁止反审核")
 	}
 	return nil
 }

@@ -46,6 +46,9 @@ func (o *FileObject) ToMeta() fileapi.FileMeta {
 		HasThumb:  o.ThumbKey != "",
 		IsTemp:    o.IsTemp,
 		ExpiresAt: o.ExpiresAt,
+		CreatedBy: o.CreatedBy,
 		CreatedAt: o.CreatedAt,
+		UpdatedBy: o.UpdatedBy,
+		UpdatedAt: o.UpdatedAt,
 	}
 }

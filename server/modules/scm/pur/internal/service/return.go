@@ -425,13 +425,6 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailRes
 				serialCount = sum.Count
 				serialPreview = sum.Preview
 			}
-		} else if len(it.SerialNos) > 0 {
-			serialCount = len(it.SerialNos)
-			limit := len(it.SerialNos)
-			if limit > 3 {
-				limit = 3
-			}
-			serialPreview = it.SerialNos[:limit]
 		}
 		resp.Items = append(resp.Items, ReturnItemView{
 			ID:                it.ID,
@@ -453,7 +446,6 @@ func (s *Service) GetReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailRes
 			WarehouseName:     whMap[it.WarehouseID].WhName,
 			LocationID:        it.LocationID,
 			BatchNo:           it.BatchNo,
-			SerialNos:         it.SerialNos,
 			SerialPoolID:      it.SerialPoolID,
 			SerialCount:       serialCount,
 			SerialPreview:     serialPreview,
@@ -590,15 +582,17 @@ func (s *Service) buildReturnItems(
 			invUnitCost = money.RoundPrice(invAmt.Div(baseQty))
 		}
 
-		var lineSerialNos []string
 		var linePoolID *uuid.UUID
 		lineSerialCount := 0
-		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+		if s.inv != nil {
+			var sErr error
+			linePoolID, lineSerialCount, sErr = s.inv.SyncSerialPool(ctx, r.SerialPoolID, r.SerialNos)
+			if sErr != nil {
+				return nil, decimal.Zero, pricing.DocResult{}, sErr
+			}
+		} else if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
 			pid := *r.SerialPoolID
 			linePoolID = &pid
-		} else if len(r.SerialNos) > 0 {
-			lineSerialNos = r.SerialNos
-			lineSerialCount = len(r.SerialNos)
 		}
 
 		out = append(out, model.PurReturnItem{
@@ -616,7 +610,6 @@ func (s *Service) buildReturnItems(
 			WarehouseID:       whID,
 			LocationID:        locID,
 			BatchNo:           strings.TrimSpace(r.BatchNo),
-			SerialNos:         lineSerialNos,
 			SerialPoolID:      linePoolID,
 			SerialCount:       lineSerialCount,
 			Price:             calc.Price,
@@ -634,25 +627,6 @@ func (s *Service) buildReturnItems(
 	}
 	if err := s.validateLineLocations(ctx, locPairs); err != nil {
 		return nil, decimal.Zero, pricing.DocResult{}, err
-	}
-	if s.inv != nil {
-		var poolIDs []uuid.UUID
-		for _, it := range out {
-			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
-				poolIDs = append(poolIDs, *it.SerialPoolID)
-			}
-		}
-		if len(poolIDs) > 0 {
-			summaries, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
-			if err != nil {
-				return nil, decimal.Zero, pricing.DocResult{}, err
-			}
-			for i := range out {
-				if out[i].SerialPoolID != nil {
-					out[i].SerialCount = summaries[*out[i].SerialPoolID].Count
-				}
-			}
-		}
 	}
 	return out, totalQty, sumPricingLines(calcs), nil
 }
@@ -710,13 +684,18 @@ func (s *Service) validateReturnSourceConsistency(txCtx context.Context, headRec
 		recMap[r.ID] = r
 	}
 
-	for _, it := range items {
+	for i := range items {
+		it := &items[i]
 		rl, ok := recLineMap[*it.ReceiptItemID]
 		if !ok {
 			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的原采购入库行不存在", it.LineNo))
 		}
 		if it.ReceiptID != nil && *it.ReceiptID != uuid.Nil && *it.ReceiptID != rl.ReceiptID {
 			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购入库单与入库行不匹配", it.LineNo))
+		}
+		if it.ReceiptID == nil || *it.ReceiptID == uuid.Nil {
+			recID := rl.ReceiptID
+			it.ReceiptID = &recID
 		}
 		if headReceiptID != nil && *headReceiptID != uuid.Nil && rl.ReceiptID != *headReceiptID {
 			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购入库行不属于当前源采购入库单", it.LineNo))
@@ -1266,7 +1245,6 @@ func (s *Service) onReturnApprove(txCtx context.Context, id uuid.UUID) error {
 				Qty:         it.BaseQty,
 				UnitCost:     it.InvUnitCost,
 				Amount:       it.InvAmount,
-				SerialNos:    it.SerialNos,
 				SerialPoolID: uuidPtrValue(it.SerialPoolID),
 				Remark:       it.Remark,
 			})

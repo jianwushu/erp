@@ -3,24 +3,28 @@
  * 采购退料单专属页面（/pur/return/edit 新建；?id=xxx 编辑；?id=xxx&mode=view 查看）。
  * 风格 A+：顶栏未保存指示、源单胶囊、主/次/更多三段式动作。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
+  DocActionBar,
   DocFormPage,
+  type DocActionItem,
+  type DocActionMoreGroup,
   type DocFormPageBadge,
   type DocFormPageSourceRef,
 } from '@/erp-kit'
 import ReturnForm from '../form.vue'
 import { auditReturn, deleteReturn, unauditReturn, type PurReturn } from '@/modules/scm/pur/api'
+import { useTabActions } from '@/kernel'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
@@ -172,7 +176,11 @@ function handleMoreCommand(cmd: string) {
 }
 
 function handleBack() {
-  router.push('/pur/return')
+  if (closeRouteTab) {
+    closeRouteTab(route.path, '/pur/return')
+  } else {
+    router.push('/pur/return')
+  }
 }
 
 onBeforeRouteLeave(async () => {
@@ -189,6 +197,24 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewSecondaryAction = computed<DocActionItem | null>(() =>
+  canEdit.value ? { key: 'edit', label: t('pur.common.actions.edit') } : null,
+)
+const viewPrimaryAction = computed<DocActionItem | null>(() =>
+  canAudit.value ? { key: 'audit', label: t('pur.return.actPostAudit') } : null,
+)
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const stateItems: DocActionItem[] = []
+  if (canUnaudit.value) stateItems.push({ key: 'unaudit', label: t('pur.common.actions.unaudit') })
+  const dangerItems: DocActionItem[] = []
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('pur.common.actions.deleteDoc'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'edit') handleSwitchEdit()
+  else if (cmd === 'audit') void handleAudit()
+  else handleMoreCommand(cmd)
+}
 </script>
 
 <template>
@@ -211,23 +237,13 @@ onBeforeRouteLeave(async () => {
       </template>
 
       <template v-else-if="doc">
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small">
-            <span>{{ t('pur.common.actions.more') }}</span>
-            <el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canUnaudit" command="unaudit">{{ t('pur.common.actions.unaudit') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canDelete" command="delete" :divided="canUnaudit" class="!text-red-600">
-                {{ t('pur.common.actions.deleteDoc') }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-
-        <el-button v-if="canEdit" size="small" @click="handleSwitchEdit">{{ t('pur.common.actions.edit') }}</el-button>
-        <el-button v-if="canAudit" size="small" type="primary" @click="handleAudit">{{ t('pur.return.actPostAudit') }}</el-button>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('pur.common.actions.more')"
+          @action="handleViewBarAction"
+        />
       </template>
     </template>
 

@@ -14,14 +14,31 @@ const ACCESS_KEY = 'ba_access_token'
 const REFRESH_KEY = 'ba_refresh_token'
 const LOGIN_ENTRY_KEY = 'ba_login_entry'
 
-export type LoginEntry = 'tenant' | 'platform'
-export const PLATFORM_LOGIN_PATH = '/platform/auth/login'
+export const DEFAULT_LOGIN_ENTRY = 'default'
+export const DEFAULT_LOGIN_PATH = '/login'
 
-export function getLoginEntry(): LoginEntry {
-  return localStorage.getItem(LOGIN_ENTRY_KEY) === 'platform' ? 'platform' : 'tenant'
+/** 登录入口定义：由各模块（如 tenant 多租户平台入口）注册，内核不感知具体入口。 */
+export interface LoginEntryDef {
+  /** 登录页路由路径 */
+  path: string
+  /** 登录接口地址（相对 /api/v1），供 auth.loginByEntry 使用 */
+  loginUrl?: string
+  /** 视为登录类请求、401 时不触发刷新的 URL 片段 */
+  bypassUrls?: string[]
 }
 
-export function setLoginEntry(entry: LoginEntry) {
+const loginEntryRegistry = new Map<string, LoginEntryDef>()
+
+/** 注册一个登录入口（模块 setup 阶段调用；未注册任何入口时仅默认 /login）。 */
+export function registerLoginEntry(key: string, def: LoginEntryDef) {
+  loginEntryRegistry.set(key, def)
+}
+
+export function getLoginEntry(): string {
+  return localStorage.getItem(LOGIN_ENTRY_KEY) || DEFAULT_LOGIN_ENTRY
+}
+
+export function setLoginEntry(entry: string) {
   localStorage.setItem(LOGIN_ENTRY_KEY, entry)
 }
 
@@ -29,8 +46,12 @@ export function clearLoginEntry() {
   localStorage.removeItem(LOGIN_ENTRY_KEY)
 }
 
+export function getLoginEntryDef(key = getLoginEntry()): LoginEntryDef | undefined {
+  return loginEntryRegistry.get(key)
+}
+
 export function resolveLoginPath(): string {
-  return getLoginEntry() === 'platform' ? PLATFORM_LOGIN_PATH : '/login'
+  return getLoginEntryDef()?.path || DEFAULT_LOGIN_PATH
 }
 
 export function getAccessToken(): string {
@@ -71,12 +92,14 @@ let redirectingToLogin = false
 
 function isAuthBypassUrl(url?: string): boolean {
   const u = String(url || '')
-  return (
-    u.includes('/system/auth/login') ||
-    u.includes('/tenant/platform/auth/login') ||
-    u.includes('/system/auth/refresh') ||
-    u.includes('/system/auth/captcha')
-  )
+  if (u.includes('/system/auth/login') || u.includes('/system/auth/refresh') || u.includes('/system/auth/captcha')) {
+    return true
+  }
+  for (const def of loginEntryRegistry.values()) {
+    if (def.loginUrl && u.includes(def.loginUrl)) return true
+    if (def.bypassUrls?.some((s) => !!s && u.includes(s))) return true
+  }
+  return false
 }
 
 async function doRefresh(): Promise<string | null> {

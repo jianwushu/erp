@@ -8,7 +8,12 @@ export interface NoticeItem {
   content: string
   status: number
   version: number
-  createdAt: string
+  createdBy?: string
+  createdByName?: string
+  createdAt?: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export const listNotices = (params: Record<string, any>) =>

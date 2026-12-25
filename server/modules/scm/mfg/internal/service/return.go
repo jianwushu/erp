@@ -218,15 +218,17 @@ func (s *Service) buildReturnLines(
 			return nil, decimal.Zero, httpx.BadRequest(fmt.Sprintf("第 %d 行缺少工单用料行关联，生产退料单禁止追加无源明细行", i+1))
 		}
 		totalQty = totalQty.Add(baseQty)
-		var lineSerialNos string
 		var linePoolID *uuid.UUID
 		lineSerialCnt := 0
-		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+		if s.inv != nil {
+			var sErr error
+			linePoolID, lineSerialCnt, sErr = s.inv.SyncSerialPool(ctx, it.SerialPoolID, normalizeSerialNos(it.SerialNos))
+			if sErr != nil {
+				return nil, decimal.Zero, sErr
+			}
+		} else if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
 			pid := *it.SerialPoolID
 			linePoolID = &pid
-		} else if norm := normalizeSerialNos(it.SerialNos); len(norm) > 0 {
-			lineSerialNos = strings.Join(norm, ",")
-			lineSerialCnt = len(norm)
 		}
 		lines = append(lines, model.MfgReturnItem{
 			LineNo:       i + 1,
@@ -239,30 +241,10 @@ func (s *Service) buildReturnLines(
 			WarehouseID:  it.WarehouseID,
 			LocationID:   it.LocationID,
 			BatchNo:      strings.TrimSpace(it.BatchNo),
-			SerialNos:    lineSerialNos,
 			SerialPoolID: linePoolID,
 			SerialCount:  lineSerialCnt,
 			Remark:       strings.TrimSpace(it.Remark),
 		})
-	}
-	if s.inv != nil {
-		var poolIDs []uuid.UUID
-		for _, ln := range lines {
-			if ln.SerialPoolID != nil && *ln.SerialPoolID != uuid.Nil {
-				poolIDs = append(poolIDs, *ln.SerialPoolID)
-			}
-		}
-		if len(poolIDs) > 0 {
-			sums, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
-			if err != nil {
-				return nil, decimal.Zero, err
-			}
-			for i := range lines {
-				if lines[i].SerialPoolID != nil {
-					lines[i].SerialCount = sums[*lines[i].SerialPoolID].Count
-				}
-			}
-		}
 	}
 	return lines, totalQty, nil
 }
@@ -540,7 +522,6 @@ func (s *Service) AuditReturn(ctx context.Context, id uuid.UUID) (*ReturnDetailR
 				Qty:         it.BaseQty,
 				UnitCost:     uCost,
 				Amount:       money.RoundAmount(it.BaseQty.Mul(uCost)),
-				SerialNos:    splitSerialNos(it.SerialNos),
 				SerialPoolID: mfgUUIDPtrVal(it.SerialPoolID),
 				PlanTrackNo:  head.PlanTrackNo,
 				Remark:      it.Remark,
@@ -807,7 +788,6 @@ func (s *Service) enrichReturnItems(ctx context.Context, rows []model.MfgReturnI
 	out := make([]ReturnItemView, 0, len(rows))
 	for _, r := range rows {
 		it := itemMap[r.ItemID]
-		sns := splitSerialNos(r.SerialNos)
 		snCnt := r.SerialCount
 		var snPreview []string
 		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
@@ -815,9 +795,6 @@ func (s *Service) enrichReturnItems(ctx context.Context, rows []model.MfgReturnI
 				snCnt = sum.Count
 				snPreview = sum.Preview
 			}
-		} else if len(sns) > 0 {
-			snCnt = len(sns)
-			snPreview = mfgPreviewSerials(sns)
 		}
 		out = append(out, ReturnItemView{
 			ID:            r.ID,
@@ -838,7 +815,6 @@ func (s *Service) enrichReturnItems(ctx context.Context, rows []model.MfgReturnI
 			WarehouseName: whMap[r.WarehouseID].WhName,
 			LocationID:    r.LocationID,
 			BatchNo:       r.BatchNo,
-			SerialNos:     sns,
 			SerialPoolID:  r.SerialPoolID,
 			SerialCount:   snCnt,
 			SerialPreview: snPreview,

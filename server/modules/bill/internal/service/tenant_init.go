@@ -11,20 +11,16 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// BuiltinConvertRules 返回系统预置的 8 条核心可配置 BOTP 单据转换规则（与 sql/seed.sql 对齐）。
-// 其余固定 1 对 1 / 逆向流转由系统底线管控，不开放为可配置规则。
+// BuiltinConvertRules 返回系统预置的 4 条采购流程管控规则（与 sql/seed.sql 对齐）。
+// 仅保留路线开关与采购超收容差；默认 1 对 1 流转，拆单/合单全由前台手动作业完成。
 func BuiltinConvertRules() []model.BillConvertRule {
 	emptyMap := model.JSONMap{}
 	zero := decimal.Zero
 	return []model.BillConvertRule{
-		{RuleCode: "pur_req_to_po", Name: "采购申请转采购订单", SrcType: billtype.PurRequisition, TgtType: billtype.PurOrder, Enabled: true, MergePolicy: "by_partner", SplitPolicy: "by_supplier", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "采购申请下推采购订单（支持按路线开关裁剪）", Version: 1},
-		{RuleCode: "pur_po_to_receive", Name: "采购订单转采购收料", SrcType: billtype.PurOrder, TgtType: billtype.PurReceive, Enabled: true, MergePolicy: "by_partner", SplitPolicy: "none", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "采购订单下推采购收料单（区分入库与非入库物料）", Version: 1},
-		{RuleCode: "pur_receive_to_receipt", Name: "采购收料转采购入库", SrcType: billtype.PurReceive, TgtType: billtype.PurReceipt, Enabled: true, MergePolicy: "by_partner", SplitPolicy: "none", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "采购收料单中需入库物料下推采购入库单", Version: 1},
-		{RuleCode: "pur_po_to_receipt", Name: "采购订单转采购入库", SrcType: billtype.PurOrder, TgtType: billtype.PurReceipt, Enabled: true, MergePolicy: "by_partner", SplitPolicy: "none", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "采购订单直接下推采购入库单（轻量可选流程）", Version: 1},
-		{RuleCode: "sal_quote_to_order", Name: "销售报价转销售订单", SrcType: billtype.SalQuotation, TgtType: billtype.SalOrder, Enabled: true, MergePolicy: "none", SplitPolicy: "none", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "销售报价下推销售订单", Version: 1},
-		{RuleCode: "sal_order_to_outbound", Name: "销售订单转销售出库", SrcType: billtype.SalOrder, TgtType: billtype.SalOutbound, Enabled: true, MergePolicy: "by_partner", SplitPolicy: "by_warehouse", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "销售订单下推销售出库单", Version: 1},
-		{RuleCode: "sal_outbound_to_shipment", Name: "销售出库转销售发运", SrcType: billtype.SalOutbound, TgtType: billtype.SalShipment, Enabled: true, MergePolicy: "by_partner", SplitPolicy: "none", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "销售出库单关联物流发运单（仅追溯/按伙伴合单）", Version: 1},
-		{RuleCode: "mfg_order_to_pick", Name: "生产订单转生产领料", SrcType: billtype.MfgOrder, TgtType: billtype.MfgPick, Enabled: true, MergePolicy: "none", SplitPolicy: "by_warehouse", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "生产订单下推领料单（支持按仓库分单）", Version: 1},
+		{RuleCode: "pur_req_to_po", Name: "采购申请转采购订单", SrcType: billtype.PurRequisition, TgtType: billtype.PurOrder, Enabled: true, MergePolicy: "none", SplitPolicy: "none", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "采购申请下推采购订单（停用时强制请购先走询比价）", Version: 1},
+		{RuleCode: "pur_po_to_receive", Name: "采购订单转采购收料", SrcType: billtype.PurOrder, TgtType: billtype.PurReceive, Enabled: true, MergePolicy: "none", SplitPolicy: "none", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "采购订单下推采购收料单（支持配置超收容差）", Version: 1},
+		{RuleCode: "pur_receive_to_receipt", Name: "采购收料转采购入库", SrcType: billtype.PurReceive, TgtType: billtype.PurReceipt, Enabled: true, MergePolicy: "none", SplitPolicy: "none", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "采购收料单需入库行下推采购入库单（支持配置超收容差）", Version: 1},
+		{RuleCode: "pur_po_to_receipt", Name: "采购订单转采购入库", SrcType: billtype.PurOrder, TgtType: billtype.PurReceipt, Enabled: true, MergePolicy: "none", SplitPolicy: "none", OverTolerance: zero, RequireSrcApproved: true, FieldMapping: emptyMap, Remark: "采购订单直接下推采购入库单（停用时强制先收料后入库）", Version: 1},
 	}
 }
 

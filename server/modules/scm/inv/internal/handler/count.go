@@ -65,6 +65,20 @@ func (h *Handler) StartCountPlan(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
+func (h *Handler) CancelCountPlan(c *gin.Context) {
+	id, err := parsePathUUID(c, "id")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	plan, err := h.svc.CancelCountPlan(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, plan)
+}
+
 func (h *Handler) ListCounts(c *gin.Context) {
 	whID, err := parseOptionalUUID(c.Query("warehouseId"), "warehouseId")
 	if err != nil {

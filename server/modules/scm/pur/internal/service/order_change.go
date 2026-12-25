@@ -772,7 +772,6 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 			"total_amount_with_tax": money.RoundAmount(totalAmtTax),
 			"base_amount":           money.RoundAmount(baseAmt),
 			"base_amount_with_tax":  money.RoundAmount(baseAmtTax),
-			"est_amount_with_tax":   money.RoundAmount(baseAmtTax.Add(po.ExtraFee)),
 			"exec_status":           execStatus,
 			"updated_by":            uid,
 			"updated_at":            now,

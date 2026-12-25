@@ -1,25 +1,25 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import { formatDateTime } from '@/utils/time'
-import { forceLogout, listOnline, type OnlineSession } from '@/modules/system/api'
+import { forceLogout, listOnline, type OnlineSession } from '../../api/online'
 
 const { t } = useI18n()
 const loading = ref(false)
 const list = ref<OnlineSession[]>([])
 const username = ref('')
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'username', label: t('system.online.username'), locked: true },
   { key: 'nickname', label: t('system.online.nickname') },
   { key: 'deptName', label: t('system.online.dept') },
   { key: 'ip', label: t('system.online.loginIp') },
   { key: 'loginAt', label: t('system.online.loginAt') },
   { key: 'userAgent', label: t('system.online.client') },
-]
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -86,7 +86,7 @@ onMounted(load)
       <el-table-column v-if="isColVisible('userAgent')" prop="userAgent" :label="t('system.online.client')" min-width="220" show-overflow-tooltip />
       <el-table-column :label="t('common.actions')" width="120" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'system:online:forceLogout'" link type="danger" @click="onForce(row)">{{ t('system.online.forceLogout') }}</el-button>
           </div>
         </template>

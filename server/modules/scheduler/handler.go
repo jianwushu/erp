@@ -1,8 +1,11 @@
 package scheduler
 
 import (
+	"errors"
+	"io"
 	"strconv"
 
+	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/httpx"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -32,6 +35,37 @@ func (h *handler) listJobs(c *gin.Context) {
 	httpx.OK(c, res)
 }
 
+func (h *handler) listJobTypes(c *gin.Context) {
+	res, err := h.svc.ListJobTypes(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *handler) syncJobs(c *gin.Context) {
+	created, err := h.svc.SyncJobs(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"created": created})
+}
+
+func (h *handler) createJob(c *gin.Context) {
+	var req CreateJobReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.Fail(c, httpx.BadRequestKey("scheduler.invalid_request"))
+		return
+	}
+	if err := h.svc.CreateJob(c.Request.Context(), req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, nil)
+}
+
 func (h *handler) updateJob(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -50,13 +84,38 @@ func (h *handler) updateJob(c *gin.Context) {
 	httpx.OK(c, nil)
 }
 
+func (h *handler) deleteJob(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, httpx.BadRequestKey("appkit.invalid_id"))
+		return
+	}
+	if err := h.svc.DeleteJob(c.Request.Context(), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, nil)
+}
+
 func (h *handler) runJob(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		httpx.Fail(c, httpx.BadRequestKey("appkit.invalid_id"))
 		return
 	}
-	if err := h.svc.TriggerJob(c.Request.Context(), id); err != nil {
+	var req RunJobReq
+	if c.Request.Body != nil {
+		if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+			httpx.Fail(c, httpx.BadRequestKey("scheduler.invalid_request"))
+			return
+		}
+	}
+	var triggeredBy *uuid.UUID
+	if identity, ok := auth.FromCtx(c.Request.Context()); ok {
+		uid := identity.UserID
+		triggeredBy = &uid
+	}
+	if err := h.svc.TriggerJob(c.Request.Context(), id, req.Params, triggeredBy); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

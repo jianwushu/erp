@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import { formatDateTime } from '@/utils/time'
-import { listJobLogs } from '@/modules/scheduler/api'
+import { listJobLogs } from '../api'
 
 const { t } = useI18n()
 const statusDict = useDict('job_run_status')
@@ -17,16 +17,24 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   { jobKey: '', status: '' },
 )
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'jobKey', label: t('scheduler.jobKey'), locked: true },
   { key: 'jobName', label: t('scheduler.jobName') },
   { key: 'triggerType', label: t('scheduler.triggerType') },
+  { key: 'triggeredBy', label: t('scheduler.triggeredBy') },
   { key: 'status', label: t('common.status') },
+  { key: 'params', label: t('scheduler.params') },
+  { key: 'timeoutSec', label: t('scheduler.timeoutSec') },
   { key: 'startedAt', label: t('scheduler.startedAt') },
   { key: 'finishedAt', label: t('scheduler.finishedAt') },
   { key: 'duration', label: t('scheduler.duration') },
   { key: 'errorMsg', label: t('scheduler.errorMsg') },
-]
+]))
+
+function formatParams(params?: Record<string, any>) {
+  if (!params || Object.keys(params).length === 0) return '-'
+  return JSON.stringify(params)
+}
 
 const {
   visibleKeys: listVisibleKeys,
@@ -78,6 +86,15 @@ onMounted(load)
         <template #default="{ row }">
           <DictTag code="job_run_status" :value="row.status" />
         </template>
+      </el-table-column>
+      <el-table-column v-if="isColVisible('triggeredBy')" :label="t('scheduler.triggeredBy')" width="120" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.triggeredByName || '-' }}</template>
+      </el-table-column>
+      <el-table-column v-if="isColVisible('params')" :label="t('scheduler.params')" min-width="180" show-overflow-tooltip>
+        <template #default="{ row }">{{ formatParams(row.params) }}</template>
+      </el-table-column>
+      <el-table-column v-if="isColVisible('timeoutSec')" :label="t('scheduler.timeoutSec')" width="100">
+        <template #default="{ row }">{{ row.timeoutSec ? `${row.timeoutSec} s` : '-' }}</template>
       </el-table-column>
       <el-table-column v-if="isColVisible('startedAt')" :label="t('scheduler.startedAt')" width="175">
         <template #default="{ row }">{{ formatDateTime(row.startedAt) }}</template>

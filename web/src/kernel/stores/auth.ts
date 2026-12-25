@@ -1,22 +1,17 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import {
   clearLoginEntry,
   clearTokens,
+  DEFAULT_LOGIN_ENTRY,
   getAccessToken,
   getLoginEntry,
-  PLATFORM_LOGIN_PATH,
+  getLoginEntryDef,
   request,
+  resolveLoginPath,
   setLoginEntry,
   setTokens,
 } from '../http'
-
-export interface TenantInfo {
-  id: string
-  code: string
-  name: string
-  isPlatform: boolean
-}
 
 export interface MenuNode {
   id: string
@@ -46,14 +41,22 @@ export interface UserInfo {
   avatar: string
 }
 
+export interface LoginPayload {
+  username: string
+  password: string
+  captchaId?: string
+  captchaCode?: string
+  extra?: Record<string, any>
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<UserInfo | null>(null)
   const isAdmin = ref(false)
-  const tenant = ref<TenantInfo | null>(null)
-  const isPlatform = computed(() => !!tenant.value?.isPlatform)
   const permissions = ref<string[]>([])
   const menus = ref<MenuNode[]>([])
   const loaded = ref(false)
+  /** 当前登录入口 key（由服务端 /system/auth/me 返回的 loginEntry 或登录方式决定） */
+  const loginEntry = ref<string>(getLoginEntry())
 
   const capabilities = ref<{
     modules: string[]
@@ -80,20 +83,15 @@ export const useAuthStore = defineStore('auth', () => {
     return capabilities.value
   }
 
-  async function login(payload: {
-    username: string
-    password: string
-    captchaId?: string
-    captchaCode?: string
-    extra?: Record<string, any>
-  }) {
+  async function login(payload: LoginPayload) {
     const data = await request<{ accessToken: string; refreshToken: string }>({
       url: '/system/auth/login',
       method: 'POST',
       data: payload,
     })
     setTokens(data.accessToken, data.refreshToken)
-    setLoginEntry('tenant')
+    setLoginEntry(DEFAULT_LOGIN_ENTRY)
+    loginEntry.value = DEFAULT_LOGIN_ENTRY
     loaded.value = false
     try {
       await fetchMe()
@@ -103,19 +101,20 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function platformLogin(payload: {
-    username: string
-    password: string
-    captchaId?: string
-    captchaCode?: string
-  }) {
+  /** 通过已注册的登录入口登录（如 tenant 模块注册的 platform 入口）。 */
+  async function loginByEntry(entryKey: string, payload: LoginPayload) {
+    const def = getLoginEntryDef(entryKey)
+    if (!def?.loginUrl) {
+      throw new Error(`login entry "${entryKey}" is not registered`)
+    }
     const data = await request<{ accessToken: string; refreshToken: string }>({
-      url: '/tenant/platform/auth/login',
+      url: def.loginUrl,
       method: 'POST',
       data: payload,
     })
     setTokens(data.accessToken, data.refreshToken)
-    setLoginEntry('platform')
+    setLoginEntry(entryKey)
+    loginEntry.value = entryKey
     loaded.value = false
     try {
       await fetchMe()
@@ -132,16 +131,16 @@ export const useAuthStore = defineStore('auth', () => {
       isAdmin: boolean
       permissions: string[]
       menus: MenuNode[]
-      tenant?: TenantInfo
+      loginEntry?: string
     }>({
       url: '/system/auth/me',
       method: 'GET',
     })
     user.value = data.user
     isAdmin.value = !!data.isAdmin
-    tenant.value = data.tenant || null
-    if (data.tenant) {
-      setLoginEntry(data.tenant.isPlatform ? 'platform' : 'tenant')
+    if (typeof data.loginEntry === 'string' && data.loginEntry) {
+      setLoginEntry(data.loginEntry)
+      loginEntry.value = data.loginEntry
     }
     permissions.value = data.permissions || []
     menus.value = data.menus || []
@@ -152,16 +151,16 @@ export const useAuthStore = defineStore('auth', () => {
   function clearSession() {
     clearTokens()
     clearLoginEntry()
+    loginEntry.value = DEFAULT_LOGIN_ENTRY
     user.value = null
     isAdmin.value = false
-    tenant.value = null
     permissions.value = []
     menus.value = []
     loaded.value = false
   }
 
   function getLoginPath(): string {
-    return isPlatform.value || getLoginEntry() === 'platform' ? PLATFORM_LOGIN_PATH : '/login'
+    return resolveLoginPath()
   }
 
   async function logout() {
@@ -179,15 +178,14 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     user,
     isAdmin,
-    tenant,
-    isPlatform,
     permissions,
     menus,
     loaded,
+    loginEntry,
     capabilities,
     fetchCapabilities,
     login,
-    platformLogin,
+    loginByEntry,
     fetchMe,
     logout,
     clearSession,

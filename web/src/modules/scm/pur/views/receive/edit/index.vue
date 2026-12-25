@@ -3,23 +3,31 @@
  * 采购收料单专属页面（/pur/receive/edit 新建；?purchaseMode=sporadic 快捷新建零散采购；?id=xxx 编辑；?id=xxx&mode=view 查看）。
  * 风格 A+：顶栏未保存指示、源单胶囊、主/次/更多三段式动作。
  */
-import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
+  DocActionBar,
   DocFormPage,
+  SplitMergeWorkbench,
   unifiedStatusMeta,
+  type DocActionItem,
+  type DocActionMoreGroup,
   type DocFormPageBadge,
   type DocFormPageSourceRef,
   type DocFormPageStatusType,
+  type WorkbenchSourceLine,
+  type WorkbenchTargetPayload,
 } from '@/erp-kit'
 import { pickDefaultWarehouse } from '@/modules/mdm/api'
 import ReceiveForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 import {
   auditReceive,
+  batchPushReceivesToReceipts,
   deleteReceive,
   listPurOrgOptions,
   metaOf,
@@ -34,7 +42,7 @@ import {
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const initialPurchaseMode = computed<'formal' | 'sporadic'>(() =>
@@ -240,13 +248,146 @@ async function confirmPushReceipt() {
   }
 }
 
+const wbVisible = ref(false)
+const wbSourceLines = ref<WorkbenchSourceLine[]>([])
+const wbSubmitting = ref(false)
+const batchResultVisible = ref(false)
+const batchResultBills = ref<Array<{ id: string; billNo: string; lineCount: number; totalQty: string | number }>>([])
+
+const wbWarehouseOptions = computed(() =>
+  warehouses.value.map((w) => ({ id: w.id, label: w.whName })),
+)
+
+function openReceiveDetailWorkbench() {
+  if (!doc.value) return
+  const whMap = new Map(warehouses.value.map((w) => [w.id, w.whName]))
+  const lines: WorkbenchSourceLine[] = []
+  for (const it of doc.value.items || []) {
+    const rem = Number(it.qty || 0) - Number(it.linkedQty || 0)
+    if (!it.id || !it.needStock || rem <= 1e-9) continue
+    const whId = it.warehouseId || doc.value.warehouseId || pickDefaultWarehouse(warehouses.value)?.id || undefined
+    lines.push({
+      srcId: doc.value.id,
+      srcBillNo: doc.value.billNo,
+      srcLineId: it.id,
+      lineNo: it.lineNo ?? 0,
+      itemId: it.itemId,
+      itemCode: it.itemCode,
+      itemName: it.itemName || it.itemCode || it.itemId,
+      unitId: it.unitId || '',
+      unitName: it.unitName,
+      partnerId: doc.value.supplierId || undefined,
+      partnerName: doc.value.supplierName || undefined,
+      warehouseId: whId,
+      warehouseName: whId ? whMap.get(whId) : undefined,
+      remainQty: Number(rem.toFixed(6)),
+      price: Number(it.price || 0),
+      priceWithTax: Number(it.priceWithTax || 0),
+      taxRate: Number(it.taxRate || 0),
+      remark: it.remark || '',
+    })
+  }
+  if (lines.length === 0) {
+    ElMessage.warning(t('erpKit.workbench.noPushableLines'))
+    return
+  }
+  wbSourceLines.value = lines
+  wbVisible.value = true
+}
+
+async function handleReceiveDetailWorkbenchSubmit(targets: WorkbenchTargetPayload[]) {
+  wbSubmitting.value = true
+  try {
+    const res = await batchPushReceivesToReceipts({
+      targets: targets.map((t) => ({
+        warehouseId: t.warehouseId || undefined,
+        remark: t.remark || undefined,
+        items: t.items.map((it) => ({
+          itemId: it.itemId,
+          unitId: it.unitId,
+          qty: String(it.qty),
+          price: String(it.price),
+          priceWithTax: String(it.priceWithTax),
+          taxRate: String(it.taxRate),
+          warehouseId: it.warehouseId || undefined,
+          batchNo: it.batchNo || undefined,
+          remark: it.remark || undefined,
+          sources: it.sources.map((s) => ({
+            srcId: s.srcId,
+            srcLineId: s.srcLineId,
+            qty: String(s.qty),
+          })),
+        })),
+      })),
+    })
+    wbVisible.value = false
+    await formRef.value?.reload()
+    if (res.bills.length === 1) {
+      ElMessage.success(t('erpKit.workbench.draftCreated', { billNo: res.bills[0].billNo }))
+      router.push({ path: '/pur/receipt/edit', query: { id: res.bills[0].id } })
+    } else if (res.bills.length > 1) {
+      batchResultBills.value = res.bills
+      batchResultVisible.value = true
+    }
+  } finally {
+    wbSubmitting.value = false
+  }
+}
+
+const receiveSecondaryAction = computed<DocActionItem | null>(() => {
+  if (canEdit.value) return { key: 'edit', label: t('pur.common.actions.edit') }
+  return null
+})
+
+const receivePrimaryAction = computed<DocActionItem | null>(() => {
+  if (canAudit.value) return { key: 'audit', label: t('pur.receive.actAudit') }
+  if (canPushToReceipt.value) return { key: 'pushReceipt', label: t('pur.receive.actPushReceipt') }
+  return null
+})
+
+const receivePushOptions = computed<DocActionItem[]>(() => {
+  if (receivePrimaryAction.value?.key !== 'pushReceipt') return []
+  return [{ key: 'workbenchReceipt', label: t('pur.workbench.actWorkbenchReceipt') }]
+})
+
+const receiveMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const stateItems: DocActionItem[] = []
+  if (canUnaudit.value) stateItems.push({ key: 'unaudit', label: t('pur.common.actions.unaudit') })
+  const dangerItems: DocActionItem[] = []
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('pur.common.actions.deleteDoc'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+
+function handleReceiveViewBarAction(cmd: string) {
+  switch (cmd) {
+    case 'edit':
+      handleSwitchEdit()
+      break
+    case 'audit':
+      void handleAudit()
+      break
+    case 'pushReceipt':
+      openPushReceipt()
+      break
+    case 'workbenchReceipt':
+      openReceiveDetailWorkbench()
+      break
+    default:
+      handleMoreCommand(cmd)
+  }
+}
+
 function handleMoreCommand(cmd: string) {
   if (cmd === 'unaudit') void handleUnaudit()
   else if (cmd === 'delete') void handleDelete()
 }
 
 function handleBack() {
-  router.push('/pur/receive')
+  if (closeRouteTab) {
+    closeRouteTab(route.path, '/pur/receive')
+  } else {
+    router.push('/pur/receive')
+  }
 }
 
 onBeforeRouteLeave(async () => {
@@ -285,24 +426,14 @@ onBeforeRouteLeave(async () => {
       </template>
 
       <template v-else-if="doc">
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small">
-            <span>{{ t('pur.common.actions.more') }}</span>
-            <el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canUnaudit" command="unaudit">{{ t('pur.common.actions.unaudit') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canDelete" command="delete" :divided="canUnaudit" class="!text-red-600">
-                {{ t('pur.common.actions.deleteDoc') }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-
-        <el-button v-if="canEdit" size="small" @click="handleSwitchEdit">{{ t('pur.common.actions.edit') }}</el-button>
-        <el-button v-if="canAudit" size="small" type="primary" @click="handleAudit">{{ t('pur.receive.actAudit') }}</el-button>
-        <el-button v-else-if="canPushToReceipt" size="small" type="primary" @click="openPushReceipt">{{ t('pur.receive.actPushReceipt') }}</el-button>
+        <DocActionBar
+          :secondary="receiveSecondaryAction"
+          :primary="receivePrimaryAction"
+          :push-options="receivePushOptions"
+          :more-groups="receiveMoreGroups"
+          :more-label="t('pur.common.actions.more')"
+          @action="handleReceiveViewBarAction"
+        />
       </template>
     </template>
 
@@ -336,6 +467,45 @@ onBeforeRouteLeave(async () => {
       <template #footer>
         <el-button @click="pushDialogVisible = false">{{ t('pur.common.actions.cancel') }}</el-button>
         <el-button type="primary" :loading="pushingReceipt" @click="confirmPushReceipt">{{ t('pur.receive.generateBtn') }}</el-button>
+      </template>
+    </el-dialog>
+    <SplitMergeWorkbench
+      v-model="wbVisible"
+      :title="t('pur.workbench.titleReceiveToReceipt')"
+      :target-label="t('pur.workbench.targetReceipt')"
+      :partner-label="t('pur.workbench.supplierLabel')"
+      :require-partner="true"
+      :editable-partner="false"
+      :require-warehouse="true"
+      :warehouse-options="wbWarehouseOptions"
+      :source-lines="wbSourceLines"
+      :submitting="wbSubmitting"
+      @submit="handleReceiveDetailWorkbenchSubmit"
+    />
+
+    <el-dialog v-model="batchResultVisible" :title="t('erpKit.workbench.batchResultTitle')" width="520px">
+      <el-table :data="batchResultBills" border size="small">
+        <el-table-column prop="billNo" :label="t('erpKit.workbench.colBillNo')" min-width="150" />
+        <el-table-column prop="lineCount" :label="t('erpKit.workbench.colLineCount')" width="70" align="center" />
+        <el-table-column prop="totalQty" :label="t('erpKit.workbench.colTotalQty')" width="90" align="right" />
+        <el-table-column :label="t('erpKit.workbench.colActions')" width="90" align="center">
+          <template #default="{ row }">
+            <el-button
+              link
+              type="primary"
+              size="small"
+              @click="
+                batchResultVisible = false;
+                router.push({ path: '/pur/receipt/edit', query: { id: row.id } })
+              "
+            >
+              {{ t('erpKit.workbench.goEdit') }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button type="primary" @click="batchResultVisible = false">{{ t('erpKit.workbench.close') }}</el-button>
       </template>
     </el-dialog>
   </DocFormPage>

@@ -111,8 +111,10 @@ CREATE TABLE IF NOT EXISTS pur_requisition (
   closed_at           TIMESTAMPTZ,
   close_reason        VARCHAR(500)  NOT NULL DEFAULT '',
   source_channel      VARCHAR(16)   NOT NULL DEFAULT 'manual',
+  tax_included        BOOLEAN       NOT NULL DEFAULT TRUE,
   total_qty           NUMERIC(20,6) NOT NULL DEFAULT 0,
   est_amount          NUMERIC(20,2) NOT NULL DEFAULT 0,
+  est_tax_amount      NUMERIC(20,2) NOT NULL DEFAULT 0,
   est_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0,
   remark              VARCHAR(500)  NOT NULL DEFAULT '',
   version             INT           NOT NULL DEFAULT 1,
@@ -140,8 +142,10 @@ COMMENT ON COLUMN pur_requisition.closed_by           IS '关闭人用户ID';
 COMMENT ON COLUMN pur_requisition.closed_at           IS '关闭时间';
 COMMENT ON COLUMN pur_requisition.close_reason        IS '关闭原因';
 COMMENT ON COLUMN pur_requisition.source_channel      IS '来源渠道：manual手工 / push推送 / import导入 / mcp MCP / system系统';
+COMMENT ON COLUMN pur_requisition.tax_included        IS '是否含税';
 COMMENT ON COLUMN pur_requisition.total_qty           IS '总数量';
 COMMENT ON COLUMN pur_requisition.est_amount          IS '预计金额（未税）';
+COMMENT ON COLUMN pur_requisition.est_tax_amount      IS '预计税额';
 COMMENT ON COLUMN pur_requisition.est_amount_with_tax IS '预计金额（含税）';
 COMMENT ON COLUMN pur_requisition.remark              IS '备注';
 COMMENT ON COLUMN pur_requisition.version             IS '乐观锁版本号';
@@ -172,6 +176,7 @@ CREATE TABLE IF NOT EXISTS pur_requisition_item (
   tax_rate              NUMERIC(10,4) NOT NULL DEFAULT 0,
   est_price_with_tax    NUMERIC(20,6) NOT NULL DEFAULT 0,
   est_amount            NUMERIC(20,2) NOT NULL DEFAULT 0,
+  est_tax_amount        NUMERIC(20,2) NOT NULL DEFAULT 0,
   est_amount_with_tax   NUMERIC(20,2) NOT NULL DEFAULT 0,
   required_date         DATE,
   closed                BOOLEAN       NOT NULL DEFAULT FALSE,
@@ -192,6 +197,7 @@ COMMENT ON COLUMN pur_requisition_item.est_price             IS '预计单价（
 COMMENT ON COLUMN pur_requisition_item.tax_rate              IS '税率';
 COMMENT ON COLUMN pur_requisition_item.est_price_with_tax    IS '预计含税单价';
 COMMENT ON COLUMN pur_requisition_item.est_amount            IS '预计金额（未税）';
+COMMENT ON COLUMN pur_requisition_item.est_tax_amount        IS '预计税额';
 COMMENT ON COLUMN pur_requisition_item.est_amount_with_tax   IS '预计金额（含税）';
 COMMENT ON COLUMN pur_requisition_item.required_date         IS '需求日期';
 COMMENT ON COLUMN pur_requisition_item.closed                IS '是否已关闭';
@@ -205,7 +211,7 @@ CREATE INDEX IF NOT EXISTS ix_pur_requisition_item_item ON pur_requisition_item 
 -- WP-12：采购执行（采购订单、采购入库单、采购退料单，新增 6 张表）
 -- ============================================================================
 
--- 6. 閲囪喘璁㈠崟
+-- 6. 采购订单
 CREATE TABLE IF NOT EXISTS pur_order (
   id                             UUID PRIMARY KEY,
   bill_no                        VARCHAR(40)   NOT NULL,
@@ -235,7 +241,6 @@ CREATE TABLE IF NOT EXISTS pur_order (
   base_amount                    NUMERIC(20,2) NOT NULL DEFAULT 0,
   base_amount_with_tax           NUMERIC(20,2) NOT NULL DEFAULT 0,
   extra_fee                      NUMERIC(20,2) NOT NULL DEFAULT 0,
-  est_amount_with_tax            NUMERIC(20,2) NOT NULL DEFAULT 0,
   actual_receipt_amount          NUMERIC(20,2) NOT NULL DEFAULT 0,
   actual_receipt_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0,
   actual_return_amount           NUMERIC(20,2) NOT NULL DEFAULT 0,
@@ -281,7 +286,6 @@ COMMENT ON COLUMN pur_order.total_amount_with_tax          IS '总金额（含�
 COMMENT ON COLUMN pur_order.base_amount                    IS '本位币金额（未税）';
 COMMENT ON COLUMN pur_order.base_amount_with_tax           IS '本位币金额（含税）';
 COMMENT ON COLUMN pur_order.extra_fee                      IS '附加费用';
-COMMENT ON COLUMN pur_order.est_amount_with_tax            IS '预计金额（含税）';
 COMMENT ON COLUMN pur_order.actual_receipt_amount          IS '实际入库金额（未税）';
 COMMENT ON COLUMN pur_order.actual_receipt_amount_with_tax IS '实际入库金额（含税）';
 COMMENT ON COLUMN pur_order.actual_return_amount           IS '实际退料金额（未税）';
@@ -372,6 +376,7 @@ CREATE TABLE IF NOT EXISTS pur_receipt (
   supplier_id           UUID,
   warehouse_id          UUID          NOT NULL,
   order_id              UUID,
+  receive_id            UUID,
   purchase_mode         VARCHAR(16)   NOT NULL DEFAULT 'formal',
   platform_type         VARCHAR(32)   NOT NULL DEFAULT '',
   shop_name             VARCHAR(128)  NOT NULL DEFAULT '',
@@ -411,6 +416,7 @@ COMMENT ON COLUMN pur_receipt.bill_date             IS '单据日期';
 COMMENT ON COLUMN pur_receipt.supplier_id           IS '供应商ID';
 COMMENT ON COLUMN pur_receipt.warehouse_id          IS '入库仓库ID';
 COMMENT ON COLUMN pur_receipt.order_id              IS '来源采购订单ID';
+COMMENT ON COLUMN pur_receipt.receive_id            IS '来源收料单ID';
 COMMENT ON COLUMN pur_receipt.purchase_mode         IS '采购模式：formal正式采购 / sporadic零散采购';
 COMMENT ON COLUMN pur_receipt.platform_type         IS '电商平台类型';
 COMMENT ON COLUMN pur_receipt.shop_name             IS '店铺名称';
@@ -445,6 +451,9 @@ COMMENT ON COLUMN pur_receipt.deleted_at            IS '软删除时间，为空
 CREATE UNIQUE INDEX IF NOT EXISTS ux_pur_receipt_bill_no ON pur_receipt (bill_no) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_pur_receipt_supplier ON pur_receipt (supplier_id, doc_status, bill_date) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_pur_receipt_wh ON pur_receipt (warehouse_id, doc_status) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_receipt_mode ON pur_receipt (purchase_mode, doc_status, bill_date) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_pur_receipt_ext_order ON pur_receipt (ext_order_no) WHERE deleted_at IS NULL AND ext_order_no <> '';
+CREATE INDEX IF NOT EXISTS ix_pur_receipt_receive ON pur_receipt (receive_id) WHERE deleted_at IS NULL AND receive_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS pur_receipt_item (
   id                   UUID PRIMARY KEY,
@@ -452,6 +461,8 @@ CREATE TABLE IF NOT EXISTS pur_receipt_item (
   line_no              INT           NOT NULL,
   po_id                UUID,
   po_item_id           UUID,
+  receive_id           UUID,
+  receive_item_id      UUID,
   item_id              UUID          NOT NULL,
   unit_id              UUID          NOT NULL,
   qty                  NUMERIC(20,6) NOT NULL DEFAULT 0,
@@ -463,7 +474,6 @@ CREATE TABLE IF NOT EXISTS pur_receipt_item (
   batch_no             VARCHAR(64)   NOT NULL DEFAULT '',
   prod_date            DATE,
   expiry_date          DATE,
-  serial_nos           JSONB,
   serial_pool_id       UUID,
   serial_count         INT           NOT NULL DEFAULT 0,
   price                NUMERIC(20,6) NOT NULL DEFAULT 0,
@@ -487,6 +497,8 @@ COMMENT ON COLUMN pur_receipt_item.receipt_id           IS '采购入库单ID';
 COMMENT ON COLUMN pur_receipt_item.line_no              IS '行号';
 COMMENT ON COLUMN pur_receipt_item.po_id                IS '采购订单ID';
 COMMENT ON COLUMN pur_receipt_item.po_item_id           IS '采购订单行ID';
+COMMENT ON COLUMN pur_receipt_item.receive_id           IS '来源收料单ID';
+COMMENT ON COLUMN pur_receipt_item.receive_item_id      IS '来源收料单行ID';
 COMMENT ON COLUMN pur_receipt_item.item_id              IS '物料ID';
 COMMENT ON COLUMN pur_receipt_item.unit_id              IS '计量单位ID';
 COMMENT ON COLUMN pur_receipt_item.qty                  IS '入库数量';
@@ -498,7 +510,6 @@ COMMENT ON COLUMN pur_receipt_item.location_id          IS '库位ID';
 COMMENT ON COLUMN pur_receipt_item.batch_no             IS '批次号';
 COMMENT ON COLUMN pur_receipt_item.prod_date            IS '生产日期';
 COMMENT ON COLUMN pur_receipt_item.expiry_date          IS '有效期至';
-COMMENT ON COLUMN pur_receipt_item.serial_nos           IS '序列号列表 JSON';
 COMMENT ON COLUMN pur_receipt_item.serial_pool_id       IS '序列号池ID';
 COMMENT ON COLUMN pur_receipt_item.serial_count         IS '序列号数量';
 COMMENT ON COLUMN pur_receipt_item.price                IS '单价（未税）';
@@ -517,6 +528,7 @@ COMMENT ON COLUMN pur_receipt_item.remark               IS '备注';
 
 CREATE INDEX IF NOT EXISTS ix_pur_receipt_item_head ON pur_receipt_item (receipt_id, line_no);
 CREATE INDEX IF NOT EXISTS ix_pur_receipt_item_po ON pur_receipt_item (po_id, po_item_id);
+CREATE INDEX IF NOT EXISTS ix_pur_receipt_item_receive ON pur_receipt_item (receive_id, receive_item_id) WHERE receive_id IS NOT NULL;
 
 -- 8. 采购退料单
 CREATE TABLE IF NOT EXISTS pur_return (
@@ -605,7 +617,6 @@ CREATE TABLE IF NOT EXISTS pur_return_item (
   warehouse_id         UUID          NOT NULL,
   location_id          UUID          NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
   batch_no             VARCHAR(64)   NOT NULL DEFAULT '',
-  serial_nos           JSONB,
   serial_pool_id       UUID,
   serial_count         INT           NOT NULL DEFAULT 0,
   price                NUMERIC(20,6) NOT NULL DEFAULT 0,
@@ -636,7 +647,6 @@ COMMENT ON COLUMN pur_return_item.base_qty             IS '基本单位数量';
 COMMENT ON COLUMN pur_return_item.warehouse_id         IS '退料出库仓库ID';
 COMMENT ON COLUMN pur_return_item.location_id          IS '库位ID';
 COMMENT ON COLUMN pur_return_item.batch_no             IS '批次号';
-COMMENT ON COLUMN pur_return_item.serial_nos           IS '序列号列表 JSON';
 COMMENT ON COLUMN pur_return_item.serial_pool_id       IS '序列号池ID';
 COMMENT ON COLUMN pur_return_item.serial_count         IS '序列号数量';
 COMMENT ON COLUMN pur_return_item.price                IS '单价（未税）';
@@ -1103,24 +1113,6 @@ CREATE INDEX IF NOT EXISTS ix_pur_quote_item_head ON pur_quote_item (quote_id, l
 CREATE INDEX IF NOT EXISTS ix_pur_quote_item_item ON pur_quote_item (item_id);
 
 -- ============================================================================
--- 增量升级（可重复执行）：采购申请单补齐计价口径与税额字段
--- ============================================================================
-ALTER TABLE pur_requisition ADD COLUMN IF NOT EXISTS tax_included BOOLEAN NOT NULL DEFAULT TRUE;
-COMMENT ON COLUMN pur_requisition.tax_included IS '是否含税';
-
-ALTER TABLE pur_requisition ADD COLUMN IF NOT EXISTS est_tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN pur_requisition.est_tax_amount IS '预计税额';
-
-ALTER TABLE pur_requisition_item ADD COLUMN IF NOT EXISTS est_tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN pur_requisition_item.est_tax_amount IS '预计税额';
-
--- 增量升级（可重复执行）：采购入库单/采购退料单接入序列号池（支持 10w+ 批量序列号）
-ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
-ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
-ALTER TABLE pur_return_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
-ALTER TABLE pur_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
-
--- ============================================================================
 -- 采购发运管理（支持单 PO 多物流单号与多 PO 合发、在途跟踪与到货签收回执）
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pur_shipment (
@@ -1185,21 +1177,6 @@ COMMENT ON COLUMN pur_shipment.deleted_at          IS '软删除时间，为空�
 CREATE UNIQUE INDEX IF NOT EXISTS ux_pur_shipment_no ON pur_shipment (shipment_no) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_pur_shipment_supplier ON pur_shipment (supplier_id, ship_status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_pur_shipment_tracking ON pur_shipment (tracking_no) WHERE deleted_at IS NULL AND tracking_no <> '';
-
--- ============================================================================
--- 增量升级（可重复执行）：零散采购入库扩展字段与空供应商兼容
--- ============================================================================
-ALTER TABLE pur_receipt ALTER COLUMN supplier_id DROP NOT NULL;
-ALTER TABLE pur_return ALTER COLUMN supplier_id DROP NOT NULL;
-ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS purchase_mode VARCHAR(16) NOT NULL DEFAULT 'formal';
-ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS platform_type VARCHAR(32) NOT NULL DEFAULT '';
-ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS shop_name VARCHAR(128) NOT NULL DEFAULT '';
-ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS ext_order_no VARCHAR(100) NOT NULL DEFAULT '';
-ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS tracking_no VARCHAR(100) NOT NULL DEFAULT '';
-ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS buyer_id UUID;
-ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS product_url VARCHAR(500) NOT NULL DEFAULT '';
-CREATE INDEX IF NOT EXISTS ix_pur_receipt_mode ON pur_receipt (purchase_mode, doc_status, bill_date) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS ix_pur_receipt_ext_order ON pur_receipt (ext_order_no) WHERE deleted_at IS NULL AND ext_order_no <> '';
 
 -- ============================================================================
 -- 采购收料单（可选环节，区分入库/非入库物料 + 零散采购统一入口）
@@ -1353,28 +1330,8 @@ CREATE INDEX IF NOT EXISTS ix_pur_receive_item_head ON pur_receive_item (receive
 CREATE INDEX IF NOT EXISTS ix_pur_receive_item_po ON pur_receive_item (po_id, po_item_id);
 CREATE INDEX IF NOT EXISTS ix_pur_receive_item_item ON pur_receive_item (item_id);
 
--- 增量升级（可重复执行）：采购入库单关联来源收料单
-ALTER TABLE pur_receipt ADD COLUMN IF NOT EXISTS receive_id UUID;
-COMMENT ON COLUMN pur_receipt.receive_id IS '来源收料单ID';
-
-ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS receive_id UUID;
-COMMENT ON COLUMN pur_receipt_item.receive_id IS '来源收料单ID';
-
-ALTER TABLE pur_receipt_item ADD COLUMN IF NOT EXISTS receive_item_id UUID;
-COMMENT ON COLUMN pur_receipt_item.receive_item_id IS '来源收料单行ID';
-
-CREATE INDEX IF NOT EXISTS ix_pur_receipt_receive ON pur_receipt (receive_id) WHERE deleted_at IS NULL AND receive_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS ix_pur_receipt_item_receive ON pur_receipt_item (receive_id, receive_item_id) WHERE receive_id IS NOT NULL;
-
 -- ============================================================================
--- 增量升级（可重复执行）：采购询价单定标审批流状态字段
--- ============================================================================
-ALTER TABLE pur_rfq ADD COLUMN IF NOT EXISTS award_status VARCHAR(16) NOT NULL DEFAULT '';
-ALTER TABLE pur_rfq ADD COLUMN IF NOT EXISTS award_wf_instance_id UUID;
-UPDATE pur_rfq SET award_status = 'approved' WHERE rfq_status = 'awarded' AND award_status = '';
-
--- ============================================================================
--- 增量升级（可重复执行）：移除零散采购财务/报销字段（当前无财务模块）
+-- 存量库幂等清理段：移除零散采购财务/报销字段（当前无财务模块）
 -- ============================================================================
 ALTER TABLE pur_receipt DROP COLUMN IF EXISTS payer_id;
 ALTER TABLE pur_receipt DROP COLUMN IF EXISTS pay_method;
@@ -1382,5 +1339,8 @@ ALTER TABLE pur_receipt DROP COLUMN IF EXISTS reimburse_no;
 ALTER TABLE pur_receive DROP COLUMN IF EXISTS payer_id;
 ALTER TABLE pur_receive DROP COLUMN IF EXISTS pay_method;
 ALTER TABLE pur_receive DROP COLUMN IF EXISTS reimburse_no;
+ALTER TABLE pur_order DROP COLUMN IF EXISTS est_amount_with_tax;
+ALTER TABLE pur_receipt_item DROP COLUMN IF EXISTS serial_nos;
+ALTER TABLE pur_return_item DROP COLUMN IF EXISTS serial_nos;
 
 

@@ -52,14 +52,66 @@ type tenantMeta struct {
 }
 
 type Service struct {
-	k      *boot.Kernel
-	cfg    Config
-	scope  *callbackDBScope
-	runner *callbackTenantRunner
+	k       *boot.Kernel
+	cfg     Config
+	scope   *callbackDBScope
+	runner  *callbackTenantRunner
+	userDir coreapi.UserDirectory
 }
 
-func newService(k *boot.Kernel, cfg Config, scope *callbackDBScope, runner *callbackTenantRunner) *Service {
-	return &Service{k: k, cfg: cfg, scope: scope, runner: runner}
+func newService(k *boot.Kernel, cfg Config, scope *callbackDBScope, runner *callbackTenantRunner, userDirs ...coreapi.UserDirectory) *Service {
+	var userDir coreapi.UserDirectory
+	if len(userDirs) > 0 {
+		userDir = userDirs[0]
+	}
+	return &Service{k: k, cfg: cfg, scope: scope, runner: runner, userDir: userDir}
+}
+
+// fillAuditNames 回填平台表列表的创建人 / 更新人显示名（平台视角查询，避免跨租户查不到用户）。
+func (s *Service) fillAuditNames(ctx context.Context, list []SysTenant, pkgList []SysTenantPackage) {
+	if s.userDir == nil {
+		return
+	}
+	ids := make([]uuid.UUID, 0, (len(list)+len(pkgList))*2)
+	for i := range list {
+		if list[i].CreatedBy != nil {
+			ids = append(ids, *list[i].CreatedBy)
+		}
+		if list[i].UpdatedBy != nil {
+			ids = append(ids, *list[i].UpdatedBy)
+		}
+	}
+	for i := range pkgList {
+		if pkgList[i].CreatedBy != nil {
+			ids = append(ids, *pkgList[i].CreatedBy)
+		}
+		if pkgList[i].UpdatedBy != nil {
+			ids = append(ids, *pkgList[i].UpdatedBy)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	names, err := s.userDir.UserNames(s.runner.AsPlatform(ctx), ids)
+	if err != nil {
+		return
+	}
+	for i := range list {
+		if list[i].CreatedBy != nil {
+			list[i].CreatedByName = names[*list[i].CreatedBy]
+		}
+		if list[i].UpdatedBy != nil {
+			list[i].UpdatedByName = names[*list[i].UpdatedBy]
+		}
+	}
+	for i := range pkgList {
+		if pkgList[i].CreatedBy != nil {
+			pkgList[i].CreatedByName = names[*pkgList[i].CreatedBy]
+		}
+		if pkgList[i].UpdatedBy != nil {
+			pkgList[i].UpdatedByName = names[*pkgList[i].UpdatedBy]
+		}
+	}
 }
 
 // ResolveIdentity 实现 ext.IdentityResolver：按登录入口识别并校验租户。
@@ -219,11 +271,18 @@ func (s *Service) ExtendMe(ctx context.Context, resp map[string]any) error {
 	if err != nil {
 		return nil
 	}
+	isPlatform := meta.ID == PlatformTenantID
 	resp["tenant"] = map[string]any{
 		"id":         meta.ID,
 		"code":       meta.Code,
 		"name":       meta.Name,
-		"isPlatform": meta.ID == PlatformTenantID,
+		"isPlatform": isPlatform,
+	}
+	// 前端据此决定默认登录页与登录入口（platform 入口仅由 tenant 模块注册）
+	if isPlatform {
+		resp["loginEntry"] = "platform"
+	} else {
+		resp["loginEntry"] = "default"
 	}
 	return nil
 }
@@ -342,7 +401,7 @@ type SaveTenantReq struct {
 	ExpireAt      *time.Time `json:"expireAt"`
 	Status        *int16     `json:"status"`
 	Remark        string     `json:"remark"`
-	AdminPassword string     `json:"adminPassword"` // 仅新建租户时使用，默认 Admin@123
+	AdminPassword string     `json:"adminPassword"` // 仅新建租户时使用，必填（至少 6 位）
 }
 
 func (s *Service) ListTenants(ctx context.Context, q httpx.PageQuery, keyword string, status *int16) (httpx.PageResult[SysTenant], error) {
@@ -386,6 +445,7 @@ func (s *Service) ListTenants(ctx context.Context, q httpx.PageQuery, keyword st
 			}
 		}
 	}
+	s.fillAuditNames(ctx, list, nil)
 	return httpx.PageResult[SysTenant]{List: list, Total: total}, nil
 }
 
@@ -542,6 +602,7 @@ func (s *Service) ListPackages(ctx context.Context, q httpx.PageQuery, keyword s
 	if err := db.Order("created_at ASC").Offset(offset).Limit(limit).Find(&list).Error; err != nil {
 		return httpx.PageResult[SysTenantPackage]{}, err
 	}
+	s.fillAuditNames(ctx, nil, list)
 	return httpx.PageResult[SysTenantPackage]{List: list, Total: total}, nil
 }
 

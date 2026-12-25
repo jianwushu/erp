@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	coreapi "base-admin/modules/core/api"
 	fileapi "base-admin/modules/platform/api"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/log"
@@ -27,6 +28,7 @@ type Service struct {
 	driver        StorageDriver
 	policy        *SecurityPolicy
 	maxThumbWidth int
+	userDir       coreapi.UserDirectory
 }
 
 func newService(driver StorageDriver, policy *SecurityPolicy) *Service {
@@ -237,7 +239,36 @@ func (s *Service) List(ctx context.Context, q httpx.PageQuery, keyword, bizType 
 	for i := range rows {
 		list = append(list, rows[i].ToMeta())
 	}
+	s.fillAuditNames(ctx, list)
 	return httpx.PageResult[fileapi.FileMeta]{List: list, Total: total}, nil
+}
+
+// fillAuditNames 回填附件列表的创建人 / 更新人显示名。
+func (s *Service) fillAuditNames(ctx context.Context, list []fileapi.FileMeta) {
+	if s.userDir == nil || len(list) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(list)*2)
+	for i := range list {
+		if list[i].CreatedBy != nil {
+			ids = append(ids, *list[i].CreatedBy)
+		}
+		if list[i].UpdatedBy != nil {
+			ids = append(ids, *list[i].UpdatedBy)
+		}
+	}
+	names, err := s.userDir.UserNames(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range list {
+		if list[i].CreatedBy != nil {
+			list[i].CreatedByName = names[*list[i].CreatedBy]
+		}
+		if list[i].UpdatedBy != nil {
+			list[i].UpdatedByName = names[*list[i].UpdatedBy]
+		}
+	}
 }
 
 // Delete 软删除附件记录并尽力清理底层存储对象（实现 file/api.Service）。

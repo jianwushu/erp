@@ -1,6 +1,6 @@
 ﻿-- ============================================================================
 -- sal 销售管理模块 DDL（PostgreSQL，租户无感：严禁包含 tenant_id 列）
--- 覆盖：商机、销售计划、销售价目表、销售报价、销售订单、销售出库、发运、销售退货
+-- 覆盖：销售价目表、销售调价、销售报价、销售订单、订单变更、销售出库、发运、销售退货
 -- ============================================================================
 
 -- 1. 销售价目表主表
@@ -110,7 +110,6 @@ CREATE TABLE IF NOT EXISTS sal_quotation (
     customer_id           UUID NOT NULL,
     owner_id              UUID NULL,
     dept_id               UUID NULL,
-    source_opp_id         UUID NULL,
     quote_version         INT NOT NULL DEFAULT 1,
     valid_from            DATE NOT NULL,
     valid_to              DATE NOT NULL,
@@ -155,7 +154,6 @@ COMMENT ON COLUMN sal_quotation.bill_date             IS '单据日期';
 COMMENT ON COLUMN sal_quotation.customer_id           IS '客户ID';
 COMMENT ON COLUMN sal_quotation.owner_id              IS '业务员用户ID';
 COMMENT ON COLUMN sal_quotation.dept_id               IS '销售部门ID';
-COMMENT ON COLUMN sal_quotation.source_opp_id         IS '来源商机ID';
 COMMENT ON COLUMN sal_quotation.quote_version         IS '报价版本号';
 COMMENT ON COLUMN sal_quotation.valid_from            IS '有效期起';
 COMMENT ON COLUMN sal_quotation.valid_to              IS '有效期止';
@@ -277,10 +275,7 @@ CREATE TABLE IF NOT EXISTS sal_order (
     payment_term_id                 UUID NULL,
     expected_date                   DATE NULL,
     source_quote_id                 UUID NULL,
-    source_opp_id                   UUID NULL,
     plan_track_no                   VARCHAR(64) NOT NULL DEFAULT '',
-    credit_exceeded                 BOOLEAN NOT NULL DEFAULT FALSE,
-    credit_warning                  TEXT NOT NULL DEFAULT '',
     below_floor_price               BOOLEAN NOT NULL DEFAULT FALSE,
     low_margin                      BOOLEAN NOT NULL DEFAULT FALSE,
     reserved                        BOOLEAN NOT NULL DEFAULT FALSE,
@@ -297,7 +292,6 @@ CREATE TABLE IF NOT EXISTS sal_order (
     total_amount_with_tax           NUMERIC(20,2) NOT NULL DEFAULT 0,
     base_amount                     NUMERIC(20,2) NOT NULL DEFAULT 0,
     base_amount_with_tax            NUMERIC(20,2) NOT NULL DEFAULT 0,
-    est_revenue                     NUMERIC(20,2) NOT NULL DEFAULT 0,
     est_cost                        NUMERIC(20,2) NOT NULL DEFAULT 0,
     est_profit                      NUMERIC(20,2) NOT NULL DEFAULT 0,
     est_margin_rate                 NUMERIC(7,4) NOT NULL DEFAULT 0,
@@ -333,10 +327,7 @@ COMMENT ON COLUMN sal_order.tax_included                   IS '是否含税';
 COMMENT ON COLUMN sal_order.payment_term_id                IS '结算条件ID';
 COMMENT ON COLUMN sal_order.expected_date                  IS '预计交货日期';
 COMMENT ON COLUMN sal_order.source_quote_id                IS '来源报价单ID';
-COMMENT ON COLUMN sal_order.source_opp_id                  IS '来源商机ID';
-COMMENT ON COLUMN sal_order.plan_track_no                  IS '计划跟踪号（MTO）';
-COMMENT ON COLUMN sal_order.credit_exceeded                IS '是否超信用额度';
-COMMENT ON COLUMN sal_order.credit_warning                 IS '信用预警说明';
+COMMENT ON COLUMN sal_order.plan_track_no                  IS '计划跟踪号';
 COMMENT ON COLUMN sal_order.below_floor_price              IS '是否低于最低限价';
 COMMENT ON COLUMN sal_order.low_margin                     IS '是否低毛利';
 COMMENT ON COLUMN sal_order.reserved                       IS '是否已预留库存';
@@ -353,7 +344,6 @@ COMMENT ON COLUMN sal_order.total_tax_amount               IS '总税额';
 COMMENT ON COLUMN sal_order.total_amount_with_tax          IS '总金额（含税）';
 COMMENT ON COLUMN sal_order.base_amount                    IS '本位币金额（未税）';
 COMMENT ON COLUMN sal_order.base_amount_with_tax           IS '本位币金额（含税）';
-COMMENT ON COLUMN sal_order.est_revenue                    IS '预计收入（未税）';
 COMMENT ON COLUMN sal_order.est_cost                       IS '预计成本';
 COMMENT ON COLUMN sal_order.est_profit                     IS '预计毛利';
 COMMENT ON COLUMN sal_order.est_margin_rate                IS '预计毛利率';
@@ -387,7 +377,6 @@ CREATE TABLE IF NOT EXISTS sal_order_item (
     unit_id              UUID NOT NULL,
     qty                  NUMERIC(20,6) NOT NULL DEFAULT 0,
     base_qty             NUMERIC(20,6) NOT NULL DEFAULT 0,
-    planned_qty          NUMERIC(20,6) NOT NULL DEFAULT 0,
     linked_qty           NUMERIC(20,6) NOT NULL DEFAULT 0,
     executed_qty         NUMERIC(20,6) NOT NULL DEFAULT 0,
     returned_qty         NUMERIC(20,6) NOT NULL DEFAULT 0,
@@ -423,7 +412,6 @@ COMMENT ON COLUMN sal_order_item.item_id              IS '物料ID';
 COMMENT ON COLUMN sal_order_item.unit_id              IS '计量单位ID';
 COMMENT ON COLUMN sal_order_item.qty                  IS '订单数量';
 COMMENT ON COLUMN sal_order_item.base_qty             IS '基本单位数量';
-COMMENT ON COLUMN sal_order_item.planned_qty          IS '已计划数量';
 COMMENT ON COLUMN sal_order_item.linked_qty           IS '已关联下游数量';
 COMMENT ON COLUMN sal_order_item.executed_qty         IS '已执行数量';
 COMMENT ON COLUMN sal_order_item.returned_qty         IS '已退货数量';
@@ -545,7 +533,6 @@ CREATE TABLE IF NOT EXISTS sal_outbound_item (
     warehouse_id         UUID NOT NULL,
     location_id          UUID NULL,
     batch_no             VARCHAR(64) NOT NULL DEFAULT '',
-    serial_nos           TEXT NOT NULL DEFAULT '',
     serial_pool_id       UUID NULL,
     serial_count         INT NOT NULL DEFAULT 0,
     price                NUMERIC(20,6) NOT NULL DEFAULT 0,
@@ -580,7 +567,6 @@ COMMENT ON COLUMN sal_outbound_item.returned_qty         IS '已退货数量';
 COMMENT ON COLUMN sal_outbound_item.warehouse_id         IS '出库仓库ID';
 COMMENT ON COLUMN sal_outbound_item.location_id          IS '库位ID';
 COMMENT ON COLUMN sal_outbound_item.batch_no             IS '批次号';
-COMMENT ON COLUMN sal_outbound_item.serial_nos           IS '序列号列表（逗号分隔）';
 COMMENT ON COLUMN sal_outbound_item.serial_pool_id       IS '序列号池ID';
 COMMENT ON COLUMN sal_outbound_item.serial_count         IS '序列号数量';
 COMMENT ON COLUMN sal_outbound_item.price                IS '单价（未税）';
@@ -746,7 +732,6 @@ CREATE TABLE IF NOT EXISTS sal_return_item (
     warehouse_id         UUID NOT NULL,
     location_id          UUID NULL,
     batch_no             VARCHAR(64) NOT NULL DEFAULT '',
-    serial_nos           TEXT NOT NULL DEFAULT '',
     serial_pool_id       UUID NULL,
     serial_count         INT NOT NULL DEFAULT 0,
     price                NUMERIC(20,6) NOT NULL DEFAULT 0,
@@ -779,7 +764,6 @@ COMMENT ON COLUMN sal_return_item.base_qty             IS '基本单位数量';
 COMMENT ON COLUMN sal_return_item.warehouse_id         IS '退货入库仓库ID';
 COMMENT ON COLUMN sal_return_item.location_id          IS '库位ID';
 COMMENT ON COLUMN sal_return_item.batch_no             IS '批次号';
-COMMENT ON COLUMN sal_return_item.serial_nos           IS '序列号列表（逗号分隔）';
 COMMENT ON COLUMN sal_return_item.serial_pool_id       IS '序列号池ID';
 COMMENT ON COLUMN sal_return_item.serial_count         IS '序列号数量';
 COMMENT ON COLUMN sal_return_item.price                IS '单价（未税）';
@@ -1006,14 +990,12 @@ COMMENT ON COLUMN sal_price_change_item.remark                   IS '备注';
 CREATE INDEX IF NOT EXISTS ix_sal_price_change_item_hdr ON sal_price_change_item (change_id, line_no);
 CREATE INDEX IF NOT EXISTS ix_sal_price_change_item_src ON sal_price_change_item (price_list_item_id);
 
--- 存量库幂等增量升级段（同步采购设计：价目表替换/行停用 + 出库/退货序列号池）
-ALTER TABLE sal_price_list ADD COLUMN IF NOT EXISTS replaced_from_id UUID;
-ALTER TABLE sal_price_list_item ADD COLUMN IF NOT EXISTS closed BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE sal_outbound_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
-ALTER TABLE sal_outbound_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
-ALTER TABLE sal_return_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
-ALTER TABLE sal_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
-
--- ============================================================================
--- WP-18 客户 360：月度信誉评分快照、评价单、异常事件记录
--- ============================================================================
+-- 存量库幂等清理段：移除已废弃列
+ALTER TABLE sal_order DROP COLUMN IF EXISTS credit_exceeded;
+ALTER TABLE sal_order DROP COLUMN IF EXISTS credit_warning;
+ALTER TABLE sal_order_item DROP COLUMN IF EXISTS planned_qty;
+ALTER TABLE sal_quotation DROP COLUMN IF EXISTS source_opp_id;
+ALTER TABLE sal_order DROP COLUMN IF EXISTS source_opp_id;
+ALTER TABLE sal_order DROP COLUMN IF EXISTS est_revenue;
+ALTER TABLE sal_outbound_item DROP COLUMN IF EXISTS serial_nos;
+ALTER TABLE sal_return_item DROP COLUMN IF EXISTS serial_nos;

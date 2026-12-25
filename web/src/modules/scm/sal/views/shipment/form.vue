@@ -45,7 +45,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { canViewPartnerContact } = useFieldPerm()
+const { canViewPartnerContact, canViewSalPrice } = useFieldPerm()
 
 const loading = ref(false)
 const saving = ref(false)
@@ -275,7 +275,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         <el-input v-model="form.receiverPhone" />
       </DocKvField>
 
-      <DocKvField :label="t('sal.shipment.colFreight')" :readonly="readonly" num :value="`¥${formatMoney(form.freightAmount)}`">
+      <DocKvField v-if="canViewSalPrice" :label="t('sal.shipment.colFreight')" :readonly="readonly" num :value="`¥${formatMoney(form.freightAmount)}`">
         <el-input v-model="form.freightAmount" />
       </DocKvField>
       <DocKvField :label="t('sal.outbound.shippingAddress')" :readonly="readonly" :span="3" :value="form.shippingAddress">
@@ -304,7 +304,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         <el-table-column type="index" label="#" width="46" fixed="left" align="center" />
         <el-table-column prop="billNo" :label="t('sal.outbound.colBillNo')" min-width="170" />
         <el-table-column prop="customerName" :label="t('sal.common.customer')" min-width="150" show-overflow-tooltip />
-        <el-table-column :label="t('sal.common.amountWithTax')" width="130" align="right">
+        <el-table-column v-if="canViewSalPrice" :label="t('sal.common.amountWithTax')" width="130" align="right">
           <template #default="{ row }">¥{{ formatMoney(row.totalAmountWithTax) }}</template>
         </el-table-column>
         <el-table-column :label="t('sal.common.status')" width="110" align="center">

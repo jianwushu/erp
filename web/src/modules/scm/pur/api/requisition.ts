@@ -48,6 +48,7 @@ export interface PurRequisition {
   applicantName?: string
   sourceChannel?: string
   docStatus: string
+  wfInstanceId?: string | null
   execStatus: string
   /** 转单进度：pending_order 待下单 / partial_ordered 部分转单 / ordered 已转订单 */
   execStage?: string
@@ -123,6 +124,23 @@ export const reopenRequisition = (id: string) =>
 
 export const pushRequisitionToOrder = (id: string, data: Record<string, any>) =>
   request<PurOrder>({ url: `/pur/requisitions/${id}/push-po`, method: 'POST', data })
+
+export interface PurBatchPushBillSummary {
+  id: string
+  billNo: string
+  docStatus: string
+  supplierId?: string
+  warehouseId?: string
+  lineCount: number
+  totalQty: string | number
+}
+
+export interface PurBatchPushResp {
+  bills: PurBatchPushBillSummary[]
+}
+
+export const batchPushRequisitionsToOrders = (data: Record<string, any>) =>
+  request<PurBatchPushResp>({ url: '/pur/requisitions/batch-push-po', method: 'POST', data })
 
 export const pushRequisitionToRFQ = (id: string, data?: { title?: string; supplierIds?: string[] }) =>
   request<PurRFQ>({ url: `/pur/requisitions/${id}/push-rfq`, method: 'POST', data })

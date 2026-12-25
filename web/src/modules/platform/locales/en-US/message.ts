@@ -43,7 +43,7 @@ export default {
     appSecret: 'App Secret',
     appSecretPlaceholder: 'Leave blank to keep unchanged',
     portalBaseUrl: 'Portal Base URL (for links)',
-    portalBaseUrlPlaceholder: 'Optional, e.g. https://erp.example.com, used to build clickable links',
+    portalBaseUrlPlaceholder: 'Optional, e.g. https://portal.example.com, used to build clickable links',
     smtpHost: 'SMTP Host',
     smtpPort: 'SMTP Port',
     smtpUser: 'SMTP User',

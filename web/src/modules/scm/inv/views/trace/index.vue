@@ -414,7 +414,7 @@ function resetActiveColumns() {
       </el-table-column>
       <el-table-column :label="t('inv.common.actions')" width="115" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button
               v-perm="'inv:serial:list'"
               link

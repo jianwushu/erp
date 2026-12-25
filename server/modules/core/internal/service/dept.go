@@ -31,6 +31,17 @@ func (s *Service) ListDeptTree(ctx context.Context) ([]*model.SysDept, error) {
 		}
 		roots = append(roots, n)
 	}
+	if len(nodes) > 0 {
+		ids := make([]*uuid.UUID, 0, len(nodes)*2)
+		for _, n := range nodes {
+			ids = append(ids, n.CreatedBy, n.UpdatedBy)
+		}
+		names := ResolveUserNames(ctx, ids...)
+		for _, n := range nodes {
+			n.CreatedByName = AuditName(names, n.CreatedBy)
+			n.UpdatedByName = AuditName(names, n.UpdatedBy)
+		}
+	}
 	return roots, nil
 }
 

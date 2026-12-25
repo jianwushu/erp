@@ -7,15 +7,17 @@ import (
 
 type SysRole struct {
 	pgdb.BaseModel
-	Name      string      `gorm:"size:64;not null" json:"name"`
-	Code      string      `gorm:"size:64;not null" json:"code"`
-	Sort      int         `gorm:"default:0" json:"sort"`
-	DataScope int16       `gorm:"default:5" json:"dataScope"`
-	Status    int16       `gorm:"default:1" json:"status"`
-	IsBuiltin bool        `gorm:"default:false" json:"isBuiltin"`
-	Remark    string      `gorm:"size:500" json:"remark"`
-	MenuIDs   []uuid.UUID `gorm:"-" json:"menuIds,omitempty"`
-	DeptIDs   []uuid.UUID `gorm:"-" json:"deptIds,omitempty"`
+	Name          string      `gorm:"size:64;not null" json:"name"`
+	Code          string      `gorm:"size:64;not null" json:"code"`
+	Sort          int         `gorm:"default:0" json:"sort"`
+	DataScope     int16       `gorm:"default:5" json:"dataScope"`
+	Status        int16       `gorm:"default:1" json:"status"`
+	IsBuiltin     bool        `gorm:"default:false" json:"isBuiltin"`
+	Remark        string      `gorm:"size:500" json:"remark"`
+	MenuIDs       []uuid.UUID `gorm:"-" json:"menuIds,omitempty"`
+	DeptIDs       []uuid.UUID `gorm:"-" json:"deptIds,omitempty"`
+	CreatedByName string      `gorm:"-" json:"createdByName,omitempty"`
+	UpdatedByName string      `gorm:"-" json:"updatedByName,omitempty"`
 }
 
 func (SysRole) TableName() string { return "sys_role" }

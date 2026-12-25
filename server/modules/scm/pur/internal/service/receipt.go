@@ -496,13 +496,6 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 				serialCount = sum.Count
 				serialPreview = sum.Preview
 			}
-		} else if len(it.SerialNos) > 0 {
-			serialCount = len(it.SerialNos)
-			limit := len(it.SerialNos)
-			if limit > 3 {
-				limit = 3
-			}
-			serialPreview = it.SerialNos[:limit]
 		}
 		resp.Items = append(resp.Items, ReceiptItemView{
 			ID:                it.ID,
@@ -529,7 +522,6 @@ func (s *Service) GetReceipt(ctx context.Context, id uuid.UUID) (*ReceiptDetailR
 			BatchNo:           it.BatchNo,
 			ProdDate:          it.ProdDate,
 			ExpiryDate:        it.ExpiryDate,
-			SerialNos:         it.SerialNos,
 			SerialPoolID:      it.SerialPoolID,
 			SerialCount:       serialCount,
 			SerialPreview:     serialPreview,
@@ -628,15 +620,17 @@ func (s *Service) buildReceiptItems(
 			invUnitCost = money.RoundPrice(invAmt.Div(baseQty))
 		}
 
-		var lineSerialNos []string
 		var linePoolID *uuid.UUID
 		lineSerialCount := 0
-		if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
+		if s.inv != nil {
+			var sErr error
+			linePoolID, lineSerialCount, sErr = s.inv.SyncSerialPool(ctx, r.SerialPoolID, r.SerialNos)
+			if sErr != nil {
+				return nil, decimal.Zero, pricing.DocResult{}, sErr
+			}
+		} else if r.SerialPoolID != nil && *r.SerialPoolID != uuid.Nil {
 			pid := *r.SerialPoolID
 			linePoolID = &pid
-		} else if len(r.SerialNos) > 0 {
-			lineSerialNos = r.SerialNos
-			lineSerialCount = len(r.SerialNos)
 		}
 
 		out = append(out, model.PurReceiptItem{
@@ -656,7 +650,6 @@ func (s *Service) buildReceiptItems(
 			BatchNo:           strings.TrimSpace(r.BatchNo),
 			ProdDate:          r.ProdDate,
 			ExpiryDate:        r.ExpiryDate,
-			SerialNos:         lineSerialNos,
 			SerialPoolID:      linePoolID,
 			SerialCount:       lineSerialCount,
 			Price:             calc.Price,
@@ -675,25 +668,6 @@ func (s *Service) buildReceiptItems(
 	}
 	if err := s.validateLineLocations(ctx, locPairs); err != nil {
 		return nil, decimal.Zero, pricing.DocResult{}, err
-	}
-	if s.inv != nil {
-		var poolIDs []uuid.UUID
-		for _, it := range out {
-			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
-				poolIDs = append(poolIDs, *it.SerialPoolID)
-			}
-		}
-		if len(poolIDs) > 0 {
-			summaries, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
-			if err != nil {
-				return nil, decimal.Zero, pricing.DocResult{}, err
-			}
-			for i := range out {
-				if out[i].SerialPoolID != nil {
-					out[i].SerialCount = summaries[*out[i].SerialPoolID].Count
-				}
-			}
-		}
 	}
 	return out, totalQty, sumPricingLines(calcs), nil
 }
@@ -776,9 +750,6 @@ func (s *Service) validateReceiptSourceConsistency(txCtx context.Context, headOr
 			if it.ReceiveID != nil && *it.ReceiveID != uuid.Nil && *it.ReceiveID != rl.ReceiveID {
 				return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购收料单与收料单行不匹配", it.LineNo))
 			}
-			if headReceiveID != nil && *headReceiveID != uuid.Nil && rl.ReceiveID != *headReceiveID {
-				return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购收料单行不属于当前源采购收料单", it.LineNo))
-			}
 			if it.ItemID != rl.ItemID {
 				return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与上游采购收料单第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, rl.LineNo))
 			}
@@ -852,9 +823,6 @@ func (s *Service) validateReceiptSourceConsistency(txCtx context.Context, headOr
 		}
 		if it.PoID != nil && *it.PoID != uuid.Nil && *it.PoID != pl.OrderID {
 			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购订单与订单行不匹配", it.LineNo))
-		}
-		if headOrderID != nil && *headOrderID != uuid.Nil && pl.OrderID != *headOrderID {
-			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购订单行不属于当前源采购订单", it.LineNo))
 		}
 		if it.ItemID != pl.ItemID {
 			return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与上游采购订单第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, pl.LineNo))
@@ -1320,16 +1288,45 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 	}
 
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var oldItems []model.PurReceiptItem
+		if err := db.Where("receipt_id = ?", id).Order("line_no ASC").Find(&oldItems).Error; err != nil {
+			return err
+		}
+		oldSnaps := make([]mergedLineSnapshot, 0, len(oldItems))
+		for _, oi := range oldItems {
+			oldSnaps = append(oldSnaps, mergedLineSnapshot{ID: oi.ID, LineNo: oi.LineNo, ItemID: oi.ItemID, UnitID: oi.UnitID, Qty: oi.Qty})
+		}
+		newSnaps := make([]mergedLineSnapshot, 0, len(items))
+		for _, ni := range items {
+			newSnaps = append(newSnaps, mergedLineSnapshot{
+				ID: ni.ID, LineNo: ni.LineNo, ItemID: ni.ItemID, UnitID: ni.UnitID, Qty: ni.Qty,
+				HasLink: (ni.ReceiveItemID != nil && *ni.ReceiveItemID != uuid.Nil) || (ni.PoItemID != nil && *ni.PoItemID != uuid.Nil),
+			})
+		}
+		mergedLinks, mergedLineSet, err := s.preserveMergedLineLinks(txCtx, billtype.PurReceipt, id, oldSnaps, newSnaps)
+		if err != nil {
+			return err
+		}
+		checkItems := make([]model.PurReceiptItem, 0, len(items))
+		for _, it := range items {
+			if !mergedLineSet[it.ID] {
+				checkItems = append(checkItems, it)
+			}
+		}
+		allLinks := append(append([]billapi.LinkInput(nil), links...), mergedLinks...)
+
 		if err := s.validateOrderOpenForReceipt(txCtx, reqOrderID); err != nil {
 			return err
 		}
-		if err := s.validateReceiptSourceConsistency(txCtx, reqOrderID, reqReceiveID, supID, items); err != nil {
-			return err
+		if len(checkItems) > 0 {
+			if err := s.validateReceiptSourceConsistency(txCtx, reqOrderID, reqReceiveID, supID, checkItems); err != nil {
+				return err
+			}
+			if err := s.validateOverReceipt(txCtx, id, checkItems); err != nil {
+				return err
+			}
 		}
-		if err := s.validateOverReceipt(txCtx, id, items); err != nil {
-			return err
-		}
-		db := pgdb.DB(txCtx)
 		if err := db.Model(&model.PurReceipt{}).Where("id = ?", id).Updates(map[string]any{
 			"bill_date":             billDate.Truncate(24 * time.Hour),
 			"supplier_id":           supID,
@@ -1363,8 +1360,8 @@ func (s *Service) UpdateReceipt(ctx context.Context, id uuid.UUID, req SaveRecei
 			return err
 		}
 		if s.bill != nil {
-			if len(links) > 0 {
-				if err := s.bill.Link(txCtx, billtype.PurReceipt, id, head.DocStatus, links); err != nil {
+			if len(allLinks) > 0 {
+				if err := s.bill.Link(txCtx, billtype.PurReceipt, id, head.DocStatus, allLinks); err != nil {
 					return err
 				}
 			} else {
@@ -1732,7 +1729,6 @@ func (s *Service) onReceiptApprove(txCtx context.Context, id uuid.UUID) error {
 				UnitCostWithTax: unitCostWithTax,
 				TaxAmount:       taxAmtLocal,
 				AmountWithTax:   amtWithTaxLocal,
-				SerialNos:       it.SerialNos,
 				SerialPoolID:    uuidPtrValue(it.SerialPoolID),
 				Remark:          it.Remark,
 			})

@@ -89,13 +89,19 @@ export default {
     countPlanStatus: {
       draft: '未启动',
       running: '盘点中',
+      counting: '盘点中',
+      recounting: '复盘中',
+      diff_generated: '已生成盈亏单',
       completed: '已完成',
+      cancelled: '已取消',
       closed: '已关闭',
     },
     countStatus: {
       counting: '盘点录入中',
+      recounting: '复盘录入中',
       diff_generated: '已生成盈亏单',
       completed: '已完成',
+      cancelled: '已取消',
     },
     batchStatus: {
       normal: '正常',

@@ -391,12 +391,63 @@ func (s *Service) LoadScope(ctx context.Context, userID uuid.UUID, deptID *uuid.
 		IsAdmin:     isAdmin,
 		Permissions: make(map[string]struct{}),
 	}
-	if isAdmin {
+	db := pgdb.DB(ctx)
+
+	// 多租户模式下按租户套餐（MenuFilter）计算可用权限集合，避免套餐仅停留在菜单展示层。
+	scopeByPackage := s.k != nil && s.k.HasModule("tenant")
+	filterMenus := func(menus []ext.MenuItem) ([]ext.MenuItem, error) {
+		if s.k == nil || len(s.k.Ext.MenuFilter.Items()) == 0 {
+			return menus, nil
+		}
+		var err error
+		for _, f := range s.k.Ext.MenuFilter.Items() {
+			menus, err = f.Value(ctx, menus)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return menus, nil
+	}
+	menusToPerms := func(items []ext.MenuItem) map[string]struct{} {
+		perms := make(map[string]struct{}, len(items))
+		for _, it := range items {
+			if p := strings.TrimSpace(it.Perms); p != "" {
+				perms[p] = struct{}{}
+			}
+		}
+		return perms
+	}
+	loadAdminScope := func() error {
+		sc.IsAdmin = true
 		sc.AllData = true
+		if !scopeByPackage {
+			return nil
+		}
+		var rows []model.SysMenu
+		if err := db.Select("id", "module", "perms").
+			Where("status = 1 AND module IN ?", s.k.RegisteredModules()).
+			Find(&rows).Error; err != nil {
+			return err
+		}
+		items := make([]ext.MenuItem, 0, len(rows))
+		for _, m := range rows {
+			items = append(items, ext.MenuItem{ID: m.ID, Module: m.Module, Perms: m.Perms})
+		}
+		items, err := filterMenus(items)
+		if err != nil {
+			return err
+		}
+		sc.Permissions = menusToPerms(items)
+		sc.PermsExplicit = true
+		return nil
+	}
+	if isAdmin {
+		if err := loadAdminScope(); err != nil {
+			return nil, err
+		}
 		return sc, nil
 	}
 
-	db := pgdb.DB(ctx)
 	var roles []model.SysRole
 	err := db.Table("sys_role r").
 		Joins("JOIN sys_user_role ur ON ur.role_id = r.id").
@@ -414,8 +465,9 @@ func (s *Service) LoadScope(ctx context.Context, userID uuid.UUID, deptID *uuid.
 	var customRoleIDs []uuid.UUID
 	for _, r := range roles {
 		if r.Code == coreapi.RoleCodeSuperAdmin && r.IsBuiltin {
-			sc.IsAdmin = true
-			sc.AllData = true
+			if err := loadAdminScope(); err != nil {
+				return nil, err
+			}
 			return sc, nil
 		}
 		roleIDs = append(roleIDs, r.ID)
@@ -441,16 +493,23 @@ func (s *Service) LoadScope(ctx context.Context, userID uuid.UUID, deptID *uuid.
 		sc.CustomDeptIDs = deptIDs
 	}
 
-	var perms []string
-	err = db.Table("sys_menu m").
-		Distinct("m.perms").
+	var menuRows []model.SysMenu
+	if err := db.Table("sys_menu m").
+		Select("DISTINCT m.id, m.module, m.perms").
 		Joins("JOIN sys_role_menu rm ON rm.menu_id = m.id").
-		Where("rm.role_id IN ? AND m.status = 1 AND m.deleted_at IS NULL AND m.perms <> ''", roleIDs).
-		Pluck("m.perms", &perms).Error
+		Where("rm.role_id IN ? AND m.status = 1 AND m.deleted_at IS NULL", roleIDs).
+		Find(&menuRows).Error; err != nil {
+		return nil, err
+	}
+	items := make([]ext.MenuItem, 0, len(menuRows))
+	for _, m := range menuRows {
+		items = append(items, ext.MenuItem{ID: m.ID, Module: m.Module, Perms: m.Perms})
+	}
+	items, err = filterMenus(items)
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range perms {
+	for p := range menusToPerms(items) {
 		sc.Permissions[p] = struct{}{}
 	}
 	return sc, nil
@@ -470,7 +529,7 @@ func (s *Service) GetMe(ctx context.Context) (map[string]any, error) {
 
 	perms := make([]string, 0)
 	if sc != nil {
-		if sc.IsAdmin {
+		if sc.IsAdmin && !sc.PermsExplicit {
 			perms = append(perms, "*")
 		} else {
 			for p := range sc.Permissions {

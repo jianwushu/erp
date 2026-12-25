@@ -254,7 +254,6 @@ CREATE INDEX IF NOT EXISTS idx_mdm_item_category
     ON mdm_item (category_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mdm_item_barcode
     ON mdm_item (barcode) WHERE deleted_at IS NULL AND barcode <> '';
-ALTER TABLE mdm_item ADD COLUMN IF NOT EXISTS need_inspect boolean NOT NULL DEFAULT false;
 
 -- 7. 物料辅助单位换算
 CREATE TABLE IF NOT EXISTS mdm_item_uom (
@@ -583,8 +582,6 @@ COMMENT ON COLUMN mdm_role_warehouse.created_at   IS '创建时间';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_role_warehouse_pair
     ON mdm_role_warehouse (role_id, warehouse_id);
-CREATE INDEX IF NOT EXISTS idx_mdm_role_warehouse_role
-    ON mdm_role_warehouse (role_id);
 
 -- 17. BOM 主表（多版本 / 多类型 / 图片展示 / 定制派生追溯）
 CREATE TABLE IF NOT EXISTS mdm_bom (
@@ -631,9 +628,6 @@ COMMENT ON COLUMN mdm_bom.created_at     IS '创建时间';
 COMMENT ON COLUMN mdm_bom.updated_by     IS '更新人用户ID';
 COMMENT ON COLUMN mdm_bom.updated_at     IS '更新时间';
 COMMENT ON COLUMN mdm_bom.deleted_at     IS '软删除时间，为空表示未删除';
-
-ALTER TABLE mdm_bom ADD COLUMN IF NOT EXISTS source_bom_id uuid;
-ALTER TABLE mdm_bom ADD COLUMN IF NOT EXISTS custom_attrs jsonb NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_bom_code
     ON mdm_bom (bom_code) WHERE deleted_at IS NULL;
@@ -685,10 +679,6 @@ COMMENT ON COLUMN mdm_bom_item.remark        IS '备注';
 COMMENT ON COLUMN mdm_bom_item.created_at    IS '创建时间';
 COMMENT ON COLUMN mdm_bom_item.updated_at    IS '更新时间';
 
-ALTER TABLE mdm_bom_item ADD COLUMN IF NOT EXISTS item_role varchar(16) NOT NULL DEFAULT 'required';
-ALTER TABLE mdm_bom_item ADD COLUMN IF NOT EXISTS option_group varchar(64) NOT NULL DEFAULT '';
-ALTER TABLE mdm_bom_item ADD COLUMN IF NOT EXISTS sort int NOT NULL DEFAULT 0;
-
 CREATE INDEX IF NOT EXISTS idx_mdm_bom_item_bom
     ON mdm_bom_item (bom_id);
 CREATE INDEX IF NOT EXISTS idx_mdm_bom_item_child
@@ -724,14 +714,8 @@ COMMENT ON COLUMN mdm_bom_substitute.remark          IS '备注';
 COMMENT ON COLUMN mdm_bom_substitute.created_at      IS '创建时间';
 COMMENT ON COLUMN mdm_bom_substitute.updated_at      IS '更新时间';
 
-ALTER TABLE mdm_bom_substitute ADD COLUMN IF NOT EXISTS sub_type varchar(16) NOT NULL DEFAULT 'replace';
-ALTER TABLE mdm_bom_substitute ADD COLUMN IF NOT EXISTS group_no varchar(32) NOT NULL DEFAULT '';
-ALTER TABLE mdm_bom_substitute ADD COLUMN IF NOT EXISTS status varchar(16) NOT NULL DEFAULT 'active';
-
 CREATE INDEX IF NOT EXISTS idx_mdm_bom_substitute_bom
     ON mdm_bom_substitute (bom_id);
-CREATE INDEX IF NOT EXISTS idx_mdm_bom_substitute_item
-    ON mdm_bom_substitute (bom_item_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_bom_substitute_item_sub
     ON mdm_bom_substitute (bom_item_id, sub_item_id);
 
@@ -762,6 +746,6 @@ COMMENT ON COLUMN mdm_bom_image.created_at IS '创建时间';
 CREATE INDEX IF NOT EXISTS idx_mdm_bom_image_bom
     ON mdm_bom_image (bom_id);
 
--- 增量升级：物料是否需入库开关
-ALTER TABLE mdm_item ADD COLUMN IF NOT EXISTS need_stock boolean NOT NULL DEFAULT true;
-UPDATE mdm_item SET need_stock = false WHERE item_type = 'service' AND need_stock = true;
+-- 增量清理：移除被唯一索引最左前缀完全覆盖的冗余索引
+DROP INDEX IF EXISTS idx_mdm_role_warehouse_role;
+DROP INDEX IF EXISTS idx_mdm_bom_substitute_item;

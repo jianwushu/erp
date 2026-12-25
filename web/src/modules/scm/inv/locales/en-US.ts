@@ -89,13 +89,19 @@ export default {
     countPlanStatus: {
       draft: 'Not Started',
       running: 'In Progress',
+      counting: 'Counting',
+      recounting: 'Recounting',
+      diff_generated: 'Adj. Generated',
       completed: 'Completed',
+      cancelled: 'Cancelled',
       closed: 'Closed',
     },
     countStatus: {
       counting: 'Counting',
+      recounting: 'Recounting',
       diff_generated: 'Adj. Generated',
       completed: 'Completed',
+      cancelled: 'Cancelled',
     },
     batchStatus: {
       normal: 'Normal',

@@ -19,6 +19,7 @@ import {
   DocBodyCard,
   DocColumnSelector,
   DocProgressCell,
+  ERP_FIELD_PERMS,
   useColumnConfig,
   useFieldPerm,
   type DocBodyTabDef,
@@ -29,7 +30,7 @@ import StockPickerDialog, {
   type StockPickLine,
   type StockPickQuery,
 } from '../../../components/StockPickerDialog.vue'
-import { listItems, unwrapList, type MdmItem } from '@/modules/mdm/api'
+import { unwrapList, type MdmItem } from '@/modules/mdm/api'
 import {
   addDaysStr,
   createOrder,
@@ -70,10 +71,12 @@ const props = withDefaults(
   defineProps<{
     /** 空表示新建，否则为编辑/查看的订单 ID */
     orderId?: string
+    /** 复制来源单据 ID（仅新建态有效） */
+    copyFromId?: string
     /** 是否只读查看模式 */
     readonly?: boolean
   }>(),
-  { orderId: '', readonly: false },
+  { orderId: '', copyFromId: '', readonly: false },
 )
 
 const emit = defineEmits<{
@@ -154,16 +157,16 @@ const {
     { key: 'executedQty', get label() { return t('sal.order.executedQty') }, get group() { return t('sal.common.colGroup.execution') }, defaultVisible: true },
     { key: 'warehouse', get label() { return t('sal.order.colWarehouse') }, get group() { return t('sal.common.colGroup.execution') }, defaultVisible: false },
     { key: 'expectedDate', get label() { return t('sal.order.expectedDate') }, get group() { return t('sal.common.colGroup.execution') }, defaultVisible: true },
-    { key: 'price', get label() { return t('sal.common.price') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false },
-    { key: 'priceWithTax', get label() { return t('sal.common.priceWithTax') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true },
-    { key: 'floorPrice', get label() { return t('sal.common.floorPrice') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false },
-    { key: 'priceSource', get label() { return t('sal.common.priceSource') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false },
+    { key: 'price', get label() { return t('sal.common.price') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false, perm: ERP_FIELD_PERMS.SAL_PRICE },
+    { key: 'priceWithTax', get label() { return t('sal.common.priceWithTax') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true, perm: ERP_FIELD_PERMS.SAL_PRICE },
+    { key: 'floorPrice', get label() { return t('sal.common.floorPrice') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false, perm: ERP_FIELD_PERMS.SAL_PRICE },
+    { key: 'priceSource', get label() { return t('sal.common.priceSource') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false, perm: ERP_FIELD_PERMS.SAL_PRICE },
     { key: 'taxRate', get label() { return t('sal.common.taxRatePct') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true },
-    { key: 'discountRate', get label() { return t('sal.common.discountRatePct') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false },
-    { key: 'amount', get label() { return t('sal.common.amount') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false },
-    { key: 'taxAmount', get label() { return t('sal.common.taxAmount') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false },
-    { key: 'amountWithTax', get label() { return t('sal.common.amountWithTax') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true },
-    { key: 'historyPrice', get label() { return t('sal.order.historyPrice') }, get group() { return t('sal.common.colGroup.other') }, defaultVisible: false },
+    { key: 'discountRate', get label() { return t('sal.common.discountRatePct') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false, perm: ERP_FIELD_PERMS.SAL_PRICE },
+    { key: 'amount', get label() { return t('sal.common.amount') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false, perm: ERP_FIELD_PERMS.SAL_PRICE },
+    { key: 'taxAmount', get label() { return t('sal.common.taxAmount') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: false, perm: ERP_FIELD_PERMS.SAL_PRICE },
+    { key: 'amountWithTax', get label() { return t('sal.common.amountWithTax') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true, perm: ERP_FIELD_PERMS.SAL_PRICE },
+    { key: 'historyPrice', get label() { return t('sal.order.historyPrice') }, get group() { return t('sal.common.colGroup.other') }, defaultVisible: false, perm: ERP_FIELD_PERMS.SAL_PRICE },
     { key: 'remark', get label() { return t('sal.common.lineRemark') }, get group() { return t('sal.common.colGroup.other') }, defaultVisible: false },
   ],
   [
@@ -392,6 +395,59 @@ async function loadRefs() {
   paymentTerms.value = orgRes?.paymentTerms || []
 }
 
+async function loadCopyFrom(id: string) {
+  loading.value = true
+  emit('loading', true)
+  try {
+    const detail = await getOrder(id)
+    currentOrder.value = null
+    orderChanges.value = []
+    sourceQuoteNo.value = ''
+    emit('sourceQuoteNo', '')
+    emit('loaded', null)
+    Object.assign(form, {
+      billDate: todayStr(),
+      customerId: detail.customerId,
+      ownerId: detail.ownerId || '',
+      deptId: detail.deptId || '',
+      warehouseId: detail.warehouseId || '',
+      currencyCode: detail.currencyCode || 'CNY',
+      exchangeRate: String(detail.exchangeRate || '1'),
+      taxIncluded: detail.taxIncluded,
+      paymentTermId: detail.paymentTermId || '',
+      expectedDate: detail.expectedDate ? formatDate(detail.expectedDate) : '',
+      planTrackNo: detail.planTrackNo || '',
+      remark: detail.remark || '',
+      items: (detail.items || []).map((it) => ({
+        itemId: it.itemId,
+        unitId: it.unitId || '',
+        qty: String(it.qty || '1'),
+        price: String(it.price ?? '0'),
+        taxRate: String(it.taxRate ?? defaultTaxRate.value),
+        priceWithTax: String(it.priceWithTax ?? '0'),
+        discountRate: String(it.discountRate ?? '0'),
+        priceSource: it.priceSource || 'manual',
+        floorPrice: it.floorPrice,
+        belowFloor: it.belowFloor,
+        expectedDate: it.expectedDate ? formatDate(it.expectedDate) : '',
+        warehouseId: detail.warehouseId || it.warehouseId || '',
+        srcType: '',
+        srcId: null,
+        srcLineId: null,
+        remark: it.remark || '',
+      })),
+    })
+    if (!form.items.length) form.items.push(emptyLine())
+    resetStockMap()
+    refreshAllStocks()
+    initialSnapshot = snapshot()
+    emit('dirtyChange', true)
+  } finally {
+    loading.value = false
+    emit('loading', false)
+  }
+}
+
 let firstActivation = true
 let refsLoaded = false
 onMounted(async () => {
@@ -399,17 +455,21 @@ onMounted(async () => {
   refsLoaded = true
   if (props.orderId) {
     await loadOrder(props.orderId)
+  } else if (props.copyFromId) {
+    await loadCopyFrom(props.copyFromId)
   } else {
     resetForCreate()
   }
 })
 
 watch(
-  () => props.orderId,
-  async (id, oldId) => {
-    if (!refsLoaded || id === oldId) return
+  () => [props.orderId, props.copyFromId] as const,
+  async ([id, copyId], [oldId, oldCopy]) => {
+    if (!refsLoaded || (id === oldId && copyId === oldCopy)) return
     if (id) {
       await loadOrder(id)
+    } else if (copyId) {
+      await loadCopyFrom(copyId)
     } else {
       resetForCreate()
     }
@@ -1135,14 +1195,6 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
         </span>
       </template>
 
-      <div
-        v-if="currentOrder?.creditWarning"
-        class="erp-kv-item span-4 flex flex-row flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-800"
-      >
-        <el-tag v-if="currentOrder.creditExceeded" type="danger" size="small">{{ t('sal.order.riskCreditFull') }}</el-tag>
-        <span>{{ currentOrder.creditWarning }}</span>
-      </div>
-
       <DocKvField
         :label="t('sal.common.customer')"
         required
@@ -1549,7 +1601,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
             />
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('historyPrice') || !readonly" :label="t('sal.order.historyPrice')" width="68" align="center">
+        <el-table-column v-if="canViewSalPrice && (isColVisible('historyPrice') || !readonly)" :label="t('sal.order.historyPrice')" width="68" align="center">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openHistoryPrice(row)">{{ t('sal.common.search') }}</el-button>
           </template>

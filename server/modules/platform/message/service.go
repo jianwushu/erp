@@ -30,8 +30,8 @@ const (
 // Service 消息中心领域服务，实现 api.Sender 契约。
 type Service struct {
 	k          *boot.Kernel
-	core       coreapi.Service
 	httpClient *http.Client
+	userDir    coreapi.UserDirectory
 
 	tokenMu sync.Mutex
 	tokens  map[string]cachedToken
@@ -43,11 +43,17 @@ type Service struct {
 	pushSem chan struct{}
 }
 
-func newService(coreSvc coreapi.Service) *Service {
+func newService(userDir coreapi.UserDirectory) *Service {
 	return &Service{
-		core: coreSvc,
 		httpClient: &http.Client{
 			Timeout: externalPushTimeout,
+			Transport: &http.Transport{
+				DialContext:           safeDialContext,
+				TLSHandshakeTimeout:   5 * time.Second,
+				ResponseHeaderTimeout: externalPushTimeout,
+				MaxIdleConns:          16,
+				IdleConnTimeout:       30 * time.Second,
+			},
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) >= 3 {
 					return errors.New("too many redirects")
@@ -58,6 +64,7 @@ func newService(coreSvc coreapi.Service) *Service {
 				return nil
 			},
 		},
+		userDir:  userDir,
 		tokens:   make(map[string]cachedToken),
 		extDedup: make(map[string]time.Time),
 		pushSem:  make(chan struct{}, maxPushConcurrency),
@@ -125,10 +132,10 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 	}
 
 	if len(req.PermCodes) > 0 {
-		if s.core == nil {
-			return httpx.Internal("core api not initialized for message service", nil)
+		if s.userDir == nil {
+			return httpx.Internal("message: core user directory not configured", nil)
 		}
-		permUserIDs, err := s.core.ListUserIDsByPerms(ctx, req.PermCodes)
+		permUserIDs, err := s.userDir.ListUserIDsByPerms(ctx, req.PermCodes)
 		if err != nil {
 			return err
 		}
@@ -425,7 +432,36 @@ func (s *Service) ListChannels(ctx context.Context, q httpx.PageQuery, keyword, 
 	for i := range list {
 		list[i].sanitizeForView()
 	}
+	s.fillChannelAuditNames(ctx, list)
 	return httpx.PageResult[ChannelConfig]{List: list, Total: total}, nil
+}
+
+// fillChannelAuditNames 回填推送渠道列表的创建人 / 更新人显示名。
+func (s *Service) fillChannelAuditNames(ctx context.Context, list []ChannelConfig) {
+	if s.userDir == nil || len(list) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(list)*2)
+	for i := range list {
+		if list[i].CreatedBy != nil {
+			ids = append(ids, *list[i].CreatedBy)
+		}
+		if list[i].UpdatedBy != nil {
+			ids = append(ids, *list[i].UpdatedBy)
+		}
+	}
+	names, err := s.userDir.UserNames(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range list {
+		if list[i].CreatedBy != nil {
+			list[i].CreatedByName = names[*list[i].CreatedBy]
+		}
+		if list[i].UpdatedBy != nil {
+			list[i].UpdatedByName = names[*list[i].UpdatedBy]
+		}
+	}
 }
 
 func validateChannelInput(ch *ChannelConfig) error {

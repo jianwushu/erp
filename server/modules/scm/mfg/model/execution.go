@@ -63,7 +63,6 @@ type MfgPickItem struct {
 	WarehouseID   uuid.UUID       `gorm:"type:uuid;not null" json:"warehouseId"`
 	LocationID    *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo       string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
-	SerialNos     string          `gorm:"type:text;not null;default:''" json:"serialNos"`
 	SerialPoolID  *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
 	SerialCount   int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
 	CostUnitPrice        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
@@ -127,7 +126,6 @@ type MfgReturnItem struct {
 	WarehouseID   uuid.UUID       `gorm:"type:uuid;not null" json:"warehouseId"`
 	LocationID    *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo       string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
-	SerialNos     string          `gorm:"type:text;not null;default:''" json:"serialNos"`
 	SerialPoolID  *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
 	SerialCount   int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
 	CostUnitPrice        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`
@@ -189,7 +187,6 @@ type MfgReceiptItem struct {
 	WarehouseID   uuid.UUID       `gorm:"type:uuid;not null" json:"warehouseId"`
 	LocationID    *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo       string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
-	SerialNos     string          `gorm:"type:text;not null;default:''" json:"serialNos"`
 	SerialPoolID  *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
 	SerialCount   int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
 	CostUnitPrice        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"costUnitPrice"`

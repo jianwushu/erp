@@ -68,6 +68,9 @@ export interface CommitResponse {
   summary?: Record<string, any>
 }
 
+export const listProviders = () =>
+  request<ProviderInfo[]>({ url: '/impexp/providers', method: 'GET' })
+
 export async function downloadTemplate(provider: string, fallbackName?: string): Promise<void> {
   const resp = await http.request<Blob>({
     url: `/impexp/template/${encodeURIComponent(provider)}`,

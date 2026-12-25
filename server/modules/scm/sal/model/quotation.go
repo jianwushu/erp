@@ -17,7 +17,6 @@ type SalQuotation struct {
 	CustomerID         uuid.UUID          `gorm:"type:uuid;not null" json:"customerId"`
 	OwnerID            *uuid.UUID         `gorm:"type:uuid" json:"ownerId,omitempty"`
 	DeptID             *uuid.UUID         `gorm:"type:uuid" json:"deptId,omitempty"`
-	SourceOppID        *uuid.UUID         `gorm:"type:uuid" json:"sourceOppId,omitempty"`
 	QuoteVersion       int                `gorm:"not null;default:1" json:"quoteVersion"`
 	ValidFrom          time.Time          `gorm:"type:date;not null" json:"validFrom"`
 	ValidTo            time.Time          `gorm:"type:date;not null" json:"validTo"`

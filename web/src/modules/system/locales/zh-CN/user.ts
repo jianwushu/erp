@@ -8,6 +8,8 @@ export default {
   initPasswordPlaceholder: '留空使用系统默认初始密码',
   nickname: '昵称',
   dept: '部门',
+  deptTree: '部门',
+  deptFilterPlaceholder: '搜索部门',
   belongDept: '归属部门',
   phone: '手机号',
   email: '邮箱',
@@ -20,4 +22,8 @@ export default {
   resetPwdPrompt: '请输入新密码（留空则使用系统默认初始密码）',
   resetPwdTitle: '重置 {name} 密码',
   resetPwdSuccess: '密码已重置',
+  wecomUserId: '企业微信 UserID',
+  wecomUserIdPlaceholder: '选填，企业微信成员 UserID（用于企微应用消息推送）',
+  feishuOpenId: '飞书 OpenID',
+  feishuOpenIdPlaceholder: '选填，飞书 open_id（用于飞书应用消息推送，留空回退邮箱）',
 }

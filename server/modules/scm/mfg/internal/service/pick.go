@@ -332,15 +332,17 @@ func (s *Service) buildPickLines(
 			return nil, decimal.Zero, false, "", httpx.BadRequest(fmt.Sprintf("第 %d 行缺少工单用料行关联，生产领料单禁止追加无源明细行", i+1))
 		}
 		totalQty = totalQty.Add(baseQty)
-		var lineSerialNos string
 		var linePoolID *uuid.UUID
 		lineSerialCnt := 0
-		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+		if s.inv != nil {
+			var sErr error
+			linePoolID, lineSerialCnt, sErr = s.inv.SyncSerialPool(ctx, it.SerialPoolID, splitCSV(it.SerialNos))
+			if sErr != nil {
+				return nil, decimal.Zero, false, "", sErr
+			}
+		} else if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
 			pid := *it.SerialPoolID
 			linePoolID = &pid
-		} else if sns := splitCSV(it.SerialNos); len(sns) > 0 {
-			lineSerialNos = strings.TrimSpace(it.SerialNos)
-			lineSerialCnt = len(sns)
 		}
 		lines = append(lines, model.MfgPickItem{
 			LineNo:       i + 1,
@@ -354,30 +356,10 @@ func (s *Service) buildPickLines(
 			WarehouseID:  it.WarehouseID,
 			LocationID:   it.LocationID,
 			BatchNo:      strings.TrimSpace(it.BatchNo),
-			SerialNos:    lineSerialNos,
 			SerialPoolID: linePoolID,
 			SerialCount:  lineSerialCnt,
 			Remark:       strings.TrimSpace(it.Remark),
 		})
-	}
-	if s.inv != nil {
-		var poolIDs []uuid.UUID
-		for _, ln := range lines {
-			if ln.SerialPoolID != nil && *ln.SerialPoolID != uuid.Nil {
-				poolIDs = append(poolIDs, *ln.SerialPoolID)
-			}
-		}
-		if len(poolIDs) > 0 {
-			sums, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
-			if err != nil {
-				return nil, decimal.Zero, false, "", err
-			}
-			for i := range lines {
-				if lines[i].SerialPoolID != nil {
-					lines[i].SerialCount = sums[*lines[i].SerialPoolID].Count
-				}
-			}
-		}
 	}
 
 	if isOver {
@@ -688,8 +670,6 @@ func (s *Service) AuditPick(ctx context.Context, id uuid.UUID) (*PickDetailResp,
 			}
 			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
 				pl.SerialPoolID = *it.SerialPoolID
-			} else if it.SerialNos != "" {
-				pl.SerialNos = splitCSV(it.SerialNos)
 			}
 			if it.OrderBomID != nil && *it.OrderBomID != uuid.Nil {
 				pl.ReserveBillType = billtype.MfgOrder
@@ -1127,9 +1107,6 @@ func (s *Service) enrichPickItems(ctx context.Context, rows []model.MfgPickItem)
 				snCnt = sum.Count
 				snPreview = sum.Preview
 			}
-		} else if sns := splitCSV(r.SerialNos); len(sns) > 0 {
-			snCnt = len(sns)
-			snPreview = mfgPreviewSerials(sns)
 		}
 		out = append(out, PickItemView{
 			ID:            r.ID,
@@ -1151,7 +1128,6 @@ func (s *Service) enrichPickItems(ctx context.Context, rows []model.MfgPickItem)
 			WarehouseName: whMap[r.WarehouseID].WhName,
 			LocationID:    r.LocationID,
 			BatchNo:       r.BatchNo,
-			SerialNos:     r.SerialNos,
 			SerialPoolID:  r.SerialPoolID,
 			SerialCount:   snCnt,
 			SerialPreview: snPreview,

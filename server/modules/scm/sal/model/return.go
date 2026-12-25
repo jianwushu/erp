@@ -60,7 +60,6 @@ type SalReturnItem struct {
 	WarehouseID       uuid.UUID       `gorm:"type:uuid;not null" json:"warehouseId"`
 	LocationID        *uuid.UUID      `gorm:"type:uuid" json:"locationId,omitempty"`
 	BatchNo           string          `gorm:"type:varchar(64);not null;default:''" json:"batchNo"`
-	SerialNos         string          `gorm:"type:text;not null;default:''" json:"serialNos"`
 	SerialPoolID      *uuid.UUID      `gorm:"type:uuid" json:"serialPoolId,omitempty"`
 	SerialCount       int             `gorm:"not null;default:0" json:"serialCount"`
 	Price             decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"price"`

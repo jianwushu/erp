@@ -946,15 +946,65 @@ func uuidPtrVal(p *uuid.UUID) uuid.UUID {
 	return *p
 }
 
-func resolveLineSerialInput(poolID *uuid.UUID, serialNos []string) (model.StringList, *uuid.UUID, int) {
-	if poolID != nil && *poolID != uuid.Nil {
-		pid := *poolID
-		return nil, &pid, 0
+// SyncSerialPool 将序列号列表同步写入 inv_bill_serial（全系统唯一序列号存储）。
+// 1. 若 rawSerials 非空：清空该池旧记录并按序写入清洗去重后的序列号（existingPoolID 为空时自动生成新池 ID）；
+// 2. 若 rawSerials 为空但 existingPoolID 非空：沿用已有序列号池并返回当前池内总数；
+// 3. 若两者均为空：返回 (nil, 0, nil)。
+func (s *Service) SyncSerialPool(ctx context.Context, existingPoolID *uuid.UUID, rawSerials []string) (*uuid.UUID, int, error) {
+	cleaned, _, _ := normalizeSerialInputs(rawSerials)
+	db := pgdb.DB(ctx)
+
+	if len(cleaned) == 0 {
+		if existingPoolID == nil || *existingPoolID == uuid.Nil {
+			return nil, 0, nil
+		}
+		pid := *existingPoolID
+		var cnt int64
+		if err := db.Model(&model.InvBillSerial{}).Where("pool_id = ?", pid).Count(&cnt).Error; err != nil {
+			return nil, 0, httpx.Internal("统计序列号池数量失败", err)
+		}
+		return &pid, int(cnt), nil
 	}
-	if len(serialNos) > 0 {
-		return model.StringList(serialNos), nil, len(serialNos)
+
+	var pid uuid.UUID
+	if existingPoolID != nil && *existingPoolID != uuid.Nil {
+		pid = *existingPoolID
+	} else {
+		var err error
+		pid, err = uuid.NewV7()
+		if err != nil {
+			pid = uuid.New()
+		}
 	}
-	return nil, nil, 0
+
+	if err := db.Where("pool_id = ?", pid).Delete(&model.InvBillSerial{}).Error; err != nil {
+		return nil, 0, httpx.Internal("清理旧序列号池失败", err)
+	}
+	now := time.Now()
+	for start := 0; start < len(cleaned); start += serialChunkSize {
+		end := start + serialChunkSize
+		if end > len(cleaned) {
+			end = len(cleaned)
+		}
+		batch := make([]model.InvBillSerial, 0, end-start)
+		for i, sn := range cleaned[start:end] {
+			id, err := uuid.NewV7()
+			if err != nil {
+				id = uuid.New()
+			}
+			batch = append(batch, model.InvBillSerial{
+				ID:        id,
+				PoolID:    pid,
+				SeqNo:     start + i + 1,
+				SerialNo:  sn,
+				CreatedAt: now,
+			})
+		}
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&batch).Error; err != nil {
+			return nil, 0, httpx.Internal("写入序列号池失败", err)
+		}
+	}
+	return &pid, len(cleaned), nil
 }
 
 func previewOfSlice(sns []string) []string {

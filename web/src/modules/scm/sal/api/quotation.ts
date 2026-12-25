@@ -34,7 +34,6 @@ export interface SalQuotation extends SalAuditFields {
   customerName?: string
   ownerId?: string | null
   deptId?: string | null
-  sourceOppId?: string | null
   sourceChannel?: string
   closeReason?: string
   wfInstanceId?: string

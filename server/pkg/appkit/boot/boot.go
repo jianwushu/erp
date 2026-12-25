@@ -487,7 +487,7 @@ func (a *App) mountRoutes(declaredPerms map[string]bool) {
 	a.Engine.Use(
 		httpx.TraceAndLog(a.Kernel.Logger, a.Kernel.DB, a.Kernel.I18n, a.Kernel.Metrics),
 		httpx.BodyLimit(maxBodyBytes),
-		httpx.CORS(),
+		httpx.CORS(a.Kernel.Config.Server.CORSOrigins),
 		gin.CustomRecovery(func(c *gin.Context, rec any) {
 			a.Kernel.Logger.Error("panic recovered",
 				zap.Any("panic", rec),

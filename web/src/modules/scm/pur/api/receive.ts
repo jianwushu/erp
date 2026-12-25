@@ -129,3 +129,10 @@ export const unauditReceive = (id: string) =>
 
 export const pushReceiveToReceipt = (id: string, data: Record<string, any> = {}) =>
   request<PurReceipt>({ url: `/pur/receives/${id}/push-receipt`, method: 'POST', data })
+
+export const batchPushReceivesToReceipts = (data: Record<string, any>) =>
+  request<{ bills: Array<{ id: string; billNo: string; docStatus: string; supplierId?: string; warehouseId?: string; lineCount: number; totalQty: string | number }> }>({
+    url: '/pur/receives/batch-push-receipt',
+    method: 'POST',
+    data,
+  })

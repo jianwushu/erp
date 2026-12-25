@@ -68,8 +68,9 @@ func TestConvertRuleSeedConsistency(t *testing.T) {
 	}
 	for _, removed := range []string{
 		"pur_pr_to_rfq", "pur_rfq_to_quote", "pur_quote_to_po", "pur_receipt_to_return",
+		"sal_quote_to_order", "sal_order_to_outbound", "sal_outbound_to_shipment",
 		"sal_outbound_to_return", "sal_order_to_mfg",
-		"mfg_pick_to_return", "mfg_pick_to_receipt", "mfg_order_to_receipt",
+		"mfg_order_to_pick", "mfg_pick_to_return", "mfg_pick_to_receipt", "mfg_order_to_receipt",
 	} {
 		token := "'" + removed + "'"
 		if strings.Contains(seedStr, token) {

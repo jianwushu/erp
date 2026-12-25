@@ -8,12 +8,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Outbox 事件主题常量（对齐 docs/90-附录/91-术语与编码字典.md §8）。
-const (
-	TopicOrderShortage = "mfg.order.shortage"
-)
-
-// CreateOrderDraftReq 跨模块生成生产订单草稿入参（供销售一键下达生产 / 子件补产 / MCP 调用）。
+// CreateOrderDraftReq 跨模块生成生产订单草稿入参（供子件补产 / MCP 调用）。
 type CreateOrderDraftReq struct {
 	BillDate      time.Time       `json:"billDate"`
 	ItemID        uuid.UUID       `json:"itemId"`

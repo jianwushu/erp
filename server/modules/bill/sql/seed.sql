@@ -138,15 +138,11 @@ VALUES
   ('00000000-0000-7000-8000-000000001173', 'bill_voucher_status', '已作废', '{"en-US":"Voided"}'::jsonb,       'voided',       'info',    3, 1)
 ON CONFLICT (id) DO NOTHING;
 
--- 3. 预置核心单据转换规则（BOTP，仅保留 8 条可配置核心流转；其余固定 1 对 1 / 逆向流转由系统底线管控）
+-- 3. 预置采购流程管控规则（仅保留 4 条采购路线开关与超收容差；拆单/合单全由前台手动作业）
 INSERT INTO bill_convert_rule (id, rule_code, name, src_type, tgt_type, enabled, merge_policy, split_policy, over_tolerance, require_src_approved, field_mapping, remark)
 VALUES
-  ('00000000-0000-7000-8000-000000001201', 'pur_req_to_po',            '采购申请转采购订单', 'pur_requisition', 'pur_order',    true, 'by_partner', 'by_supplier',  0, true, '{}'::jsonb, '采购申请下推采购订单（支持按路线开关裁剪）'),
-  ('00000000-0000-7000-8000-000000001202', 'pur_po_to_receive',        '采购订单转采购收料', 'pur_order',       'pur_receive',  true, 'by_partner', 'none',         0, true, '{}'::jsonb, '采购订单下推采购收料单'),
-  ('00000000-0000-7000-8000-000000001212', 'pur_receive_to_receipt',   '采购收料转采购入库', 'pur_receive',     'pur_receipt',  true, 'by_partner', 'none',         0, true, '{}'::jsonb, '采购收料单需入库行下推采购入库单'),
-  ('00000000-0000-7000-8000-000000001203', 'pur_po_to_receipt',        '采购订单转采购入库', 'pur_order',       'pur_receipt',  true, 'by_partner', 'none',         0, true, '{}'::jsonb, '采购订单直接下推采购入库单（轻量可选流程）'),
-  ('00000000-0000-7000-8000-000000001205', 'sal_quote_to_order',       '销售报价转销售订单', 'sal_quotation',   'sal_order',    true, 'none',       'none',         0, true, '{}'::jsonb, '销售报价下推销售订单'),
-  ('00000000-0000-7000-8000-000000001206', 'sal_order_to_outbound',    '销售订单转销售出库', 'sal_order',       'sal_outbound', true, 'by_partner', 'by_warehouse', 0, true, '{}'::jsonb, '销售订单下推销售出库单'),
-  ('00000000-0000-7000-8000-000000001216', 'sal_outbound_to_shipment', '销售出库转销售发运', 'sal_outbound',    'sal_shipment', true, 'by_partner', 'none',         0, true, '{}'::jsonb, '销售出库单关联物流发运单（仅追溯/按伙伴合单）'),
-  ('00000000-0000-7000-8000-000000001210', 'mfg_order_to_pick',        '生产订单转生产领料', 'mfg_order',       'mfg_pick',     true, 'none',       'by_warehouse', 0, true, '{}'::jsonb, '生产订单下推领料单（支持按仓库分单）')
+  ('00000000-0000-7000-8000-000000001201', 'pur_req_to_po',          '采购申请转采购订单', 'pur_requisition', 'pur_order',   true, 'none', 'none', 0, true, '{}'::jsonb, '采购申请下推采购订单（停用时强制请购先走询比价）'),
+  ('00000000-0000-7000-8000-000000001202', 'pur_po_to_receive',      '采购订单转采购收料', 'pur_order',       'pur_receive', true, 'none', 'none', 0, true, '{}'::jsonb, '采购订单下推采购收料单（支持配置超收容差）'),
+  ('00000000-0000-7000-8000-000000001212', 'pur_receive_to_receipt', '采购收料转采购入库', 'pur_receive',     'pur_receipt', true, 'none', 'none', 0, true, '{}'::jsonb, '采购收料单需入库行下推采购入库单（支持配置超收容差）'),
+  ('00000000-0000-7000-8000-000000001203', 'pur_po_to_receipt',      '采购订单转采购入库', 'pur_order',       'pur_receipt', true, 'none', 'none', 0, true, '{}'::jsonb, '采购订单直接下推采购入库单（停用时强制先收料后入库）')
 ON CONFLICT (id) DO NOTHING;

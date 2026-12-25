@@ -114,7 +114,7 @@ onMounted(load)
       </el-table-column>
       <el-table-column :label="t('common.actions')" width="100" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button link type="primary" @click="openDetail(row)">{{ t('workflow.common.detail') }}</el-button>
           </div>
         </template>

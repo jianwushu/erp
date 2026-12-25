@@ -5,7 +5,7 @@ import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import { formatDateTime } from '@/utils/time'
 import { appPath } from '@/utils/base'
 import { useAuthStore } from '@/kernel/stores/auth'
@@ -22,7 +22,7 @@ import {
   updateMyToken,
   type McpToken,
   type McpToolInfo,
-} from '@/modules/mcp/api'
+} from '../api'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -38,30 +38,38 @@ const selectableTools = computed(() => (createForAll.value ? managedTools.value 
 
 const allTable = useTable(listAllTokens, { keyword: '' })
 
-const myColumnDefs: ColumnDef[] = [
+const myColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('mcp.name'), locked: true },
   { key: 'tokenPrefix', label: t('mcp.prefix') },
   { key: 'mode', label: t('mcp.mode') },
   { key: 'maxSensitivity', label: t('mcp.maxSensitivity') },
   { key: 'allowedTools', label: t('mcp.allowedTools') },
   { key: 'expiresAt', label: t('mcp.expiresAt') },
-]
+  { key: 'createdBy', label: t('common.createdBy') },
+  { key: 'createdAt', label: t('common.createdAt') },
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
-const allColumnDefs: ColumnDef[] = [
+const allColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('mcp.name'), locked: true },
   { key: 'userId', label: t('mcp.userId') },
   { key: 'tokenPrefix', label: t('mcp.prefix') },
   { key: 'mode', label: t('mcp.mode') },
   { key: 'maxSensitivity', label: t('mcp.maxSensitivity') },
   { key: 'status', label: t('common.status') },
-]
+  { key: 'createdBy', label: t('common.createdBy') },
+  { key: 'createdAt', label: t('common.createdAt') },
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
-const toolsColumnDefs: ColumnDef[] = [
+const toolsColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('mcp.toolName'), locked: true },
   { key: 'description', label: t('mcp.description') },
   { key: 'perm', label: t('mcp.permCode') },
   { key: 'risk', label: t('mcp.risk') },
-]
+]))
 
 const {
   visibleKeys: myVisibleKeys,
@@ -89,9 +97,9 @@ const effectiveShowSearch = computed({
 })
 
 const activeColumns = computed(() => {
-  if (activeTab.value === 'all') return allColumnDefs
-  if (activeTab.value === 'tools') return toolsColumnDefs
-  return myColumnDefs
+  if (activeTab.value === 'all') return allColumnDefs.value
+  if (activeTab.value === 'tools') return toolsColumnDefs.value
+  return myColumnDefs.value
 })
 
 const activeVisibleKeys = computed({
@@ -464,9 +472,10 @@ onMounted(() => {
           {{ row.expiresAt ? formatDateTime(row.expiresAt) : t('mcp.expiresNever') }}
         </template>
       </el-table-column>
+      <AuditColumns :is-visible="isMyColVisible" />
       <el-table-column :label="t('common.actions')" width="140" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button link type="primary" @click="openEdit(row, false)">{{ t('common.edit') }}</el-button>
             <el-button link type="danger" @click="handleRevoke(row, false)">{{ t('mcp.revoke') }}</el-button>
           </div>
@@ -501,9 +510,10 @@ onMounted(() => {
           </el-tag>
         </template>
       </el-table-column>
+      <AuditColumns :is-visible="isAllColVisible" />
       <el-table-column :label="t('common.actions')" width="190" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button link type="primary" @click="openEdit(row, true)">{{ t('common.edit') }}</el-button>
             <el-button link type="primary" @click="toggleStatus(row)">
               {{ row.status === 1 ? t('common.disable') : t('common.enable') }}

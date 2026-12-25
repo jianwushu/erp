@@ -1,8 +1,16 @@
 invalid_request: Invalid request payload
 invalid_cron: Invalid cron expression, expected standard 5-field format
 invalid_status: Invalid job status, must be enabled (1) or disabled (0)
+invalid_timeout: Invalid timeout, must be between 1 and 86400 seconds
 name_required: Job name is required
 job_not_found: Scheduled job not found
 handler_not_registered: Job handler is not registered in this service instance
+job_scope_forbidden: This job is not available for the current tenant
+job_exists: The job already exists in the current tenant
+job_running: Job is already running, please try again later
+param_required: Job parameter %s is required
+invalid_params: Invalid job parameters
+params_too_large: Job parameters are too large, serialized size must not exceed 8KB
 conflict: Record not found or modified by another user, please refresh
 unavailable: Scheduler is stopping, unable to trigger tasks
+lock_failed: Failed to acquire job execution lock

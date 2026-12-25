@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
@@ -8,11 +8,18 @@ import SlotMount from '@/kernel/components/SlotMount.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { formatDateTime } from '@/utils/time'
-import { createUser, deleteUser, listUsers, resetUserPwd, updateUser, type SysUser } from '@/modules/system/api'
-import type { SysDept } from '@/modules/system/api'
-import { getSystemOptions, type RoleOption } from '@/modules/system/api'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import {
+  createUser,
+  deleteUser,
+  getSystemOptions,
+  listUsers,
+  resetUserPwd,
+  updateUser,
+  type RoleOption,
+  type SysDept,
+  type SysUser,
+} from '@/modules/system/api'
 
 const { t } = useI18n()
 const statusDict = useDict('sys_common_status')
@@ -23,15 +30,18 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   { keyword: '', deptId: '', status: '' },
 )
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'username', label: t('system.user.username'), locked: true },
   { key: 'nickname', label: t('system.user.nickname') },
   { key: 'deptName', label: t('system.user.dept') },
   { key: 'phone', label: t('system.user.phone') },
   { key: 'gender', label: t('system.user.gender') },
   { key: 'status', label: t('common.status') },
+  { key: 'createdBy', label: t('common.createdBy') },
   { key: 'createdAt', label: t('common.createdAt') },
-]
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -41,6 +51,33 @@ const {
 
 const depts = ref<SysDept[]>([])
 const roles = ref<RoleOption[]>([])
+
+// ---------- 左侧部门树 ----------
+const deptTreeRef = ref<any>(null)
+const deptFilter = ref('')
+
+function filterDeptNode(value: string, data: { name?: string }) {
+  if (!value) return true
+  return (data.name || '').toLowerCase().includes(value.toLowerCase())
+}
+
+watch(deptFilter, (val) => {
+  deptTreeRef.value?.filter(val)
+})
+
+function onDeptClick(node: { id: string }) {
+  // 不选部门即全部用户；再次点击已选部门则取消筛选
+  const next = query.deptId === node.id ? '' : node.id
+  query.deptId = next
+  if (!next) deptTreeRef.value?.setCurrentKey(null)
+  search()
+}
+
+function onReset() {
+  reset()
+  deptFilter.value = ''
+  deptTreeRef.value?.setCurrentKey(null)
+}
 
 const dialogVisible = ref(false)
 const editingId = ref('')
@@ -56,26 +93,32 @@ const form = reactive({
   status: 1,
   roleIds: [] as string[],
   remark: '',
+  ext: {} as Record<string, any>,
+  wecomUserId: '',
+  feishuOpenId: '',
 })
 
 async function loadMeta() {
   const opts = await getSystemOptions().catch(() => ({ depts: [], roles: [], menus: [] }))
   depts.value = opts.depts || []
   roles.value = opts.roles || []
+  await nextTick()
+  deptTreeRef.value?.setCurrentKey(null)
 }
 
 function openCreate() {
   editingId.value = ''
-  const defaultRole = roles.value.find((r) => r.code === 'user')
   Object.assign(form, {
-    deptId: null, username: '', password: '', nickname: '', phone: '', email: '',
-    gender: 'unknown', status: 1, roleIds: defaultRole ? [defaultRole.id] : [], remark: '',
+    deptId: query.deptId || null, username: '', password: '', nickname: '', phone: '', email: '',
+    gender: 'unknown', status: 1, roleIds: [], remark: '',
+    ext: {}, wecomUserId: '', feishuOpenId: '',
   })
   dialogVisible.value = true
 }
 
 function openEdit(row: SysUser) {
   editingId.value = row.id
+  const ext = row.ext ? { ...row.ext } : {}
   Object.assign(form, {
     deptId: row.deptId || null,
     username: row.username,
@@ -87,6 +130,9 @@ function openEdit(row: SysUser) {
     status: row.status,
     roleIds: row.roleIds || [],
     remark: row.remark || '',
+    ext,
+    wecomUserId: typeof ext.wecomUserId === 'string' ? ext.wecomUserId : '',
+    feishuOpenId: typeof ext.feishuOpenId === 'string' ? ext.feishuOpenId : '',
   })
   dialogVisible.value = true
 }
@@ -94,7 +140,16 @@ function openEdit(row: SysUser) {
 async function submit() {
   saving.value = true
   try {
-    const payload = { ...form, deptId: form.deptId || null }
+    const { wecomUserId, feishuOpenId, ...rest } = form
+    // 保留 ext 中的其它自定义键，仅更新两个推送身份字段
+    const ext: Record<string, any> = { ...form.ext }
+    const wecom = wecomUserId.trim()
+    const feishu = feishuOpenId.trim()
+    if (wecom) ext.wecomUserId = wecom
+    else delete ext.wecomUserId
+    if (feishu) ext.feishuOpenId = feishu
+    else delete ext.feishuOpenId
+    const payload = { ...rest, deptId: rest.deptId || null, ext }
     if (editingId.value) {
       await updateUser(editingId.value, payload)
       ElMessage.success(t('system.user.updated'))
@@ -143,7 +198,40 @@ onMounted(() => {
 </script>
 
 <template>
-  <ListPageLayout
+  <div class="ba-user-page">
+    <el-card shadow="never" class="ba-dept-tree-card">
+      <div class="ba-dept-tree-header">
+        <span class="ba-dept-tree-title">{{ t('system.user.deptTree') }}</span>
+      </div>
+      <el-input
+        v-model="deptFilter"
+        :placeholder="t('system.user.deptFilterPlaceholder')"
+        :prefix-icon="Search"
+        clearable
+        size="small"
+        class="ba-dept-tree-filter"
+      />
+      <div class="ba-dept-tree-body">
+        <el-tree
+          ref="deptTreeRef"
+          :data="depts"
+          node-key="id"
+          :props="{ label: 'name', children: 'children' }"
+          :filter-node-method="filterDeptNode"
+          :expand-on-click-node="false"
+          highlight-current
+          default-expand-all
+          @node-click="onDeptClick"
+        >
+          <template #default="{ data }">
+            <span class="ba-dept-tree-node" :title="data.name">{{ data.name }}</span>
+          </template>
+        </el-tree>
+      </div>
+    </el-card>
+
+    <div class="ba-user-list">
+      <ListPageLayout
     v-model:visible-keys="listVisibleKeys"
     v-model:page="page"
     v-model:page-size="pageSize"
@@ -166,7 +254,7 @@ onMounted(() => {
         </el-form-item>
         <el-form-item>
           <el-button type="primary" :icon="Search" native-type="submit">{{ t('common.search') }}</el-button>
-          <el-button :icon="Refresh" @click="reset">{{ t('common.reset') }}</el-button>
+          <el-button :icon="Refresh" @click="onReset">{{ t('common.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </template>
@@ -186,12 +274,10 @@ onMounted(() => {
       <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="95">
         <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('createdAt')" :label="t('common.createdAt')" width="175">
-        <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
-      </el-table-column>
+      <AuditColumns :is-visible="isColVisible" />
       <el-table-column :label="t('common.actions')" width="220" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'system:user:edit'" link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
             <el-button v-perm="'system:user:resetPwd'" link type="warning" @click="onResetPwd(row)">{{ t('system.user.resetPwd') }}</el-button>
             <el-button v-perm="'system:user:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>
@@ -240,6 +326,12 @@ onMounted(() => {
               <el-radio :value="0">{{ t('common.disabled') }}</el-radio>
             </el-radio-group>
           </el-form-item>
+          <el-form-item :label="t('system.user.wecomUserId')">
+            <el-input v-model="form.wecomUserId" :placeholder="t('system.user.wecomUserIdPlaceholder')" clearable />
+          </el-form-item>
+          <el-form-item :label="t('system.user.feishuOpenId')">
+            <el-input v-model="form.feishuOpenId" :placeholder="t('system.user.feishuOpenIdPlaceholder')" clearable />
+          </el-form-item>
           <SlotMount name="user:form-extra" :payload="{ form }" />
         </el-form>
         <template #footer>
@@ -248,5 +340,82 @@ onMounted(() => {
         </template>
       </el-dialog>
     </template>
-  </ListPageLayout>
+      </ListPageLayout>
+    </div>
+  </div>
 </template>
+
+<style scoped>
+.ba-user-page {
+  display: flex;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+}
+
+.ba-dept-tree-card {
+  width: 240px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ba-dept-tree-card :deep(.el-card__body) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+}
+
+.ba-dept-tree-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.ba-dept-tree-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.ba-dept-tree-filter {
+  flex-shrink: 0;
+  margin-bottom: 8px;
+}
+
+.ba-dept-tree-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ba-dept-tree-body :deep(.el-tree-node__content) {
+  height: 32px;
+  border-radius: 6px;
+}
+
+.ba-dept-tree-body :deep(.el-tree-node.is-current > .el-tree-node__content) {
+  background-color: #eff6ff;
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.ba-dept-tree-node {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 6px;
+  font-size: 13px;
+}
+
+.ba-user-list {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+</style>

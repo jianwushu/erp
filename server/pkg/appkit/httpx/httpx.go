@@ -174,13 +174,34 @@ type PageResult[T any] struct {
 	Total int64 `json:"total"`
 }
 
-// CORS 跨域中间件。
-func CORS() gin.HandlerFunc {
+// CORS 跨域中间件：allowedOrigins 为空时仅同源（不输出 ACAO）；含 "*" 时放行任意来源；否则按白名单回显 Origin。
+func CORS(allowedOrigins []string) gin.HandlerFunc {
+	allowAll := false
+	allowed := make(map[string]bool, len(allowedOrigins))
+	for _, raw := range allowedOrigins {
+		o := strings.TrimSpace(raw)
+		if o == "" {
+			continue
+		}
+		if o == "*" {
+			allowAll = true
+			continue
+		}
+		allowed[o] = true
+	}
 	return func(c *gin.Context) {
-		c.Header("Access-Control-Allow-Origin", "*")
-		c.Header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Authorization,Content-Type,X-Trace-Id,X-Tenant")
-		c.Header("Access-Control-Expose-Headers", "X-Trace-Id")
+		origin := strings.TrimSpace(c.GetHeader("Origin"))
+		c.Header("Vary", "Origin")
+		if origin != "" && (allowAll || allowed[origin]) {
+			if allowAll {
+				c.Header("Access-Control-Allow-Origin", "*")
+			} else {
+				c.Header("Access-Control-Allow-Origin", origin)
+			}
+			c.Header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
+			c.Header("Access-Control-Allow-Headers", "Authorization,Content-Type,X-Trace-Id,X-Tenant")
+			c.Header("Access-Control-Expose-Headers", "X-Trace-Id")
+		}
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
 			return

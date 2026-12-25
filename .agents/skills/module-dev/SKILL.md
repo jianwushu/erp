@@ -1,6 +1,6 @@
 ---
 name: module-dev
-description: 在 base-admin 底座中新增业务模块的完整步骤、目录约定与检查清单（以 notice 模块为标准样板）。
+description: 在 base-admin 底座中新增业务模块的完整步骤、目录约定与检查清单（以 platform/message 模块为标准样板）。
 ---
 
 # 新增业务模块指南（base-admin）
@@ -12,14 +12,14 @@ description: 在 base-admin 底座中新增业务模块的完整步骤、目录�
 ## 1. 后端步骤（`server/modules/<name>/`）
 
 1. **建表与种子 SQL（严禁 AutoMigrate）**
-   - `sql/schema.sql`：建表 DDL。主键 `uuid`，软删除唯一索引必须带 `WHERE deleted_at IS NULL`，**严禁出现 `tenant_id`**。
+   - `sql/schema.sql`：建表 DDL。主键 `uuid`，软删除唯一索引必须带 `WHERE deleted_at IS NULL`，**严禁出现 `tenant_id`**。**每个字段（含 `created_by`/`created_at`/`updated_by`/`updated_at`/`deleted_at`）都必须写 `COMMENT ON COLUMN` 备注**，枚举/状态列注明取值（如 `1启用 0停用`）；旧库 `ALTER TABLE ADD COLUMN IF NOT EXISTS` 的备注放在 `ALTER` 之后；`tenant_id` 由 `tenant_enable()` 自动补备注。**每个字段（含 `created_by`/`created_at`/`updated_by`/`updated_at`/`deleted_at`）都必须写 `COMMENT ON COLUMN` 备注**，枚举/状态列注明取值（如 `1启用 0停用`）；旧库 `ALTER TABLE ADD COLUMN IF NOT EXISTS` 的备注放在 `ALTER` 之后；`tenant_id` 由 `tenant_enable()` 自动补备注。
    - `sql/seed.sql`：向 `sys_menu` 写入菜单与按钮权限（`module = '<name>'`，`ON CONFLICT (id) DO NOTHING`），向 `sys_dict_type`/`sys_dict_data` 写入业务枚举字典。
    - `sql/tenant.sql`：需要按租户隔离的表调用 `SELECT tenant_enable('<table_name>');`，并将唯一索引改为 `(tenant_id, ...)`。
 2. **权限声明 `perms.go`**
    - 集中声明 `authz.Perm` 变量，并实现 `Perms() []authz.Perm`。
    - 路由注册必须用 `r.Perm(PermXxx)` 引用变量，禁止手写字符串。
 3. **目录组织与代码分层**
-   - 小模块（1~2 个实体，如 `notice`）：扁平文件 `model.go` / `service.go` / `handler.go` + `locales/{zh-CN,en-US}.yaml`。
+   - 小模块（1~2 个实体，如 `platform/message`）：扁平文件 `model.go` / `service.go` / `handler.go` + `locales/{zh-CN,en-US}.yaml`。
    - 大模块（3 个及以上功能域，如 `core`）：采用 `api/` + `model/`（按实体拆文件）+ `internal/{service,handler}/`（按功能域拆文件，同包零循环依赖）+ `locales/{zh-CN,en-US}/<domain>.yaml`。
    - 模型嵌入 `pgdb.BaseModel`（应用侧 UUIDv7 + 审计字段 + 软删除）；多人并发编辑表加 `Version int` 乐观锁。
    - 数据库访问一律走 `pgdb.DB(ctx)`（多数据源显式用 `pgdb.DBOf` / `pgdb.Use`），事务用 `k.Tx.InTx(ctx, fn)`。
@@ -35,10 +35,7 @@ description: 在 base-admin 底座中新增业务模块的完整步骤、目录�
 
 ## 2. 前端步骤（`web/src/modules/<name>/`）
 
-1. `api/` 目录：通过 `@/kernel/http` 的 `request<T>` 封装接口，禁止使用顶层单文件 `api.ts`：
-   - 轻量单实体模块（代码量较少）：直接写在 `api/index.ts`；
-   - 多实体/多领域模块：按实体或领域拆分为 `api/<domain>.ts`（跨实体公共类型/常量/聚合选项放 `api/common.ts`），并在 `api/index.ts` 中通过 `export * from './...'` 统一聚合导出；
-   - 页面与组件一律通过 `@/` 别名聚合路径导入（如 `@/modules/<name>/api`），禁止使用相对路径 `../api` 或直引子文件。
+1. `api/index.ts`：通过 `@/kernel/http` 的 `request<T>` 封装接口。
 2. `views/*.vue`：
    - 分页列表用 `useTable`；
    - 按钮用 `v-perm="'<name>:add'"`；

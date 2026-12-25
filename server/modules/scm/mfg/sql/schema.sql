@@ -115,8 +115,6 @@ COMMENT ON COLUMN mfg_order.deleted_at           IS '软删除时间，为空表
 CREATE UNIQUE INDEX IF NOT EXISTS uq_mfg_order_bill_no ON mfg_order (bill_no) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mfg_order_item_status ON mfg_order (item_id, mfg_status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mfg_order_track ON mfg_order (plan_track_no) WHERE deleted_at IS NULL AND plan_track_no <> '';
--- 增量升级（可重复执行）：生产订单接入 bill 审批流实例字段
-ALTER TABLE mfg_order ADD COLUMN IF NOT EXISTS wf_instance_id UUID;
 
 CREATE TABLE IF NOT EXISTS mfg_order_bom (
     id             UUID PRIMARY KEY,
@@ -241,9 +239,11 @@ CREATE TABLE IF NOT EXISTS mfg_pick (
     source_channel    VARCHAR(20) NOT NULL DEFAULT 'manual',
     doc_status        VARCHAR(20) NOT NULL DEFAULT 'draft',
     post_seq          INT NOT NULL DEFAULT 0,
-    total_qty         NUMERIC(20,6) NOT NULL DEFAULT 0,
-    total_cost_amount NUMERIC(20,2) NOT NULL DEFAULT 0,
-    remark            TEXT NOT NULL DEFAULT '',
+    total_qty                  NUMERIC(20,6) NOT NULL DEFAULT 0,
+    total_cost_amount          NUMERIC(20,2) NOT NULL DEFAULT 0,
+    total_tax_amount           NUMERIC(20,2) NOT NULL DEFAULT 0,
+    total_cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0,
+    remark                     TEXT NOT NULL DEFAULT '',
     version           INT NOT NULL DEFAULT 1,
     approved_by       UUID,
     approved_at       TIMESTAMPTZ,
@@ -269,9 +269,11 @@ COMMENT ON COLUMN mfg_pick.plan_track_no     IS '计划跟踪号';
 COMMENT ON COLUMN mfg_pick.source_channel    IS '来源渠道：manual手工 / push推送 / import导入 / mcp MCP / system系统';
 COMMENT ON COLUMN mfg_pick.doc_status        IS '单据状态';
 COMMENT ON COLUMN mfg_pick.post_seq          IS '过账序号';
-COMMENT ON COLUMN mfg_pick.total_qty         IS '总数量';
-COMMENT ON COLUMN mfg_pick.total_cost_amount IS '总成本金额（未税）';
-COMMENT ON COLUMN mfg_pick.remark            IS '备注';
+COMMENT ON COLUMN mfg_pick.total_qty                  IS '总数量';
+COMMENT ON COLUMN mfg_pick.total_cost_amount          IS '总成本金额（未税）';
+COMMENT ON COLUMN mfg_pick.total_tax_amount           IS '总税额';
+COMMENT ON COLUMN mfg_pick.total_cost_amount_with_tax IS '总成本金额（含税）';
+COMMENT ON COLUMN mfg_pick.remark                     IS '备注';
 COMMENT ON COLUMN mfg_pick.version           IS '乐观锁版本号';
 COMMENT ON COLUMN mfg_pick.approved_by       IS '审核人用户ID';
 COMMENT ON COLUMN mfg_pick.approved_at       IS '审核时间';
@@ -297,11 +299,16 @@ CREATE TABLE IF NOT EXISTS mfg_pick_item (
     over_qty        NUMERIC(20,6) NOT NULL DEFAULT 0,
     warehouse_id    UUID NOT NULL,
     location_id     UUID,
-    batch_no        VARCHAR(64) NOT NULL DEFAULT '',
-    serial_nos      TEXT NOT NULL DEFAULT '',
-    cost_unit_price NUMERIC(20,6) NOT NULL DEFAULT 0,
-    cost_amount     NUMERIC(20,2) NOT NULL DEFAULT 0,
-    remark          TEXT NOT NULL DEFAULT '',
+    batch_no                 VARCHAR(64) NOT NULL DEFAULT '',
+    serial_pool_id           UUID,
+    serial_count             INT NOT NULL DEFAULT 0,
+    cost_unit_price          NUMERIC(20,6) NOT NULL DEFAULT 0,
+    cost_amount              NUMERIC(20,2) NOT NULL DEFAULT 0,
+    tax_rate                 NUMERIC(8,4) NOT NULL DEFAULT 0,
+    cost_unit_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0,
+    tax_amount               NUMERIC(20,2) NOT NULL DEFAULT 0,
+    cost_amount_with_tax     NUMERIC(20,2) NOT NULL DEFAULT 0,
+    remark                   TEXT NOT NULL DEFAULT '',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -320,10 +327,15 @@ COMMENT ON COLUMN mfg_pick_item.over_qty        IS '超领数量';
 COMMENT ON COLUMN mfg_pick_item.warehouse_id    IS '仓库ID';
 COMMENT ON COLUMN mfg_pick_item.location_id     IS '库位ID';
 COMMENT ON COLUMN mfg_pick_item.batch_no        IS '批次号';
-COMMENT ON COLUMN mfg_pick_item.serial_nos      IS '序列号列表（逗号分隔）';
-COMMENT ON COLUMN mfg_pick_item.cost_unit_price IS '成本单价（未税）';
-COMMENT ON COLUMN mfg_pick_item.cost_amount     IS '成本金额（未税）';
-COMMENT ON COLUMN mfg_pick_item.remark          IS '备注';
+COMMENT ON COLUMN mfg_pick_item.serial_pool_id           IS '序列号池ID';
+COMMENT ON COLUMN mfg_pick_item.serial_count             IS '序列号数量';
+COMMENT ON COLUMN mfg_pick_item.cost_unit_price          IS '成本单价（未税）';
+COMMENT ON COLUMN mfg_pick_item.cost_amount              IS '成本金额（未税）';
+COMMENT ON COLUMN mfg_pick_item.tax_rate                 IS '税率';
+COMMENT ON COLUMN mfg_pick_item.cost_unit_price_with_tax IS '成本单价（含税）';
+COMMENT ON COLUMN mfg_pick_item.tax_amount               IS '税额';
+COMMENT ON COLUMN mfg_pick_item.cost_amount_with_tax     IS '成本金额（含税）';
+COMMENT ON COLUMN mfg_pick_item.remark                   IS '备注';
 COMMENT ON COLUMN mfg_pick_item.created_at      IS '创建时间';
 COMMENT ON COLUMN mfg_pick_item.updated_at      IS '更新时间';
 
@@ -342,9 +354,11 @@ CREATE TABLE IF NOT EXISTS mfg_return (
     source_channel    VARCHAR(20) NOT NULL DEFAULT 'manual',
     doc_status        VARCHAR(20) NOT NULL DEFAULT 'draft',
     post_seq          INT NOT NULL DEFAULT 0,
-    total_qty         NUMERIC(20,6) NOT NULL DEFAULT 0,
-    total_cost_amount NUMERIC(20,2) NOT NULL DEFAULT 0,
-    remark            TEXT NOT NULL DEFAULT '',
+    total_qty                  NUMERIC(20,6) NOT NULL DEFAULT 0,
+    total_cost_amount          NUMERIC(20,2) NOT NULL DEFAULT 0,
+    total_tax_amount           NUMERIC(20,2) NOT NULL DEFAULT 0,
+    total_cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0,
+    remark                     TEXT NOT NULL DEFAULT '',
     version           INT NOT NULL DEFAULT 1,
     approved_by       UUID,
     approved_at       TIMESTAMPTZ,
@@ -368,9 +382,11 @@ COMMENT ON COLUMN mfg_return.plan_track_no     IS '计划跟踪号';
 COMMENT ON COLUMN mfg_return.source_channel    IS '来源渠道：manual手工 / push推送 / import导入 / mcp MCP / system系统';
 COMMENT ON COLUMN mfg_return.doc_status        IS '单据状态';
 COMMENT ON COLUMN mfg_return.post_seq          IS '过账序号';
-COMMENT ON COLUMN mfg_return.total_qty         IS '总数量';
-COMMENT ON COLUMN mfg_return.total_cost_amount IS '总成本金额（未税）';
-COMMENT ON COLUMN mfg_return.remark            IS '备注';
+COMMENT ON COLUMN mfg_return.total_qty                  IS '总数量';
+COMMENT ON COLUMN mfg_return.total_cost_amount          IS '总成本金额（未税）';
+COMMENT ON COLUMN mfg_return.total_tax_amount           IS '总税额';
+COMMENT ON COLUMN mfg_return.total_cost_amount_with_tax IS '总成本金额（含税）';
+COMMENT ON COLUMN mfg_return.remark                     IS '备注';
 COMMENT ON COLUMN mfg_return.version           IS '乐观锁版本号';
 COMMENT ON COLUMN mfg_return.approved_by       IS '审核人用户ID';
 COMMENT ON COLUMN mfg_return.approved_at       IS '审核时间';
@@ -395,11 +411,16 @@ CREATE TABLE IF NOT EXISTS mfg_return_item (
     base_qty        NUMERIC(20,6) NOT NULL DEFAULT 0,
     warehouse_id    UUID NOT NULL,
     location_id     UUID,
-    batch_no        VARCHAR(64) NOT NULL DEFAULT '',
-    serial_nos      TEXT NOT NULL DEFAULT '',
-    cost_unit_price NUMERIC(20,6) NOT NULL DEFAULT 0,
-    cost_amount     NUMERIC(20,2) NOT NULL DEFAULT 0,
-    remark          TEXT NOT NULL DEFAULT '',
+    batch_no                 VARCHAR(64) NOT NULL DEFAULT '',
+    serial_pool_id           UUID,
+    serial_count             INT NOT NULL DEFAULT 0,
+    cost_unit_price          NUMERIC(20,6) NOT NULL DEFAULT 0,
+    cost_amount              NUMERIC(20,2) NOT NULL DEFAULT 0,
+    tax_rate                 NUMERIC(8,4) NOT NULL DEFAULT 0,
+    cost_unit_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0,
+    tax_amount               NUMERIC(20,2) NOT NULL DEFAULT 0,
+    cost_amount_with_tax     NUMERIC(20,2) NOT NULL DEFAULT 0,
+    remark                   TEXT NOT NULL DEFAULT '',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -417,15 +438,17 @@ COMMENT ON COLUMN mfg_return_item.base_qty        IS '基本单位数量';
 COMMENT ON COLUMN mfg_return_item.warehouse_id    IS '仓库ID';
 COMMENT ON COLUMN mfg_return_item.location_id     IS '库位ID';
 COMMENT ON COLUMN mfg_return_item.batch_no        IS '批次号';
-COMMENT ON COLUMN mfg_return_item.serial_nos      IS '序列号列表（逗号分隔）';
-COMMENT ON COLUMN mfg_return_item.cost_unit_price IS '成本单价（未税）';
-COMMENT ON COLUMN mfg_return_item.cost_amount     IS '成本金额（未税）';
-COMMENT ON COLUMN mfg_return_item.remark          IS '备注';
-COMMENT ON COLUMN mfg_return_item.created_at      IS '创建时间';
-COMMENT ON COLUMN mfg_return_item.updated_at      IS '更新时间';
-
--- 增量升级（可重复执行）：生产退料明细补序列号列，支持序列号物料退料过账
-ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS serial_nos TEXT NOT NULL DEFAULT '';
+COMMENT ON COLUMN mfg_return_item.serial_pool_id           IS '序列号池ID';
+COMMENT ON COLUMN mfg_return_item.serial_count             IS '序列号数量';
+COMMENT ON COLUMN mfg_return_item.cost_unit_price          IS '成本单价（未税）';
+COMMENT ON COLUMN mfg_return_item.cost_amount              IS '成本金额（未税）';
+COMMENT ON COLUMN mfg_return_item.tax_rate                 IS '税率';
+COMMENT ON COLUMN mfg_return_item.cost_unit_price_with_tax IS '成本单价（含税）';
+COMMENT ON COLUMN mfg_return_item.tax_amount               IS '税额';
+COMMENT ON COLUMN mfg_return_item.cost_amount_with_tax     IS '成本金额（含税）';
+COMMENT ON COLUMN mfg_return_item.remark                   IS '备注';
+COMMENT ON COLUMN mfg_return_item.created_at               IS '创建时间';
+COMMENT ON COLUMN mfg_return_item.updated_at               IS '更新时间';
 
 CREATE INDEX IF NOT EXISTS idx_mfg_return_item_return ON mfg_return_item (return_id, line_no);
 
@@ -440,10 +463,12 @@ CREATE TABLE IF NOT EXISTS mfg_receipt (
     source_channel    VARCHAR(20) NOT NULL DEFAULT 'manual',
     doc_status        VARCHAR(20) NOT NULL DEFAULT 'draft',
     post_seq          INT NOT NULL DEFAULT 0,
-    total_good_qty    NUMERIC(20,6) NOT NULL DEFAULT 0,
-    total_scrap_qty   NUMERIC(20,6) NOT NULL DEFAULT 0,
-    total_cost_amount NUMERIC(20,2) NOT NULL DEFAULT 0,
-    remark            TEXT NOT NULL DEFAULT '',
+    total_good_qty             NUMERIC(20,6) NOT NULL DEFAULT 0,
+    total_scrap_qty            NUMERIC(20,6) NOT NULL DEFAULT 0,
+    total_cost_amount          NUMERIC(20,2) NOT NULL DEFAULT 0,
+    total_tax_amount           NUMERIC(20,2) NOT NULL DEFAULT 0,
+    total_cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0,
+    remark                     TEXT NOT NULL DEFAULT '',
     version           INT NOT NULL DEFAULT 1,
     approved_by       UUID,
     approved_at       TIMESTAMPTZ,
@@ -465,10 +490,12 @@ COMMENT ON COLUMN mfg_receipt.plan_track_no     IS '计划跟踪号';
 COMMENT ON COLUMN mfg_receipt.source_channel    IS '来源渠道：manual手工 / push推送 / import导入 / mcp MCP / system系统';
 COMMENT ON COLUMN mfg_receipt.doc_status        IS '单据状态';
 COMMENT ON COLUMN mfg_receipt.post_seq          IS '过账序号';
-COMMENT ON COLUMN mfg_receipt.total_good_qty    IS '合格品入库总数量';
-COMMENT ON COLUMN mfg_receipt.total_scrap_qty   IS '报废总数量';
-COMMENT ON COLUMN mfg_receipt.total_cost_amount IS '总成本金额（未税）';
-COMMENT ON COLUMN mfg_receipt.remark            IS '备注';
+COMMENT ON COLUMN mfg_receipt.total_good_qty             IS '合格品入库总数量';
+COMMENT ON COLUMN mfg_receipt.total_scrap_qty            IS '报废总数量';
+COMMENT ON COLUMN mfg_receipt.total_cost_amount          IS '总成本金额（未税）';
+COMMENT ON COLUMN mfg_receipt.total_tax_amount           IS '总税额';
+COMMENT ON COLUMN mfg_receipt.total_cost_amount_with_tax IS '总成本金额（含税）';
+COMMENT ON COLUMN mfg_receipt.remark                     IS '备注';
 COMMENT ON COLUMN mfg_receipt.version           IS '乐观锁版本号';
 COMMENT ON COLUMN mfg_receipt.approved_by       IS '审核人用户ID';
 COMMENT ON COLUMN mfg_receipt.approved_at       IS '审核时间';
@@ -492,11 +519,16 @@ CREATE TABLE IF NOT EXISTS mfg_receipt_item (
     scrap_qty       NUMERIC(20,6) NOT NULL DEFAULT 0,
     warehouse_id    UUID NOT NULL,
     location_id     UUID,
-    batch_no        VARCHAR(64) NOT NULL DEFAULT '',
-    serial_nos      TEXT NOT NULL DEFAULT '',
-    cost_unit_price NUMERIC(20,6) NOT NULL DEFAULT 0,
-    cost_amount     NUMERIC(20,2) NOT NULL DEFAULT 0,
-    remark          TEXT NOT NULL DEFAULT '',
+    batch_no                 VARCHAR(64) NOT NULL DEFAULT '',
+    serial_pool_id           UUID,
+    serial_count             INT NOT NULL DEFAULT 0,
+    cost_unit_price          NUMERIC(20,6) NOT NULL DEFAULT 0,
+    cost_amount              NUMERIC(20,2) NOT NULL DEFAULT 0,
+    tax_rate                 NUMERIC(8,4) NOT NULL DEFAULT 0,
+    cost_unit_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0,
+    tax_amount               NUMERIC(20,2) NOT NULL DEFAULT 0,
+    cost_amount_with_tax     NUMERIC(20,2) NOT NULL DEFAULT 0,
+    remark                   TEXT NOT NULL DEFAULT '',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -513,10 +545,15 @@ COMMENT ON COLUMN mfg_receipt_item.scrap_qty       IS '报废数量';
 COMMENT ON COLUMN mfg_receipt_item.warehouse_id    IS '仓库ID';
 COMMENT ON COLUMN mfg_receipt_item.location_id     IS '库位ID';
 COMMENT ON COLUMN mfg_receipt_item.batch_no        IS '批次号';
-COMMENT ON COLUMN mfg_receipt_item.serial_nos      IS '序列号列表（逗号分隔）';
-COMMENT ON COLUMN mfg_receipt_item.cost_unit_price IS '成本单价（未税）';
-COMMENT ON COLUMN mfg_receipt_item.cost_amount     IS '成本金额（未税）';
-COMMENT ON COLUMN mfg_receipt_item.remark          IS '备注';
+COMMENT ON COLUMN mfg_receipt_item.serial_pool_id           IS '序列号池ID';
+COMMENT ON COLUMN mfg_receipt_item.serial_count             IS '序列号数量';
+COMMENT ON COLUMN mfg_receipt_item.cost_unit_price          IS '成本单价（未税）';
+COMMENT ON COLUMN mfg_receipt_item.cost_amount              IS '成本金额（未税）';
+COMMENT ON COLUMN mfg_receipt_item.tax_rate                 IS '税率';
+COMMENT ON COLUMN mfg_receipt_item.cost_unit_price_with_tax IS '成本单价（含税）';
+COMMENT ON COLUMN mfg_receipt_item.tax_amount               IS '税额';
+COMMENT ON COLUMN mfg_receipt_item.cost_amount_with_tax     IS '成本金额（含税）';
+COMMENT ON COLUMN mfg_receipt_item.remark                   IS '备注';
 COMMENT ON COLUMN mfg_receipt_item.created_at      IS '创建时间';
 COMMENT ON COLUMN mfg_receipt_item.updated_at      IS '更新时间';
 
@@ -614,81 +651,8 @@ COMMENT ON COLUMN mfg_order_change_item.remark           IS '备注';
 
 CREATE INDEX IF NOT EXISTS idx_mfg_order_change_item_head ON mfg_order_change_item (change_id, line_no);
 
--- ============================================================================
--- 增量升级（可重复执行）：生产领料/退料/完工入库同步存储价税四元组
--- ============================================================================
-ALTER TABLE mfg_pick ADD COLUMN IF NOT EXISTS total_tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_pick.total_tax_amount IS '总税额';
-
-ALTER TABLE mfg_pick ADD COLUMN IF NOT EXISTS total_cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_pick.total_cost_amount_with_tax IS '总成本金额（含税）';
-
-ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(8,4) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_pick_item.tax_rate IS '税率';
-
-ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS cost_unit_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_pick_item.cost_unit_price_with_tax IS '成本单价（含税）';
-
-ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_pick_item.tax_amount IS '税额';
-
-ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_pick_item.cost_amount_with_tax IS '成本金额（含税）';
-
-ALTER TABLE mfg_return ADD COLUMN IF NOT EXISTS total_tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_return.total_tax_amount IS '总税额';
-
-ALTER TABLE mfg_return ADD COLUMN IF NOT EXISTS total_cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_return.total_cost_amount_with_tax IS '总成本金额（含税）';
-
-ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(8,4) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_return_item.tax_rate IS '税率';
-
-ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS cost_unit_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_return_item.cost_unit_price_with_tax IS '成本单价（含税）';
-
-ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_return_item.tax_amount IS '税额';
-
-ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_return_item.cost_amount_with_tax IS '成本金额（含税）';
-
-ALTER TABLE mfg_receipt ADD COLUMN IF NOT EXISTS total_tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_receipt.total_tax_amount IS '总税额';
-
-ALTER TABLE mfg_receipt ADD COLUMN IF NOT EXISTS total_cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_receipt.total_cost_amount_with_tax IS '总成本金额（含税）';
-
-ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(8,4) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_receipt_item.tax_rate IS '税率';
-
-ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS cost_unit_price_with_tax NUMERIC(20,6) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_receipt_item.cost_unit_price_with_tax IS '成本单价（含税）';
-
-ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_receipt_item.tax_amount IS '税额';
-
-ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS cost_amount_with_tax NUMERIC(20,2) NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_receipt_item.cost_amount_with_tax IS '成本金额（含税）';
-
--- ============================================================================
--- 增量升级（可重复执行）：生产领料/退料/完工入库接入序列号池（支持 10w+ 批量序列号）
--- ============================================================================
-ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
-COMMENT ON COLUMN mfg_pick_item.serial_pool_id IS '序列号池ID';
-
-ALTER TABLE mfg_pick_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_pick_item.serial_count IS '序列号数量';
-
-ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
-COMMENT ON COLUMN mfg_return_item.serial_pool_id IS '序列号池ID';
-
-ALTER TABLE mfg_return_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_return_item.serial_count IS '序列号数量';
-
-ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS serial_pool_id UUID;
-COMMENT ON COLUMN mfg_receipt_item.serial_pool_id IS '序列号池ID';
-
-ALTER TABLE mfg_receipt_item ADD COLUMN IF NOT EXISTS serial_count INT NOT NULL DEFAULT 0;
-COMMENT ON COLUMN mfg_receipt_item.serial_count IS '序列号数量';
+-- 存量库幂等清理：单据序列号统一收敛至 inv_bill_serial，移除明细表冗余 serial_nos 列
+ALTER TABLE mfg_pick_item DROP COLUMN IF EXISTS serial_nos;
+ALTER TABLE mfg_return_item DROP COLUMN IF EXISTS serial_nos;
+ALTER TABLE mfg_receipt_item DROP COLUMN IF EXISTS serial_nos;
 

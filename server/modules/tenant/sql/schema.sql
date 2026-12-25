@@ -16,6 +16,7 @@ BEGIN
     p_table, p_default_tenant
   );
   EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %I (tenant_id)', 'idx_' || p_table || '_tenant', p_table);
+  EXECUTE format('COMMENT ON COLUMN %I.tenant_id IS %L', p_table, '租户ID（由 tenant 模块全局回调自动注入与过滤）');
 END $$;
 
 -- 2. 租户套餐表（平台表，不含 tenant_id）

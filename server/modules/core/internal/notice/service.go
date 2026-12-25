@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"base-admin/modules/core/internal/service"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
 
@@ -33,6 +34,17 @@ func (s *Service) List(ctx context.Context, q httpx.PageQuery, keyword, typ stri
 	var list []NoticeItem
 	if err := db.Order("created_at DESC").Offset(offset).Limit(limit).Find(&list).Error; err != nil {
 		return httpx.PageResult[NoticeItem]{}, err
+	}
+	if len(list) > 0 {
+		ids := make([]*uuid.UUID, 0, len(list)*2)
+		for i := range list {
+			ids = append(ids, list[i].CreatedBy, list[i].UpdatedBy)
+		}
+		names := service.ResolveUserNames(ctx, ids...)
+		for i := range list {
+			list[i].CreatedByName = service.AuditName(names, list[i].CreatedBy)
+			list[i].UpdatedByName = service.AuditName(names, list[i].UpdatedBy)
+		}
 	}
 	return httpx.PageResult[NoticeItem]{List: list, Total: total}, nil
 }

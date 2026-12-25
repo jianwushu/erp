@@ -3,19 +3,26 @@
  * 采购发运专属页面（/logistics/pur-shipment/edit 新建；?id=xxx 编辑；?id=xxx&mode=view 查看）。
  * 风格 A+：顶栏未保存指示与按钮主次分组。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, unifiedStatusMeta, type DocFormPageStatusType } from '@/erp-kit'
+import { DocActionBar, DocFormPage, unifiedStatusMeta, type DocActionItem, type DocActionMoreGroup, type DocFormPageStatusType } from '@/erp-kit'
 import ShipmentForm from '../form.vue'
-import type { PurShipment } from '@/modules/scm/pur/api'
+import {
+  deleteShipment,
+  deliverShipment,
+  dispatchShipment,
+  type PurShipment,
+} from '@/modules/scm/pur/api'
+import { useTabActions } from '@/kernel'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const initialSupplierId = computed(() =>
@@ -71,6 +78,15 @@ const statusMeta = computed(() => {
 const canEdit = computed(
   () => mode.value === 'view' && !!doc.value && doc.value.shipStatus !== 'delivered' && hasPerm('pur:shipment:edit'),
 )
+const canDispatch = computed(
+  () => mode.value === 'view' && !!doc.value && doc.value.shipStatus === 'pending' && hasPerm('pur:shipment:dispatch'),
+)
+const canDeliver = computed(
+  () => mode.value === 'view' && !!doc.value && doc.value.shipStatus === 'shipped' && hasPerm('pur:shipment:deliver'),
+)
+const canDelete = computed(
+  () => mode.value === 'view' && !!doc.value && doc.value.shipStatus === 'pending' && hasPerm('pur:shipment:remove'),
+)
 
 function leaveToList() {
   leavingAfterSave = true
@@ -117,8 +133,40 @@ function handleSwitchEdit() {
   router.replace({ path: route.path, query: { id: docId.value } })
 }
 
+async function handleDispatch() {
+  if (!doc.value) return
+  await ElMessageBox.confirm(`确认发运单 ${doc.value.shipmentNo} 已发货？`, '确认发货', { type: 'info' })
+  await dispatchShipment(doc.value.id, { carrier: doc.value.carrier, trackingNo: doc.value.trackingNo })
+  ElMessage.success('已标记为在途')
+  await formRef.value?.reload()
+}
+
+async function handleDeliver() {
+  if (!doc.value) return
+  const { value } = await ElMessageBox.prompt(`确认发运单 ${doc.value.shipmentNo} 已签收？可填写签收备注：`, '确认签收', {
+    confirmButtonText: '确认签收',
+    cancelButtonText: t('pur.common.actions.cancel'),
+    inputPlaceholder: '签收备注（可选）',
+  })
+  await deliverShipment(doc.value.id, value || '')
+  ElMessage.success('已确认签收')
+  await formRef.value?.reload()
+}
+
+async function handleDelete() {
+  if (!doc.value) return
+  await ElMessageBox.confirm(`确认删除发运单 ${doc.value.shipmentNo}？`, t('pur.common.messages.deleteConfirmTitle'), { type: 'warning' })
+  await deleteShipment(doc.value.id)
+  ElMessage.success(t('pur.common.messages.deleteSuccess'))
+  leaveToList()
+}
+
 function handleBack() {
-  router.push('/logistics/pur-shipment')
+  if (closeRouteTab) {
+    closeRouteTab(route.path, '/logistics/pur-shipment')
+  } else {
+    router.push('/logistics/pur-shipment')
+  }
 }
 
 onBeforeRouteLeave(async () => {
@@ -135,6 +183,25 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewSecondaryAction = computed<DocActionItem | null>(() =>
+  canEdit.value ? { key: 'edit', label: t('pur.common.actions.edit') } : null,
+)
+const viewPrimaryAction = computed<DocActionItem | null>(() => {
+  if (canDispatch.value) return { key: 'dispatch', label: '确认发货' }
+  if (canDeliver.value) return { key: 'deliver', label: '确认签收' }
+  return null
+})
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const dangerItems: DocActionItem[] = []
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('pur.common.actions.deleteDoc'), danger: true })
+  return [{ items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'edit') handleSwitchEdit()
+  else if (cmd === 'dispatch') void handleDispatch()
+  else if (cmd === 'deliver') void handleDeliver()
+  else if (cmd === 'delete') void handleDelete()
+}
 </script>
 
 <template>
@@ -154,7 +221,13 @@ onBeforeRouteLeave(async () => {
         <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('pur.common.actions.saveDraft') }}</el-button>
       </template>
       <template v-else>
-        <el-button v-if="canEdit" size="small" @click="handleSwitchEdit">{{ t('pur.common.actions.edit') }}</el-button>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('pur.common.actions.more')"
+          @action="handleViewBarAction"
+        />
       </template>
     </template>
     <ShipmentForm

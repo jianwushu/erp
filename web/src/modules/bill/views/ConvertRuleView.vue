@@ -26,8 +26,6 @@ const { columns, visibleKeys, isVisible, resetColumns } = useColumnConfig('bill.
   { key: 'srcType', get label() { return t('bill.convertRule.srcType') } },
   { key: 'tgtType', get label() { return t('bill.convertRule.tgtType') } },
   { key: 'enabled', get label() { return t('bill.common.enabled') } },
-  { key: 'mergePolicy', get label() { return t('bill.convertRule.mergePolicy') } },
-  { key: 'splitPolicy', get label() { return t('bill.convertRule.splitPolicy') } },
   { key: 'overTolerance', get label() { return t('bill.convertRule.overTolerance') } },
   { key: 'remark', get label() { return t('bill.common.remark') } },
 ])
@@ -59,23 +57,17 @@ const billTypeLabelMap = computed(() => {
 
 interface RuleCap {
   canDisable: boolean
-  allowMerge: boolean
-  allowSplit: boolean
   allowTolerance: boolean
 }
 
 const RULE_CAPS: Record<string, RuleCap> = {
-  pur_req_to_po: { canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: false },
-  pur_po_to_receive: { canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true },
-  pur_receive_to_receipt: { canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true },
-  pur_po_to_receipt: { canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true },
-  sal_quote_to_order: { canDisable: false, allowMerge: true, allowSplit: true, allowTolerance: false },
-  sal_order_to_outbound: { canDisable: false, allowMerge: true, allowSplit: true, allowTolerance: false },
-  sal_outbound_to_shipment: { canDisable: false, allowMerge: true, allowSplit: false, allowTolerance: false },
-  mfg_order_to_pick: { canDisable: false, allowMerge: false, allowSplit: true, allowTolerance: false },
+  pur_req_to_po: { canDisable: true, allowTolerance: false },
+  pur_po_to_receive: { canDisable: true, allowTolerance: true },
+  pur_receive_to_receipt: { canDisable: true, allowTolerance: true },
+  pur_po_to_receipt: { canDisable: true, allowTolerance: true },
 }
 
-const DEFAULT_CAP: RuleCap = { canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true }
+const DEFAULT_CAP: RuleCap = { canDisable: true, allowTolerance: false }
 
 function getRuleCap(ruleCode: string): RuleCap {
   return RULE_CAPS[ruleCode] ?? DEFAULT_CAP
@@ -85,28 +77,6 @@ const currentCap = computed(() => getRuleCap(form.ruleCode))
 
 function formatBillType(code: string) {
   return billTypeLabelMap.value.get(code) ?? code
-}
-
-function formatMergePolicy(row: BillConvertRule) {
-  if (!getRuleCap(row.ruleCode).allowMerge) return '-'
-  const keyMap: Record<string, string> = {
-    none: 'bill.convertRule.mergeNone',
-    by_partner: 'bill.convertRule.mergeByPartner',
-    by_warehouse: 'bill.convertRule.mergeByWarehouse',
-    manual: 'bill.convertRule.mergeManual',
-  }
-  return keyMap[row.mergePolicy] ? t(keyMap[row.mergePolicy]) : row.mergePolicy
-}
-
-function formatSplitPolicy(row: BillConvertRule) {
-  if (!getRuleCap(row.ruleCode).allowSplit) return '-'
-  const keyMap: Record<string, string> = {
-    none: 'bill.convertRule.splitNone',
-    by_supplier: 'bill.convertRule.splitBySupplier',
-    by_warehouse: 'bill.convertRule.splitByWarehouse',
-    by_item_type: 'bill.convertRule.splitByItemType',
-  }
-  return keyMap[row.splitPolicy] ? t(keyMap[row.splitPolicy]) : row.splitPolicy
 }
 
 function formatTolerance(row: BillConvertRule) {
@@ -148,8 +118,8 @@ async function save() {
     await upsertConvertRule({
       ...form,
       enabled: cap.canDisable ? form.enabled : true,
-      mergePolicy: cap.allowMerge ? form.mergePolicy : 'none',
-      splitPolicy: cap.allowSplit ? form.splitPolicy : 'none',
+      mergePolicy: 'none',
+      splitPolicy: 'none',
       overTolerance: cap.allowTolerance ? Number(form.overTolerance || 0) : 0,
       requireSrcApproved: true,
     })
@@ -242,24 +212,6 @@ onMounted(async () => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column
-        v-if="isVisible('mergePolicy')"
-        prop="mergePolicy"
-        :label="t('bill.convertRule.mergePolicy')"
-        min-width="165"
-        show-overflow-tooltip
-      >
-        <template #default="{ row }">{{ formatMergePolicy(row) }}</template>
-      </el-table-column>
-      <el-table-column
-        v-if="isVisible('splitPolicy')"
-        prop="splitPolicy"
-        :label="t('bill.convertRule.splitPolicy')"
-        min-width="175"
-        show-overflow-tooltip
-      >
-        <template #default="{ row }">{{ formatSplitPolicy(row) }}</template>
-      </el-table-column>
       <el-table-column v-if="isVisible('overTolerance')" :label="t('bill.convertRule.overTolerance')" width="115" align="right">
         <template #default="{ row }">{{ formatTolerance(row) }}</template>
       </el-table-column>
@@ -272,7 +224,7 @@ onMounted(async () => {
       />
       <el-table-column :label="t('bill.common.actions')" width="90" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'bill:convert_rule:edit'" link type="primary" @click="openEdit(row)">
               {{ t('bill.common.edit') }}
             </el-button>
@@ -298,22 +250,6 @@ onMounted(async () => {
           <el-form-item :label="t('bill.convertRule.tgtType')">
             <el-select v-model="form.tgtType" disabled filterable style="width: 100%">
               <el-option v-for="bt in billTypes" :key="bt.Code" :label="`${bt.Name} (${bt.Code})`" :value="bt.Code" />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('bill.convertRule.mergePolicy')">
-            <el-select v-model="form.mergePolicy" :disabled="!currentCap.allowMerge" style="width: 100%">
-              <el-option :label="t('bill.convertRule.mergeNone')" value="none" />
-              <el-option :label="t('bill.convertRule.mergeByPartner')" value="by_partner" />
-              <el-option :label="t('bill.convertRule.mergeByWarehouse')" value="by_warehouse" />
-              <el-option :label="t('bill.convertRule.mergeManual')" value="manual" />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('bill.convertRule.splitPolicy')">
-            <el-select v-model="form.splitPolicy" :disabled="!currentCap.allowSplit" style="width: 100%">
-              <el-option :label="t('bill.convertRule.splitNone')" value="none" />
-              <el-option :label="t('bill.convertRule.splitBySupplier')" value="by_supplier" />
-              <el-option :label="t('bill.convertRule.splitByWarehouse')" value="by_warehouse" />
-              <el-option :label="t('bill.convertRule.splitByItemType')" value="by_item_type" />
             </el-select>
           </el-form-item>
           <el-form-item :label="t('bill.convertRule.overTolerance')">

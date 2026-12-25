@@ -70,6 +70,7 @@ export interface PurOrder {
   sourcePrBillNo?: string
   sourceChannel: string
   docStatus: string
+  wfInstanceId?: string | null
   execStatus: string
   closed: boolean
   /** 统一状态（只读投影） */
@@ -150,3 +151,17 @@ export const pushOrderToReceive = (id: string, data: Record<string, any> = {}) =
 
 export const pushOrderToReceipt = (id: string, data: Record<string, any>) =>
   request<PurReceipt>({ url: `/pur/orders/${id}/push-receipt`, method: 'POST', data })
+
+export const batchPushOrdersToReceives = (data: Record<string, any>) =>
+  request<{ bills: Array<{ id: string; billNo: string; docStatus: string; supplierId?: string; warehouseId?: string; lineCount: number; totalQty: string | number }> }>({
+    url: '/pur/orders/batch-push-receive',
+    method: 'POST',
+    data,
+  })
+
+export const batchPushOrdersToReceipts = (data: Record<string, any>) =>
+  request<{ bills: Array<{ id: string; billNo: string; docStatus: string; supplierId?: string; warehouseId?: string; lineCount: number; totalQty: string | number }> }>({
+    url: '/pur/orders/batch-push-receipt',
+    method: 'POST',
+    data,
+  })

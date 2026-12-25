@@ -10,17 +10,22 @@ import {
   DocTraceDrawer,
   ImpExpDialog,
   ListPageLayout,
+  SplitMergeWorkbench,
+  TableRowActions,
   UNIFIED_STATUS_OPTIONS,
   unifiedStatusMeta,
   useColumnConfig,
-  useRowActionColWidth,
   type ColumnDef,
+  type TableRowActionItem,
+  type WorkbenchSourceLine,
+  type WorkbenchTargetPayload,
 } from '@/erp-kit'
 import { useBillNoQuery } from '../../../composables/useBillNoQuery'
 import { exportProvider } from '@/modules/platform/api'
 import {
   applyMfgSubstitute,
   auditMfgOrder,
+  batchPushOrderToPicks,
   closeMfgOrder,
   createSubOrderFromShortage,
   deleteMfgOrder,
@@ -408,20 +413,6 @@ function getRowActionLayout(row: MfgOrderView): {
   return { primary, inlineExtra: null, more: candidates }
 }
 
-const rowActionMap = computed(() => {
-  const map = new Map<string, ReturnType<typeof getRowActionLayout>>()
-  for (const r of rows.value) {
-    map.set(r.id, getRowActionLayout(r))
-  }
-  return map
-})
-
-function rowActionsOf(row: MfgOrderView) {
-  return rowActionMap.value.get(row.id) ?? getRowActionLayout(row)
-}
-
-const actionColWidth = useRowActionColWidth(rows, rowActionsOf)
-
 function triggerRowAction(row: MfgOrderView, key: RowActionKey) {
   switch (key) {
     case 'edit':
@@ -595,6 +586,127 @@ async function handleApplySub(row: SubstituteCandidate) {
   await refresh()
 }
 
+const wbVisible = ref(false)
+const wbOrderId = ref('')
+const wbSourceLines = ref<WorkbenchSourceLine[]>([])
+const wbSubmitting = ref(false)
+const batchResultVisible = ref(false)
+const batchResultBills = ref<Array<{ id: string; billNo: string; lineCount: number; totalQty: string | number }>>([])
+
+async function openMfgPickWorkbench(row: MfgOrderView) {
+  const detail = await getMfgOrder(row.id)
+  const lines: WorkbenchSourceLine[] = []
+  for (const b of detail.boms || []) {
+    const rem = Number(b.requiredQty || 0) - Number(b.issuedQty || 0) + Number(b.returnedQty || 0)
+    if (!b.id || rem <= 1e-9) continue
+    lines.push({
+      srcId: detail.id,
+      srcBillNo: detail.billNo,
+      srcLineId: b.id,
+      lineNo: b.lineNo ?? 0,
+      itemId: b.childItemId,
+      itemCode: b.itemCode,
+      itemName: b.itemName || b.itemCode || b.childItemId,
+      unitId: b.unitId || '',
+      unitName: b.unitName,
+      warehouseId: b.issueWhId || undefined,
+      warehouseName: b.issueWhName || undefined,
+      remainQty: Number(rem.toFixed(6)),
+    })
+  }
+  if (lines.length === 0) {
+    ElMessage.warning(t('mfg.workbench.noPushableBomLines'))
+    return
+  }
+  wbOrderId.value = detail.id
+  wbSourceLines.value = lines
+  wbVisible.value = true
+}
+
+async function handleMfgPickWorkbenchSubmit(targets: WorkbenchTargetPayload[]) {
+  if (!wbOrderId.value) return
+  wbSubmitting.value = true
+  try {
+    const res = await batchPushOrderToPicks(wbOrderId.value, {
+      targets: targets.map((t) => ({
+        warehouseId: t.warehouseId || undefined,
+        remark: t.remark || undefined,
+        items: t.items.map((it) => ({
+          warehouseId: it.warehouseId || undefined,
+          remark: it.remark || undefined,
+          sources: it.sources.map((s) => ({
+            srcId: s.srcId,
+            srcLineId: s.srcLineId,
+            qty: String(s.qty),
+          })),
+        })),
+      })),
+    })
+    wbVisible.value = false
+    await refresh()
+    if (res.bills.length === 1) {
+      ElMessage.success(t('erpKit.workbench.draftCreated', { billNo: res.bills[0].billNo }))
+      router.push({ path: '/mfg/pick/edit', query: { id: res.bills[0].id } })
+    } else if (res.bills.length > 1) {
+      batchResultBills.value = res.bills
+      batchResultVisible.value = true
+    }
+  } finally {
+    wbSubmitting.value = false
+  }
+}
+
+function getCompactMfgRowActions(row: MfgOrderView): {
+  primary: TableRowActionItem | null
+  primaryMenu: TableRowActionItem[]
+  more: TableRowActionItem[]
+} {
+  const layout = getRowActionLayout(row)
+  if (canPushPick(row) && hasPerm('mfg:pick:add')) {
+    const more: TableRowActionItem[] = [{ key: 'trace', label: t('mfg.common.actions.trace') }]
+    const closeAct = layout.more.find((m) => m.key === 'close') || (layout.inlineExtra?.key === 'close' ? layout.inlineExtra : null)
+    if (closeAct) {
+      more.push({ key: 'close', label: closeAct.label })
+    }
+    return {
+      primary: { key: 'pushPick', label: t('erpKit.actions.push') },
+      primaryMenu: [
+        { key: 'pushPick', label: t('mfg.order.actions.pushPick') },
+        { key: 'workbenchPick', label: t('mfg.workbench.actWorkbenchPick'), divided: true },
+      ],
+      more,
+    }
+  }
+  const primaryItem: TableRowActionItem = layout.primary
+    ? { key: layout.primary.key, label: layout.primary.label, type: layout.primary.type }
+    : { key: 'trace', label: t('mfg.common.actions.trace') }
+  const more: TableRowActionItem[] = []
+  const seen = new Set<string>([primaryItem.key])
+  if (layout.inlineExtra && !seen.has(layout.inlineExtra.key)) {
+    seen.add(layout.inlineExtra.key)
+    more.push({ key: layout.inlineExtra.key, label: layout.inlineExtra.label, danger: layout.inlineExtra.danger })
+  }
+  for (const m of layout.more) {
+    if (['submit', 'audit', 'trace', 'close', 'delete'].includes(m.key) && !seen.has(m.key)) {
+      seen.add(m.key)
+      more.push({ key: m.key, label: m.label, danger: m.danger, divided: m.divided })
+    }
+  }
+  return {
+    primary: primaryItem,
+    primaryMenu: [],
+    more,
+  }
+}
+
+function handleCompactMfgRowAction(row: MfgOrderView, key: string) {
+  if (key === 'workbenchPick') {
+    void openMfgPickWorkbench(row)
+    return
+  }
+  triggerRowAction(row, key as RowActionKey)
+}
+
 // ==================== 导入导出 ====================
 
 const importVisible = ref(false)
@@ -708,49 +820,15 @@ const {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('mfg.common.fields.operation')" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('mfg.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row, 'view')">{{ t('mfg.common.actions.detail') }}</el-button>
-            <el-button
-              v-if="rowActionsOf(row).primary"
-              link
-              :type="rowActionsOf(row).primary!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).primary!.key)"
-            >
-              {{ rowActionsOf(row).primary!.label }}
-            </el-button>
-            <el-button
-              v-if="rowActionsOf(row).inlineExtra"
-              link
-              :type="rowActionsOf(row).inlineExtra!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).inlineExtra!.key)"
-            >
-              {{ rowActionsOf(row).inlineExtra!.label }}
-            </el-button>
-            <el-dropdown
-              v-if="rowActionsOf(row).more.length"
-              trigger="click"
-              @command="(cmd: RowActionKey) => triggerRowAction(row, cmd)"
-            >
-              <el-button link type="primary">
-                {{ t('mfg.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="act in rowActionsOf(row).more"
-                    :key="act.key"
-                    :command="act.key"
-                    :divided="act.divided"
-                    :style="act.danger ? { color: 'var(--el-color-danger)' } : undefined"
-                  >
-                    {{ act.label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </div>
+          <TableRowActions
+            :primary="getCompactMfgRowActions(row).primary"
+            :primary-menu="getCompactMfgRowActions(row).primaryMenu"
+            :more="getCompactMfgRowActions(row).more"
+            :more-label="t('mfg.common.actions.more')"
+            @action="(k) => handleCompactMfgRowAction(row, k)"
+          />
         </template>
       </el-table-column>
     </el-table>
@@ -871,6 +949,45 @@ const {
             </template>
           </el-table-column>
         </el-table>
+      </el-dialog>
+
+      <SplitMergeWorkbench
+        v-model="wbVisible"
+        :title="t('mfg.workbench.titleOrderToPick')"
+        :target-label="t('mfg.workbench.targetPick')"
+        :require-partner="false"
+        :editable-partner="false"
+        :require-warehouse="false"
+        :allow-merge-same-item="false"
+        :source-lines="wbSourceLines"
+        :submitting="wbSubmitting"
+        @submit="handleMfgPickWorkbenchSubmit"
+      />
+
+      <el-dialog v-model="batchResultVisible" :title="t('erpKit.workbench.batchResultTitle')" width="520px">
+        <el-table :data="batchResultBills" border size="small">
+          <el-table-column prop="billNo" :label="t('erpKit.workbench.colBillNo')" min-width="150" />
+          <el-table-column prop="lineCount" :label="t('erpKit.workbench.colLineCount')" width="70" align="center" />
+          <el-table-column prop="totalQty" :label="t('erpKit.workbench.colTotalQty')" width="90" align="right" />
+          <el-table-column :label="t('erpKit.workbench.colActions')" width="90" align="center">
+            <template #default="{ row }">
+              <el-button
+                link
+                type="primary"
+                size="small"
+                @click="
+                  batchResultVisible = false;
+                  router.push({ path: '/mfg/pick/edit', query: { id: row.id } })
+                "
+              >
+                {{ t('erpKit.workbench.goEdit') }}
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <template #footer>
+          <el-button type="primary" @click="batchResultVisible = false">{{ t('erpKit.workbench.close') }}</el-button>
+        </template>
       </el-dialog>
 
       <DocTraceDrawer v-model="traceVisible" bill-type="mfg_order" :bill-id="traceBillId" />

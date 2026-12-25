@@ -151,8 +151,7 @@ CREATE INDEX IF NOT EXISTS idx_bill_link_src_doc
 CREATE INDEX IF NOT EXISTS idx_bill_link_tgt_doc
     ON bill_link (tgt_type, tgt_id);
 
--- 5. 业务流程编排（与审批流解耦：审核/反审核/关闭/缺料后的自动动作）
--- 6. 业务参数中心
+-- 5. 业务参数中心
 CREATE TABLE IF NOT EXISTS bill_param (
     id          uuid PRIMARY KEY,
     param_key   varchar(80)  NOT NULL,
@@ -191,8 +190,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_param_key
 CREATE INDEX IF NOT EXISTS idx_bill_param_module
     ON bill_param (module) WHERE deleted_at IS NULL;
 
--- 7. 会计期间与关账
--- 8. 单据动作日志
+-- 6. 单据动作日志
 CREATE TABLE IF NOT EXISTS bill_doc_log (
     id             uuid PRIMARY KEY,
     bill_type      varchar(40)  NOT NULL,
@@ -225,8 +223,7 @@ COMMENT ON COLUMN bill_doc_log.created_at     IS '创建时间';
 CREATE INDEX IF NOT EXISTS idx_bill_doc_log_doc
     ON bill_doc_log (bill_type, bill_id, created_at DESC);
 
--- 9. 可靠事件 Outbox
--- 11. 每日对账日志（WP-21 不变式 I1~I10 自动对账报告）
+-- 7. 每日对账日志（WP-21 不变式 I1~I10 自动对账报告）
 CREATE TABLE IF NOT EXISTS bill_reconcile_log (
     id            uuid PRIMARY KEY,
     run_no        varchar(40)  NOT NULL,
@@ -324,62 +321,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_bill_ai_draft_doc
 CREATE INDEX IF NOT EXISTS idx_bill_ai_draft_status
     ON bill_ai_draft (status, created_at DESC) WHERE deleted_at IS NULL;
 
--- 13. 单据凭证附件台账（合同、发票、物流回单、收付款凭证等）
-CREATE TABLE IF NOT EXISTS bill_attachment (
-    id               uuid PRIMARY KEY,
-    bill_type        varchar(40)   NOT NULL,
-    bill_id          uuid          NOT NULL,
-    file_id          uuid          NOT NULL,
-    category         varchar(32)   NOT NULL DEFAULT 'other', -- contract | invoice | delivery_note | payment_voucher | quality_cert | other
-    doc_no           varchar(80)   NOT NULL DEFAULT '',
-    doc_date         date,
-    amount           numeric(20,2),
-    file_name        varchar(255)  NOT NULL DEFAULT '',
-    mime_type        varchar(128)  NOT NULL DEFAULT 'application/octet-stream',
-    size_bytes       bigint        NOT NULL DEFAULT 0,
-    has_thumb        boolean       NOT NULL DEFAULT false,
-    remark           varchar(500)  NOT NULL DEFAULT '',
-    uploaded_by      uuid,
-    uploaded_by_name varchar(64)   NOT NULL DEFAULT '',
-    created_by       uuid,
-    created_at       timestamptz   NOT NULL DEFAULT now(),
-    updated_by       uuid,
-    updated_at       timestamptz   NOT NULL DEFAULT now(),
-    deleted_at       timestamptz
-);
-
--- bill_attachment 字段备注
-COMMENT ON COLUMN bill_attachment.id               IS '主键ID（UUIDv7）';
-COMMENT ON COLUMN bill_attachment.bill_type        IS '单据类型';
-COMMENT ON COLUMN bill_attachment.bill_id          IS '单据ID';
-COMMENT ON COLUMN bill_attachment.file_id          IS '文件ID';
-COMMENT ON COLUMN bill_attachment.category         IS '附件类别：contract合同 / invoice发票 / delivery_note送货单 / payment_voucher收付款凭证 / quality_cert质量证明 / other其他';
-COMMENT ON COLUMN bill_attachment.doc_no           IS '凭证/单据编号';
-COMMENT ON COLUMN bill_attachment.doc_date         IS '凭证日期';
-COMMENT ON COLUMN bill_attachment.amount           IS '凭证金额';
-COMMENT ON COLUMN bill_attachment.file_name        IS '文件名';
-COMMENT ON COLUMN bill_attachment.mime_type        IS 'MIME 类型';
-COMMENT ON COLUMN bill_attachment.size_bytes       IS '文件大小（字节）';
-COMMENT ON COLUMN bill_attachment.has_thumb        IS '是否有缩略图';
-COMMENT ON COLUMN bill_attachment.remark           IS '备注';
-COMMENT ON COLUMN bill_attachment.uploaded_by      IS '上传人用户ID';
-COMMENT ON COLUMN bill_attachment.uploaded_by_name IS '上传人姓名';
-COMMENT ON COLUMN bill_attachment.created_by       IS '创建人用户ID';
-COMMENT ON COLUMN bill_attachment.created_at       IS '创建时间';
-COMMENT ON COLUMN bill_attachment.updated_by       IS '更新人用户ID';
-COMMENT ON COLUMN bill_attachment.updated_at       IS '更新时间';
-COMMENT ON COLUMN bill_attachment.deleted_at       IS '软删除时间，为空表示未删除';
-
-CREATE INDEX IF NOT EXISTS idx_bill_attachment_doc
-    ON bill_attachment (bill_type, bill_id, created_at DESC) WHERE deleted_at IS NULL;
-
-CREATE INDEX IF NOT EXISTS idx_bill_attachment_file
-    ON bill_attachment (file_id) WHERE deleted_at IS NULL;
-
-CREATE INDEX IF NOT EXISTS idx_bill_attachment_doc_no
-    ON bill_attachment (doc_no) WHERE deleted_at IS NULL AND doc_no <> '';
-
--- 14. 票据与合同台账主表（支持先生成/登记合同编号、后补传扫描件，一证多单）
+-- 9. 票据与合同台账主表（支持先生成/登记合同编号、后补传扫描件，一证多单）
 CREATE TABLE IF NOT EXISTS bill_voucher (
     id               uuid PRIMARY KEY,
     category         varchar(32)   NOT NULL DEFAULT 'other',       -- contract | invoice | delivery_note | payment_voucher | quality_cert | other
@@ -440,7 +382,6 @@ CREATE INDEX IF NOT EXISTS idx_bill_voucher_doc_no
 CREATE INDEX IF NOT EXISTS idx_bill_voucher_file
     ON bill_voucher (file_id) WHERE deleted_at IS NULL AND file_id IS NOT NULL;
 
-ALTER TABLE bill_voucher ADD COLUMN IF NOT EXISTS dept_id uuid;
 CREATE INDEX IF NOT EXISTS idx_bill_voucher_dept
     ON bill_voucher (dept_id, uploaded_by) WHERE deleted_at IS NULL;
 

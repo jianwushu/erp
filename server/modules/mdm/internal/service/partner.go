@@ -541,6 +541,11 @@ func (s *Service) UpdateSupplier(ctx context.Context, id uuid.UUID, req SaveSupp
 			}
 			return err
 		}
+		if old.Status == "active" && NormalizeStatus(req.Status) != "active" {
+			if err := s.guardDeactivate(txCtx, mdmapi.RefEntitySupplier, id, "供应商"); err != nil {
+				return err
+			}
+		}
 		creditScore := old.CreditScore
 		if req.CreditScore != nil {
 			creditScore = *req.CreditScore
@@ -575,6 +580,9 @@ func (s *Service) UpdateSupplier(ctx context.Context, id uuid.UUID, req SaveSupp
 }
 
 func (s *Service) DeleteSupplier(ctx context.Context, id uuid.UUID) error {
+	if err := s.guardDelete(ctx, mdmapi.RefEntitySupplier, id, "供应商"); err != nil {
+		return err
+	}
 	res := pgdb.DB(ctx).Where("id = ?", id).Delete(&model.Supplier{})
 	if res.Error != nil {
 		return res.Error
@@ -703,6 +711,11 @@ func (s *Service) UpdateCustomer(ctx context.Context, id uuid.UUID, req SaveCust
 			}
 			return err
 		}
+		if old.Status == "active" && NormalizeStatus(req.Status) != "active" {
+			if err := s.guardDeactivate(txCtx, mdmapi.RefEntityCustomer, id, "客户"); err != nil {
+				return err
+			}
+		}
 		creditScore := old.CreditScore
 		if req.CreditScore != nil {
 			creditScore = *req.CreditScore
@@ -740,6 +753,9 @@ func (s *Service) UpdateCustomer(ctx context.Context, id uuid.UUID, req SaveCust
 }
 
 func (s *Service) DeleteCustomer(ctx context.Context, id uuid.UUID) error {
+	if err := s.guardDelete(ctx, mdmapi.RefEntityCustomer, id, "客户"); err != nil {
+		return err
+	}
 	res := pgdb.DB(ctx).Where("id = ?", id).Delete(&model.Customer{})
 	if res.Error != nil {
 		return res.Error

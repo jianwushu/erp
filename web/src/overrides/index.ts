@@ -17,6 +17,4 @@ export interface AppOverrides {
 export const overrides: AppOverrides = {
   title: '供应链管理系统',
   subtitle: '供应链管理平台',
-  layout: () => import('./ErpLayout.vue'),
-  // 首页使用底座默认公共门户（欢迎/公告/待办），业务驾驶舱挂在工作台菜单下
 }

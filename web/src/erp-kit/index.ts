@@ -9,12 +9,11 @@ export * from './utils/status'
 // 组合式函数 (Composables)
 export * from './composables/useDocPricing'
 export * from './composables/useFieldPerm'
-export * from './composables/useColumnConfig'
 export * from './composables/useActionColWidth'
 
-// 列表页与表格组件
-export { default as ListPageLayout } from './components/list/ListPageLayout.vue'
-export { default as ListRightToolbar } from './components/list/ListRightToolbar.vue'
+// 列表页与列配置复用底座 kit（字段权限 perm 由底座 useColumnConfig 统一支持）
+export { ListPageLayout, ListRightToolbar, useColumnConfig } from '@/kit'
+export type { ColumnDef, ColumnPreset, ColumnPerm } from '@/kit'
 export { default as DocColumnSelector } from './components/list/DocColumnSelector.vue'
 export { default as DocProgressCell } from './components/list/DocProgressCell.vue'
 
@@ -34,6 +33,19 @@ export { default as DocAuditInfo } from './components/doc/DocAuditInfo.vue'
 export { default as DocAttachmentsPanel } from './components/doc/DocAttachmentsPanel.vue'
 export { default as DocLogsPanel } from './components/doc/DocLogsPanel.vue'
 export { default as TaxModeSwitch } from './components/doc/TaxModeSwitch.vue'
+export { default as DocActionBar } from './components/doc/DocActionBar.vue'
+export type { DocActionItem, DocActionMoreGroup } from './components/doc/DocActionBar.vue'
+export { default as TableRowActions } from './components/doc/TableRowActions.vue'
+export type { TableRowActionItem } from './components/doc/TableRowActions.vue'
+export { default as SplitMergeWorkbench } from './components/doc/SplitMergeWorkbench.vue'
+export type {
+  WorkbenchOption,
+  WorkbenchSourceLine,
+  WorkbenchSourceAlloc,
+  WorkbenchTargetLinePayload,
+  WorkbenchTargetPayload,
+  WorkbenchStrategy,
+} from './components/doc/SplitMergeWorkbench.vue'
 
 // 单据关联追溯组件
 export { default as DocTraceGraph } from './components/trace/DocTraceGraph.vue'

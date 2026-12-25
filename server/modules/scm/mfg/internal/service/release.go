@@ -134,7 +134,11 @@ func (s *Service) ReleaseOrder(ctx context.Context, id uuid.UUID) (*ReleaseResul
 			if addQty, ok := resLines[b.ID]; ok && addQty.IsPositive() {
 				b.ReservedQty = b.ReservedQty.Add(addQty)
 			}
-			shQty := b.RequiredQty.Sub(b.IssuedQty).Sub(b.ReservedQty)
+			netIssued := b.IssuedQty.Sub(b.ReturnedQty)
+			if netIssued.IsNegative() {
+				netIssued = decimal.Zero
+			}
+			shQty := b.RequiredQty.Sub(netIssued).Sub(b.ReservedQty)
 			if shQty.IsNegative() {
 				shQty = decimal.Zero
 			}
@@ -390,7 +394,11 @@ func (s *Service) ReReserveOrder(ctx context.Context, id uuid.UUID) (*ReleaseRes
 			if addQty, ok := resLines[b.ID]; ok && addQty.IsPositive() {
 				b.ReservedQty = b.ReservedQty.Add(addQty)
 			}
-			shQty := b.RequiredQty.Sub(b.IssuedQty).Sub(b.ReservedQty)
+			netIssued := b.IssuedQty.Sub(b.ReturnedQty)
+			if netIssued.IsNegative() {
+				netIssued = decimal.Zero
+			}
+			shQty := b.RequiredQty.Sub(netIssued).Sub(b.ReservedQty)
 			if shQty.IsNegative() {
 				shQty = decimal.Zero
 			}
@@ -832,7 +840,11 @@ func (s *Service) reserveBomLines(
 	shortages := make([]shortageCalcItem, 0)
 
 	for _, b := range boms {
-		need := b.RequiredQty.Sub(b.IssuedQty).Sub(b.ReservedQty)
+		netIssued := b.IssuedQty.Sub(b.ReturnedQty)
+		if netIssued.IsNegative() {
+			netIssued = decimal.Zero
+		}
+		need := b.RequiredQty.Sub(netIssued).Sub(b.ReservedQty)
 		if !need.IsPositive() {
 			continue
 		}

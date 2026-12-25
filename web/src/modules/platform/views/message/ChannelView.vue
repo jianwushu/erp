@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
@@ -7,8 +7,7 @@ import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { formatDateTime } from '@/utils/time'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import {
   createChannel,
   deleteChannel,
@@ -28,14 +27,17 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   { keyword: '', channelType: '' },
 )
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('platform.message.channel.name'), locked: true },
   { key: 'channelType', label: t('platform.message.channel.channelType') },
   { key: 'minLevel', label: t('platform.message.channel.minLevel') },
   { key: 'categories', label: t('platform.message.channel.categories') },
   { key: 'status', label: t('common.status') },
+  { key: 'createdBy', label: t('common.createdBy') },
   { key: 'createdAt', label: t('common.createdAt') },
-]
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -219,12 +221,10 @@ onMounted(load)
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('createdAt')" :label="t('common.createdAt')" width="175">
-        <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
-      </el-table-column>
+      <AuditColumns :is-visible="isColVisible" />
       <el-table-column :label="t('common.actions')" width="210" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button
               v-perm="'message:channel:manage'"
               link
@@ -277,7 +277,7 @@ onMounted(load)
               />
             </el-form-item>
             <el-form-item :label="t('platform.message.channel.portalBaseUrl')">
-              <el-input v-model="form.portalBaseUrl" placeholder="https://erp.example.com" />
+              <el-input v-model="form.portalBaseUrl" placeholder="https://portal.example.com" />
             </el-form-item>
           </template>
           <template v-else-if="form.channelType === 'feishu_app'">
@@ -293,7 +293,7 @@ onMounted(load)
               />
             </el-form-item>
             <el-form-item :label="t('platform.message.channel.portalBaseUrl')">
-              <el-input v-model="form.portalBaseUrl" placeholder="https://erp.example.com" />
+              <el-input v-model="form.portalBaseUrl" placeholder="https://portal.example.com" />
             </el-form-item>
           </template>
           <template v-else-if="form.channelType !== 'smtp'">

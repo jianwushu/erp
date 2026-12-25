@@ -269,7 +269,7 @@ onActivated(() => {
       </el-table-column>
       <el-table-column :label="t('common.actions')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'workflow:definition:list'" link type="success" @click="openSimulateFromRow(row)">
               {{ t('workflow.simulate.btn') }}
             </el-button>

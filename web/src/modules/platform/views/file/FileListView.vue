@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { useTable } from '@/kernel/composables/useTable'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { formatDateTime } from '@/utils/time'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import {
   deleteFile,
   downloadFileBlob,
@@ -24,15 +23,18 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   { keyword: '', bizType: '', isTemp: '' },
 )
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'origName', label: t('platform.file.origName'), locked: true },
   { key: 'bizType', label: t('platform.file.bizType') },
   { key: 'tag', label: t('platform.file.tag') },
   { key: 'size', label: t('platform.file.size') },
   { key: 'mimeType', label: t('platform.file.mimeType') },
   { key: 'isTemp', label: t('platform.file.tempFlag') },
-  { key: 'createdAt', label: t('platform.file.uploadedAt') },
-]
+  { key: 'createdBy', label: t('common.createdBy') },
+  { key: 'createdAt', label: t('common.createdAt') },
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -213,12 +215,10 @@ onBeforeUnmount(revokePreviewUrl)
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('createdAt')" :label="t('platform.file.uploadedAt')" width="180">
-        <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
-      </el-table-column>
+      <AuditColumns :is-visible="isColVisible" />
       <el-table-column :label="t('common.actions')" width="190" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-if="isImageMime(row.mimeType)" link type="primary" @click="openPreview(row)">
               {{ t('platform.file.preview') }}
             </el-button>

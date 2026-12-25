@@ -3,3 +3,4 @@ invalid_params: Invalid menu parameters
 parent_self: Parent menu cannot be itself
 parent_cycle: Parent menu cannot be a descendant of itself
 has_children: Please delete child menus first
+forbidden: Only the platform tenant super admin can maintain global menus

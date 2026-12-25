@@ -15,7 +15,7 @@ func New(k *boot.Kernel) *Service {
 	return &Service{k: k}
 }
 
-// BindKernel 在模块 Setup 阶段绑定内核依赖（支持 New() 阶段提前暴露 core/api.Service）。
+// BindKernel 在模块 Setup 阶段绑定内核依赖（支持 New() 阶段提前暴露 core/api.AuthService）。
 func (s *Service) BindKernel(k *boot.Kernel) {
 	s.k = k
 }

@@ -13,7 +13,13 @@ export interface SysUser {
   status: number
   remark: string
   roleIds?: string[]
-  createdAt: string
+  ext?: Record<string, any>
+  createdBy?: string
+  createdByName?: string
+  createdAt?: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export const listUsers = (params: Record<string, any>) =>

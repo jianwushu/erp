@@ -34,19 +34,40 @@ VALUES
   ('00000099-0000-7000-8000-000100000005', '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100000001', ARRAY['00000099-0000-7000-8000-000100000001']::uuid[], '生产部', 5, '周涛', '13800138007', 'mfg@xingchen-demo.cn', 1)
 ON CONFLICT (id) DO NOTHING;
 
--- 3. 9 类角色（1 管理员 + 1 基础用户 + 7 业务岗位角色；支持一人多角色叠加）
+-- 3. 9 类角色（1 管理员 + 1 基础用户 + 7 业务岗位角色；支持一人多角色叠加；幂等更新数据权限）
 INSERT INTO sys_role (id, tenant_id, name, code, sort, data_scope, status, is_builtin, remark)
 VALUES
   ('00000099-0000-7000-8000-000100010001', '00000000-0000-7000-8000-000000000099', '租户管理员', 'super_admin', 1, 1, 1, true,  '演示租户内置超级管理员（权限短路全量可见，无需 role_menu）'),
-  ('00000099-0000-7000-8000-000100010009', '00000000-0000-7000-8000-000000000099', '基础用户',   'user',        2, 5, 1, false, '全员基础权限包（工作流个人审批 + 站内消息 + 工作台追溯，支持与其他业务角色叠加）'),
-  ('00000099-0000-7000-8000-000100010002', '00000000-0000-7000-8000-000000000099', '采购专员',   'pur_buyer',   3, 1, 1, false, '采购日常制单与供应商维护（收发分离，无定标/审核/入库制单权），可见采购价'),
-  ('00000099-0000-7000-8000-000100010003', '00000000-0000-7000-8000-000000000099', '采购经理',   'pur_manager', 4, 1, 1, false, '采购定标/反审/变更与凭证强删，可见采购价与库存成本'),
-  ('00000099-0000-7000-8000-000100010004', '00000000-0000-7000-8000-000000000099', '销售专员',   'sal_rep',     5, 4, 1, false, '销售报价/订单制单与客户维护，可见销售价，不可见成本与毛利'),
-  ('00000099-0000-7000-8000-000100010005', '00000000-0000-7000-8000-000000000099', '销售经理',   'sal_manager', 6, 4, 1, false, '销售审批/价目/分析与凭证强删，可见销售价、库存成本与毛利'),
-  ('00000099-0000-7000-8000-000100010006', '00000000-0000-7000-8000-000000000099', '成品仓管员', 'wh_keeper',   7, 4, 1, false, '仅授权成品仓(WH-FG)且无价格/成本/毛利字段权限，用于验证 L4 仓权与 L5 脱敏'),
-  ('00000099-0000-7000-8000-000100010007', '00000000-0000-7000-8000-000000000099', '生产主管',   'mfg_lead',    8, 4, 1, false, '负责 BOM 维护、生产工单、领退料与完工入库，可见库存成本'),
-  ('00000099-0000-7000-8000-000100010008', '00000000-0000-7000-8000-000000000099', '仓库主管',   'wh_manager',  9, 1, 1, false, '采购收发分离与全仓管理：负责入库/退料/出库/发运制单与审核过账，无价格成本权限')
-ON CONFLICT (id) DO NOTHING;
+  ('00000099-0000-7000-8000-000100010009', '00000000-0000-7000-8000-000000000099', '基础用户',   'user',        2, 5, 1, false, '仅本人数据权限：全员基础权限包（工作流个人审批 + 站内消息 + 工作台追溯，支持与其他业务角色叠加）'),
+  ('00000099-0000-7000-8000-000100010002', '00000000-0000-7000-8000-000000000099', '采购专员',   'pur_buyer',   3, 1, 1, false, '全部数据权限（承接各部门请购）：采购日常制单与供应商维护（收发分离，无定标/审核/关闭/收料入库制单权），可见采购价'),
+  ('00000099-0000-7000-8000-000100010003', '00000000-0000-7000-8000-000000000099', '采购经理',   'pur_manager', 4, 1, 1, false, '全部数据权限：采购定标/反审/关闭/变更与凭证强删，可见采购价与库存成本'),
+  ('00000099-0000-7000-8000-000100010004', '00000000-0000-7000-8000-000000000099', '销售专员',   'sal_rep',     5, 5, 1, false, '仅本人数据权限：销售报价/订单制单与客户维护（无价目变更/关闭/出库下推权），可见销售价，不可见成本与毛利'),
+  ('00000099-0000-7000-8000-000100010005', '00000000-0000-7000-8000-000000000099', '销售经理',   'sal_manager', 6, 4, 1, false, '本部门及以下数据权限：销售审批/价目/关闭/分析与凭证强删（收发分离，无出库/退货制单审核权），可见销售价、库存成本与毛利'),
+  ('00000099-0000-7000-8000-000100010006', '00000000-0000-7000-8000-000000000099', '成品仓管员', 'wh_keeper',   7, 4, 1, false, '本部门及以下 + 仅授权成品仓(WH-FG)且无价格/成本/毛利字段权限，用于验证 L4 仓权与 L5 脱敏'),
+  ('00000099-0000-7000-8000-000100010007', '00000000-0000-7000-8000-000000000099', '生产主管',   'mfg_lead',    8, 4, 1, false, '本部门及以下数据权限：负责 BOM 维护、生产工单、领退料与完工入库，可见库存成本'),
+  ('00000099-0000-7000-8000-000100010008', '00000000-0000-7000-8000-000000000099', '仓库主管',   'wh_manager',  9, 1, 1, false, '全部数据权限（跨部门承接采销单据）+ 全仓管理：负责收料/入库/退料/出库/发运制单与审核过账，无价格成本权限')
+ON CONFLICT (id) DO UPDATE SET
+  name       = EXCLUDED.name,
+  sort       = EXCLUDED.sort,
+  data_scope = EXCLUDED.data_scope,
+  status     = EXCLUDED.status,
+  remark     = EXCLUDED.remark,
+  updated_at = NOW();
+
+-- 清理演示角色历史残留的自定义部门数据权限配置（幂等）
+DELETE FROM sys_role_dept
+WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND role_id IN (
+    '00000099-0000-7000-8000-000100010001',
+    '00000099-0000-7000-8000-000100010002',
+    '00000099-0000-7000-8000-000100010003',
+    '00000099-0000-7000-8000-000100010004',
+    '00000099-0000-7000-8000-000100010005',
+    '00000099-0000-7000-8000-000100010006',
+    '00000099-0000-7000-8000-000100010007',
+    '00000099-0000-7000-8000-000100010008',
+    '00000099-0000-7000-8000-000100010009'
+  );
 
 -- 4. 9 个预设演示账号（统一密码: Admin@123）
 INSERT INTO sys_user (id, tenant_id, dept_id, username, password_hash, nickname, email, phone, gender, status, remark)
@@ -132,7 +153,15 @@ WHERE m.deleted_at IS NULL
   AND (
     ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003900')))
       AND m.perms NOT LIKE '%:audit' AND m.perms NOT LIKE '%:unaudit'
-      AND m.perms NOT IN ('pur:rfq:award', 'pur:order:push', 'pur:receive:push', 'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:push', 'pur:return:add', 'pur:return:edit', 'pur:return:remove'))
+      AND m.perms NOT IN (
+        'pur:rfq:award', 'pur:rfq:close', 'pur:rfq:reopen',
+        'pur:price_list:close',
+        'pur:requisition:close', 'pur:requisition:reopen',
+        'pur:order:close', 'pur:order:reopen', 'pur:order:push',
+        'pur:receive:add', 'pur:receive:edit', 'pur:receive:remove', 'pur:receive:push',
+        'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:push',
+        'pur:return:add', 'pur:return:edit', 'pur:return:remove'
+      ))
     OR m.id IN (
       '00000000-0000-7000-8000-000000002000', -- 基础资料目录
       '00000000-0000-7000-8000-000000003000', -- 库存管理目录
@@ -183,7 +212,14 @@ WHERE m.deleted_at IS NULL
   AND (
     ((m.module = 'scm' AND (m.perms LIKE 'sal:%' OR m.id IN ('00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900')))
       AND m.perms NOT LIKE '%:audit' AND m.perms NOT LIKE '%:unaudit'
-      AND m.perms NOT IN ('sal:price_list:add', 'sal:price_list:edit', 'sal:price_list:remove', 'sal:price_list:submit', 'sal:price_list:close', 'sal:outbound:add', 'sal:outbound:edit', 'sal:outbound:remove', 'sal:return:add', 'sal:return:edit', 'sal:return:remove'))
+      AND m.perms NOT IN (
+        'sal:price_list:add', 'sal:price_list:edit', 'sal:price_list:remove', 'sal:price_list:submit', 'sal:price_list:close',
+        'sal:price_change:add', 'sal:price_change:edit', 'sal:price_change:remove', 'sal:price_change:submit',
+        'sal:quotation:close', 'sal:quotation:reopen',
+        'sal:order:close', 'sal:order:reopen', 'sal:order:push',
+        'sal:outbound:add', 'sal:outbound:edit', 'sal:outbound:remove', 'sal:outbound:push',
+        'sal:return:add', 'sal:return:edit', 'sal:return:remove'
+      ))
     OR m.id IN (
       '00000000-0000-7000-8000-000000002000',
       '00000000-0000-7000-8000-000000003000',
@@ -209,7 +245,11 @@ FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
     ((m.module = 'scm' AND (m.perms LIKE 'sal:%' OR m.id IN ('00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900')))
-      AND m.perms NOT IN ('sal:outbound:audit', 'sal:outbound:unaudit', 'sal:return:audit', 'sal:return:unaudit'))
+      AND m.perms NOT IN (
+        'sal:order:push',
+        'sal:outbound:add', 'sal:outbound:edit', 'sal:outbound:remove', 'sal:outbound:audit', 'sal:outbound:unaudit', 'sal:outbound:push',
+        'sal:return:add', 'sal:return:edit', 'sal:return:remove', 'sal:return:audit', 'sal:return:unaudit'
+      ))
     OR m.id IN (
       '00000000-0000-7000-8000-000000002000',
       '00000000-0000-7000-8000-000000003000',
@@ -345,7 +385,7 @@ JOIN sys_role_menu rm ON rm.menu_id = v.list_menu_id
 WHERE rm.tenant_id = '00000000-0000-7000-8000-000000000099'
 ON CONFLICT (role_id, menu_id) DO NOTHING;
 
--- 7. L4 仓库权限扩展配置（user 基础角色无仓权，wh_keeper 仅授权成品仓 WH-FG，其他业务角色全仓）
+-- 7. L4 仓库权限扩展配置（user 基础角色无仓权，wh_keeper 仅授权成品仓 WH-FG，其他业务角色全仓；幂等更新）
 INSERT INTO mdm_role_ext (id, tenant_id, role_id, all_warehouse)
 VALUES
   ('00000099-0000-7000-8000-000100040001', '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010001', true),
@@ -357,9 +397,25 @@ VALUES
   ('00000099-0000-7000-8000-000100040007', '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010007', true),
   ('00000099-0000-7000-8000-000100040008', '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010008', true),
   ('00000099-0000-7000-8000-000100040009', '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010009', false)
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (id) DO UPDATE SET
+  all_warehouse = EXCLUDED.all_warehouse,
+  updated_at    = NOW();
 
--- 成品仓管员仅绑定 WH-FG (00000099-0000-7000-8000-000300060002)
+-- 幂等重置演示角色指定仓库授权：成品仓管员仅绑定 WH-FG (00000099-0000-7000-8000-000300060002)
+DELETE FROM mdm_role_warehouse
+WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND role_id IN (
+    '00000099-0000-7000-8000-000100010001',
+    '00000099-0000-7000-8000-000100010002',
+    '00000099-0000-7000-8000-000100010003',
+    '00000099-0000-7000-8000-000100010004',
+    '00000099-0000-7000-8000-000100010005',
+    '00000099-0000-7000-8000-000100010006',
+    '00000099-0000-7000-8000-000100010007',
+    '00000099-0000-7000-8000-000100010008',
+    '00000099-0000-7000-8000-000100010009'
+  );
+
 INSERT INTO mdm_role_warehouse (id, tenant_id, role_id, warehouse_id)
 VALUES (
   '00000099-0000-7000-8000-000100050001',

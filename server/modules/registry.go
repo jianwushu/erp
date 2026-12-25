@@ -29,10 +29,10 @@ func All() []boot.Module {
 	return []boot.Module{
 		coreMod,
 		platformMod,
-		mcp.New(),
-		tenant.New().WithAuthAPI(coreMod.AuthAPI()),
+		mcp.New(coreMod.API()),
+		tenant.New(coreMod.API()).WithAuthAPI(coreMod.AuthAPI()),
 		workflow.New(platformMod.Sender()),
-		scheduler.New(),
+		scheduler.New(coreMod.API()),
 		billMod,
 		mdmMod,
 		scmMod,

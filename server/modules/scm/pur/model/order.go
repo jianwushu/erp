@@ -38,7 +38,6 @@ type PurOrder struct {
 	BaseAmount                decimal.Decimal `gorm:"column:base_amount;type:numeric(20,2);not null;default:0" json:"baseAmount" mask:"erp:field:pur_price" sens:"S2"`
 	BaseAmountWithTax         decimal.Decimal `gorm:"column:base_amount_with_tax;type:numeric(20,2);not null;default:0" json:"baseAmountWithTax" mask:"erp:field:pur_price" sens:"S2"`
 	ExtraFee                  decimal.Decimal `gorm:"column:extra_fee;type:numeric(20,2);not null;default:0" json:"extraFee" mask:"erp:field:pur_price" sens:"S2"`
-	EstAmountWithTax          decimal.Decimal `gorm:"column:est_amount_with_tax;type:numeric(20,2);not null;default:0" json:"estAmountWithTax" mask:"erp:field:pur_price" sens:"S2"`
 	ActualReceiptAmount       decimal.Decimal `gorm:"column:actual_receipt_amount;type:numeric(20,2);not null;default:0" json:"actualReceiptAmount" mask:"erp:field:pur_price" sens:"S2"`
 	ActualReceiptAmountWithTx decimal.Decimal `gorm:"column:actual_receipt_amount_with_tax;type:numeric(20,2);not null;default:0" json:"actualReceiptAmountWithTax" mask:"erp:field:pur_price" sens:"S2"`
 	ActualReturnAmount        decimal.Decimal `gorm:"column:actual_return_amount;type:numeric(20,2);not null;default:0" json:"actualReturnAmount" mask:"erp:field:pur_price" sens:"S2"`

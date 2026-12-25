@@ -319,7 +319,7 @@ onMounted(() => {
       />
       <el-table-column :label="t('mdm.common.actions')" width="120" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button
               v-perm="'mdm:tax_rate:edit'"
               link
@@ -388,7 +388,7 @@ onMounted(() => {
       />
       <el-table-column :label="t('mdm.common.actions')" width="120" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button
               v-perm="'mdm:currency:edit'"
               link

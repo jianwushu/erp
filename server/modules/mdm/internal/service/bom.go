@@ -1611,6 +1611,11 @@ func (s *Service) UnauditBom(ctx context.Context, id uuid.UUID) (*BomResp, error
 	if !docstate.CanUnaudit(bom.DocStatus) {
 		return nil, httpx.BadRequestKey("mdm.err.bomInvalidTransition")
 	}
+	if res, err := s.checkExternalRefs(ctx, mdmapi.RefEntityBom, id); err != nil {
+		return nil, err
+	} else if res.Active {
+		return nil, httpx.BadRequest("该 BOM " + res.Reason + "，禁止反审核")
+	}
 	if err := pgdb.DB(ctx).Model(&model.Bom{}).Where("id = ?", id).Update("doc_status", docstate.Draft).Error; err != nil {
 		return nil, err
 	}

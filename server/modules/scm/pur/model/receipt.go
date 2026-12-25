@@ -77,7 +77,6 @@ type PurReceiptItem struct {
 	BatchNo           string          `gorm:"column:batch_no;size:64;not null;default:''" json:"batchNo"`
 	ProdDate          *time.Time      `gorm:"column:prod_date;type:date" json:"prodDate,omitempty"`
 	ExpiryDate        *time.Time      `gorm:"column:expiry_date;type:date" json:"expiryDate,omitempty"`
-	SerialNos         []string        `gorm:"column:serial_nos;type:jsonb;serializer:json" json:"serialNos,omitempty"`
 	SerialPoolID      *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
 	SerialCount       int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
 	Price             decimal.Decimal `gorm:"column:price;type:numeric(20,6);not null;default:0" json:"price" mask:"erp:field:pur_price" sens:"S2"`

@@ -11,6 +11,12 @@ export interface SysRole {
   remark: string
   menuIds?: string[]
   deptIds?: string[]
+  createdBy?: string
+  createdByName?: string
+  createdAt?: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export const listRoles = (params?: Record<string, any>) =>

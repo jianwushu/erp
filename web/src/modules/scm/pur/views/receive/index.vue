@@ -10,20 +10,26 @@ import {
   buildUnifiedStatusOptions,
   DocTraceDrawer,
   ListPageLayout,
+  SplitMergeWorkbench,
+  TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
-  useRowActionColWidth,
   type ColumnDef,
+  type TableRowActionItem,
+  type WorkbenchSourceLine,
+  type WorkbenchTargetPayload,
 } from '@/erp-kit'
 import { pickDefaultWarehouse } from '@/modules/mdm/api'
 import { useBillNoQuery } from '../../../composables/useBillNoQuery'
 import {
   auditReceive,
+  batchPushReceivesToReceipts,
   deleteReceive,
   formatDate,
   formatMoney,
   formatQty,
+  getReceive,
   listPurOrgOptions,
   listReceives,
   PLATFORM_TYPE_OPTIONS,
@@ -255,11 +261,151 @@ const rowActionMap = computed(() => {
   return map
 })
 
-function rowActionsOf(row: PurReceive) {
-  return rowActionMap.value.get(row.id) ?? getRowActionLayout(row)
+const selectedReceives = ref<PurReceive[]>([])
+const recvTableRef = ref<any>(null)
+const wbVisible = ref(false)
+const wbSourceLines = ref<WorkbenchSourceLine[]>([])
+const wbSubmitting = ref(false)
+const batchResultVisible = ref(false)
+const batchResultBills = ref<Array<{ id: string; billNo: string; lineCount: number; totalQty: string | number }>>([])
+
+const wbWarehouseOptions = computed(() =>
+  warehouses.value.map((w) => ({ id: w.id, label: w.whName })),
+)
+
+function isReceiveSelectable(row: PurReceive): boolean {
+  return canPushToReceipt(row)
 }
 
-const actionColWidth = useRowActionColWidth(rows, rowActionsOf)
+function onReceiveSelectionChange(list: PurReceive[]) {
+  selectedReceives.value = list
+}
+
+function clearReceiveSelection() {
+  recvTableRef.value?.clearSelection?.()
+  selectedReceives.value = []
+}
+
+async function openReceiveWorkbench(sourceReceives: PurReceive[]) {
+  if (!sourceReceives.length) return
+  const details = await Promise.all(sourceReceives.map((r) => getReceive(r.id)))
+  const whMap = new Map(warehouses.value.map((w) => [w.id, w.whName]))
+  const lines: WorkbenchSourceLine[] = []
+  for (const d of details) {
+    for (const it of d.items || []) {
+      const rem = Number(it.qty || 0) - Number(it.linkedQty || 0)
+      if (!it.id || !it.needStock || rem <= 1e-9) continue
+      const whId = it.warehouseId || d.warehouseId || pickDefaultWarehouse(warehouses.value)?.id || undefined
+      lines.push({
+        srcId: d.id,
+        srcBillNo: d.billNo,
+        srcLineId: it.id,
+        lineNo: it.lineNo ?? 0,
+        itemId: it.itemId,
+        itemCode: it.itemCode,
+        itemName: it.itemName || it.itemCode || it.itemId,
+        unitId: it.unitId || '',
+        unitName: it.unitName,
+        partnerId: d.supplierId || undefined,
+        partnerName: d.supplierName || undefined,
+        warehouseId: whId,
+        warehouseName: whId ? whMap.get(whId) : undefined,
+        remainQty: Number(rem.toFixed(6)),
+        price: Number(it.price || 0),
+        priceWithTax: Number(it.priceWithTax || 0),
+        taxRate: Number(it.taxRate || 0),
+        remark: it.remark || '',
+      })
+    }
+  }
+  if (lines.length === 0) {
+    ElMessage.warning(t('erpKit.workbench.noPushableLines'))
+    return
+  }
+  wbSourceLines.value = lines
+  wbVisible.value = true
+}
+
+async function handleReceiveWorkbenchSubmit(targets: WorkbenchTargetPayload[]) {
+  wbSubmitting.value = true
+  try {
+    const res = await batchPushReceivesToReceipts({
+      targets: targets.map((t) => ({
+        warehouseId: t.warehouseId || undefined,
+        remark: t.remark || undefined,
+        items: t.items.map((it) => ({
+          itemId: it.itemId,
+          unitId: it.unitId,
+          qty: String(it.qty),
+          price: String(it.price),
+          priceWithTax: String(it.priceWithTax),
+          taxRate: String(it.taxRate),
+          warehouseId: it.warehouseId || undefined,
+          batchNo: it.batchNo || undefined,
+          remark: it.remark || undefined,
+          sources: it.sources.map((s) => ({
+            srcId: s.srcId,
+            srcLineId: s.srcLineId,
+            qty: String(s.qty),
+          })),
+        })),
+      })),
+    })
+    wbVisible.value = false
+    clearReceiveSelection()
+    await refresh()
+    if (res.bills.length === 1) {
+      ElMessage.success(t('erpKit.workbench.draftCreated', { billNo: res.bills[0].billNo }))
+      router.push({ path: '/pur/receipt/edit', query: { id: res.bills[0].id } })
+    } else if (res.bills.length > 1) {
+      batchResultBills.value = res.bills
+      batchResultVisible.value = true
+    }
+  } finally {
+    wbSubmitting.value = false
+  }
+}
+
+function getCompactReceiveRowActions(row: PurReceive): {
+  primary: TableRowActionItem | null
+  primaryMenu: TableRowActionItem[]
+  more: TableRowActionItem[]
+} {
+  const editable = row.docStatus === 'draft' || row.docStatus === 'rejected'
+  if (editable) {
+    const more: TableRowActionItem[] = []
+    if (hasPerm('pur:receive:audit')) more.push({ key: 'audit', label: t('erpKit.actions.directAudit') })
+    if (hasPerm('pur:receive:remove')) more.push({ key: 'delete', label: t('pur.common.actions.delete'), danger: true, divided: more.length > 0 })
+    return {
+      primary: hasPerm('pur:receive:edit') ? { key: 'edit', label: t('pur.common.actions.edit') } : { key: 'trace', label: t('erpKit.actions.trace') },
+      primaryMenu: [],
+      more,
+    }
+  }
+  if (canPushToReceipt(row) && hasPerm('pur:receive:push')) {
+    return {
+      primary: { key: 'pushReceipt', label: t('erpKit.actions.push') },
+      primaryMenu: [
+        { key: 'pushReceipt', label: t('pur.receive.actPushReceipt') },
+        { key: 'workbenchReceipt', label: t('pur.workbench.actWorkbenchReceipt'), divided: true },
+      ],
+      more: [{ key: 'trace', label: t('erpKit.actions.trace') }],
+    }
+  }
+  return {
+    primary: { key: 'trace', label: t('erpKit.actions.trace') },
+    primaryMenu: [],
+    more: [],
+  }
+}
+
+function handleCompactReceiveRowAction(row: PurReceive, key: string) {
+  if (key === 'workbenchReceipt') {
+    void openReceiveWorkbench([row])
+    return
+  }
+  triggerRowAction(row, key as RowActionKey)
+}
 
 function triggerRowAction(row: PurReceive, key: RowActionKey) {
   switch (key) {
@@ -339,10 +485,20 @@ function triggerRowAction(row: PurReceive, key: RowActionKey) {
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'pur:receive:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('pur.receive.createBtn') }}</el-button>
+      <template v-if="selectedReceives.length > 0">
+        <span class="mr-2 text-xs font-medium text-slate-600">{{ t('erpKit.actions.selectedCount', { count: selectedReceives.length }) }}</span>
+        <el-button v-perm="'pur:receive:push'" type="primary" @click="openReceiveWorkbench(selectedReceives)">
+          {{ t('pur.workbench.actWorkbenchReceipt') }}
+        </el-button>
+        <el-button @click="clearReceiveSelection">{{ t('erpKit.actions.clearSelection') }}</el-button>
+      </template>
+      <template v-else>
+        <el-button v-perm="'pur:receive:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('pur.receive.createBtn') }}</el-button>
+      </template>
     </template>
 
-    <el-table :data="rows" v-loading="loading" border stripe height="100%" @row-dblclick="(r: PurReceive) => openDetail(r, 'view')">
+    <el-table ref="recvTableRef" :data="rows" v-loading="loading" border stripe height="100%" @selection-change="onReceiveSelectionChange" @row-dblclick="(r: PurReceive) => openDetail(r, 'view')">
+      <el-table-column v-if="hasPerm('pur:receive:push')" type="selection" width="44" fixed="left" :selectable="isReceiveSelectable" />
       <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.receive.colBillNo')" min-width="155" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="primary" :underline="false" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
@@ -399,49 +555,15 @@ function triggerRowAction(row: PurReceive, key: RowActionKey) {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('pur.common.fields.operation')" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row, 'view')">{{ t('erpKit.actions.detail') }}</el-button>
-            <el-button
-              v-if="rowActionsOf(row).primary"
-              link
-              :type="rowActionsOf(row).primary!.type || 'primary'"
-              @click="triggerRowAction(row, rowActionsOf(row).primary!.key)"
-            >
-              {{ rowActionsOf(row).primary!.label }}
-            </el-button>
-            <el-button
-              v-if="rowActionsOf(row).inlineExtra"
-              link
-              :type="rowActionsOf(row).inlineExtra!.type || 'primary'"
-              @click="triggerRowAction(row, rowActionsOf(row).inlineExtra!.key)"
-            >
-              {{ rowActionsOf(row).inlineExtra!.label }}
-            </el-button>
-            <el-dropdown
-              v-if="rowActionsOf(row).more.length"
-              trigger="click"
-              @command="(cmd: RowActionKey) => triggerRowAction(row, cmd)"
-            >
-              <el-button link type="primary">
-                {{ t('pur.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="item in rowActionsOf(row).more"
-                    :key="item.key"
-                    :command="item.key"
-                    :divided="item.divided"
-                    :style="item.danger ? { color: 'var(--el-color-danger)' } : undefined"
-                  >
-                    {{ item.label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </div>
+          <TableRowActions
+            :primary="getCompactReceiveRowActions(row).primary"
+            :primary-menu="getCompactReceiveRowActions(row).primaryMenu"
+            :more="getCompactReceiveRowActions(row).more"
+            :more-label="t('pur.common.actions.more')"
+            @action="(k) => handleCompactReceiveRowAction(row, k)"
+          />
         </template>
       </el-table-column>
     </el-table>
@@ -469,6 +591,46 @@ function triggerRowAction(row: PurReceive, key: RowActionKey) {
         <template #footer>
           <el-button @click="pushDialogVisible = false">{{ t('pur.common.actions.cancel') }}</el-button>
           <el-button type="primary" :loading="pushingReceipt" @click="confirmPushReceipt">{{ t('pur.receive.generateDraftBtn') }}</el-button>
+        </template>
+      </el-dialog>
+
+      <SplitMergeWorkbench
+        v-model="wbVisible"
+        :title="t('pur.workbench.titleReceiveToReceipt')"
+        :target-label="t('pur.workbench.targetReceipt')"
+        :partner-label="t('pur.workbench.supplierLabel')"
+        :require-partner="true"
+        :editable-partner="false"
+        :require-warehouse="true"
+        :warehouse-options="wbWarehouseOptions"
+        :source-lines="wbSourceLines"
+        :submitting="wbSubmitting"
+        @submit="handleReceiveWorkbenchSubmit"
+      />
+
+      <el-dialog v-model="batchResultVisible" :title="t('erpKit.workbench.batchResultTitle')" width="520px">
+        <el-table :data="batchResultBills" border size="small">
+          <el-table-column prop="billNo" :label="t('erpKit.workbench.colBillNo')" min-width="150" />
+          <el-table-column prop="lineCount" :label="t('erpKit.workbench.colLineCount')" width="70" align="center" />
+          <el-table-column prop="totalQty" :label="t('erpKit.workbench.colTotalQty')" width="90" align="right" />
+          <el-table-column :label="t('erpKit.workbench.colActions')" width="90" align="center">
+            <template #default="{ row }">
+              <el-button
+                link
+                type="primary"
+                size="small"
+                @click="
+                  batchResultVisible = false;
+                  router.push({ path: '/pur/receipt/edit', query: { id: row.id } })
+                "
+              >
+                {{ t('erpKit.workbench.goEdit') }}
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <template #footer>
+          <el-button type="primary" @click="batchResultVisible = false">{{ t('erpKit.workbench.close') }}</el-button>
         </template>
       </el-dialog>
 

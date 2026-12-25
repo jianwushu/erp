@@ -45,17 +45,13 @@ VALUES
   ('00000099-0000-7000-8000-000200010028', '00000000-0000-7000-8000-000000000099', 'mfg_receipt',      '生产入库单',     'MRC', 'yyyyMMdd', 4, 'day', false, '演示租户编码规则')
 ON CONFLICT (id) DO NOTHING;
 
--- 2. 单据转换规则（BOTP，仅保留 8 条核心可配置流转，与 bill/sql/seed.sql 保持一致）
+-- 2. 单据转换规则（仅保留 4 条采购流程管控规则，与 bill/sql/seed.sql 保持一致）
 INSERT INTO bill_convert_rule (id, tenant_id, rule_code, name, src_type, tgt_type, enabled, merge_policy, split_policy, over_tolerance, require_src_approved, field_mapping, remark)
 VALUES
-  ('00000099-0000-7000-8000-000200020001', '00000000-0000-7000-8000-000000000099', 'pur_req_to_po',            '采购申请转采购订单', 'pur_requisition', 'pur_order',    true, 'by_partner', 'by_supplier',  0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020002', '00000000-0000-7000-8000-000000000099', 'pur_po_to_receive',        '采购订单转采购收料', 'pur_order',       'pur_receive',  true, 'by_partner', 'none',         5, true, '{}'::jsonb, '允许 5% 超收容差'),
-  ('00000099-0000-7000-8000-000200020012', '00000000-0000-7000-8000-000000000099', 'pur_receive_to_receipt',   '采购收料转采购入库', 'pur_receive',     'pur_receipt',  true, 'by_partner', 'none',         0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020003', '00000000-0000-7000-8000-000000000099', 'pur_po_to_receipt',        '采购订单转采购入库', 'pur_order',       'pur_receipt',  true, 'by_partner', 'none',         5, true, '{}'::jsonb, '允许 5% 超收容差'),
-  ('00000099-0000-7000-8000-000200020005', '00000000-0000-7000-8000-000000000099', 'sal_quote_to_order',       '销售报价转销售订单', 'sal_quotation',   'sal_order',    true, 'none',       'none',         0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020006', '00000000-0000-7000-8000-000000000099', 'sal_order_to_outbound',    '销售订单转销售出库', 'sal_order',       'sal_outbound', true, 'by_partner', 'by_warehouse', 0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020016', '00000000-0000-7000-8000-000000000099', 'sal_outbound_to_shipment', '销售出库转销售发运', 'sal_outbound',    'sal_shipment', true, 'by_partner', 'none',         0, true, '{}'::jsonb, '演示租户 BOTP'),
-  ('00000099-0000-7000-8000-000200020010', '00000000-0000-7000-8000-000000000099', 'mfg_order_to_pick',        '生产订单转生产领料', 'mfg_order',       'mfg_pick',     true, 'none',       'by_warehouse', 0, true, '{}'::jsonb, '演示租户 BOTP')
+  ('00000099-0000-7000-8000-000200020001', '00000000-0000-7000-8000-000000000099', 'pur_req_to_po',          '采购申请转采购订单', 'pur_requisition', 'pur_order',   true, 'none', 'none', 0, true, '{}'::jsonb, '演示租户采购管控'),
+  ('00000099-0000-7000-8000-000200020002', '00000000-0000-7000-8000-000000000099', 'pur_po_to_receive',      '采购订单转采购收料', 'pur_order',       'pur_receive', true, 'none', 'none', 5, true, '{}'::jsonb, '允许 5% 超收容差'),
+  ('00000099-0000-7000-8000-000200020012', '00000000-0000-7000-8000-000000000099', 'pur_receive_to_receipt', '采购收料转采购入库', 'pur_receive',     'pur_receipt', true, 'none', 'none', 0, true, '{}'::jsonb, '演示租户采购管控'),
+  ('00000099-0000-7000-8000-000200020003', '00000000-0000-7000-8000-000000000099', 'pur_po_to_receipt',      '采购订单转采购入库', 'pur_order',       'pur_receipt', true, 'none', 'none', 5, true, '{}'::jsonb, '允许 5% 超收容差')
 ON CONFLICT (id) DO NOTHING;
 
 -- 3. 业务参数（租户级，与 bill/internal/service/param.go 内置参数严格一致）
@@ -87,8 +83,7 @@ WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
 DELETE FROM bill_convert_rule
 WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
   AND rule_code NOT IN (
-    'pur_req_to_po', 'pur_po_to_receive', 'pur_receive_to_receipt', 'pur_po_to_receipt',
-    'sal_quote_to_order', 'sal_order_to_outbound', 'sal_outbound_to_shipment', 'mfg_order_to_pick'
+    'pur_req_to_po', 'pur_po_to_receive', 'pur_receive_to_receipt', 'pur_po_to_receipt'
   );
 
 DELETE FROM bill_param

@@ -197,6 +197,17 @@ type ConvertRuleInfo struct {
 	RequireSrcApproved bool
 }
 
+// TargetLineLink 目标单据当前在 bill_link 中的行级上游关联记录（用于草稿编辑保存时继承 N:1 合并行）。
+type TargetLineLink struct {
+	SrcType   string
+	SrcID     uuid.UUID
+	SrcLineID uuid.UUID
+	TgtLineID uuid.UUID
+	Qty       decimal.Decimal
+	RuleCode  string
+	TraceOnly bool
+}
+
 // LinkService BOTP 行级关系与反写服务。
 type LinkService interface {
 	RegisterSource(billType string, provider SourceProvider)
@@ -218,6 +229,8 @@ type LinkService interface {
 	HasActiveDownstream(ctx context.Context, srcType string, srcID uuid.UUID) (bool, error)
 	// ListDownstreamLineLinks 批量查询上游单据的活跃下游行级关联（自动过滤已删除或已作废单据）。
 	ListDownstreamLineLinks(ctx context.Context, srcType string, srcIDs []uuid.UUID, tgtTypes ...string) (map[uuid.UUID][]DownstreamLineLink, error)
+	// ListTargetLinks 查询单张目标单据当前在 bill_link 中的全部上游行级关联。
+	ListTargetLinks(ctx context.Context, tgtType string, tgtID uuid.UUID) ([]TargetLineLink, error)
 	// Trace 沿 bill_link 双向 BFS 追溯全链路上下游单据。
 	Trace(ctx context.Context, billType string, billID uuid.UUID, maxHops int) (*TraceGraph, error)
 	// TraceDetail 按需查询单张单据的追溯速览概览与精简明细行（已执行字段权限脱敏）。

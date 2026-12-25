@@ -134,9 +134,6 @@ func (s *Service) GetInit(ctx context.Context, id uuid.UUID) (*InitDetailResp, e
 				items[i].SerialCount = sum.Count
 				items[i].SerialPreview = sum.Preview
 			}
-		} else if len(items[i].SerialNos) > 0 {
-			items[i].SerialCount = len(items[i].SerialNos)
-			items[i].SerialPreview = previewOfSlice([]string(items[i].SerialNos))
 		}
 	}
 	resp := &InitDetailResp{
@@ -189,7 +186,10 @@ func (s *Service) CreateInit(ctx context.Context, req SaveInitReq) (*InitDetailR
 		totalAmt = totalAmt.Add(pr.Amount)
 		totalTaxAmt = totalTaxAmt.Add(pr.TaxAmount)
 		totalAmtWT = totalAmtWT.Add(pr.AmountWithTax)
-		lineSns, linePoolID, lineSnCnt := resolveLineSerialInput(it.SerialPoolID, it.SerialNos)
+		linePoolID, lineSnCnt, sErr := s.SyncSerialPool(ctx, it.SerialPoolID, it.SerialNos)
+		if sErr != nil {
+			return nil, sErr
+		}
 		items = append(items, model.InvInitItem{
 			ID:              pgdb.NewID(),
 			InitID:          docID,
@@ -207,30 +207,10 @@ func (s *Service) CreateInit(ctx context.Context, req SaveInitReq) (*InitDetailR
 			UnitCostWithTax: pr.UnitCostWithTax,
 			TaxAmount:       pr.TaxAmount,
 			AmountWithTax:   pr.AmountWithTax,
-			SerialNos:       lineSns,
 			SerialPoolID:    linePoolID,
 			SerialCount:     lineSnCnt,
 			Remark:          strings.TrimSpace(it.Remark),
 		})
-	}
-	{
-		var poolIDs []uuid.UUID
-		for _, it := range items {
-			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
-				poolIDs = append(poolIDs, *it.SerialPoolID)
-			}
-		}
-		if len(poolIDs) > 0 {
-			sums, sErr := s.GetSerialPoolSummaries(ctx, poolIDs)
-			if sErr != nil {
-				return nil, sErr
-			}
-			for i := range items {
-				if items[i].SerialPoolID != nil {
-					items[i].SerialCount = sums[*items[i].SerialPoolID].Count
-				}
-			}
-		}
 	}
 
 	doc := model.InvInit{
@@ -315,7 +295,10 @@ func (s *Service) UpdateInit(ctx context.Context, id uuid.UUID, req SaveInitReq)
 			totalAmt = totalAmt.Add(pr.Amount)
 			totalTaxAmt = totalTaxAmt.Add(pr.TaxAmount)
 			totalAmtWT = totalAmtWT.Add(pr.AmountWithTax)
-			lineSns, linePoolID, lineSnCnt := resolveLineSerialInput(it.SerialPoolID, it.SerialNos)
+			linePoolID, lineSnCnt, sErr := s.SyncSerialPool(txCtx, it.SerialPoolID, it.SerialNos)
+			if sErr != nil {
+				return sErr
+			}
 			items = append(items, model.InvInitItem{
 				ID:              pgdb.NewID(),
 				InitID:          id,
@@ -333,30 +316,10 @@ func (s *Service) UpdateInit(ctx context.Context, id uuid.UUID, req SaveInitReq)
 				UnitCostWithTax: pr.UnitCostWithTax,
 				TaxAmount:       pr.TaxAmount,
 				AmountWithTax:   pr.AmountWithTax,
-				SerialNos:       lineSns,
 				SerialPoolID:    linePoolID,
 				SerialCount:     lineSnCnt,
 				Remark:          strings.TrimSpace(it.Remark),
 			})
-		}
-		{
-			var poolIDs []uuid.UUID
-			for _, it := range items {
-				if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
-					poolIDs = append(poolIDs, *it.SerialPoolID)
-				}
-			}
-			if len(poolIDs) > 0 {
-				sums, sErr := s.GetSerialPoolSummaries(txCtx, poolIDs)
-				if sErr != nil {
-					return sErr
-				}
-				for i := range items {
-					if items[i].SerialPoolID != nil {
-						items[i].SerialCount = sums[*items[i].SerialPoolID].Count
-					}
-				}
-			}
 		}
 		if err := db.Where("init_id = ?", id).Delete(&model.InvInitItem{}).Error; err != nil {
 			return httpx.Internal("清理期初库存明细失败", err)
@@ -461,7 +424,6 @@ func (s *Service) AuditInit(ctx context.Context, id uuid.UUID) (*InitDetailResp,
 				UnitCostWithTax: it.UnitCostWithTax,
 				TaxAmount:       it.TaxAmount,
 				AmountWithTax:   it.AmountWithTax,
-				SerialNos:       []string(it.SerialNos),
 				SerialPoolID:    uuidPtrVal(it.SerialPoolID),
 				Remark:      it.Remark,
 			})

@@ -392,6 +392,12 @@ async function save() {
 
 async function handleToggleStatus(row: MdmItem) {
   const nextStatus = row.status === 'active' ? 'inactive' : 'active'
+  const actionLabel = nextStatus === 'active' ? t('mdm.common.enable') : t('mdm.common.disable')
+  await ElMessageBox.confirm(
+    `确认${actionLabel}物料 ${row.itemCode}（${row.itemName}）？`,
+    actionLabel,
+    { type: 'warning' },
+  )
   await updateItemStatus(row.id, nextStatus)
   row.status = nextStatus
   ElMessage.success(nextStatus === 'active' ? t('mdm.common.enabled') : t('mdm.common.disabled'))
@@ -692,7 +698,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column :label="t('mdm.common.actions')" width="120" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'mdm:item:edit'" link type="primary" @click="openEdit(row)">
               {{ t('mdm.common.edit') }}
             </el-button>

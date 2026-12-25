@@ -1,6 +1,10 @@
 import { defineModule } from '@/kernel/module'
-import { PLATFORM_LOGIN_PATH } from '@/kernel/http'
+import { registerLoginEntry } from '@/kernel/http'
 import { router } from '@/kernel/router'
+
+/** 平台管理专属登录入口：仅启用 tenant 模块时注册，未启用时前端只有普通 /login。 */
+const PLATFORM_ENTRY = 'platform'
+const PLATFORM_LOGIN_PATH = '/platform/auth/login'
 
 export default defineModule({
   name: 'tenant',
@@ -13,12 +17,22 @@ export default defineModule({
     'login:form-prepend': () => import('./components/TenantLoginInput.vue'),
   },
   setup() {
+    registerLoginEntry(PLATFORM_ENTRY, {
+      path: PLATFORM_LOGIN_PATH,
+      loginUrl: '/tenant/platform/auth/login',
+      bypassUrls: ['/tenant/platform/auth/login'],
+    })
     if (!router.hasRoute('TenantPlatformLogin')) {
       router.addRoute({
         path: PLATFORM_LOGIN_PATH,
         name: 'TenantPlatformLogin',
         component: () => import('./views/PlatformLoginView.vue'),
-        meta: { public: true, title: '平台管理登录', i18nKey: 'tenant.platformLogin.title' },
+        meta: {
+          public: true,
+          loginEntry: PLATFORM_ENTRY,
+          title: '平台管理登录',
+          i18nKey: 'tenant.platformLogin.title',
+        },
       })
     }
   },

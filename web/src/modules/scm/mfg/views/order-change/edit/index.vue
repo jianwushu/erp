@@ -5,20 +5,21 @@
  * - /mfg/order-change/edit?id=xxx(&mode=view)  → 查看（mfg:order_change:list，有 id 一律按 view）
  * 风格 A+：顶栏源单胶囊、未保存指示、主/次/更多三段式操作。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage, type DocFormPageSourceRef } from '@/erp-kit'
+import { DocActionBar, DocFormPage, type DocActionItem, type DocActionMoreGroup, type DocFormPageSourceRef } from '@/erp-kit'
 import OrderChangeForm from '../form.vue'
 import { auditMfgOrderChange, deleteMfgOrderChange, type MfgOrderChange } from '@/modules/scm/mfg/api'
+import { useTabActions } from '@/kernel'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const prefillMoId = computed(() => {
@@ -170,6 +171,18 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewPrimaryAction = computed<DocActionItem | null>(() =>
+  canAuditInView.value ? { key: 'audit', label: t('mfg.common.actions.directAudit') } : null,
+)
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const dangerItems: DocActionItem[] = []
+  if (canDeleteInView.value) dangerItems.push({ key: 'delete', label: t('mfg.common.actions.deleteDraft'), danger: true })
+  return [{ items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'audit') void handleAudit()
+  else if (cmd === 'delete') void handleDelete()
+}
 </script>
 
 <template>
@@ -192,17 +205,12 @@ onBeforeRouteLeave(async () => {
         <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('mfg.common.actions.save') }}</el-button>
       </template>
       <template v-else>
-        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">{{ t('mfg.common.actions.directAudit') }}</el-button>
-        <el-dropdown v-if="canDeleteInView" trigger="click" @command="(cmd: string) => cmd === 'delete' && handleDelete()">
-          <el-button size="small">
-            {{ t('mfg.common.actions.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="delete" class="!text-red-600">{{ t('mfg.common.actions.deleteDraft') }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <DocActionBar
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('mfg.common.actions.more')"
+          @action="handleViewBarAction"
+        />
       </template>
     </template>
 

@@ -127,6 +127,9 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 		s.bill.RegisterDashboardProvider("mfg", s.DashboardMetrics)
 		s.registerBillTypes()
 	}
+	if s.mdm != nil {
+		s.mdm.RegisterRefChecker("mfg", s.CheckMDMRef)
+	}
 }
 
 func (s *Service) inTx(ctx context.Context, fn func(txCtx context.Context) error) error {

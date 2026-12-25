@@ -460,6 +460,22 @@ func (s *Service) UpdateItem(ctx context.Context, id uuid.UUID, req SaveItemReq)
 			}
 			return err
 		}
+		if req.BaseUnitID != old.BaseUnitID {
+			if err := s.guardItemKeyAttrChange(txCtx, id, "基本单位"); err != nil {
+				return err
+			}
+		}
+		if req.TrackMode != old.TrackMode {
+			if err := s.guardItemKeyAttrChange(txCtx, id, "批次/序列号追踪方式"); err != nil {
+				return err
+			}
+		}
+		nextStatus := NormalizeStatus(req.Status)
+		if old.Status == "active" && nextStatus != "active" {
+			if err := s.guardDeactivate(txCtx, mdmapi.RefEntityItem, id, "物料"); err != nil {
+				return err
+			}
+		}
 		extAttrs := req.ExtAttrs
 		if extAttrs == nil {
 			extAttrs = model.JSONMap{}
@@ -566,6 +582,11 @@ func (s *Service) UpdateItemStatus(ctx context.Context, id uuid.UUID, status str
 	if st != "active" && st != "inactive" {
 		return httpx.BadRequestKey("mdm.err.invalidStatus")
 	}
+	if st == "inactive" {
+		if err := s.guardDeactivate(ctx, mdmapi.RefEntityItem, id, "物料"); err != nil {
+			return err
+		}
+	}
 	res := pgdb.DB(ctx).Model(&model.Item{}).Where("id = ?", id).Update("status", st)
 	if res.Error != nil {
 		return res.Error
@@ -577,6 +598,14 @@ func (s *Service) UpdateItemStatus(ctx context.Context, id uuid.UUID, status str
 }
 
 func (s *Service) DeleteItem(ctx context.Context, id uuid.UUID) error {
+	if used, reason, err := s.checkItemInternalRefs(ctx, id); err != nil {
+		return err
+	} else if used {
+		return httpx.BadRequest("该物料已被" + reason + "引用，禁止删除，请改为停用")
+	}
+	if err := s.guardDelete(ctx, mdmapi.RefEntityItem, id, "物料"); err != nil {
+		return err
+	}
 	res := pgdb.DB(ctx).Where("id = ?", id).Delete(&model.Item{})
 	if res.Error != nil {
 		return res.Error

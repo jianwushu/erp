@@ -332,8 +332,34 @@ type BomSubstituteInfo struct {
 	Remark         string          `json:"remark"`
 }
 
+// RefEntityType 基础资料引用检查实体类型。
+type RefEntityType string
+
+const (
+	RefEntityItem        RefEntityType = "item"
+	RefEntitySupplier    RefEntityType = "supplier"
+	RefEntityCustomer    RefEntityType = "customer"
+	RefEntityWarehouse   RefEntityType = "warehouse"
+	RefEntityLocation    RefEntityType = "location"
+	RefEntityTaxRate     RefEntityType = "tax_rate"
+	RefEntityPaymentTerm RefEntityType = "payment_term"
+	RefEntityBom         RefEntityType = "bom"
+)
+
+// RefCheckResult 基础资料被业务单据/库存引用的检查结果。
+type RefCheckResult struct {
+	Used   bool   // 是否被任意历史业务记录/库存引用（用于拦截删除与锁定关键属性）
+	Active bool   // 是否存在在途单据或现存库存 > 0（用于拦截停用/反审）
+	Reason string // 面向用户的简短原因说明
+}
+
+// RefChecker 由下游业务模块（inv/pur/sal/mfg 等）注册到 mdm 的轻量引用检查回调。
+type RefChecker func(ctx context.Context, entity RefEntityType, id uuid.UUID) (RefCheckResult, error)
+
 // Service mdm 对外服务接口（供 inv/pur/sal/mfg/mcp 跨模块调用）。
 type Service interface {
+	// RegisterRefChecker 注册下游业务模块的基础资料引用检查回调（用于删除/停用/关键属性变更保护）。
+	RegisterRefChecker(name string, fn RefChecker)
 	GetItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ItemInfo, error)
 	GetItemByCode(ctx context.Context, code string) (*ItemInfo, error)
 	GetPartner(ctx context.Context, partnerType string, id uuid.UUID) (*PartnerInfo, error)

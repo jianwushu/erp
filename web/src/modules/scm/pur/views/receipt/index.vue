@@ -10,11 +10,12 @@ import {
   buildUnifiedStatusOptions,
   DocTraceDrawer,
   ListPageLayout,
+  TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
-  useRowActionColWidth,
   type ColumnDef,
+  type TableRowActionItem,
 } from '@/erp-kit'
 import { useBillNoQuery } from '../../../composables/useBillNoQuery'
 import {
@@ -251,19 +252,30 @@ function getRowActionLayout(row: PurReceipt): {
   return { primary, inlineExtra: null, more: candidates }
 }
 
-const rowActionMap = computed(() => {
-  const map = new Map<string, ReturnType<typeof getRowActionLayout>>()
-  for (const r of rows.value) {
-    map.set(r.id, getRowActionLayout(r))
+function getCompactReceiptRowActions(row: PurReceipt): {
+  primary: TableRowActionItem | null
+  more: TableRowActionItem[]
+} {
+  if (row.docStatus === 'draft') {
+    const more: TableRowActionItem[] = []
+    if (hasPerm('pur:receipt:audit')) more.push({ key: 'audit', label: t('pur.receipt.actPostAudit') })
+    if (hasPerm('pur:receipt:remove')) more.push({ key: 'delete', label: t('pur.common.actions.delete'), danger: true, divided: more.length > 0 })
+    return {
+      primary: hasPerm('pur:receipt:edit') ? { key: 'edit', label: t('pur.common.actions.edit') } : { key: 'trace', label: t('pur.receipt.actTrace') },
+      more,
+    }
   }
-  return map
-})
-
-function rowActionsOf(row: PurReceipt) {
-  return rowActionMap.value.get(row.id) ?? getRowActionLayout(row)
+  if (canPushReceipt(row) && hasPerm('pur:receipt:push')) {
+    return {
+      primary: { key: 'pushReturn', label: t('pur.receipt.actPushReturn') },
+      more: [{ key: 'trace', label: t('pur.receipt.actTrace') }],
+    }
+  }
+  return {
+    primary: { key: 'trace', label: t('pur.receipt.actTrace') },
+    more: [],
+  }
 }
-
-const actionColWidth = useRowActionColWidth(rows, rowActionsOf)
 
 function triggerRowAction(row: PurReceipt, key: RowActionKey) {
   switch (key) {
@@ -419,49 +431,14 @@ function handleMoreCommand(row: PurReceipt, cmd: string | number | Record<string
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('pur.common.fields.operation')" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row, 'view')">{{ t('erpKit.actions.detail') }}</el-button>
-            <el-button
-              v-if="rowActionsOf(row).primary"
-              link
-              :type="rowActionsOf(row).primary!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).primary!.key)"
-            >
-              {{ rowActionsOf(row).primary!.label }}
-            </el-button>
-            <el-button
-              v-if="rowActionsOf(row).inlineExtra"
-              link
-              :type="rowActionsOf(row).inlineExtra!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).inlineExtra!.key)"
-            >
-              {{ rowActionsOf(row).inlineExtra!.label }}
-            </el-button>
-            <el-dropdown
-              v-if="rowActionsOf(row).more.length"
-              trigger="click"
-              @command="handleMoreCommand(row, $event)"
-            >
-              <el-button link type="primary">
-                {{ t('pur.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="act in rowActionsOf(row).more"
-                    :key="act.key"
-                    :command="act.key"
-                    :divided="act.divided"
-                    :style="act.danger ? { color: 'var(--el-color-danger)' } : undefined"
-                  >
-                    {{ act.label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </div>
+          <TableRowActions
+            :primary="getCompactReceiptRowActions(row).primary"
+            :more="getCompactReceiptRowActions(row).more"
+            :more-label="t('pur.common.actions.more')"
+            @action="(k) => triggerRowAction(row, k as RowActionKey)"
+          />
         </template>
       </el-table-column>
     </el-table>

@@ -19,6 +19,7 @@ import {
 } from '../../../composables/useWarehouseLocations'
 import {
   auditCountDiff,
+  cancelCountPlan,
   COUNT_PLAN_STATUS_OPTIONS,
   COUNT_STATUS_OPTIONS,
   COUNT_TYPE_OPTIONS,
@@ -202,6 +203,21 @@ async function handleCreatePlan() {
   } finally {
     planSaving.value = false
   }
+}
+
+function isCountEditable(status?: string | null): boolean {
+  return status === 'counting' || status === 'recounting'
+}
+
+async function handleCancelPlan(row: InvCountPlan) {
+  await ElMessageBox.confirm(
+    `确认取消盘点方案 ${row.planNo}？若已冻结库存将同步自动解冻，未审核的盘盈盘亏草稿也将作废。`,
+    '取消盘点方案',
+    { type: 'warning' },
+  )
+  await cancelCountPlan(row.id)
+  ElMessage.success('盘点方案已取消，相关冻结库存已解冻')
+  await Promise.all([planTable.load(), countTable.load(), diffTable.load()])
 }
 
 async function handleStartPlan(row: InvCountPlan) {
@@ -667,7 +683,7 @@ function resetActiveColumns() {
       </el-table-column>
       <el-table-column :label="t('inv.common.actions')" :width="planActionColWidth" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button
               v-if="row.status === 'draft'"
               v-perm="'inv:count:freeze'"
@@ -677,7 +693,16 @@ function resetActiveColumns() {
             >
               {{ t('inv.count.startCount') }}
             </el-button>
-            <span v-else class="text-xs text-gray-400">{{ t('inv.count.started') }}</span>
+            <el-button
+              v-if="row.status !== 'completed' && row.status !== 'cancelled'"
+              v-perm="'inv:count:freeze'"
+              link
+              type="danger"
+              @click="handleCancelPlan(row)"
+            >
+              取消
+            </el-button>
+            <span v-else class="text-xs text-gray-400">{{ metaOf(COUNT_PLAN_STATUS_OPTIONS, row.status).label }}</span>
           </div>
         </template>
       </el-table-column>
@@ -714,7 +739,7 @@ function resetActiveColumns() {
       </el-table-column>
       <el-table-column :label="t('inv.common.actions')" :width="countActionColWidth" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button
               v-perm="'inv:count:edit'"
               link
@@ -724,7 +749,7 @@ function resetActiveColumns() {
               {{ t('inv.count.entryAction') }}
             </el-button>
             <el-button
-              v-if="row.status === 'counting'"
+              v-if="isCountEditable(row.status)"
               v-perm="'inv:count:edit'"
               link
               type="success"
@@ -775,7 +800,7 @@ function resetActiveColumns() {
       </el-table-column>
       <el-table-column :label="t('inv.common.actions')" :width="diffActionColWidth" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button link type="primary" @click="openDiffDetail(row)">{{ t('inv.common.viewDetail') }}</el-button>
             <el-button
               v-if="row.docStatus === 'draft' || row.docStatus === 'pending'"
@@ -894,7 +919,7 @@ function resetActiveColumns() {
           <span class="ml-3 text-gray-500">{{ t('inv.count.thresholdTip') }}</span>
         </div>
         <el-button
-          v-if="currentCount.status === 'counting'"
+          v-if="isCountEditable(currentCount.status)"
           v-perm="'inv:count:edit'"
           type="success"
           size="small"
@@ -941,7 +966,7 @@ function resetActiveColumns() {
               :track-mode="itemTrackMode(row.itemId)"
               :qty="Math.abs(calcDiffQty(row) ?? 0)"
               :direction="(calcDiffQty(row) ?? 0) < 0 ? 'out' : 'in'"
-              :disabled="currentCount?.status !== 'counting'"
+              :disabled="!isCountEditable(currentCount?.status)"
             />
           </template>
         </el-table-column>
@@ -949,7 +974,7 @@ function resetActiveColumns() {
           <template #default="{ row }">
             <el-input
               v-model="row.firstQty"
-              :disabled="currentCount?.status !== 'counting'"
+              :disabled="!isCountEditable(currentCount?.status)"
               size="small"
               :placeholder="t('inv.count.firstQtyPlaceholder')"
             />
@@ -959,7 +984,7 @@ function resetActiveColumns() {
           <template #default="{ row }">
             <el-input
               v-model="row.recountQty"
-              :disabled="currentCount?.status !== 'counting'"
+              :disabled="!isCountEditable(currentCount?.status)"
               size="small"
               :placeholder="t('inv.count.recountQtyPlaceholder')"
             />
@@ -994,7 +1019,7 @@ function resetActiveColumns() {
           <template #default="{ row }">
             <el-input
               v-model="row.remark"
-              :disabled="currentCount?.status !== 'counting'"
+              :disabled="!isCountEditable(currentCount?.status)"
               size="small"
             />
           </template>
@@ -1004,7 +1029,7 @@ function resetActiveColumns() {
       <template #footer>
         <el-button @click="countDialogVisible = false">{{ t('inv.common.close') }}</el-button>
         <el-button
-          v-if="currentCount?.status === 'counting'"
+          v-if="isCountEditable(currentCount?.status)"
           type="primary"
           :loading="countSaving"
           @click="handleSaveCountItems"

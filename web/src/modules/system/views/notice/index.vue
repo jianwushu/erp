@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
@@ -7,9 +7,9 @@ import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import { formatDateTime } from '@/utils/time'
-import { createNotice, deleteNotice, listNotices, updateNotice, type NoticeItem } from '@/modules/system/api'
+import { createNotice, deleteNotice, listNotices, updateNotice, type NoticeItem } from '@/modules/system/api/notice'
 
 const { t } = useI18n()
 const typeDict = useDict('notice_type')
@@ -18,12 +18,15 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   { keyword: '', type: '' },
 )
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'title', label: t('system.notice.title'), locked: true },
   { key: 'type', label: t('system.notice.type') },
   { key: 'status', label: t('common.status') },
+  { key: 'createdBy', label: t('common.createdBy') },
   { key: 'createdAt', label: t('common.createdAt') },
-]
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -133,12 +136,10 @@ onMounted(load)
           <el-tag size="small" :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? t('system.notice.published') : t('system.notice.draft') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('createdAt')" :label="t('common.createdAt')" min-width="180">
-        <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
-      </el-table-column>
+      <AuditColumns :is-visible="isColVisible" />
       <el-table-column :label="t('common.actions')" width="180" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button link type="primary" @click="openDetail(row)">{{ t('system.notice.view') }}</el-button>
             <el-button v-perm="'notice:edit'" link type="primary" @click="openDialog(row)">{{ t('common.edit') }}</el-button>
             <el-button v-perm="'notice:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>

@@ -144,14 +144,20 @@ export const COUNT_TYPE_OPTIONS: readonly OptionMeta[] = [
 export const COUNT_PLAN_STATUS_OPTIONS: readonly OptionMeta[] = [
   opt('draft', 'inv.options.countPlanStatus.draft', 'info'),
   opt('running', 'inv.options.countPlanStatus.running', 'warning'),
+  opt('counting', 'inv.options.countPlanStatus.counting', 'warning'),
+  opt('recounting', 'inv.options.countPlanStatus.recounting', 'danger'),
+  opt('diff_generated', 'inv.options.countPlanStatus.diff_generated', 'primary'),
   opt('completed', 'inv.options.countPlanStatus.completed', 'success'),
+  opt('cancelled', 'inv.options.countPlanStatus.cancelled', 'info'),
   opt('closed', 'inv.options.countPlanStatus.closed', 'info'),
 ]
 
 export const COUNT_STATUS_OPTIONS: readonly OptionMeta[] = [
   opt('counting', 'inv.options.countStatus.counting', 'warning'),
+  opt('recounting', 'inv.options.countStatus.recounting', 'danger'),
   opt('diff_generated', 'inv.options.countStatus.diff_generated', 'primary'),
   opt('completed', 'inv.options.countStatus.completed', 'success'),
+  opt('cancelled', 'inv.options.countStatus.cancelled', 'info'),
 ]
 
 export const BATCH_STATUS_OPTIONS: readonly OptionMeta[] = [

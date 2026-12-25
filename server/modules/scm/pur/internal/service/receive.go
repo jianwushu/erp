@@ -748,9 +748,6 @@ func (s *Service) validateReceiveSourceConsistency(txCtx context.Context, headOr
 		if it.PoID != nil && *it.PoID != uuid.Nil && *it.PoID != pl.OrderID {
 			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购订单与订单行不匹配", it.LineNo))
 		}
-		if headOrderID != nil && *headOrderID != uuid.Nil && pl.OrderID != *headOrderID {
-			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的采购订单行不属于当前源采购订单", it.LineNo))
-		}
 		if it.ItemID != pl.ItemID {
 			return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与上游采购订单第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, pl.LineNo))
 		}
@@ -1039,16 +1036,45 @@ func (s *Service) UpdateReceive(ctx context.Context, id uuid.UUID, req SaveRecei
 	}
 
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
+		db := pgdb.DB(txCtx)
+		var oldItems []model.PurReceiveItem
+		if err := db.Where("receive_id = ?", id).Order("line_no ASC").Find(&oldItems).Error; err != nil {
+			return err
+		}
+		oldSnaps := make([]mergedLineSnapshot, 0, len(oldItems))
+		for _, oi := range oldItems {
+			oldSnaps = append(oldSnaps, mergedLineSnapshot{ID: oi.ID, LineNo: oi.LineNo, ItemID: oi.ItemID, UnitID: oi.UnitID, Qty: oi.Qty})
+		}
+		newSnaps := make([]mergedLineSnapshot, 0, len(items))
+		for _, ni := range items {
+			newSnaps = append(newSnaps, mergedLineSnapshot{
+				ID: ni.ID, LineNo: ni.LineNo, ItemID: ni.ItemID, UnitID: ni.UnitID, Qty: ni.Qty,
+				HasLink: ni.PoItemID != nil && *ni.PoItemID != uuid.Nil,
+			})
+		}
+		mergedLinks, mergedLineSet, err := s.preserveMergedLineLinks(txCtx, billtype.PurReceive, id, oldSnaps, newSnaps)
+		if err != nil {
+			return err
+		}
+		checkItems := make([]model.PurReceiveItem, 0, len(items))
+		for _, it := range items {
+			if !mergedLineSet[it.ID] {
+				checkItems = append(checkItems, it)
+			}
+		}
+		allLinks := append(append([]billapi.LinkInput(nil), links...), mergedLinks...)
+
 		if err := s.validateOrderOpenForReceipt(txCtx, reqOrderID); err != nil {
 			return err
 		}
-		if err := s.validateReceiveSourceConsistency(txCtx, reqOrderID, supID, items); err != nil {
-			return err
+		if len(checkItems) > 0 {
+			if err := s.validateReceiveSourceConsistency(txCtx, reqOrderID, supID, checkItems); err != nil {
+				return err
+			}
+			if err := s.validateOverReceive(txCtx, id, checkItems); err != nil {
+				return err
+			}
 		}
-		if err := s.validateOverReceive(txCtx, id, items); err != nil {
-			return err
-		}
-		db := pgdb.DB(txCtx)
 		if err := db.Model(&model.PurReceive{}).Where("id = ?", id).Updates(map[string]any{
 			"bill_date":             billDate.Truncate(24 * time.Hour),
 			"supplier_id":           supID,
@@ -1085,8 +1111,8 @@ func (s *Service) UpdateReceive(ctx context.Context, id uuid.UUID, req SaveRecei
 			return err
 		}
 		if s.bill != nil {
-			if len(links) > 0 {
-				if err := s.bill.Link(txCtx, billtype.PurReceive, id, head.DocStatus, links); err != nil {
+			if len(allLinks) > 0 {
+				if err := s.bill.Link(txCtx, billtype.PurReceive, id, head.DocStatus, allLinks); err != nil {
 					return err
 				}
 			} else {

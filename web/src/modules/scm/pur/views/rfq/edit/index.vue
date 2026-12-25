@@ -3,15 +3,18 @@
  * 采购询价单专属新建 / 编辑 / 查看页（/pur/rfq/edit）。
  * 风格 A+：顶栏未保存指示、源单胶囊、主/次/更多三段式动作。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
+  DocActionBar,
   DocFormPage,
   unifiedStatusMeta,
+  type DocActionItem,
+  type DocActionMoreGroup,
   type DocFormPageBadge,
   type DocFormPageSourceRef,
   type DocFormPageStatusType,
@@ -33,11 +36,12 @@ import {
 import QuickQuoteDrawer from '../../../components/QuickQuoteDrawer.vue'
 import CompareDrawer from '../CompareDrawer.vue'
 import RfqForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
@@ -357,7 +361,11 @@ function handleMoreCommand(cmd: string) {
 }
 
 function handleBack() {
-  router.push('/pur/rfq')
+  if (closeRouteTab) {
+    closeRouteTab(route.path, '/pur/rfq')
+  } else {
+    router.push('/pur/rfq')
+  }
 }
 
 onBeforeRouteLeave(async () => {
@@ -374,6 +382,59 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewSecondaryAction = computed<DocActionItem | null>(() => {
+  if (isEditableStatus.value && hasPerm('pur:rfq:edit')) {
+    return { key: 'edit', label: t('pur.common.actions.edit') }
+  }
+  if (doc.value?.docStatus === 'approved' && !canQuoteCurrent.value && hasPerm('pur:rfq:award')) {
+    return {
+      key: 'viewCompare',
+      label: t(doc.value.rfqStatus === 'awarded' ? 'pur.rfq.actViewCompareResult' : 'pur.rfq.actViewAwardApproval'),
+    }
+  }
+  return null
+})
+const viewPrimaryAction = computed<DocActionItem | null>(() => {
+  if (isEditableStatus.value && hasPerm('pur:rfq:submit')) {
+    return { key: 'submit', label: t('pur.rfq.publishTitle') }
+  }
+  if (canQuoteCurrent.value && hasPerm('pur:quote:add')) {
+    return { key: 'enterQuote', label: t('pur.rfq.actEnterQuote') }
+  }
+  if (canPushOrder.value) {
+    return { key: 'pushOrder', label: t('pur.rfq.pushOrderTitle'), loading: pushing.value }
+  }
+  return null
+})
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const extItems: DocActionItem[] = []
+  if (canQuoteCurrent.value && hasPerm('pur:rfq:award')) {
+    extItems.push({ key: 'compare', label: t(isAwardRejected.value ? 'pur.rfq.actReaward' : 'pur.rfq.actCompare') })
+  }
+  if (canPushPriceList.value) {
+    extItems.push({ key: 'pushPriceNew', label: t('pur.rfq.actPushPriceNew') })
+    extItems.push({ key: 'pushPriceChange', label: t('pur.rfq.actPushPriceChange') })
+  }
+  const stateItems: DocActionItem[] = []
+  if (canClose.value && doc.value) {
+    stateItems.push({
+      key: 'close',
+      label: t(doc.value.rfqStatus === 'awarded' ? 'pur.rfq.actFinishDoc' : 'pur.rfq.closeActionTerminate'),
+    })
+  }
+  if (canReopen.value) stateItems.push({ key: 'reopen', label: t('pur.common.actions.reopen') })
+  const dangerItems: DocActionItem[] = []
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('pur.common.actions.deleteDoc'), danger: true })
+  return [{ items: extItems }, { items: stateItems }, { items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'edit') handleSwitchToEdit()
+  else if (cmd === 'viewCompare' && doc.value) openCompare(doc.value.id)
+  else if (cmd === 'submit') void handleSubmitFromView()
+  else if (cmd === 'enterQuote' && doc.value) openQuickQuote(doc.value.id)
+  else if (cmd === 'pushOrder') void handlePushOrder()
+  else handleMoreCommand(cmd)
+}
 </script>
 
 <template>
@@ -402,69 +463,13 @@ onBeforeRouteLeave(async () => {
       </template>
 
       <template v-else-if="doc">
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small">
-            <span>{{ t('pur.common.actions.more') }}</span>
-            <el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canQuoteCurrent && hasPerm('pur:rfq:award')" command="compare">
-                {{ t(isAwardRejected ? 'pur.rfq.actReaward' : 'pur.rfq.actCompare') }}
-              </el-dropdown-item>
-              <el-dropdown-item v-if="canPushPriceList" command="pushPriceNew">{{ t('pur.rfq.actPushPriceNew') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canPushPriceList" command="pushPriceChange">{{ t('pur.rfq.actPushPriceChange') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canClose" command="close" divided>
-                {{ t(doc.rfqStatus === 'awarded' ? 'pur.rfq.actFinishDoc' : 'pur.rfq.closeActionTerminate') }}
-              </el-dropdown-item>
-              <el-dropdown-item v-if="canReopen" command="reopen">{{ t('pur.common.actions.reopen') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canDelete" command="delete" divided class="!text-red-600">
-                {{ t('pur.common.actions.deleteDoc') }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-
-        <el-button
-          v-if="isEditableStatus && hasPerm('pur:rfq:edit')"
-          size="small"
-          @click="handleSwitchToEdit"
-        >
-          {{ t('pur.common.actions.edit') }}
-        </el-button>
-        <el-button
-          v-if="doc.docStatus === 'approved' && !canQuoteCurrent && hasPerm('pur:rfq:award')"
-          size="small"
-          @click="openCompare(doc.id)"
-        >
-          {{ t(doc.rfqStatus === 'awarded' ? 'pur.rfq.actViewCompareResult' : 'pur.rfq.actViewAwardApproval') }}
-        </el-button>
-
-        <el-button
-          v-if="isEditableStatus && hasPerm('pur:rfq:submit')"
-          size="small"
-          type="primary"
-          @click="handleSubmitFromView"
-        >
-          {{ t('pur.rfq.publishTitle') }}
-        </el-button>
-        <el-button
-          v-else-if="canQuoteCurrent && hasPerm('pur:quote:add')"
-          size="small"
-          type="primary"
-          @click="openQuickQuote(doc.id)"
-        >
-          {{ t('pur.rfq.actEnterQuote') }}
-        </el-button>
-        <el-button
-          v-else-if="canPushOrder"
-          size="small"
-          type="primary"
-          :loading="pushing"
-          @click="handlePushOrder"
-        >
-          {{ t('pur.rfq.pushOrderTitle') }}
-        </el-button>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('pur.common.actions.more')"
+          @action="handleViewBarAction"
+        />
       </template>
     </template>
 

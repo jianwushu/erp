@@ -56,7 +56,6 @@ type PurReturnItem struct {
 	WarehouseID       uuid.UUID       `gorm:"column:warehouse_id;type:uuid;not null" json:"warehouseId"`
 	LocationID        uuid.UUID       `gorm:"column:location_id;type:uuid;not null" json:"locationId"`
 	BatchNo           string          `gorm:"column:batch_no;size:64;not null;default:''" json:"batchNo"`
-	SerialNos         []string        `gorm:"column:serial_nos;type:jsonb;serializer:json" json:"serialNos,omitempty"`
 	SerialPoolID      *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
 	SerialCount       int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
 	Price             decimal.Decimal `gorm:"column:price;type:numeric(20,6);not null;default:0" json:"price" mask:"erp:field:pur_price" sens:"S2"`

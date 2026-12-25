@@ -3,3 +3,6 @@ builtin_readonly: 内置超级管理员角色不可修改权限
 builtin_undeletable: 内置角色不可删除
 code_reserved: 角色编码为系统保留标识，不可使用
 code_invalid: 角色编码不能为空，且仅允许以小写字母开头的小写字母、数字或下划线
+forbidden_grant: 不能授予超出自身权限或数据范围的配置
+forbidden_manage: 不能管理权限高于自身的角色
+menu_not_assignable: 包含不存在或当前租户套餐不可用的菜单

@@ -10,10 +10,37 @@ import (
 	"strings"
 	"time"
 
+	coreapi "base-admin/modules/core/api"
+	"base-admin/pkg/appkit/ext"
+
 	"github.com/google/uuid"
 )
 
 const captchaKeyPrefix = "core:captcha:"
+
+// ResolveCaptchaContext 在公开验证码接口中按租户编码/域名解析租户上下文，使租户级验证码开关配置生效。
+// 解析失败时回退原上下文（沿用默认开启）。
+func (s *Service) ResolveCaptchaContext(ctx context.Context, tenantCode, host string, platformEntry bool) context.Context {
+	if s.k == nil || !s.k.HasModule("tenant") {
+		return ctx
+	}
+	resolver := s.k.Ext.IdentityResolver.Get()
+	if resolver == nil {
+		return ctx
+	}
+	if platformEntry {
+		ctx = coreapi.WithLoginEntry(ctx, coreapi.LoginEntryPlatform)
+	}
+	lc := &ext.LoginContext{Extra: map[string]any{
+		"_host":      host,
+		"tenantCode": strings.TrimSpace(tenantCode),
+	}}
+	resolved, err := resolver(ctx, lc)
+	if err != nil {
+		return ctx
+	}
+	return resolved
+}
 
 type CaptchaResult struct {
 	Enabled   bool   `json:"enabled"`

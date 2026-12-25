@@ -57,7 +57,6 @@ type SaveQuotationReq struct {
 	CustomerID    uuid.UUID          `json:"customerId"`
 	OwnerID       *uuid.UUID         `json:"ownerId"`
 	DeptID        *uuid.UUID         `json:"deptId"`
-	SourceOppID   *uuid.UUID         `json:"sourceOppId"`
 	QuoteVersion  int                `json:"quoteVersion"`
 	ValidFrom     time.Time          `json:"validFrom"`
 	ValidTo       time.Time          `json:"validTo"`
@@ -113,7 +112,6 @@ type QuotationDTO struct {
 	CustomerName       string             `json:"customerName,omitempty"`
 	OwnerID            *uuid.UUID         `json:"ownerId,omitempty"`
 	DeptID             *uuid.UUID         `json:"deptId,omitempty"`
-	SourceOppID        *uuid.UUID         `json:"sourceOppId,omitempty"`
 	QuoteVersion       int                `json:"quoteVersion"`
 	ValidFrom          time.Time          `json:"validFrom"`
 	ValidTo            time.Time          `json:"validTo"`
@@ -249,7 +247,6 @@ func (s *Service) CreateQuotation(ctx context.Context, req SaveQuotationReq) (*Q
 			CustomerID:    req.CustomerID,
 			OwnerID:       req.OwnerID,
 			DeptID:        req.DeptID,
-			SourceOppID:   req.SourceOppID,
 			QuoteVersion:  qVer,
 			ValidFrom:     req.ValidFrom.Truncate(24 * time.Hour),
 			ValidTo:       req.ValidTo.Truncate(24 * time.Hour),
@@ -610,7 +607,6 @@ func (s *Service) PushQuotationToOrder(ctx context.Context, quoteID uuid.UUID) (
 		TaxIncluded:   q.TaxIncluded,
 		PaymentTermID: q.PaymentTermID,
 		SourceQuoteID: &q.ID,
-		SourceOppID:   q.SourceOppID,
 		SourceChannel: docstate.ChannelPush,
 		Remark:        "由销售报价单 " + q.BillNo + " 下推生成",
 		Items:         oItems,
@@ -753,7 +749,6 @@ func (s *Service) toQuotationDTO(ctx context.Context, hdr *model.SalQuotation, w
 		CustomerID:         hdr.CustomerID,
 		OwnerID:            hdr.OwnerID,
 		DeptID:             hdr.DeptID,
-		SourceOppID:        hdr.SourceOppID,
 		QuoteVersion:       hdr.QuoteVersion,
 		ValidFrom:          hdr.ValidFrom,
 		ValidTo:            hdr.ValidTo,

@@ -113,8 +113,8 @@ func (m *memoryBackend) Incr(_ context.Context, key string, ttl time.Duration) (
 	var exp time.Time
 	if it, ok := m.items[key]; ok && (it.expireAt.IsZero() || now.Before(it.expireAt)) {
 		n, _ = strconv.ParseInt(it.val, 10, 64)
-		n++
 		exp = it.expireAt
+		n++
 	} else {
 		// 与 Redis 实现保持一致：仅首次创建（或过期重建）时设置 TTL。
 		n = 1

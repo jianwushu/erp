@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, ArrowUp, ArrowDown, View, Download } from '@element-plus/icons-vue'
@@ -29,12 +29,13 @@ import { createDefaultGraph, resolveDefinitionGraph } from '../utils/graph'
 import FlowCanvas from '../components/FlowCanvas.vue'
 import SimulateDialog from '../components/SimulateDialog.vue'
 import FormDataView from '../components/FormDataView.vue'
+import { useTabActions } from '@/kernel'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const catDict = useDict('wf_category')
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const loading = ref(false)
 const saving = ref(false)

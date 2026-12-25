@@ -28,9 +28,10 @@ type I18nConfig struct {
 }
 
 type ServerConfig struct {
-	Addr      string `mapstructure:"addr"`
-	Mode      string `mapstructure:"mode"`      // debug | release
-	MaxBodyMB int    `mapstructure:"maxBodyMB"` // 单请求体大小上限（MB），默认 32
+	Addr        string   `mapstructure:"addr"`
+	Mode        string   `mapstructure:"mode"`        // debug | release
+	MaxBodyMB   int      `mapstructure:"maxBodyMB"`   // 单请求体大小上限（MB），默认 32
+	CORSOrigins []string `mapstructure:"corsOrigins"` // 跨域来源白名单；留空仅同源，["*"] 放行任意来源
 }
 
 type DatabaseConfig struct {

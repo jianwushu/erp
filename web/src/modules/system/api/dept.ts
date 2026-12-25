@@ -10,6 +10,12 @@ export interface SysDept {
   email: string
   status: number
   children?: SysDept[]
+  createdBy?: string
+  createdByName?: string
+  createdAt?: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export const listDepts = () =>

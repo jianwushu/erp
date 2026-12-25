@@ -22,6 +22,7 @@ import {
   createOtherOutDoc,
   formatDate,
   formatMoney,
+  formatQty,
   getInvOptions,
   getOtherOutDoc,
   metaOf,
@@ -505,7 +506,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         </el-table-column>
         <el-table-column :label="t('inv.otherOut.outQty')" width="110" align="right">
           <template #default="{ row }">
-            <span v-if="readonly" class="tabular-nums font-semibold">{{ row.qty }}</span>
+            <span v-if="readonly" class="tabular-nums font-semibold">{{ formatQty(row.qty) }}</span>
             <el-input v-else v-model="row.qty" size="small" />
           </template>
         </el-table-column>

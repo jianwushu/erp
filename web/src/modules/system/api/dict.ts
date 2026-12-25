@@ -6,6 +6,12 @@ export interface SysDictType {
   code: string
   status: number
   remark: string
+  createdBy?: string
+  createdByName?: string
+  createdAt?: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export interface SysDictData {
@@ -18,6 +24,12 @@ export interface SysDictData {
   sort: number
   status: number
   remark: string
+  createdBy?: string
+  createdByName?: string
+  createdAt?: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export const listDictTypes = (params?: Record<string, any>) =>

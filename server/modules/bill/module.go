@@ -56,6 +56,7 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	k.Ext.MeExtender.Add(m.Name(), func(_ context.Context, resp map[string]any) error {
 		allFields := []string{
 			PermFieldPurPrice.Code,
+			PermFieldPurEstPrice.Code,
 			PermFieldSalPrice.Code,
 			PermFieldInvCost.Code,
 			PermFieldMargin.Code,
@@ -141,11 +142,6 @@ func (m *Module) Schema() schema.Requirement {
 				Tenant:  true,
 			},
 			{
-				Name:    "bill_attachment",
-				Columns: []string{"id", "bill_type", "bill_id", "file_id", "category", "doc_no", "doc_date", "amount", "file_name", "mime_type", "size_bytes", "has_thumb", "remark", "uploaded_by", "uploaded_by_name"},
-				Tenant:  true,
-			},
-			{
 				Name:    "bill_voucher",
 				Columns: []string{"id", "category", "doc_no", "code_mode", "status", "doc_date", "amount", "file_id", "file_name", "mime_type", "size_bytes", "has_thumb", "remark", "dept_id", "uploaded_by", "uploaded_by_name"},
 				Tenant:  true,
@@ -188,14 +184,6 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/ai-drafts", r.Perm(PermAIDraftList), m.h.ListAIDrafts)
 	g.POST("/ai-drafts/:id/confirm", r.Perm(PermAIDraftConfirm), r.OperLog("确认AI草稿", httpx.OpUpdate), m.h.ConfirmAIDraft)
 	g.POST("/ai-drafts/:id/void", r.Perm(PermAIDraftConfirm), r.OperLog("作废AI草稿", httpx.OpUpdate), m.h.VoidAIDraft)
-
-	// 单据凭证附件（保留兼容）
-	g.GET("/attachments", m.h.ListAttachments)
-	g.GET("/attachments/counts", m.h.CountAttachments)
-	g.POST("/attachments", r.Perm(PermAttachmentUpload), r.OperLog("上传单据凭证附件", httpx.OpCreate), m.h.UploadAttachment)
-	g.POST("/attachments/link-file", r.Perm(PermAttachmentUpload), r.OperLog("关联单据凭证附件", httpx.OpCreate), m.h.LinkAttachmentFile)
-	g.PUT("/attachments/:id", r.Perm(PermAttachmentUpload), r.OperLog("编辑单据凭证附件", httpx.OpUpdate), m.h.UpdateAttachment)
-	g.DELETE("/attachments/:id", r.OperLog("删除单据凭证附件", httpx.OpDelete), m.h.DeleteAttachment)
 
 	// 票据与合同台账（外部台账权限 bill:voucher:* 高于单据内附件权限 bill:attachment:*；支持先生成合同编号、后补传扫描件、一证多单、批量删除与完结态锁定）
 	g.GET("/vouchers", r.Perm(PermVoucherList), m.h.ListVouchers)

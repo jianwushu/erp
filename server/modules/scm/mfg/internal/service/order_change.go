@@ -531,7 +531,11 @@ func (s *Service) AuditOrderChange(ctx context.Context, id uuid.UUID) (*OrderCha
 		// 刷新每行缺料量（仅用于库存预扣/缺料补料，不再汇总订单级齐套率/缺料项数）
 		for i := range boms {
 			b := &boms[i]
-			shQty := b.RequiredQty.Sub(b.IssuedQty).Sub(b.ReservedQty)
+			netIssued := b.IssuedQty.Sub(b.ReturnedQty)
+			if netIssued.IsNegative() {
+				netIssued = decimal.Zero
+			}
+			shQty := b.RequiredQty.Sub(netIssued).Sub(b.ReservedQty)
 			if shQty.IsNegative() {
 				shQty = decimal.Zero
 			}

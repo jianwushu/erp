@@ -3,3 +3,4 @@ invalid_params: 菜单参数无效
 parent_self: 上级菜单不能是自己
 parent_cycle: 上级菜单不能是自身的子菜单
 has_children: 存在子菜单，请先删除子菜单
+forbidden: 仅平台租户超级管理员可维护全局菜单

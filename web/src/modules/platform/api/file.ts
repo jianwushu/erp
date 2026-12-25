@@ -16,7 +16,12 @@ export interface FileMeta {
   hasThumb: boolean
   isTemp: boolean
   expiresAt?: string
+  createdBy?: string
+  createdByName?: string
   createdAt: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export interface UploadFileExtra {

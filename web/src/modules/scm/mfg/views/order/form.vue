@@ -51,10 +51,12 @@ const props = withDefaults(
   defineProps<{
     /** 空表示新建，否则为生产订单 ID */
     docId?: string
+    /** 复制来源工单 ID（仅新建态有效） */
+    copyFromId?: string
     /** 只读查看模式 */
     readonly?: boolean
   }>(),
-  { docId: '', readonly: false },
+  { docId: '', copyFromId: '', readonly: false },
 )
 
 const emit = defineEmits<{
@@ -499,10 +501,65 @@ async function loadOrder(id: string) {
   }
 }
 
+async function loadCopyFrom(id: string) {
+  loading.value = true
+  emit('loading', true)
+  try {
+    await ensureRefs()
+    const detail = await getMfgOrder(id)
+    currentOrder.value = null
+    orderChanges.value = []
+    try {
+      itemBoms.value = await listMfgBomOptions(detail.itemId)
+    } catch {
+      itemBoms.value = []
+    }
+    Object.assign(form, {
+      billDate: todayStr(),
+      itemId: detail.itemId,
+      unitId: detail.unitId || '',
+      bomId: detail.bomId || '',
+      planQty: String(detail.planQty ?? '1'),
+      planStartDate: detail.planStartDate ? fmtDate(detail.planStartDate) : '',
+      planEndDate: detail.planEndDate ? fmtDate(detail.planEndDate) : '',
+      targetWhId: detail.targetWhId || '',
+      ownerId: detail.ownerId || '',
+      deptId: detail.deptId || '',
+      priority: detail.priority || 5,
+      planTrackNo: detail.planTrackNo || '',
+      remark: detail.remark || '',
+      boms: (detail.boms || []).map((b) => ({
+        lineNo: b.lineNo,
+        bomItemId: b.bomItemId || null,
+        childItemId: b.childItemId,
+        unitId: b.unitId || '',
+        requiredQty: String(b.requiredQty ?? '0'),
+        qtyPer: String(b.qtyPer ?? '0'),
+        scrapRate: String(b.scrapRate ?? '0'),
+        issueWhId: b.issueWhId || '',
+        remark: b.remark || '',
+        itemCode: b.itemCode,
+        itemName: b.itemName,
+        spec: b.spec,
+        unitName: b.unitName,
+        supplyType: b.supplyType,
+      })),
+    })
+    emit('loaded', null, [])
+    initialSnapshot = snapshot()
+    emit('dirtyChange', true)
+  } finally {
+    loading.value = false
+    emit('loading', false)
+  }
+}
+
 async function init() {
   await ensureRefs()
   if (props.docId) {
     await loadOrder(props.docId)
+  } else if (props.copyFromId) {
+    await loadCopyFrom(props.copyFromId)
   } else {
     resetForCreate()
   }
@@ -513,11 +570,13 @@ onMounted(() => {
 })
 
 watch(
-  () => props.docId,
-  (id, prev) => {
-    if (id === prev) return
+  () => [props.docId, props.copyFromId] as const,
+  ([id, copyId], [prevId, prevCopy]) => {
+    if (id === prevId && copyId === prevCopy) return
     if (id) {
       void loadOrder(id)
+    } else if (copyId) {
+      void loadCopyFrom(copyId)
     } else {
       resetForCreate()
     }

@@ -12,8 +12,7 @@ import {
   Refresh,
   Right,
 } from '@element-plus/icons-vue'
-import { currentLocale } from '@/kernel/i18n'
-import type { TabItem } from './useTabs'
+import type { TabItem } from '@/kernel/composables/useTabs'
 
 const props = defineProps<{
   tabs: TabItem[]
@@ -36,18 +35,15 @@ const tabEls = new Map<string, HTMLElement>()
 
 const iconRegistry = ElementPlusIconsVue as Record<string, any>
 
-const labels = computed(() => {
-  const isEn = currentLocale.value === 'en-US'
-  return {
-    refresh: isEn ? 'Refresh' : '刷新当前页',
-    closeCurrent: isEn ? 'Close Tab' : '关闭当前',
-    closeLeft: isEn ? 'Close Left' : '关闭左侧',
-    closeRight: isEn ? 'Close Right' : '关闭右侧',
-    closeOthers: isEn ? 'Close Others' : '关闭其他',
-    closeAll: isEn ? 'Close All' : '关闭全部',
-    tabActions: isEn ? 'Tab Actions' : '标签页操作',
-  }
-})
+const labels = computed(() => ({
+  refresh: t('layout.tabs.refresh'),
+  closeCurrent: t('layout.tabs.closeCurrent'),
+  closeLeft: t('layout.tabs.closeLeft'),
+  closeRight: t('layout.tabs.closeRight'),
+  closeOthers: t('layout.tabs.closeOthers'),
+  closeAll: t('layout.tabs.closeAll'),
+  tabActions: t('layout.tabs.actions'),
+}))
 
 const ctxMenu = reactive({
   visible: false,

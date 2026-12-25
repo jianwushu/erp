@@ -12,4 +12,9 @@ export default {
   created: 'Role created',
   updated: 'Role updated',
   deleteConfirm: 'Are you sure you want to delete role "{name}"?',
+  virtualViewPage: 'View Page (Read-only)',
+  tagDir: 'Dir',
+  tagPage: 'Page',
+  tagQuery: 'View',
+  tagButton: 'Action',
 }

@@ -29,6 +29,7 @@ async function loadCaptcha() {
     const res = await request<{ enabled: boolean; captchaId?: string; image?: string }>({
       url: '/system/auth/captcha',
       method: 'GET',
+      params: { entry: 'platform' },
     })
     captchaEnabled.value = !!res?.enabled
     form.captchaId = res?.captchaId || ''
@@ -43,7 +44,7 @@ async function onSubmit() {
   if (!form.username.trim() || !form.password) return
   loading.value = true
   try {
-    await auth.platformLogin({
+    await auth.loginByEntry('platform', {
       username: form.username.trim(),
       password: form.password,
       captchaId: form.captchaId,

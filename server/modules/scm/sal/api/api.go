@@ -99,23 +99,6 @@ type HistoryPriceItem struct {
 	CurrencyCode  string           `json:"currencyCode"`
 }
 
-// CreditCheckResp 客户信用检查结果。
-type CreditCheckResp struct {
-	CustomerID       uuid.UUID       `json:"customerId"`
-	CustomerName     string          `json:"customerName,omitempty"`
-	ControlMode      string          `json:"controlMode"` // off | warn | approve | block
-	CreditLimit      decimal.Decimal `json:"creditLimit"`
-	OpenSOAmount     decimal.Decimal `json:"openSoAmount"`
-	ArBalance        decimal.Decimal `json:"arBalance"`
-	UsedCredit       decimal.Decimal `json:"usedCredit"`
-	AddAmount        decimal.Decimal `json:"addAmount"`
-	ProjectedUsed    decimal.Decimal `json:"projectedUsed"`
-	AvailableCredit  decimal.Decimal `json:"availableCredit"`
-	Exceeded         bool            `json:"exceeded"`
-	ExceededAmount   decimal.Decimal `json:"exceededAmount"`
-	Message          string          `json:"message,omitempty"`
-}
-
 // PreviewLineReq 销售任务动态预览单行入参。
 type PreviewLineReq struct {
 	ItemID       uuid.UUID       `json:"itemId"`
@@ -126,73 +109,6 @@ type PreviewLineReq struct {
 	PriceWithTax decimal.Decimal `json:"priceWithTax"`
 	DiscountRate decimal.Decimal `json:"discountRate"`
 	WarehouseID  *uuid.UUID      `json:"warehouseId,omitempty"`
-}
-
-// PreviewReq 销售任务动态预览入参（POST /api/v1/sal/preview，纯读无落库）。
-type PreviewReq struct {
-	CustomerID   *uuid.UUID       `json:"customerId,omitempty"`
-	WarehouseID  *uuid.UUID       `json:"warehouseId,omitempty"`
-	BillDate     *time.Time       `json:"billDate,omitempty"`
-	CurrencyCode string           `json:"currencyCode,omitempty"`
-	ExchangeRate decimal.Decimal  `json:"exchangeRate"`
-	TaxIncluded  bool             `json:"taxIncluded"`
-	CostBasis    string           `json:"costBasis,omitempty"` // avg | bom_rollup | price_list | latest_pur | standard
-	ExcludeSOID  *uuid.UUID       `json:"excludeSoId,omitempty"`
-	Lines        []PreviewLineReq `json:"lines"`
-}
-
-// PreviewAlert 预览诊断预警条目（与前端 TaskPreviewPanel 对齐）。
-type PreviewAlert struct {
-	Level   string `json:"level"` // info | warning | error
-	Message string `json:"message"`
-}
-
-// PreviewLineResp 单行销售预览诊断明细。
-type PreviewLineResp struct {
-	LineNo          int              `json:"lineNo"`
-	ItemID          uuid.UUID        `json:"itemId"`
-	ItemCode        string           `json:"itemCode,omitempty"`
-	ItemName        string           `json:"itemName,omitempty"`
-	Spec            string           `json:"spec,omitempty"`
-	UnitName        string           `json:"unitName,omitempty"`
-	Qty             decimal.Decimal  `json:"qty"`
-	BaseQty         decimal.Decimal  `json:"baseQty"`
-	Price           *decimal.Decimal `json:"price,omitempty" mask:"erp:field:sal_price" sens:"S2"`
-	TaxRate         decimal.Decimal  `json:"taxRate"`
-	PriceWithTax    *decimal.Decimal `json:"priceWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
-	Revenue         *decimal.Decimal `json:"revenue,omitempty" mask:"erp:field:sal_price" sens:"S2"`
-	TaxAmount       *decimal.Decimal `json:"taxAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
-	RevenueWithTax  *decimal.Decimal `json:"revenueWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
-	FloorPrice      *decimal.Decimal `json:"floorPrice,omitempty" mask:"erp:field:sal_price" sens:"S2"`
-	BelowFloor      bool             `json:"belowFloor"`
-	UnitCost        *decimal.Decimal `json:"unitCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	EstCost         *decimal.Decimal `json:"estCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	CostSource      string           `json:"costSource"`
-	CostMissing     bool             `json:"costMissing"`
-	EstGrossProfit  *decimal.Decimal `json:"estGrossProfit,omitempty" mask:"erp:field:margin" sens:"S2"`
-	EstGrossMargin  *decimal.Decimal `json:"estGrossMargin,omitempty" mask:"erp:field:margin" sens:"S2"`
-	AvailableQty    decimal.Decimal  `json:"availableQty"`
-	ShortageQty     decimal.Decimal  `json:"shortageQty"`
-	StockStatus     string           `json:"stockStatus"` // sufficient | partial | shortage
-}
-
-// PreviewResp 销售任务动态预览响应（赚多少钱、成本口径、库存缺口、信用影响、脱敏）。
-type PreviewResp struct {
-	CostBasis       string            `json:"costBasis"`
-	Revenue         *decimal.Decimal  `json:"revenue,omitempty" mask:"erp:field:sal_price" sens:"S2"`
-	TaxAmount       *decimal.Decimal  `json:"taxAmount,omitempty" mask:"erp:field:sal_price" sens:"S2"`
-	RevenueWithTax  *decimal.Decimal  `json:"revenueWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
-	EstCost         *decimal.Decimal  `json:"estCost,omitempty" mask:"erp:field:inv_cost" sens:"S2"`
-	EstGrossProfit  *decimal.Decimal  `json:"estGrossProfit,omitempty" mask:"erp:field:margin" sens:"S2"`
-	EstGrossMargin  *decimal.Decimal  `json:"estGrossMargin,omitempty" mask:"erp:field:margin" sens:"S2"`
-	MinMarginRate   decimal.Decimal   `json:"minMarginRate"`
-	BelowFloorPrice bool              `json:"belowFloorPrice"`
-	LowMargin       bool              `json:"lowMargin"`
-	CostMissingCnt  int               `json:"costMissingCount"`
-	ShortageLineCnt int               `json:"shortageLineCount"`
-	Credit          *CreditCheckResp  `json:"credit,omitempty"`
-	Lines           []PreviewLineResp `json:"lines"`
-	Alerts          []PreviewAlert    `json:"alerts"`
 }
 
 // Service sal 销售管理对外契约（供 mfg/mcp 等跨模块调用）。

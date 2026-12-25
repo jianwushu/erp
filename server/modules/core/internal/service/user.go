@@ -21,22 +21,30 @@ type UserQuery struct {
 }
 
 type SaveUserReq struct {
-	DeptID   *uuid.UUID  `json:"deptId"`
-	Username string      `json:"username"`
-	Password string      `json:"password"`
-	Nickname string      `json:"nickname" binding:"required"`
-	Email    string      `json:"email"`
-	Phone    string      `json:"phone"`
-	Gender   string      `json:"gender"`
-	Status   int16       `json:"status"`
-	Remark   string      `json:"remark"`
-	RoleIDs  []uuid.UUID `json:"roleIds"`
+	DeptID   *uuid.UUID     `json:"deptId"`
+	Username string         `json:"username"`
+	Password string         `json:"password"`
+	Nickname string         `json:"nickname" binding:"required"`
+	Email    string         `json:"email"`
+	Phone    string         `json:"phone"`
+	Gender   string         `json:"gender"`
+	Status   int16          `json:"status"`
+	Remark   string         `json:"remark"`
+	RoleIDs  []uuid.UUID    `json:"roleIds"`
+	Ext      map[string]any `json:"ext"` // 扩展字段（如 wecomUserId / feishuOpenId）；更新时为 nil 表示保持原值
 }
 
 func (s *Service) ListUsers(ctx context.Context, q UserQuery) (httpx.PageResult[model.SysUser], error) {
 	offset, limit := q.Normalize()
 	db := pgdb.DB(ctx).Model(&model.SysUser{})
 	db = authz.DataScope(ctx, db, authz.ScopeCols{Dept: "dept_id", User: "id"})
+	// 非超级管理员查询用户管理列表时隐藏超级管理员账号，避免暴露与无效操作。
+	if sc, ok := authz.FromCtx(ctx); !ok || !sc.IsAdmin {
+		db = db.Where(
+			"NOT EXISTS (SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id WHERE ur.user_id = sys_user.id AND r.code = ? AND r.is_builtin = true AND r.deleted_at IS NULL)",
+			coreapi.RoleCodeSuperAdmin,
+		)
+	}
 
 	if kw := strings.TrimSpace(q.Keyword); kw != "" {
 		like := "%" + kw + "%"
@@ -87,6 +95,12 @@ func (s *Service) ListUsers(ctx context.Context, q UserQuery) (httpx.PageResult[
 			}
 			list[i].RoleIDs = roleMap[list[i].ID]
 		}
+		fillAuditNames(ctx, list,
+			func(u *model.SysUser) (*uuid.UUID, *uuid.UUID) { return u.CreatedBy, u.UpdatedBy },
+			func(u *model.SysUser, created, updated string) {
+				u.CreatedByName = created
+				u.UpdatedByName = updated
+			})
 	}
 
 	return httpx.PageResult[model.SysUser]{List: list, Total: total}, nil
@@ -217,6 +231,7 @@ func (s *Service) CreateUser(ctx context.Context, req SaveUserReq) (*model.SysUs
 		Status:       req.Status,
 		TokenVersion: 1,
 		Remark:       req.Remark,
+		Ext:          model.JSONMap(req.Ext),
 	}
 	err = s.k.Tx.InTx(ctx, func(txCtx context.Context) error {
 		if err := pgdb.DB(txCtx).Create(u).Error; err != nil {
@@ -284,6 +299,9 @@ func (s *Service) UpdateUser(ctx context.Context, id uuid.UUID, req SaveUserReq)
 			"gender":   req.Gender,
 			"status":   req.Status,
 			"remark":   req.Remark,
+		}
+		if req.Ext != nil {
+			updates["ext"] = model.JSONMap(req.Ext)
 		}
 		if err := pgdb.DB(txCtx).Model(&model.SysUser{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 			return err

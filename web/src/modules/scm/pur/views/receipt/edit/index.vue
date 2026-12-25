@@ -3,19 +3,23 @@
  * 采购入库单专属页面（/pur/receipt/edit 新建；?id=xxx 编辑；?id=xxx&mode=view 查看）。
  * 风格 A+：顶栏未保存指示、源单胶囊、主/次/更多三段式动作。
  */
-import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
+  DocActionBar,
   DocFormPage,
+  type DocActionItem,
+  type DocActionMoreGroup,
   type DocFormPageBadge,
   type DocFormPageSourceRef,
   type DocFormPageStatusType,
 } from '@/erp-kit'
 import ReceiptForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 import {
   auditReceipt,
   deleteReceipt,
@@ -31,7 +35,7 @@ import {
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
@@ -255,13 +259,52 @@ async function confirmPushReturn() {
   }
 }
 
+const receiptSecondaryAction = computed<DocActionItem | null>(() => {
+  if (canEdit.value) return { key: 'edit', label: t('pur.common.actions.edit') }
+  return null
+})
+
+const receiptPrimaryAction = computed<DocActionItem | null>(() => {
+  if (canAudit.value) return { key: 'audit', label: t('pur.receipt.actPostAudit') }
+  if (canPushReturn.value) return { key: 'pushReturn', label: t('pur.receipt.actPushReturn') }
+  return null
+})
+
+const receiptMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const stateItems: DocActionItem[] = []
+  if (canUnaudit.value) stateItems.push({ key: 'unaudit', label: t('pur.common.actions.unaudit') })
+  const dangerItems: DocActionItem[] = []
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('pur.common.actions.deleteDoc'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+
+function handleReceiptViewBarAction(cmd: string) {
+  switch (cmd) {
+    case 'edit':
+      handleSwitchEdit()
+      break
+    case 'audit':
+      void handleAudit()
+      break
+    case 'pushReturn':
+      openPushReturn()
+      break
+    default:
+      handleMoreCommand(cmd)
+  }
+}
+
 function handleMoreCommand(cmd: string) {
   if (cmd === 'unaudit') void handleUnaudit()
   else if (cmd === 'delete') void handleDelete()
 }
 
 function handleBack() {
-  router.push('/pur/receipt')
+  if (closeRouteTab) {
+    closeRouteTab(route.path, '/pur/receipt')
+  } else {
+    router.push('/pur/receipt')
+  }
 }
 
 onBeforeRouteLeave(async () => {
@@ -301,24 +344,13 @@ onBeforeRouteLeave(async () => {
       </template>
 
       <template v-else-if="doc">
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small">
-            <span>{{ t('pur.common.actions.more') }}</span>
-            <el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canUnaudit" command="unaudit">{{ t('pur.common.actions.unaudit') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canDelete" command="delete" :divided="canUnaudit" class="!text-red-600">
-                {{ t('pur.common.actions.deleteDoc') }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-
-        <el-button v-if="canEdit" size="small" @click="handleSwitchEdit">{{ t('pur.common.actions.edit') }}</el-button>
-        <el-button v-if="canAudit" size="small" type="primary" @click="handleAudit">{{ t('pur.receipt.actPostAudit') }}</el-button>
-        <el-button v-else-if="canPushReturn" size="small" type="primary" @click="openPushReturn">{{ t('pur.receipt.actPushReturn') }}</el-button>
+        <DocActionBar
+          :secondary="receiptSecondaryAction"
+          :primary="receiptPrimaryAction"
+          :more-groups="receiptMoreGroups"
+          :more-label="t('pur.common.actions.more')"
+          @action="handleReceiptViewBarAction"
+        />
       </template>
     </template>
 

@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS mcp_token (
     deleted_at    timestamptz
 );
 
+-- 旧库幂等升级：令牌敏感级别上限（S0 | S1 | S2）
+ALTER TABLE mcp_token ADD COLUMN IF NOT EXISTS max_sensitivity varchar(4) NOT NULL DEFAULT 'S1';
 -- mcp_token 字段备注
 COMMENT ON COLUMN mcp_token.id              IS '主键ID（UUIDv7）';
 COMMENT ON COLUMN mcp_token.user_id         IS '令牌归属用户ID';

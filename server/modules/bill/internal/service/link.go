@@ -815,6 +815,33 @@ func (s *Service) ListDownstreamLineLinks(ctx context.Context, srcType string, s
 	return out, nil
 }
 
+// ListTargetLinks 查询单张目标单据当前在 bill_link 中的全部上游行级关联。
+func (s *Service) ListTargetLinks(ctx context.Context, tgtType string, tgtID uuid.UUID) ([]api.TargetLineLink, error) {
+	if tgtType == "" || tgtID == uuid.Nil {
+		return nil, nil
+	}
+	var rows []model.BillLink
+	if err := pgdb.DB(ctx).
+		Where("tgt_type = ? AND tgt_id = ?", tgtType, tgtID).
+		Order("created_at ASC, id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]api.TargetLineLink, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, api.TargetLineLink{
+			SrcType:   r.SrcType,
+			SrcID:     r.SrcID,
+			SrcLineID: r.SrcLineID,
+			TgtLineID: r.TgtLineID,
+			Qty:       r.Qty,
+			RuleCode:  r.RuleCode,
+			TraceOnly: !r.CountQty,
+		})
+	}
+	return out, nil
+}
+
 // Trace 沿 bill_link 双向 BFS 追溯全链路上下游（最多 maxHops 跳，默认 6 跳，防环，并过滤已删除/作废的关联节点）。
 func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHops int) (*api.TraceGraph, error) {
 	if maxHops <= 0 || maxHops > 6 {
@@ -1128,14 +1155,10 @@ type convertRuleCap struct {
 }
 
 var coreConvertRuleCaps = map[string]convertRuleCap{
-	"pur_req_to_po":            {canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: false},
-	"pur_po_to_receive":        {canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true},
-	"pur_receive_to_receipt":   {canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true},
-	"pur_po_to_receipt":        {canDisable: true, allowMerge: true, allowSplit: true, allowTolerance: true},
-	"sal_quote_to_order":       {canDisable: false, allowMerge: true, allowSplit: true, allowTolerance: false},
-	"sal_order_to_outbound":    {canDisable: false, allowMerge: true, allowSplit: true, allowTolerance: false},
-	"sal_outbound_to_shipment": {canDisable: false, allowMerge: true, allowSplit: false, allowTolerance: false},
-	"mfg_order_to_pick":        {canDisable: false, allowMerge: false, allowSplit: true, allowTolerance: false},
+	"pur_req_to_po":          {canDisable: true, allowMerge: false, allowSplit: false, allowTolerance: false},
+	"pur_po_to_receive":      {canDisable: true, allowMerge: false, allowSplit: false, allowTolerance: true},
+	"pur_receive_to_receipt": {canDisable: true, allowMerge: false, allowSplit: false, allowTolerance: true},
+	"pur_po_to_receipt":      {canDisable: true, allowMerge: false, allowSplit: false, allowTolerance: true},
 }
 
 func validateConvertRuleUpsert(req *UpsertConvertRuleReq) error {
@@ -1158,28 +1181,18 @@ func validateConvertRuleUpsert(req *UpsertConvertRuleReq) error {
 	if req.SplitPolicy == "" {
 		req.SplitPolicy = "none"
 	}
-	switch req.MergePolicy {
-	case "none", "by_partner", "by_warehouse", "manual":
-	default:
-		return httpx.BadRequest("不支持的合单策略: " + req.MergePolicy)
+	if req.MergePolicy != "none" {
+		return httpx.BadRequest("轻量级模式不启用后台自动合单策略，请在前台手动作业")
 	}
-	switch req.SplitPolicy {
-	case "none", "by_supplier", "by_warehouse", "by_item_type":
-	default:
-		return httpx.BadRequest("不支持的分单策略: " + req.SplitPolicy)
+	if req.SplitPolicy != "none" {
+		return httpx.BadRequest("轻量级模式不启用后台自动分单策略，请在前台手动作业")
 	}
 	cap, ok := coreConvertRuleCaps[code]
 	if !ok {
-		return httpx.BadRequest("仅支持维护系统预置的 8 条核心可配置转换规则")
+		return httpx.BadRequest("仅支持维护系统预置的 4 条采购流程管控规则")
 	}
 	if !cap.canDisable && !req.Enabled {
 		return httpx.BadRequest("必需主链路转换规则不允许停用")
-	}
-	if !cap.allowMerge && req.MergePolicy != "none" {
-		return httpx.BadRequest("该转换规则不支持合单策略")
-	}
-	if !cap.allowSplit && req.SplitPolicy != "none" {
-		return httpx.BadRequest("该转换规则不支持分单策略")
 	}
 	if !cap.allowTolerance && req.OverTolerance.IsPositive() {
 		return httpx.BadRequest("该转换规则不支持超额容差")

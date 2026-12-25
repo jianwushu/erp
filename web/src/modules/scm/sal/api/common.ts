@@ -85,13 +85,20 @@ export function formatDate(v?: string | null): string {
 export function formatMoney(v?: string | number | null): string {
   if (v === undefined || v === null || v === '') return '-'
   const n = Number(v)
-  return Number.isFinite(n) ? n.toFixed(2) : String(v)
+  return Number.isFinite(n)
+    ? n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : String(v)
 }
 
 export function formatPrice(v?: string | number | null): string {
   if (v === undefined || v === null || v === '') return '-'
   const n = Number(v)
-  return Number.isFinite(n) ? n.toFixed(4) : String(v)
+  if (!Number.isFinite(n)) return String(v)
+  const fixed = n.toFixed(6).replace(/0+$/, '')
+  const parts = fixed.split('.')
+  if (parts.length === 1) return `${parts[0]}.00`
+  if (parts[1].length < 2) return `${parts[0]}.${parts[1].padEnd(2, '0')}`
+  return fixed
 }
 
 export function formatQty(v?: string | number | null): string {

@@ -8,12 +8,100 @@ import (
 	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/core/model"
 	"base-admin/pkg/appkit/authz"
+	"base-admin/pkg/appkit/ext"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
 	"github.com/google/uuid"
 )
 
 var roleCodeRegexp = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// ensureRoleManageable 非超管只能管理权限与数据范围均不高于自身的角色，防止通过编辑角色提权。
+func (s *Service) ensureRoleManageable(ctx context.Context, role *model.SysRole) error {
+	sc, err := operatorScope(ctx)
+	if err != nil {
+		return err
+	}
+	if sc.IsAdmin {
+		return nil
+	}
+	if !scopeCoversDataScope(sc, role.DataScope) {
+		return httpx.ForbiddenKey("core.role.forbidden_manage")
+	}
+	var perms []string
+	if err := pgdb.DB(ctx).Table("sys_role_menu rm").
+		Joins("JOIN sys_menu m ON m.id = rm.menu_id").
+		Where("rm.role_id = ? AND m.perms IS NOT NULL AND m.perms <> ''", role.ID).
+		Pluck("m.perms", &perms).Error; err != nil {
+		return err
+	}
+	for _, p := range perms {
+		if !sc.HasPerm(p) {
+			return httpx.ForbiddenKey("core.role.forbidden_manage")
+		}
+	}
+	return nil
+}
+
+// validateRoleGrant 校验本次角色授权是否合法：数据范围不得放大、菜单权限必须是操作者子集，
+// 且菜单必须通过租户套餐过滤（MenuFilter）。
+func (s *Service) validateRoleGrant(ctx context.Context, dataScope int16, menuIDs []uuid.UUID) error {
+	if dataScope < authz.ScopeAll || dataScope > authz.ScopeSelfOnly {
+		return httpx.BadRequestKey("core.role.invalid_params")
+	}
+	sc, err := operatorScope(ctx)
+	if err != nil {
+		return err
+	}
+	if !scopeCoversDataScope(sc, dataScope) {
+		return httpx.ForbiddenKey("core.role.forbidden_grant")
+	}
+
+	ids := make([]uuid.UUID, 0, len(menuIDs))
+	seen := make(map[uuid.UUID]bool, len(menuIDs))
+	for _, id := range menuIDs {
+		if id == uuid.Nil || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var menus []model.SysMenu
+	if err := pgdb.DB(ctx).Select("id, module, perms").Where("id IN ?", ids).Find(&menus).Error; err != nil {
+		return err
+	}
+	if len(menus) != len(ids) {
+		return httpx.BadRequestKey("core.role.menu_not_assignable")
+	}
+	items := make([]ext.MenuItem, 0, len(menus))
+	for _, m := range menus {
+		items = append(items, ext.MenuItem{ID: m.ID, Module: m.Module, Perms: m.Perms})
+	}
+	if s.k != nil {
+		for _, f := range s.k.Ext.MenuFilter.Items() {
+			items, err = f.Value(ctx, items)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	allowed := make(map[uuid.UUID]bool, len(items))
+	for _, it := range items {
+		allowed[it.ID] = true
+	}
+	for _, m := range menus {
+		if !allowed[m.ID] {
+			return httpx.ForbiddenKey("core.role.menu_not_assignable")
+		}
+		if !sc.IsAdmin && m.Perms != "" && !sc.HasPerm(m.Perms) {
+			return httpx.ForbiddenKey("core.role.forbidden_grant")
+		}
+	}
+	return nil
+}
 
 func validateRoleCode(raw string, checkFormat bool) (string, error) {
 	code := strings.TrimSpace(raw)
@@ -71,6 +159,12 @@ func (s *Service) ListRoles(ctx context.Context, keyword string) ([]model.SysRol
 			list[i].MenuIDs = rmMap[list[i].ID]
 			list[i].DeptIDs = rdMap[list[i].ID]
 		}
+		fillAuditNames(ctx, list,
+			func(r *model.SysRole) (*uuid.UUID, *uuid.UUID) { return r.CreatedBy, r.UpdatedBy },
+			func(r *model.SysRole, created, updated string) {
+				r.CreatedByName = created
+				r.UpdatedByName = updated
+			})
 	}
 	return list, nil
 }
@@ -82,6 +176,9 @@ func (s *Service) CreateRole(ctx context.Context, req SaveRoleReq) (*model.SysRo
 	}
 	if req.DataScope == 0 {
 		req.DataScope = authz.ScopeSelfOnly
+	}
+	if err := s.validateRoleGrant(ctx, req.DataScope, req.MenuIDs); err != nil {
+		return nil, err
 	}
 	role := &model.SysRole{
 		Name:      req.Name,
@@ -112,12 +209,20 @@ func (s *Service) UpdateRole(ctx context.Context, id uuid.UUID, req SaveRoleReq)
 		if old.IsBuiltin && old.Code == coreapi.RoleCodeSuperAdmin {
 			return httpx.BadRequestKey("core.role.builtin_readonly")
 		}
-		trimmedCode := strings.TrimSpace(req.Code)
-		if old.IsBuiltin && old.Code != trimmedCode {
+		if old.IsBuiltin && old.Code != strings.TrimSpace(req.Code) {
 			return httpx.BadRequestKey("core.role.builtin_readonly")
 		}
-		code, err := validateRoleCode(trimmedCode, trimmedCode != old.Code)
+		code, err := validateRoleCode(strings.TrimSpace(req.Code), strings.TrimSpace(req.Code) != old.Code)
 		if err != nil {
+			return err
+		}
+		if err := s.ensureRoleManageable(txCtx, &old); err != nil {
+			return err
+		}
+		if req.DataScope == 0 {
+			req.DataScope = old.DataScope
+		}
+		if err := s.validateRoleGrant(txCtx, req.DataScope, req.MenuIDs); err != nil {
 			return err
 		}
 		if err := pgdb.DB(txCtx).Model(&model.SysRole{}).Where("id = ?", id).Updates(map[string]any{
@@ -178,6 +283,9 @@ func (s *Service) DeleteRole(ctx context.Context, id uuid.UUID) error {
 	}
 	if old.IsBuiltin {
 		return httpx.BadRequestKey("core.role.builtin_undeletable")
+	}
+	if err := s.ensureRoleManageable(ctx, &old); err != nil {
+		return err
 	}
 	return s.k.Tx.InTx(ctx, func(txCtx context.Context) error {
 		if err := pgdb.DB(txCtx).Where("id = ?", id).Delete(&model.SysRole{}).Error; err != nil {

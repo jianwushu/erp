@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { clearDictCache } from '@/kernel/composables/useDict'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import {
   createDictData, createDictType, deleteDictData, deleteDictType,
   listDictData, listDictTypes, updateDictData, updateDictType,
   type SysDictData, type SysDictType,
-} from '@/modules/system/api'
+} from '../../api/dict'
 
 const { t } = useI18n()
 const types = ref<SysDictType[]>([])
@@ -18,6 +18,13 @@ const selectedCode = ref('')
 const items = ref<SysDictData[]>([])
 const loadingTypes = ref(false)
 const loadingData = ref(false)
+const dataPage = ref(1)
+const dataPageSize = ref(20)
+
+const pagedItems = computed(() => {
+  const start = (dataPage.value - 1) * dataPageSize.value
+  return items.value.slice(start, start + dataPageSize.value)
+})
 
 const typeDlg = ref(false)
 const editingTypeId = ref('')
@@ -38,10 +45,14 @@ const dataForm = reactive({
   remark: '',
 })
 
-const typeColumnDefs: ColumnDef[] = [
+const typeColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('system.dict.name'), locked: true },
   { key: 'code', label: t('system.dict.code') },
-]
+  { key: 'createdBy', label: t('common.createdBy') },
+  { key: 'createdAt', label: t('common.createdAt') },
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: typeVisibleKeys,
@@ -49,13 +60,17 @@ const {
   resetColumns: resetTypeColumns,
 } = useColumnConfig('system.dict_type.list', typeColumnDefs)
 
-const dataColumnDefs: ColumnDef[] = [
+const dataColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'label', label: t('system.dict.label'), locked: true },
   { key: 'value', label: t('system.dict.value') },
   { key: 'tagType', label: t('system.dict.tagType') },
   { key: 'sort', label: t('common.sort') },
   { key: 'status', label: t('common.status') },
-]
+  { key: 'createdBy', label: t('common.createdBy') },
+  { key: 'createdAt', label: t('common.createdAt') },
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: dataVisibleKeys,
@@ -75,11 +90,14 @@ async function loadTypes() {
   }
 }
 
-async function selectType(code: string) {
+async function selectType(code: string, keepPage = false) {
   selectedCode.value = code
+  if (!keepPage) dataPage.value = 1
   loadingData.value = true
   try {
     items.value = (await listDictData(code)) || []
+    const maxPage = Math.max(1, Math.ceil(items.value.length / dataPageSize.value))
+    if (dataPage.value > maxPage) dataPage.value = maxPage
   } finally {
     loadingData.value = false
   }
@@ -87,7 +105,7 @@ async function selectType(code: string) {
 
 function reloadData() {
   if (selectedCode.value) {
-    selectType(selectedCode.value)
+    selectType(selectedCode.value, true)
   }
 }
 
@@ -174,7 +192,7 @@ async function submitData() {
     clearDictCache(selectedCode.value)
     ElMessage.success(t('common.saved'))
     dataDlg.value = false
-    await selectType(selectedCode.value)
+    await selectType(selectedCode.value, true)
   } finally {
     savingData.value = false
   }
@@ -188,7 +206,7 @@ async function onDeleteData(row: SysDictData) {
   }
   await deleteDictData(row.id)
   clearDictCache(selectedCode.value)
-  await selectType(selectedCode.value)
+  await selectType(selectedCode.value, true)
 }
 
 onMounted(loadTypes)
@@ -224,9 +242,10 @@ onMounted(loadTypes)
         >
           <el-table-column v-if="isTypeColVisible('name')" prop="name" :label="t('system.dict.name')" min-width="140" show-overflow-tooltip />
           <el-table-column v-if="isTypeColVisible('code')" prop="code" :label="t('system.dict.code')" min-width="160" show-overflow-tooltip />
+          <AuditColumns :is-visible="isTypeColVisible" />
           <el-table-column :label="t('common.actions')" width="120" fixed="right">
             <template #default="{ row }">
-              <div class="erp-row-actions">
+              <div class="ba-row-actions">
                 <el-button v-perm="'system:dict:edit'" link type="primary" @click.stop="openTypeDlg(row)">{{ t('common.edit') }}</el-button>
                 <el-button v-perm="'system:dict:remove'" link type="danger" @click.stop="onDeleteType(row)">{{ t('common.delete') }}</el-button>
               </div>
@@ -239,8 +258,11 @@ onMounted(loadTypes)
     <div class="dict-split-pane">
       <ListPageLayout
         v-model:visible-keys="dataVisibleKeys"
+        v-model:page="dataPage"
+        v-model:page-size="dataPageSize"
         :loading="loadingData"
         :columns="dataColumnDefs"
+        :total="items.length"
         @refresh="reloadData"
         @reset-columns="resetDataColumns"
       >
@@ -255,7 +277,7 @@ onMounted(loadTypes)
           <el-button v-perm="'system:dict:add'" type="primary" :icon="Plus" :disabled="!selectedCode" @click="openDataDlg()">{{ t('system.dict.addData') }}</el-button>
         </template>
 
-        <el-table :data="items" v-loading="loadingData" height="100%" border stripe>
+        <el-table :data="pagedItems" v-loading="loadingData" height="100%" border stripe>
           <el-table-column v-if="isDataColVisible('label')" prop="label" :label="t('system.dict.label')" min-width="150" show-overflow-tooltip />
           <el-table-column v-if="isDataColVisible('value')" prop="value" :label="t('system.dict.value')" min-width="130" show-overflow-tooltip />
           <el-table-column v-if="isDataColVisible('tagType')" prop="tagType" :label="t('system.dict.tagType')" width="100">
@@ -267,9 +289,10 @@ onMounted(loadTypes)
           <el-table-column v-if="isDataColVisible('status')" :label="t('common.status')" width="95">
             <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
           </el-table-column>
+          <AuditColumns :is-visible="isDataColVisible" />
           <el-table-column :label="t('common.actions')" width="120" fixed="right">
             <template #default="{ row }">
-              <div class="erp-row-actions">
+              <div class="ba-row-actions">
                 <el-button v-perm="'system:dict:edit'" link type="primary" @click="openDataDlg(row)">{{ t('common.edit') }}</el-button>
                 <el-button v-perm="'system:dict:remove'" link type="danger" @click="onDeleteData(row)">{{ t('common.delete') }}</el-button>
               </div>

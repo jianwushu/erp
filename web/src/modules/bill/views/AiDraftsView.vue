@@ -236,7 +236,7 @@ onMounted(load)
       </el-table-column>
       <el-table-column :label="t('bill.common.actions')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-if="row.confirmUrl" link type="primary" :icon="Link" @click="router.push(row.confirmUrl)">
               {{ t('bill.aiDrafts.goToBill') }}
             </el-button>

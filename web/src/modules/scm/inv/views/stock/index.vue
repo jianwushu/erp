@@ -352,7 +352,7 @@ const {
       </el-table-column>
       <el-table-column :label="t('inv.common.actions')" width="90" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button link type="primary" @click="openStockDetail(row)">{{ t('inv.common.detail') }}</el-button>
           </div>
         </template>

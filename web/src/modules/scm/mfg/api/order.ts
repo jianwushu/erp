@@ -38,6 +38,7 @@ export interface MfgOrderView {
   deptId?: string | null
   priority: number
   docStatus: string
+  wfInstanceId?: string | null
   mfgStatus: string
   execStatus: string
   closed: boolean
@@ -207,6 +208,9 @@ export const unauditMfgOrder = (id: string) =>
 export const releaseMfgOrder = (id: string) =>
   request<any>({ url: `/mfg/orders/${id}/release`, method: 'POST' })
 
+export const unreleaseMfgOrder = (id: string) =>
+  request<MfgOrderDetailResp>({ url: `/mfg/orders/${id}/unrelease`, method: 'POST' })
+
 export const reReserveMfgOrder = (id: string) =>
   request<any>({ url: `/mfg/orders/${id}/re-reserve`, method: 'POST' })
 
@@ -229,3 +233,10 @@ export const createSubOrderFromShortage = (orderId: string, orderBomId: string) 
 
 export const pushPickFromOrder = (orderId: string) =>
   request<MfgPickDetailResp>({ url: `/mfg/orders/${orderId}/push-pick`, method: 'POST' })
+
+export const batchPushOrderToPicks = (orderId: string, data: Record<string, any>) =>
+  request<{ bills: Array<{ id: string; billNo: string; docStatus: string; lineCount: number; totalQty: string | number }> }>({
+    url: `/mfg/orders/${orderId}/batch-push-pick`,
+    method: 'POST',
+    data,
+  })

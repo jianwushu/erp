@@ -40,6 +40,7 @@ export interface PurPriceList {
   effectiveFrom: string
   effectiveTo?: string | null
   docStatus: string
+  wfInstanceId?: string | null
   status?: string
   statusLabel?: string
   statusTag?: string

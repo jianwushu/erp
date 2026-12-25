@@ -4,19 +4,24 @@
  * 风格 A+：顶栏源单胶囊、未保存指示、主/次/更多三段式操作。
  * 权限：新建需 sal:price_change:add，编辑需 sal:price_change:edit，查看需 sal:price_change:list。
  */
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
+  confirmWithdrawWorkflow,
+  DocActionBar,
   DocFormPage,
   unifiedStatusMeta,
+  type DocActionItem,
+  type DocActionMoreGroup,
   type DocFormPageSourceRef,
   type DocFormPageStatusType,
 } from '@/erp-kit'
 import PriceChangeForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 import {
   deletePriceChange,
   submitPriceChange,
@@ -26,7 +31,7 @@ import {
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const changeId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const priceListId = computed(() => (typeof route.query.priceListId === 'string' ? route.query.priceListId : ''))
@@ -114,13 +119,12 @@ const canSave = computed(() => {
 
 const canSubmit = computed(
   () =>
-    mode.value === 'edit' &&
-    !!detail.value &&
-    editable.value &&
-    hasPerm('sal:price_change:submit'),
+    mode.value !== 'view' &&
+    hasPerm('sal:price_change:submit') &&
+    (mode.value === 'create' || !detail.value || editable.value),
 )
 
-const canEditInView = computed(() => mode.value === 'view' && detail.value?.docStatus === 'draft' && hasPerm('sal:price_change:edit'))
+const canEditInView = computed(() => mode.value === 'view' && editable.value && hasPerm('sal:price_change:edit'))
 const canSubmitInView = computed(() => mode.value === 'view' && editable.value && hasPerm('sal:price_change:submit'))
 const canDeleteInView = computed(() => mode.value === 'view' && detail.value?.docStatus === 'draft' && hasPerm('sal:price_change:remove'))
 
@@ -226,6 +230,30 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewSecondaryAction = computed<DocActionItem | null>(() =>
+  canEditInView.value ? { key: 'edit', label: t('sal.common.edit') } : null,
+)
+const viewPrimaryAction = computed<DocActionItem | null>(() =>
+  canSubmitInView.value ? { key: 'submit', label: t('sal.common.submitApproval') } : null,
+)
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const stateItems: DocActionItem[] = []
+  if (detail.value?.docStatus === 'pending' && detail.value?.wfInstanceId && hasPerm('workflow:instance:withdraw')) {
+    stateItems.push({ key: 'withdraw', label: '撤回审批' })
+  }
+  const dangerItems: DocActionItem[] = []
+  if (canDeleteInView.value) dangerItems.push({ key: 'delete', label: t('sal.common.deleteDraft'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'edit') switchToEdit()
+  else if (cmd === 'submit') void handleViewSubmit()
+  else if (cmd === 'withdraw' && detail.value) {
+    void confirmWithdrawWorkflow(detail.value.wfInstanceId, detail.value.billNo).then((ok) => {
+      if (ok) void formRef.value?.reload()
+    })
+  } else if (cmd === 'delete') void handleDelete()
+}
 </script>
 
 <template>
@@ -242,18 +270,13 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode === 'view'">
-        <el-button v-if="canEditInView" size="small" @click="switchToEdit">{{ t('sal.common.edit') }}</el-button>
-        <el-button v-if="canSubmitInView" size="small" type="primary" @click="handleViewSubmit">{{ t('sal.common.submitApproval') }}</el-button>
-        <el-dropdown v-if="canDeleteInView" trigger="click" @command="(cmd: string) => cmd === 'delete' && handleDelete()">
-          <el-button size="small">
-            {{ t('sal.common.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="delete" class="!text-red-600">{{ t('sal.common.deleteDraft') }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('sal.common.more')"
+          @action="handleViewBarAction"
+        />
       </template>
       <template v-else>
         <el-button size="small" @click="handleCancelEdit">{{ t('sal.common.cancel') }}</el-button>

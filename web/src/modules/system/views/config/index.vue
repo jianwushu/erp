@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { createConfig, deleteConfig, listConfigs, updateConfig, type SysConfig } from '@/modules/system/api'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { createConfig, deleteConfig, listConfigs, updateConfig, type SysConfig } from '../../api/config'
 
 const { t } = useI18n()
 const loading = ref(false)
@@ -16,13 +16,17 @@ const saving = ref(false)
 
 const form = reactive({ name: '', key: '', value: '', remark: '' })
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('system.config.name'), locked: true },
   { key: 'key', label: t('system.config.key') },
   { key: 'value', label: t('system.config.value') },
   { key: 'isBuiltin', label: t('system.config.builtin') },
   { key: 'remark', label: t('common.remark') },
-]
+  { key: 'createdBy', label: t('common.createdBy') },
+  { key: 'createdAt', label: t('common.createdAt') },
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -114,9 +118,10 @@ onMounted(load)
         </template>
       </el-table-column>
       <el-table-column v-if="isColVisible('remark')" prop="remark" :label="t('common.remark')" min-width="200" show-overflow-tooltip />
+      <AuditColumns :is-visible="isColVisible" />
       <el-table-column :label="t('common.actions')" width="130" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'system:config:edit'" link type="primary" @click="openDialog(row)">{{ t('common.edit') }}</el-button>
             <el-button v-if="!row.isBuiltin" v-perm="'system:config:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>
           </div>

@@ -583,4 +583,10 @@ export default {
       updated: '生产完工入库单已更新',
     },
   },
+  workbench: {
+    targetPick: '生产领料单',
+    actWorkbenchPick: '拆单下推领料',
+    titleOrderToPick: '手动拆单工作台：生产订单 → 生产领料',
+    noPushableBomLines: '该生产订单没有可下推领料的剩余 BOM 行',
+  },
 }

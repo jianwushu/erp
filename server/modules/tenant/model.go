@@ -66,10 +66,12 @@ func (a UUIDArray) Value() (driver.Value, error) {
 // SysTenantPackage 租户套餐（平台表，不做 RLS 隔离）。
 type SysTenantPackage struct {
 	pgdb.BaseModel
-	Name    string    `gorm:"size:64;not null" json:"name"`
-	MenuIDs UUIDArray `gorm:"type:uuid[];default:'{}'" json:"menuIds"`
-	Status  int16     `gorm:"default:1" json:"status"`
-	Remark  string    `gorm:"size:500" json:"remark"`
+	Name          string    `gorm:"size:64;not null" json:"name"`
+	MenuIDs       UUIDArray `gorm:"type:uuid[];default:'{}'" json:"menuIds"`
+	Status        int16     `gorm:"default:1" json:"status"`
+	Remark        string    `gorm:"size:500" json:"remark"`
+	CreatedByName string    `gorm:"-" json:"createdByName,omitempty"`
+	UpdatedByName string    `gorm:"-" json:"updatedByName,omitempty"`
 }
 
 func (SysTenantPackage) TableName() string { return "sys_tenant_package" }
@@ -77,16 +79,18 @@ func (SysTenantPackage) TableName() string { return "sys_tenant_package" }
 // SysTenant 租户（平台表，不做 RLS 隔离）。
 type SysTenant struct {
 	pgdb.BaseModel
-	Code         string     `gorm:"size:64;not null" json:"code"`
-	Name         string     `gorm:"size:128;not null" json:"name"`
-	Domain       string     `gorm:"size:200;default:''" json:"domain"`
-	PackageID    *uuid.UUID `gorm:"type:uuid" json:"packageId"`
-	PackageName  string     `gorm:"-" json:"packageName,omitempty"`
-	ContactName  string     `gorm:"size:64;default:''" json:"contactName"`
-	ContactPhone string     `gorm:"size:32;default:''" json:"contactPhone"`
-	ExpireAt     *time.Time `json:"expireAt"`
-	Status       int16      `gorm:"default:1" json:"status"`
-	Remark       string     `gorm:"size:500;default:''" json:"remark"`
+	Code          string     `gorm:"size:64;not null" json:"code"`
+	Name          string     `gorm:"size:128;not null" json:"name"`
+	Domain        string     `gorm:"size:200;default:''" json:"domain"`
+	PackageID     *uuid.UUID `gorm:"type:uuid" json:"packageId"`
+	PackageName   string     `gorm:"-" json:"packageName,omitempty"`
+	ContactName   string     `gorm:"size:64;default:''" json:"contactName"`
+	ContactPhone  string     `gorm:"size:32;default:''" json:"contactPhone"`
+	ExpireAt      *time.Time `json:"expireAt"`
+	Status        int16      `gorm:"default:1" json:"status"`
+	Remark        string     `gorm:"size:500;default:''" json:"remark"`
+	CreatedByName string     `gorm:"-" json:"createdByName,omitempty"`
+	UpdatedByName string     `gorm:"-" json:"updatedByName,omitempty"`
 }
 
 func (SysTenant) TableName() string { return "sys_tenant" }

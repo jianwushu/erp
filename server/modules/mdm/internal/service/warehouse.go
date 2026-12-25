@@ -97,6 +97,11 @@ func (s *Service) UpdateWarehouse(ctx context.Context, id uuid.UUID, req SaveWar
 		}
 		return nil, err
 	}
+	if wh.Status == "active" && NormalizeStatus(req.Status) != "active" {
+		if err := s.guardDeactivate(ctx, mdmapi.RefEntityWarehouse, id, "仓库"); err != nil {
+			return nil, err
+		}
+	}
 	whType := strings.TrimSpace(req.WhType)
 	if whType == "" {
 		whType = wh.WhType
@@ -141,6 +146,9 @@ func (s *Service) DeleteWarehouse(ctx context.Context, id uuid.UUID) error {
 	}
 	if bomItemCnt > 0 {
 		return httpx.BadRequest("该仓库已被 BOM 明细设为发料仓，不允许删除")
+	}
+	if err := s.guardDelete(ctx, mdmapi.RefEntityWarehouse, id, "仓库"); err != nil {
+		return err
 	}
 	res := pgdb.DB(ctx).Where("id = ?", id).Delete(&model.Warehouse{})
 	if res.Error != nil {
@@ -217,6 +225,11 @@ func (s *Service) UpdateLocation(ctx context.Context, id uuid.UUID, req SaveLoca
 		}
 		return nil, err
 	}
+	if loc.Status == "active" && NormalizeStatus(req.Status) != "active" {
+		if err := s.guardDeactivate(ctx, mdmapi.RefEntityLocation, id, "库位"); err != nil {
+			return nil, err
+		}
+	}
 	if err := pgdb.DB(ctx).Model(&model.Location{}).Where("id = ?", id).Updates(map[string]any{
 		"warehouse_id": req.WarehouseID,
 		"loc_code":     strings.TrimSpace(req.LocCode),
@@ -234,6 +247,9 @@ func (s *Service) UpdateLocation(ctx context.Context, id uuid.UUID, req SaveLoca
 }
 
 func (s *Service) DeleteLocation(ctx context.Context, id uuid.UUID) error {
+	if err := s.guardDelete(ctx, mdmapi.RefEntityLocation, id, "库位"); err != nil {
+		return err
+	}
 	res := pgdb.DB(ctx).Where("id = ?", id).Delete(&model.Location{})
 	if res.Error != nil {
 		return res.Error

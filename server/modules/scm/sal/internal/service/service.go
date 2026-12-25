@@ -158,6 +158,9 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 		// 注册单据生命周期规格：提交/审核/反审核统一由 bill 引擎驱动（含审批流同步回调）
 		s.registerBillTypes()
 	}
+	if s.mdm != nil {
+		s.mdm.RegisterRefChecker("sal", s.CheckMDMRef)
+	}
 }
 
 func (s *Service) inTx(ctx context.Context, fn func(txCtx context.Context) error) error {

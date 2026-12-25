@@ -428,7 +428,30 @@ func (s *Service) UpdateTaxRate(ctx context.Context, id uuid.UUID, req SaveTaxRa
 }
 
 func (s *Service) DeleteTaxRate(ctx context.Context, id uuid.UUID) error {
-	res := pgdb.DB(ctx).Where("id = ?", id).Delete(&model.TaxRate{})
+	db := pgdb.DB(ctx)
+	var cnt int64
+	if err := db.Model(&model.Item{}).Where("default_tax_rate_id = ?", id).Limit(1).Count(&cnt).Error; err != nil {
+		return err
+	}
+	if cnt > 0 {
+		return httpx.BadRequest("该税率已被物料设为默认税率，禁止删除")
+	}
+	if err := db.Model(&model.Supplier{}).Where("default_tax_rate_id = ?", id).Limit(1).Count(&cnt).Error; err != nil {
+		return err
+	}
+	if cnt > 0 {
+		return httpx.BadRequest("该税率已被供应商设为默认税率，禁止删除")
+	}
+	if err := db.Model(&model.Customer{}).Where("default_tax_rate_id = ?", id).Limit(1).Count(&cnt).Error; err != nil {
+		return err
+	}
+	if cnt > 0 {
+		return httpx.BadRequest("该税率已被客户设为默认税率，禁止删除")
+	}
+	if err := s.guardDelete(ctx, mdmapi.RefEntityTaxRate, id, "税率"); err != nil {
+		return err
+	}
+	res := db.Where("id = ?", id).Delete(&model.TaxRate{})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -703,7 +726,24 @@ func (s *Service) UpdatePaymentTerm(ctx context.Context, id uuid.UUID, req SaveP
 }
 
 func (s *Service) DeletePaymentTerm(ctx context.Context, id uuid.UUID) error {
-	res := pgdb.DB(ctx).Where("id = ?", id).Delete(&model.PaymentTerm{})
+	db := pgdb.DB(ctx)
+	var cnt int64
+	if err := db.Model(&model.Supplier{}).Where("payment_term_id = ?", id).Limit(1).Count(&cnt).Error; err != nil {
+		return err
+	}
+	if cnt > 0 {
+		return httpx.BadRequest("该结算条件已被供应商引用，禁止删除")
+	}
+	if err := db.Model(&model.Customer{}).Where("payment_term_id = ?", id).Limit(1).Count(&cnt).Error; err != nil {
+		return err
+	}
+	if cnt > 0 {
+		return httpx.BadRequest("该结算条件已被客户引用，禁止删除")
+	}
+	if err := s.guardDelete(ctx, mdmapi.RefEntityPaymentTerm, id, "结算条件"); err != nil {
+		return err
+	}
+	res := db.Where("id = ?", id).Delete(&model.PaymentTerm{})
 	if res.Error != nil {
 		return res.Error
 	}

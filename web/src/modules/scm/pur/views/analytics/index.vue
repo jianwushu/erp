@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { Download, Refresh, Search } from '@element-plus/icons-vue'
 import * as echarts from 'echarts'
 import {
+  formatMoney,
   formatPrice,
   formatQty,
   getCostAnalysis,
@@ -614,11 +615,11 @@ onBeforeUnmount(() => {
           <div v-if="costData" class="grid grid-cols-2 gap-3 md:grid-cols-5">
             <div class="rounded border bg-gray-50 p-3">
               <div class="text-xs text-gray-500">{{ t('pur.analytics.totalCostKpi', { mode: taxModeText(costQuery.taxIncluded) }) }}</div>
-              <div class="mt-1 font-mono text-lg font-bold text-blue-600">{{ formatPrice(costData.kpi.totalCost) }}</div>
+              <div class="mt-1 font-mono text-lg font-bold text-blue-600">{{ formatMoney(costData.kpi.totalCost) }}</div>
             </div>
             <div class="rounded border bg-gray-50 p-3">
               <div class="text-xs text-gray-500">{{ t('pur.analytics.returnAmountKpi', { mode: taxModeText(costQuery.taxIncluded) }) }}</div>
-              <div class="mt-1 font-mono text-lg font-bold text-gray-700">{{ formatPrice(costData.kpi.returnAmount) }}</div>
+              <div class="mt-1 font-mono text-lg font-bold text-gray-700">{{ formatMoney(costData.kpi.returnAmount) }}</div>
             </div>
             <div class="rounded border bg-gray-50 p-3">
               <div class="text-xs text-gray-500">{{ t('pur.analytics.momGrowth') }}</div>
@@ -635,7 +636,7 @@ onBeforeUnmount(() => {
             <div class="rounded border bg-gray-50 p-3">
               <div class="text-xs text-gray-500">{{ t('pur.analytics.ppvImpactKpi') }}</div>
               <div class="mt-1 font-mono text-lg font-bold" :class="Number(costData.kpi.totalPpv || 0) > 0 ? 'text-red-500' : 'text-emerald-600'">
-                {{ Number(costData.kpi.totalPpv || 0) > 0 ? '+' : '' }}{{ formatPrice(costData.kpi.totalPpv) }}
+                {{ Number(costData.kpi.totalPpv || 0) > 0 ? '+' : '' }}{{ formatMoney(costData.kpi.totalPpv) }}
               </div>
             </div>
           </div>
@@ -660,7 +661,7 @@ onBeforeUnmount(() => {
                   <template #default="{ row }">{{ row.code }} {{ row.name }}</template>
                 </el-table-column>
                 <el-table-column :label="t('pur.analytics.netAmountCol', { mode: taxModeText(costQuery.taxIncluded) })" width="135" align="right">
-                  <template #default="{ row }"><span class="font-mono">{{ formatPrice(row.amount) }}</span></template>
+                  <template #default="{ row }"><span class="font-mono">{{ formatMoney(row.amount) }}</span></template>
                 </el-table-column>
                 <el-table-column :label="t('pur.analytics.shareCol')" width="80" align="right">
                   <template #default="{ row }">{{ row.sharePct }}%</template>
@@ -696,7 +697,7 @@ onBeforeUnmount(() => {
                 <el-table-column :label="t('pur.analytics.costImpactCol', { mode: taxModeText(costQuery.taxIncluded) })" width="125" align="right">
                   <template #default="{ row }">
                     <span class="font-mono font-medium" :class="Number(row.costImpact || 0) > 0 ? 'text-red-500' : 'text-emerald-600'">
-                      {{ Number(row.costImpact || 0) > 0 ? '+' : '' }}{{ formatPrice(row.costImpact) }}
+                      {{ Number(row.costImpact || 0) > 0 ? '+' : '' }}{{ formatMoney(row.costImpact) }}
                     </span>
                   </template>
                 </el-table-column>

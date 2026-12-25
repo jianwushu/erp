@@ -792,26 +792,39 @@ func findMissingInspectionLines(lines []purapi.ReceiptInspectLine, orders []mode
 	if len(lines) == 0 {
 		return nil
 	}
-	passedAnyLot := make(map[uuid.UUID]bool, len(orders))
-	passedByLot := make(map[string]bool, len(orders))
+	passedQtyByItem := make(map[uuid.UUID]decimal.Decimal, len(orders))
+	passedQtyByLot := make(map[string]decimal.Decimal, len(orders))
 	for _, ord := range orders {
 		if !isPassedIQCOrder(ord) {
 			continue
 		}
-		passedAnyLot[ord.ItemID] = true
+		passedQtyByItem[ord.ItemID] = passedQtyByItem[ord.ItemID].Add(ord.LotQty)
 		if lot := strings.TrimSpace(ord.LotNo); lot != "" {
-			passedByLot[ord.ItemID.String()+"|"+lot] = true
+			key := ord.ItemID.String() + "|" + lot
+			passedQtyByLot[key] = passedQtyByLot[key].Add(ord.LotQty)
+		}
+	}
+	needByItem := make(map[uuid.UUID]decimal.Decimal, len(lines))
+	needByLot := make(map[string]decimal.Decimal, len(lines))
+	for _, ln := range lines {
+		batch := strings.TrimSpace(ln.BatchNo)
+		if batch != "" {
+			key := ln.ItemID.String() + "|" + batch
+			needByLot[key] = needByLot[key].Add(ln.Qty)
+		} else {
+			needByItem[ln.ItemID] = needByItem[ln.ItemID].Add(ln.Qty)
 		}
 	}
 	var missing []purapi.ReceiptInspectLine
 	for _, ln := range lines {
 		batch := strings.TrimSpace(ln.BatchNo)
 		if batch != "" {
-			if !passedByLot[ln.ItemID.String()+"|"+batch] {
+			key := ln.ItemID.String() + "|" + batch
+			if passedQtyByLot[key].LessThan(needByLot[key]) || !passedQtyByLot[key].IsPositive() {
 				missing = append(missing, ln)
 			}
 		} else {
-			if !passedAnyLot[ln.ItemID] {
+			if passedQtyByItem[ln.ItemID].LessThan(needByItem[ln.ItemID]) || !passedQtyByItem[ln.ItemID].IsPositive() {
 				missing = append(missing, ln)
 			}
 		}

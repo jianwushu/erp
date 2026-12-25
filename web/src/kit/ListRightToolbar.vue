@@ -2,9 +2,11 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Grid, Refresh, Search } from '@element-plus/icons-vue'
-import type { ColumnDef, ColumnPreset } from '../../composables/useColumnConfig'
+import type { ColumnDef, ColumnPreset } from './useColumnConfig'
 
 defineOptions({ name: 'ListRightToolbar' })
+
+const { t } = useI18n()
 
 const props = withDefaults(
   defineProps<{
@@ -45,8 +47,6 @@ const emit = defineEmits<{
   (e: 'refresh'): void
 }>()
 
-const { t } = useI18n()
-
 const hasColumns = computed(() => props.columns.length > 0)
 
 const lockedSet = computed(
@@ -82,7 +82,7 @@ const hasGroups = computed(() => props.columns.some((c) => Boolean(c.group)))
 const groupedColumns = computed(() => {
   const map = new Map<string, ColumnDef[]>()
   for (const col of props.columns) {
-    const g = col.group || t('erpKit.columns.commonGroup')
+    const g = col.group || t('common.generalFields')
     if (!map.has(g)) map.set(g, [])
     map.get(g)!.push(col)
   }
@@ -123,12 +123,12 @@ function handleToggleColumn(key: string, checked: boolean) {
 </script>
 
 <template>
-  <div class="erp-list-right-toolbar">
+  <div class="ba-list-right-toolbar">
     <slot />
 
     <el-tooltip
       v-if="enableSearchToggle"
-      :content="showSearch ? t('erpKit.columns.hideSearch') : t('erpKit.columns.showSearch')"
+      :content="showSearch ? t('common.hideSearch') : t('common.showSearch')"
       placement="top"
     >
       <el-button
@@ -140,14 +140,14 @@ function handleToggleColumn(key: string, checked: boolean) {
       />
     </el-tooltip>
 
-    <el-tooltip v-if="showRefresh" :content="t('erpKit.columns.refresh')" placement="top">
+    <el-tooltip v-if="showRefresh" :content="t('common.refresh')" placement="top">
       <el-button circle :icon="Refresh" :loading="loading" @click="handleRefresh" />
     </el-tooltip>
 
     <el-popover v-if="hasColumns" trigger="click" placement="bottom-end" :width="260">
       <template #reference>
-        <span class="erp-col-trigger">
-          <el-tooltip :content="t('erpKit.columns.columnSettings')" placement="top">
+        <span class="ba-col-trigger">
+          <el-tooltip :content="t('common.columnSettings')" placement="top">
             <el-badge :is-dot="hiddenCount > 0" type="warning">
               <el-button circle :icon="Grid" />
             </el-badge>
@@ -163,10 +163,10 @@ function handleToggleColumn(key: string, checked: boolean) {
             size="small"
             @change="handleCheckAll"
           >
-            <span class="text-xs font-medium text-slate-700">{{ t('erpKit.columns.columnSettings') }}</span>
+            <span class="text-xs font-medium text-slate-700">{{ t('common.columnSettings') }}</span>
           </el-checkbox>
           <el-button link type="primary" size="small" @click="emit('resetColumns')">
-            {{ t('erpKit.columns.resetDefault') }}
+            {{ t('common.resetDefault') }}
           </el-button>
         </div>
 
@@ -219,18 +219,18 @@ function handleToggleColumn(key: string, checked: boolean) {
 </template>
 
 <style scoped>
-.erp-list-right-toolbar {
+.ba-list-right-toolbar {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
 }
 
-.erp-list-right-toolbar :deep(.el-button + .el-button) {
+.ba-list-right-toolbar :deep(.el-button + .el-button) {
   margin-left: 0;
 }
 
-.erp-col-trigger {
+.ba-col-trigger {
   display: inline-flex;
 }
 </style>

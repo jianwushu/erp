@@ -4,14 +4,15 @@
  * 风格 A+：顶栏未保存指示、主/次/更多三段式操作。
  * 权限：新建需 inv:init:add，编辑需 inv:init:edit，查看需 inv:init:list。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage } from '@/erp-kit'
+import { DocActionBar, DocFormPage, type DocActionItem, type DocActionMoreGroup } from '@/erp-kit'
 import InitForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 import {
   auditInitDoc,
   deleteInitDoc,
@@ -24,7 +25,7 @@ const LIST_PATH = '/inv/init'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
@@ -173,6 +174,24 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewSecondaryAction = computed<DocActionItem | null>(() =>
+  canSwitchToEdit.value ? { key: 'edit', label: t('inv.common.edit') } : null,
+)
+const viewPrimaryAction = computed<DocActionItem | null>(() =>
+  canAuditInView.value ? { key: 'audit', label: t('inv.common.auditPost') } : null,
+)
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const stateItems: DocActionItem[] = []
+  if (canUnauditInView.value) stateItems.push({ key: 'unaudit', label: t('inv.common.unaudit') })
+  const dangerItems: DocActionItem[] = []
+  if (canDeleteInView.value) dangerItems.push({ key: 'delete', label: t('inv.common.deleteDraft'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'edit') handleSwitchToEdit()
+  else if (cmd === 'audit') void handleAudit()
+  else void handleMoreCommand(cmd)
+}
 </script>
 
 <template>
@@ -192,21 +211,13 @@ onBeforeRouteLeave(async () => {
         <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('inv.common.save') }}</el-button>
       </template>
       <template v-else>
-        <el-button v-if="canSwitchToEdit" size="small" @click="handleSwitchToEdit">{{ t('inv.common.edit') }}</el-button>
-        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">{{ t('inv.common.auditPost') }}</el-button>
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small">
-            {{ t('inv.common.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canUnauditInView" command="unaudit">{{ t('inv.common.unaudit') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canDeleteInView" command="delete" divided class="!text-red-600">
-                {{ t('inv.common.deleteDraft') }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('inv.common.more')"
+          @action="handleViewBarAction"
+        />
       </template>
     </template>
 

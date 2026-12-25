@@ -39,6 +39,7 @@ export interface SalOrderChange extends SalAuditFields {
   changeSeq: number
   changeReason: string
   docStatus: string
+  wfInstanceId?: string | null
   status?: string
   statusLabel?: string
   statusTag?: string

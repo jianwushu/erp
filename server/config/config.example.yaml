@@ -1,6 +1,7 @@
 server:
   addr: ":8080"
   mode: debug              # debug | release
+  # corsOrigins: []        # 跨域白名单；留空仅同源，["*"] 放行任意来源
 
 deploy: single             # single | cluster（cluster 必须配置 redis.addr）
 

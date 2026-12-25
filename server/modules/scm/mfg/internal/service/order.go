@@ -257,7 +257,7 @@ func BuildOrderDraftSourceLink(req mfgapi.CreateOrderDraftReq, orderID uuid.UUID
 	}, true
 }
 
-// CreateOrderDraft 实现 mfgapi.Service，供销售一键下达生产、缺料补产和 MCP 调用。
+// CreateOrderDraft 实现 mfgapi.Service，供子件缺料补产和 MCP 调用。
 func (s *Service) CreateOrderDraft(ctx context.Context, req mfgapi.CreateOrderDraftReq) (*mfgapi.CreateOrderDraftResp, error) {
 	srcChan := strings.TrimSpace(req.SourceChannel)
 	if srcChan == "" {

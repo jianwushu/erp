@@ -78,7 +78,6 @@ func (s *Service) registerBillTypes() {
 			{Key: "ownerId", Label: "业务员", Type: "user", Readonly: true, Group: "基本信息", Span: 1},
 			{Key: "sourceChannel", Label: "来源渠道", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
 			{Key: "totalAmountWithTax", Label: "含税总金额", Type: "money", Precision: &p2, Readonly: true, Group: "金额与风控", Span: 1},
-			{Key: "creditExceeded", Label: "超信用额度", Type: "switch", Readonly: true, Group: "金额与风控", Span: 1},
 			{Key: "lowMargin", Label: "低毛利", Type: "switch", Readonly: true, Group: "金额与风控", Span: 1},
 			{Key: "belowFloorPrice", Label: "低于底价", Type: "switch", Readonly: true, Group: "金额与风控", Span: 1},
 		},
@@ -334,7 +333,6 @@ func (s *Service) buildOrderWfVars(ctx context.Context, id uuid.UUID) (map[strin
 		"totalAmountWithTax": m.TotalAmountWithTax.String(),
 		"belowFloorPrice":    m.BelowFloorPrice,
 		"lowMargin":          m.LowMargin,
-		"creditExceeded":     m.CreditExceeded,
 		"sourceChannel":      m.SourceChannel,
 	}
 	if m.DeptID != nil {

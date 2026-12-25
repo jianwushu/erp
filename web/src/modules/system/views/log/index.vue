@@ -4,9 +4,9 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useTable } from '@/kernel/composables/useTable'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import { formatDateTimeMs } from '@/utils/time'
-import { listLoginLogs, listOperLogs } from '@/modules/system/api'
+import { listLoginLogs, listOperLogs } from '../../api/log'
 
 const { t } = useI18n()
 const tab = ref<'login' | 'oper'>('oper')
@@ -14,7 +14,7 @@ const tab = ref<'login' | 'oper'>('oper')
 const loginTbl = useTable(listLoginLogs, { username: '' })
 const operTbl = useTable(listOperLogs, { keyword: '' })
 
-const operColumnDefs: ColumnDef[] = [
+const operColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'title', label: t('system.log.module'), locked: true },
   { key: 'opType', label: t('system.log.type') },
   { key: 'username', label: t('system.log.operator') },
@@ -24,16 +24,16 @@ const operColumnDefs: ColumnDef[] = [
   { key: 'costMs', label: t('system.log.costMs') },
   { key: 'status', label: t('system.log.result') },
   { key: 'createdAt', label: t('system.log.time') },
-]
+]))
 
-const loginColumnDefs: ColumnDef[] = [
+const loginColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'username', label: t('system.log.username'), locked: true },
   { key: 'ip', label: t('system.log.loginIp') },
   { key: 'status', label: t('system.log.result') },
   { key: 'msg', label: t('system.log.message') },
   { key: 'userAgent', label: t('system.log.client') },
   { key: 'loginAt', label: t('system.log.loginAt') },
-]
+]))
 
 const {
   visibleKeys: operVisibleKeys,
@@ -47,7 +47,7 @@ const {
   resetColumns: resetLoginColumns,
 } = useColumnConfig('system.login_log.list', loginColumnDefs)
 
-const activeColumns = computed(() => (tab.value === 'oper' ? operColumnDefs : loginColumnDefs))
+const activeColumns = computed(() => (tab.value === 'oper' ? operColumnDefs.value : loginColumnDefs.value))
 const activeVisibleKeys = computed({
   get: () => (tab.value === 'oper' ? operVisibleKeys.value : loginVisibleKeys.value),
   set: (val: string[]) => {

@@ -92,9 +92,10 @@ interface FormLine {
 const props = withDefaults(
   defineProps<{
     docId?: string
+    copyFromId?: string
     readonly?: boolean
   }>(),
-  { docId: '', readonly: false },
+  { docId: '', copyFromId: '', readonly: false },
 )
 
 const emit = defineEmits<{
@@ -419,21 +420,82 @@ async function loadRefs() {
   refsLoaded.value = true
 }
 
+async function loadCopyFrom(id: string) {
+  loading.value = true
+  emit('loading', true)
+  try {
+    const detail = await getOrder(id)
+    currentOrder.value = null
+    orderChanges.value = []
+    linkedShipments.value = []
+    emit('loaded', null)
+    Object.assign(form, {
+      billDate: todayStr(),
+      supplierId: detail.supplierId,
+      warehouseId: detail.warehouseId || '',
+      buyerId: detail.buyerId || '',
+      requesterId: detail.requesterId || '',
+      requesterDeptId: detail.requesterDeptId || '',
+      currencyCode: detail.currencyCode || 'CNY',
+      exchangeRate: String(detail.exchangeRate || '1'),
+      taxIncluded: detail.taxIncluded,
+      expectedDate: detail.expectedDate ? formatDate(detail.expectedDate) : '',
+      extraFee: String(detail.extraFee || '0'),
+      remark: detail.remark || '',
+      items: (detail.items || []).map((it) => {
+        const info = itemMap.value.get(it.itemId)
+        return {
+          itemId: it.itemId,
+          itemCode: it.itemCode || info?.itemCode || '',
+          itemName: it.itemName || info?.itemName || '',
+          spec: it.spec || info?.spec || '',
+          unitId: it.unitId || info?.baseUnitId || '',
+          unitName: it.unitName || info?.baseUnitName || '',
+          qty: String(it.qty || '1'),
+          executedQty: '0',
+          price: String(it.price ?? '0'),
+          taxRate: String(it.taxRate ?? defaultTaxRate.value),
+          priceWithTax: String(it.priceWithTax ?? '0'),
+          discountRate: String(it.discountRate ?? '0'),
+          priceSource: it.priceSource || 'manual',
+          expectedDate: it.expectedDate ? formatDate(it.expectedDate) : '',
+          warehouseId: it.warehouseId || '',
+          srcType: '',
+          srcId: null,
+          srcLineId: null,
+          closed: false,
+          remark: it.remark || '',
+        }
+      }),
+    })
+    if (!form.items.length) form.items.push(emptyLine())
+    initialSnapshot = snapshot()
+    emit('dirtyChange', true)
+  } finally {
+    loading.value = false
+    emit('loading', false)
+  }
+}
+
 onMounted(async () => {
   await loadRefs()
   if (props.docId) {
     await loadDoc(props.docId)
+  } else if (props.copyFromId) {
+    await loadCopyFrom(props.copyFromId)
   } else {
     resetForCreate()
   }
 })
 
 watch(
-  () => props.docId,
-  async (newId, oldId) => {
-    if (!refsLoaded.value || newId === oldId) return
+  () => [props.docId, props.copyFromId] as const,
+  async ([newId, newCopy], [oldId, oldCopy]) => {
+    if (!refsLoaded.value || (newId === oldId && newCopy === oldCopy)) return
     if (newId) {
       await loadDoc(newId)
+    } else if (newCopy) {
+      await loadCopyFrom(newCopy)
     } else {
       resetForCreate()
     }

@@ -45,7 +45,7 @@ func (h *handler) handleMCP(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, rpcResponse{
 			JSONRPC: "2.0",
-			Error:   &rpcError{Code: -32001, Message: err.Error()},
+			Error:   &rpcError{Code: -32001, Message: publicErrorMessage(c.Request.Context(), err)},
 		})
 		return
 	}

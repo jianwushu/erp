@@ -21,10 +21,11 @@ type Module struct {
 	impexp *impexp.Module
 }
 
-// New 创建平台能力模块实例，并完成子域之间的依赖装配（impexp 依赖 file 持久化附件，message 依赖 core 只读能力）。
-func New(coreSvc coreapi.Service) *Module {
-	fileMod := file.New()
-	msgMod := message.New(coreSvc)
+// New 创建平台能力模块实例，并完成子域之间的依赖装配（impexp 依赖 file 持久化附件，
+// message 通过 core/api.UserDirectory 查询角色成员与外部推送身份，不直接访问 core 表）。
+func New(coreAPI coreapi.UserDirectory) *Module {
+	fileMod := file.New(coreAPI)
+	msgMod := message.New(coreAPI)
 	impexpMod := impexp.New(fileMod.API())
 	return &Module{
 		file:   fileMod,

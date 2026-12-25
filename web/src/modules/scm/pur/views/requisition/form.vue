@@ -59,10 +59,12 @@ type LineFilterKey = 'all' | 'pending' | 'done' | 'changed'
 const props = withDefaults(
   defineProps<{
     docId?: string
+    copyFromId?: string
     readonly?: boolean
   }>(),
   {
     docId: '',
+    copyFromId: '',
     readonly: false,
   },
 )
@@ -465,6 +467,38 @@ async function loadDoc() {
       })
       if (!form.items.length && !props.readonly) form.items.push(emptyLine())
       emit('loaded', currentDetail.value)
+    } else if (props.copyFromId) {
+      const detail = await getRequisition(props.copyFromId)
+      currentDetail.value = null
+      const rawLines = detail.items || []
+      Object.assign(form, {
+        id: '',
+        billNo: '',
+        bizDate: todayStr(),
+        deptId: detail.deptId || '',
+        applicantId: detail.applicantId || '',
+        requiredDate: detail.requiredDate ? formatDate(detail.requiredDate) : '',
+        remark: detail.remark || '',
+        items: rawLines.map((l) => {
+          const it = itemMap.value.get(l.itemId)
+          return {
+            ...l,
+            id: undefined,
+            itemCode: l.itemCode || it?.itemCode || '',
+            itemName: l.itemName || it?.itemName || '',
+            spec: l.spec || it?.spec || '',
+            unitName: l.unitName || it?.baseUnitName || '',
+            qty: String(l.qty ?? '1'),
+            taxRate: String(l.taxRate ?? defaultTaxRate.value),
+            estPriceWithTax: String(l.estPriceWithTax ?? l.estPrice ?? '0'),
+            requiredDate: l.requiredDate ? formatDate(l.requiredDate) : null,
+            suggestSupplierId: l.suggestedSupplierId || l.suggestSupplierId || null,
+            remark: l.remark || '',
+          }
+        }),
+      })
+      if (!form.items.length) form.items.push(emptyLine())
+      emit('loaded', null)
     } else {
       resetForm()
       emit('loaded', null)
@@ -567,7 +601,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => props.docId,
+  () => [props.docId, props.copyFromId] as const,
   () => {
     if (!masterReady) return
     void loadDoc()

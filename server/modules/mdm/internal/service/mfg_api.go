@@ -12,10 +12,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// ListActiveWarehouses 查询所有启用状态的仓库列表（供生产预扣候选仓等使用）。
+// ListActiveWarehouses 查询当前用户有权访问且启用状态的仓库列表。
 func (s *Service) ListActiveWarehouses(ctx context.Context) ([]mdmapi.WarehouseInfo, error) {
+	db, err := s.ApplyWarehouseScope(ctx, pgdb.DB(ctx).Model(&model.Warehouse{}), "id")
+	if err != nil {
+		return nil, err
+	}
 	var rows []model.Warehouse
-	if err := pgdb.DB(ctx).
+	if err := db.
 		Where("status = ?", "active").
 		Order("wh_code ASC, created_at ASC").
 		Find(&rows).Error; err != nil {
@@ -92,7 +96,7 @@ func (s *Service) ListBomSubstitutes(ctx context.Context, bomItemIDs []uuid.UUID
 	}
 	var subs []model.BomSubstitute
 	if err := pgdb.DB(ctx).
-		Where("bom_item_id IN ?", ids).
+		Where("bom_item_id IN ? AND status = ?", ids, "active").
 		Order("priority ASC, created_at ASC").
 		Find(&subs).Error; err != nil {
 		return nil, err

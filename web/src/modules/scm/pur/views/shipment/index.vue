@@ -9,13 +9,14 @@ import { currentLocale } from '@/kernel/i18n'
 import { useTable } from '@/kernel/composables/useTable'
 import {
   buildUnifiedStatusOptions,
+  compactRowActions,
   DocTraceDrawer,
   formatDate,
   ListPageLayout,
+  TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
-  useRowActionColWidth,
   type ColumnDef,
 } from '@/erp-kit'
 import {
@@ -177,7 +178,6 @@ function rowActionsOf(row: PurShipment) {
   return rowActionMap.value.get(row.id) ?? getRowActionLayout(row)
 }
 
-const actionColWidth = useRowActionColWidth(rows, rowActionsOf)
 
 function triggerRowAction(row: PurShipment, key: RowActionKey) {
   switch (key) {
@@ -299,49 +299,14 @@ onActivated(() => {
       <el-table-column v-if="isListColVisible('shipDate')" :label="t('pur.shipment.colShipDate')" width="115">
         <template #default="{ row }">{{ formatDate(row.deliveredAt || row.shippedAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('pur.common.fields.operation')" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row)">{{ t('erpKit.actions.detail') }}</el-button>
-            <el-button
-              v-if="rowActionsOf(row).primary"
-              link
-              :type="rowActionsOf(row).primary!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).primary!.key)"
-            >
-              {{ rowActionsOf(row).primary!.label }}
-            </el-button>
-            <el-button
-              v-if="rowActionsOf(row).inlineExtra"
-              link
-              :type="rowActionsOf(row).inlineExtra!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).inlineExtra!.key)"
-            >
-              {{ rowActionsOf(row).inlineExtra!.label }}
-            </el-button>
-            <el-dropdown
-              v-if="rowActionsOf(row).more.length"
-              trigger="click"
-              @command="handleMoreCommand(row, $event)"
-            >
-              <el-button link type="primary">
-                {{ t('pur.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="item in rowActionsOf(row).more"
-                    :key="item.key"
-                    :command="item.key"
-                    :divided="item.divided"
-                    :class="item.danger ? '!text-red-500' : ''"
-                  >
-                    {{ item.label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </div>
+          <TableRowActions
+            :primary="compactRowActions(rowActionsOf(row)).primary"
+            :more="compactRowActions(rowActionsOf(row)).more"
+            :more-label="t('pur.common.actions.more')"
+            @action="(k) => triggerRowAction(row, k as RowActionKey)"
+          />
         </template>
       </el-table-column>
     </el-table>

@@ -43,7 +43,7 @@ export default {
     appSecret: '应用密钥（Secret）',
     appSecretPlaceholder: '编辑时留空保持不变',
     portalBaseUrl: '门户地址（用于消息跳转）',
-    portalBaseUrlPlaceholder: '选填，例如 https://erp.example.com，用于拼接消息中的跳转链接',
+    portalBaseUrlPlaceholder: '选填，例如 https://portal.example.com，用于拼接消息中的跳转链接',
     smtpHost: 'SMTP 服务器',
     smtpPort: 'SMTP 端口',
     smtpUser: 'SMTP 账号',

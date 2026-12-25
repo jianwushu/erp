@@ -7,7 +7,6 @@ SELECT tenant_enable('bill_param');
 SELECT tenant_enable('bill_doc_log');
 SELECT tenant_enable('bill_reconcile_log');
 SELECT tenant_enable('bill_ai_draft');
-SELECT tenant_enable('bill_attachment');
 SELECT tenant_enable('bill_voucher');
 SELECT tenant_enable('bill_voucher_ref');
 
@@ -49,31 +48,36 @@ DROP INDEX IF EXISTS uk_bill_voucher_ref;
 CREATE UNIQUE INDEX uk_bill_voucher_ref
     ON bill_voucher_ref (tenant_id, voucher_id, bill_type, bill_id);
 
--- 多租户存量 bill_attachment 幂等迁入 bill_voucher / bill_voucher_ref（保留原 tenant_id）
-INSERT INTO bill_voucher (
-    id, tenant_id, category, doc_no, code_mode, status, doc_date, amount,
-    file_id, file_name, mime_type, size_bytes, has_thumb, remark,
-    uploaded_by, uploaded_by_name, created_by, created_at, updated_by, updated_at, deleted_at
-)
-SELECT
-    a.id, a.tenant_id, a.category, a.doc_no,
-    CASE WHEN a.doc_no <> '' THEN 'manual' ELSE 'none' END,
-    'archived', a.doc_date, a.amount,
-    a.file_id, a.file_name, a.mime_type, a.size_bytes, a.has_thumb, a.remark,
-    a.uploaded_by, a.uploaded_by_name, a.created_by, a.created_at, a.updated_by, a.updated_at, a.deleted_at
-FROM bill_attachment a
-WHERE a.deleted_at IS NULL
-  AND NOT EXISTS (SELECT 1 FROM bill_voucher v WHERE v.id = a.id)
-ON CONFLICT DO NOTHING;
+-- 若存量库仍存在历史 bill_attachment 表，幂等迁入 bill_voucher / bill_voucher_ref（保留原 tenant_id）
+DO $$
+BEGIN
+    IF to_regclass('bill_attachment') IS NOT NULL THEN
+        INSERT INTO bill_voucher (
+            id, tenant_id, category, doc_no, code_mode, status, doc_date, amount,
+            file_id, file_name, mime_type, size_bytes, has_thumb, remark,
+            uploaded_by, uploaded_by_name, created_by, created_at, updated_by, updated_at, deleted_at
+        )
+        SELECT
+            a.id, a.tenant_id, a.category, a.doc_no,
+            CASE WHEN a.doc_no <> '' THEN 'manual' ELSE 'none' END,
+            'archived', a.doc_date, a.amount,
+            a.file_id, a.file_name, a.mime_type, a.size_bytes, a.has_thumb, a.remark,
+            a.uploaded_by, a.uploaded_by_name, a.created_by, a.created_at, a.updated_by, a.updated_at, a.deleted_at
+        FROM bill_attachment a
+        WHERE a.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM bill_voucher v WHERE v.id = a.id)
+        ON CONFLICT DO NOTHING;
 
-INSERT INTO bill_voucher_ref (id, tenant_id, voucher_id, bill_type, bill_id, bill_no, created_by, created_at)
-SELECT
-    a.id, a.tenant_id, a.id, a.bill_type, a.bill_id, '', a.created_by, a.created_at
-FROM bill_attachment a
-WHERE a.deleted_at IS NULL
-  AND EXISTS (SELECT 1 FROM bill_voucher v WHERE v.id = a.id)
-  AND NOT EXISTS (
-      SELECT 1 FROM bill_voucher_ref r
-      WHERE r.voucher_id = a.id AND r.bill_type = a.bill_type AND r.bill_id = a.bill_id
-  )
-ON CONFLICT DO NOTHING;
+        INSERT INTO bill_voucher_ref (id, tenant_id, voucher_id, bill_type, bill_id, bill_no, created_by, created_at)
+        SELECT
+            a.id, a.tenant_id, a.id, a.bill_type, a.bill_id, '', a.created_by, a.created_at
+        FROM bill_attachment a
+        WHERE a.deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM bill_voucher v WHERE v.id = a.id)
+          AND NOT EXISTS (
+              SELECT 1 FROM bill_voucher_ref r
+              WHERE r.voucher_id = a.id AND r.bill_type = a.bill_type AND r.bill_id = a.bill_id
+          )
+        ON CONFLICT DO NOTHING;
+    END IF;
+END $$;

@@ -3,7 +3,8 @@ import { useAuthStore } from '../stores/auth'
 
 export function hasPerm(code: string | string[]): boolean {
   const auth = useAuthStore()
-  if (auth.isAdmin || auth.permissions.includes('*')) return true
+  // 后端在租户套餐受限时不会下发 "*"，此时即便 isAdmin 也需按显式权限码判定
+  if (auth.permissions.includes('*')) return true
   if (Array.isArray(code)) {
     return code.some((c) => auth.permissions.includes(c))
   }

@@ -10,14 +10,13 @@ import (
 )
 
 type Module struct {
-	core coreapi.Service
-	svc  *Service
-	h    *handler
+	svc     *Service
+	h       *handler
+	userDir coreapi.UserDirectory
 }
 
-func New(coreSvc coreapi.Service) *Module {
-	svc := newService(coreSvc)
-	return &Module{core: coreSvc, svc: svc}
+func New(userDir coreapi.UserDirectory) *Module {
+	return &Module{svc: newService(userDir), userDir: userDir}
 }
 
 func (m *Module) Name() string { return "message" }
@@ -27,7 +26,7 @@ func (m *Module) DependsOn() []string { return []string{"core"} }
 // Sender 暴露消息发送契约，供其他模块在 registry 或装配阶段注入依赖。
 func (m *Module) Sender() msgapi.Sender {
 	if m.svc == nil {
-		m.svc = newService(m.core)
+		m.svc = newService(m.userDir)
 	}
 	return m.svc
 }
@@ -37,7 +36,7 @@ func (m *Module) Setup(k *boot.Kernel) error {
 		return err
 	}
 	if m.svc == nil {
-		m.svc = newService(m.core)
+		m.svc = newService(m.userDir)
 	}
 	m.svc.setKernel(k)
 	m.h = newHandler(m.svc)
@@ -69,8 +68,8 @@ func (m *Module) Schema() schema.Requirement {
 func (m *Module) Routes(r *boot.Router) {
 	g := r.Authed.Group("/message")
 
-	// 站内消息（个人收件箱严格按当前登录人隔离，登录态可用，避免顶栏消息铃铛报 403）
-	g.GET("/inbox", m.h.listInbox)
+	// 站内消息
+	g.GET("/inbox", r.Perm(PermInboxList), m.h.listInbox)
 	g.GET("/inbox/unread-count", m.h.unreadCount)
 	g.POST("/inbox/:id/read", m.h.markRead)
 	g.POST("/inbox/read-all", m.h.markAllRead)

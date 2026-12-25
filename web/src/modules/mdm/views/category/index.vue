@@ -256,7 +256,7 @@ onMounted(load)
       />
       <el-table-column :label="t('mdm.common.actions')" width="180" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'mdm:category:add'" link type="primary" @click="openCreate(row.id)">
               {{ t('mdm.category.addChild') }}
             </el-button>

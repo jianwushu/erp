@@ -46,8 +46,16 @@ func (s *Service) ListConfigs(ctx context.Context, keyword string) ([]model.SysC
 		db = db.Where("(name ILIKE ? OR key ILIKE ?)", like, like)
 	}
 	var list []model.SysConfig
-	err := db.Order("created_at ASC").Find(&list).Error
-	return list, err
+	if err := db.Order("created_at ASC").Find(&list).Error; err != nil {
+		return nil, err
+	}
+	fillAuditNames(ctx, list,
+		func(c *model.SysConfig) (*uuid.UUID, *uuid.UUID) { return c.CreatedBy, c.UpdatedBy },
+		func(c *model.SysConfig, created, updated string) {
+			c.CreatedByName = created
+			c.UpdatedByName = updated
+		})
+	return list, nil
 }
 
 func (s *Service) CreateConfig(ctx context.Context, cfg *model.SysConfig) error {

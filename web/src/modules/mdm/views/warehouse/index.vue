@@ -419,7 +419,7 @@ onMounted(loadWarehouses)
           </el-table-column>
           <el-table-column :label="t('mdm.common.actions')" width="110" fixed="right">
             <template #default="{ row }">
-              <div class="erp-row-actions">
+              <div class="ba-row-actions">
                 <el-button
                   v-perm="'mdm:warehouse:edit'"
                   link
@@ -501,7 +501,7 @@ onMounted(loadWarehouses)
             </el-table-column>
             <el-table-column :label="t('mdm.common.actions')" width="110" fixed="right">
               <template #default="{ row }">
-                <div class="erp-row-actions">
+                <div class="ba-row-actions">
                   <el-button
                     v-perm="'mdm:location:edit'"
                     link

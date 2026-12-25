@@ -12,7 +12,7 @@ import (
 	"time"
 
 	msgapi "base-admin/modules/platform/api"
-	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/appkit/httpx"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -74,55 +74,29 @@ type pushIdentity struct {
 	Email        string
 }
 
-func extString(v any) string {
-	if s, ok := v.(string); ok {
-		return strings.TrimSpace(s)
-	}
-	return ""
-}
-
-// loadPushIdentities 批量加载接收人的企微/飞书身份。
+// loadPushIdentities 批量加载接收人的企微/飞书身份（通过 core/api.UserDirectory 查询，不直接访问 sys_user 表）。
 // 约定：sys_user.ext.wecomUserId 存企业微信成员 UserID；ext.feishuOpenId 存飞书 open_id，缺省时回退使用 sys_user.email。
 func (s *Service) loadPushIdentities(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]pushIdentity, error) {
 	out := make(map[uuid.UUID]pushIdentity, len(userIDs))
 	if len(userIDs) == 0 {
 		return out, nil
 	}
-	var rows []struct {
-		ID    uuid.UUID
-		Email string
-		Ext   []byte
+	if s.userDir == nil {
+		return nil, httpx.Internal("message: core user directory not configured", nil)
 	}
-	if err := pgdb.DB(ctx).Table("sys_user").
-		Select("id, email, ext").
-		Where("id IN ? AND deleted_at IS NULL", userIDs).
-		Scan(&rows).Error; err != nil {
+	list, err := s.userDir.UserIdentities(ctx, userIDs)
+	if err != nil {
 		return nil, err
 	}
-	for _, r := range rows {
-		ident := pushIdentity{
-			UserID: r.ID,
-			Email:  strings.TrimSpace(r.Email),
+	for _, r := range list {
+		out[r.UserID] = pushIdentity{
+			UserID:       r.UserID,
+			WeComUserID:  r.WeComUserID,
+			FeishuOpenID: r.FeishuOpenID,
+			Email:        r.Email,
 		}
-		if len(r.Ext) > 0 {
-			var ext map[string]any
-			if err := json.Unmarshal(r.Ext, &ext); err == nil {
-				ident.WeComUserID = firstNonEmpty(extString(ext["wecomUserId"]), extString(ext["wecom_userid"]))
-				ident.FeishuOpenID = firstNonEmpty(extString(ext["feishuOpenId"]), extString(ext["feishu_open_id"]))
-			}
-		}
-		out[r.ID] = ident
 	}
 	return out, nil
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // resolveActionURL 将站内相对路径拼接为可点击的绝对地址；未配置 portalBaseUrl 时返回空串。

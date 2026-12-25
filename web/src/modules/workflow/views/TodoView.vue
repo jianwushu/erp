@@ -216,7 +216,7 @@ onMounted(load)
       </el-table-column>
       <el-table-column :label="t('common.actions')" :width="actionColWidth" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'workflow:task:handle'" link type="primary" @click="openHandle(row)">
               {{ t('workflow.detail.handleTitle') }}
             </el-button>

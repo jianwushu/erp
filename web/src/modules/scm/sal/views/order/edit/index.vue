@@ -4,21 +4,30 @@
  * 风格 A+：顶栏源单胶囊、未保存指示、主/次/更多三段式操作。
  * 权限：新建需 sal:order:add，编辑需 sal:order:edit，查看需 sal:order:list。
  */
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
+  confirmWithdrawWorkflow,
+  DocActionBar,
   DocFormPage,
+  SplitMergeWorkbench,
   unifiedStatusMeta,
+  type DocActionItem,
+  type DocActionMoreGroup,
   type DocFormPageBadge,
   type DocFormPageSourceRef,
   type DocFormPageStatusType,
+  type WorkbenchSourceLine,
+  type WorkbenchTargetPayload,
 } from '@/erp-kit'
 import OrderForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 import {
+  batchPushOrdersToOutbounds,
   closeOrder,
   deleteOrder,
   listSalOrgOptions,
@@ -35,9 +44,10 @@ import {
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const orderId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
+const copyFromId = computed(() => (!orderId.value && typeof route.query.copyFrom === 'string' ? route.query.copyFrom : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
   if (!orderId.value) return 'create'
   return route.query.mode === 'view' ? 'view' : 'edit'
@@ -103,7 +113,6 @@ const badges = computed<DocFormPageBadge[]>(() => {
   const d = doc.value
   if (!d) return []
   const list: DocFormPageBadge[] = []
-  if (d.creditExceeded) list.push({ label: t('sal.order.riskCreditFull'), type: 'danger' })
   if (d.belowFloorPrice) list.push({ label: t('sal.order.riskBelowFloorFull'), type: 'danger' })
   if (d.lowMargin) list.push({ label: t('sal.order.riskLowMargin'), type: 'warning' })
   return list
@@ -222,11 +231,159 @@ async function handleReopen() {
   await formRef.value?.reload()
 }
 
+const wbVisible = ref(false)
+const wbSourceLines = ref<WorkbenchSourceLine[]>([])
+const wbSubmitting = ref(false)
+const batchResultVisible = ref(false)
+const batchResultBills = ref<Array<{ id: string; billNo: string; lineCount: number; totalQty: string | number }>>([])
+
+const wbWarehouseOptions = computed(() =>
+  warehouses.value.map((w) => ({ id: w.id, label: w.whName })),
+)
+
+function openSalDetailWorkbench() {
+  if (!doc.value) return
+  const whMap = new Map(warehouses.value.map((w) => [w.id, w.whName]))
+  const lines: WorkbenchSourceLine[] = []
+  for (const it of doc.value.items || []) {
+    const rem = Number(it.qty || 0) - Number(it.linkedQty || 0)
+    if (!it.id || it.closed || rem <= 1e-9) continue
+    const whId = it.warehouseId || doc.value.warehouseId || warehouses.value[0]?.id || undefined
+    lines.push({
+      srcId: doc.value.id,
+      srcBillNo: doc.value.billNo,
+      srcLineId: it.id,
+      lineNo: it.lineNo ?? 0,
+      itemId: it.itemId,
+      itemCode: it.itemCode,
+      itemName: it.itemName || it.itemCode || it.itemId,
+      unitId: it.unitId || '',
+      unitName: it.unitName,
+      partnerId: doc.value.customerId,
+      partnerName: doc.value.customerName,
+      warehouseId: whId,
+      warehouseName: whId ? whMap.get(whId) : undefined,
+      remainQty: Number(rem.toFixed(6)),
+      price: Number(it.price || 0),
+      priceWithTax: Number(it.priceWithTax || 0),
+      taxRate: Number(it.taxRate || 0),
+      remark: it.remark || '',
+    })
+  }
+  if (lines.length === 0) {
+    ElMessage.warning(t('erpKit.workbench.noPushableLines'))
+    return
+  }
+  wbSourceLines.value = lines
+  wbVisible.value = true
+}
+
+async function handleSalDetailWorkbenchSubmit(targets: WorkbenchTargetPayload[]) {
+  wbSubmitting.value = true
+  try {
+    const res = await batchPushOrdersToOutbounds({
+      targets: targets.map((t) => ({
+        warehouseId: t.warehouseId || undefined,
+        remark: t.remark || undefined,
+        items: t.items.map((it) => ({
+          itemId: it.itemId,
+          unitId: it.unitId,
+          qty: String(it.qty),
+          price: String(it.price),
+          priceWithTax: String(it.priceWithTax),
+          taxRate: String(it.taxRate),
+          warehouseId: it.warehouseId || undefined,
+          batchNo: it.batchNo || undefined,
+          remark: it.remark || undefined,
+          sources: it.sources.map((s) => ({
+            srcId: s.srcId,
+            srcLineId: s.srcLineId,
+            qty: String(s.qty),
+          })),
+        })),
+      })),
+    })
+    wbVisible.value = false
+    await formRef.value?.reload()
+    if (res.bills.length === 1) {
+      ElMessage.success(t('erpKit.workbench.draftCreated', { billNo: res.bills[0].billNo }))
+      router.push({ path: '/sal/outbound/edit', query: { id: res.bills[0].id } })
+    } else if (res.bills.length > 1) {
+      batchResultBills.value = res.bills
+      batchResultVisible.value = true
+    }
+  } finally {
+    wbSubmitting.value = false
+  }
+}
+
+const viewSecondaryAction = computed<DocActionItem | null>(() => {
+  if (canEditInView.value) return { key: 'edit', label: t('sal.common.edit') }
+  return null
+})
+
+const viewPrimaryAction = computed<DocActionItem | null>(() => {
+  if (canSubmitInView.value) return { key: 'submit', label: t('sal.common.submitApproval') }
+  if (canPushInView.value) return { key: 'pushOutbound', label: t('sal.order.actionPushOutbound') }
+  if (canReopenInView.value) return { key: 'reopen', label: t('sal.common.reopen') }
+  return null
+})
+
+const viewPushOptions = computed<DocActionItem[]>(() => {
+  if (viewPrimaryAction.value?.key !== 'pushOutbound') return []
+  return [{ key: 'workbenchOutbound', label: t('sal.workbench.actWorkbenchOutbound') }]
+})
+
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const extItems: DocActionItem[] = []
+  if (canChangeInView.value) extItems.push({ key: 'change', label: t('sal.order.actionStartChange') })
+  const stateItems: DocActionItem[] = []
+  if (doc.value?.docStatus === 'pending' && doc.value?.wfInstanceId && hasPerm('workflow:instance:withdraw')) {
+    stateItems.push({ key: 'withdraw', label: '撤回审批' })
+  }
+  if (canUnauditInView.value) stateItems.push({ key: 'unaudit', label: t('sal.common.unaudit') })
+  if (canCloseInView.value) stateItems.push({ key: 'close', label: t('sal.order.actionCloseOrder') })
+  const dangerItems: DocActionItem[] = []
+  if (hasPerm('sal:order:add')) dangerItems.push({ key: 'copy', label: '复制单据' })
+  if (canDeleteInView.value) dangerItems.push({ key: 'delete', label: t('sal.common.deleteDraft'), danger: true })
+  return [{ items: extItems }, { items: stateItems }, { items: dangerItems }]
+})
+
+function handleSalViewBarAction(cmd: string) {
+  switch (cmd) {
+    case 'edit':
+      goEditMode()
+      break
+    case 'submit':
+      void handleViewSubmit()
+      break
+    case 'pushOutbound':
+      void handlePushOutbound()
+      break
+    case 'workbenchOutbound':
+      openSalDetailWorkbench()
+      break
+    case 'reopen':
+      void handleReopen()
+      break
+    default:
+      void handleMoreCommand(cmd)
+  }
+}
+
 async function handleMoreCommand(cmd: string) {
   if (!doc.value) return
   switch (cmd) {
     case 'change':
       router.push({ path: '/sal/order-change/edit', query: { orderId: doc.value.id } })
+      break
+    case 'withdraw':
+      if (await confirmWithdrawWorkflow(doc.value.wfInstanceId, doc.value.billNo)) {
+        await formRef.value?.reload()
+      }
+      break
+    case 'copy':
+      void router.push({ path: route.path, query: { copyFrom: doc.value.id } })
       break
     case 'unaudit':
       await ElMessageBox.confirm(t('sal.order.unauditConfirm', { billNo: doc.value.billNo }), t('sal.common.confirmUnauditTitle'))
@@ -297,29 +454,18 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode === 'view'">
-        <el-button v-if="canEditInView" size="small" @click="goEditMode">{{ t('sal.common.edit') }}</el-button>
-        <el-button v-if="canSubmitInView" size="small" type="primary" @click="handleViewSubmit">{{ t('sal.common.submitApproval') }}</el-button>
-        <el-button v-else-if="canPushInView" size="small" type="primary" @click="handlePushOutbound">{{ t('sal.order.actionPushOutbound') }}</el-button>
-        <el-button v-else-if="canReopenInView" size="small" type="primary" @click="handleReopen">{{ t('sal.common.reopen') }}</el-button>
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small">
-            {{ t('sal.common.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canChangeInView" command="change">{{ t('sal.order.actionStartChange') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canUnauditInView" command="unaudit">{{ t('sal.common.unaudit') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canCloseInView" command="close">{{ t('sal.order.actionCloseOrder') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canDeleteInView" command="delete" divided class="!text-red-600">
-                {{ t('sal.common.deleteDraft') }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :push-options="viewPushOptions"
+          :more-groups="viewMoreGroups"
+          :more-label="t('sal.common.more')"
+          @action="handleSalViewBarAction"
+        />
       </template>
       <template v-else>
         <el-button size="small" @click="handleCancelEdit">{{ t('sal.common.cancel') }}</el-button>
-        <el-button v-if="canSave" size="small" :loading="saving" @click="handleSave">{{ t('sal.common.saveDraft') }}</el-button>
+        <el-button v-if="canSave" size="small" :type="canSubmitInEdit ? undefined : 'primary'" :loading="saving" @click="handleSave">{{ t('sal.common.saveDraft') }}</el-button>
         <el-button v-if="canSubmitInEdit" size="small" type="primary" :loading="saving" @click="handleSubmit">
           {{ t('sal.common.submitApproval') }}
         </el-button>
@@ -329,6 +475,7 @@ onBeforeRouteLeave(async () => {
     <OrderForm
       ref="formRef"
       :order-id="orderId"
+      :copy-from-id="copyFromId"
       :readonly="mode === 'view'"
       @loaded="doc = $event"
       @loading="loading = $event"
@@ -336,5 +483,44 @@ onBeforeRouteLeave(async () => {
       @dirty-change="dirty = $event"
       @source-quote-no="sourceQuoteNo = $event"
     />
+    <SplitMergeWorkbench
+      v-model="wbVisible"
+      :title="t('sal.workbench.titleOrderToOutbound')"
+      :target-label="t('sal.workbench.targetOutbound')"
+      :partner-label="t('sal.workbench.customerLabel')"
+      :require-partner="true"
+      :editable-partner="false"
+      :require-warehouse="true"
+      :warehouse-options="wbWarehouseOptions"
+      :source-lines="wbSourceLines"
+      :submitting="wbSubmitting"
+      @submit="handleSalDetailWorkbenchSubmit"
+    />
+
+    <el-dialog v-model="batchResultVisible" :title="t('erpKit.workbench.batchResultTitle')" width="520px">
+      <el-table :data="batchResultBills" border size="small">
+        <el-table-column prop="billNo" :label="t('erpKit.workbench.colBillNo')" min-width="150" />
+        <el-table-column prop="lineCount" :label="t('erpKit.workbench.colLineCount')" width="70" align="center" />
+        <el-table-column prop="totalQty" :label="t('erpKit.workbench.colTotalQty')" width="90" align="right" />
+        <el-table-column :label="t('erpKit.workbench.colActions')" width="90" align="center">
+          <template #default="{ row }">
+            <el-button
+              link
+              type="primary"
+              size="small"
+              @click="
+                batchResultVisible = false;
+                router.push({ path: '/sal/outbound/edit', query: { id: row.id } })
+              "
+            >
+              {{ t('erpKit.workbench.goEdit') }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button type="primary" @click="batchResultVisible = false">{{ t('erpKit.workbench.close') }}</el-button>
+      </template>
+    </el-dialog>
   </DocFormPage>
 </template>

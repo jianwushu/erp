@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"sync"
 
 	mdmapi "base-admin/modules/mdm/api"
 	fileapi "base-admin/modules/platform/api"
@@ -16,10 +17,12 @@ import (
 
 // Service mdm 基础资料核心服务，实现 mdm/api.Service。
 type Service struct {
-	tx      *pgdb.TxManager
-	cache   *cache.Client
-	logger  *zap.Logger
-	fileSvc fileapi.Service
+	tx          *pgdb.TxManager
+	cache       *cache.Client
+	logger      *zap.Logger
+	fileSvc     fileapi.Service
+	refMu       sync.RWMutex
+	refCheckers map[string]mdmapi.RefChecker
 }
 
 var _ mdmapi.Service = (*Service)(nil)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type ElTree } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
@@ -7,10 +7,16 @@ import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { resolveDictLabel } from '@/kernel/i18n'
 import type { MenuNode } from '@/kernel/stores/auth'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { createRole, deleteRole, listRoles, updateRole, type SysRole } from '@/modules/system/api'
-import type { SysDept } from '@/modules/system/api'
-import { getSystemOptions } from '@/modules/system/api'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import {
+  createRole,
+  deleteRole,
+  getSystemOptions,
+  listRoles,
+  updateRole,
+  type SysDept,
+  type SysRole,
+} from '@/modules/system/api'
 
 const { t } = useI18n()
 const dataScopeDict = useDict('sys_data_scope')
@@ -35,14 +41,18 @@ const form = reactive({
   remark: '',
 })
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('system.role.name'), locked: true },
   { key: 'code', label: t('system.role.code') },
   { key: 'dataScope', label: t('system.role.dataScope') },
   { key: 'sort', label: t('common.sort') },
   { key: 'status', label: t('common.status') },
   { key: 'remark', label: t('common.remark') },
-]
+  { key: 'createdBy', label: t('common.createdBy') },
+  { key: 'createdAt', label: t('common.createdAt') },
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -65,28 +75,69 @@ function reset() {
 }
 
 const VIRTUAL_VIEW_SUFFIX = '::view'
+const HIDDEN_EDIT_COMPONENT_SUFFIX = '/edit/index'
 
 interface PermTreeNode extends MenuNode {
   isVirtualView?: boolean
   children?: PermTreeNode[]
 }
 
-function buildPermTree(nodes: MenuNode[]): PermTreeNode[] {
-  return nodes.map((n) => {
-    const children = n.children && n.children.length > 0 ? buildPermTree(n.children) : []
+// 列表页 ID -> 同级隐藏编辑页 IDs（如 pur/order/index -> pur/order/edit/index），
+// 角色授权树隐藏这些无独立权限码的编辑路由节点，提交时随列表页自动补齐，避免手工配角色遗漏导致编辑页 404。
+const hiddenEditByListId = ref<Map<string, string[]>>(new Map())
+
+function collectHiddenEditLinks(nodes: MenuNode[]): { linkMap: Map<string, string[]>; hiddenIds: Set<string> } {
+  const listByComponent = new Map<string, string>()
+  const hiddenEditNodes: MenuNode[] = []
+
+  const walk = (items: MenuNode[]) => {
+    for (const n of items) {
+      if (n.menuType === 'M' && n.component) {
+        if (n.visible === false && !n.perms && n.component.endsWith(HIDDEN_EDIT_COMPONENT_SUFFIX)) {
+          hiddenEditNodes.push(n)
+        } else {
+          listByComponent.set(n.component, n.id)
+        }
+      }
+      if (n.children && n.children.length > 0) walk(n.children)
+    }
+  }
+  walk(nodes)
+
+  const linkMap = new Map<string, string[]>()
+  const hiddenIds = new Set<string>()
+  for (const editNode of hiddenEditNodes) {
+    const listComponent = editNode.component.slice(0, -HIDDEN_EDIT_COMPONENT_SUFFIX.length) + '/index'
+    const listId = listByComponent.get(listComponent)
+    if (listId) {
+      const arr = linkMap.get(listId) || []
+      arr.push(editNode.id)
+      linkMap.set(listId, arr)
+      hiddenIds.add(editNode.id)
+    }
+  }
+  return { linkMap, hiddenIds }
+}
+
+function buildPermTree(nodes: MenuNode[], hiddenIds: Set<string>): PermTreeNode[] {
+  const out: PermTreeNode[] = []
+  for (const n of nodes) {
+    if (hiddenIds.has(n.id)) continue
+    const children = n.children && n.children.length > 0 ? buildPermTree(n.children, hiddenIds) : []
     // 页面(M)若带有子按钮且自身有查询权限，自动在子节点首位合成「查看页面（仅只读）」叶子，
     // 解决 el-tree 级联模式下只给页面查询权无法勾选及回显丢失的问题。
     if (n.menuType === 'M' && children.length > 0 && n.perms) {
       children.unshift({
         id: `${n.id}${VIRTUAL_VIEW_SUFFIX}`,
-        name: '查看页面（仅只读）',
+        name: t('system.role.virtualViewPage'),
         menuType: 'B',
         perms: n.perms,
         isVirtualView: true,
       } as PermTreeNode)
     }
-    return { ...n, children }
-  })
+    out.push({ ...n, children })
+  }
+  return out
 }
 
 function collectLeafIds(nodes: PermTreeNode[], out: Set<string>) {
@@ -142,6 +193,12 @@ async function submit() {
         menuIdSet.add(k)
       }
     }
+    for (const listId of Array.from(menuIdSet)) {
+      const editIds = hiddenEditByListId.value.get(listId)
+      if (editIds) {
+        for (const eid of editIds) menuIdSet.add(eid)
+      }
+    }
     const menuIds = Array.from(menuIdSet)
     const deptIds = form.dataScope === 2 ? ((deptTreeRef.value?.getCheckedKeys(false) as string[]) || []) : []
     const payload = { ...form, menuIds, deptIds }
@@ -172,7 +229,10 @@ async function onDelete(row: SysRole) {
 
 onMounted(async () => {
   const opts = await getSystemOptions().catch(() => ({ depts: [], roles: [], menus: [] }))
-  menus.value = buildPermTree(opts.menus || [])
+  const rawMenus = opts.menus || []
+  const { linkMap, hiddenIds } = collectHiddenEditLinks(rawMenus)
+  hiddenEditByListId.value = linkMap
+  menus.value = buildPermTree(rawMenus, hiddenIds)
   depts.value = opts.depts || []
   await load()
 })
@@ -213,9 +273,10 @@ onMounted(async () => {
         <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
       </el-table-column>
       <el-table-column v-if="isColVisible('remark')" prop="remark" :label="t('common.remark')" min-width="200" show-overflow-tooltip />
+      <AuditColumns :is-visible="isColVisible" />
       <el-table-column :label="t('common.actions')" width="140" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-if="!row.isBuiltin" v-perm="'system:role:edit'" link type="primary" @click="openDialog(row)">{{ t('common.edit') }}</el-button>
             <el-button v-if="!row.isBuiltin" v-perm="'system:role:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>
             <el-tag v-if="row.isBuiltin" size="small" type="info">{{ t('system.role.builtin') }}</el-tag>
@@ -236,7 +297,15 @@ onMounted(async () => {
           </el-form-item>
           <el-form-item v-if="form.dataScope === 2" :label="t('system.role.customDepts')">
             <div class="w-full max-h-40 overflow-auto border rounded p-2">
-              <el-tree ref="deptTreeRef" :data="depts" node-key="id" show-checkbox :props="{ label: 'name', children: 'children' }" />
+              <el-tree
+                ref="deptTreeRef"
+                :data="depts"
+                node-key="id"
+                show-checkbox
+                check-strictly
+                default-expand-all
+                :props="{ label: 'name', children: 'children' }"
+              />
             </div>
           </el-form-item>
           <el-form-item :label="t('system.role.menuPerms')">
@@ -244,10 +313,10 @@ onMounted(async () => {
               <el-tree ref="menuTreeRef" :data="menus" node-key="id" show-checkbox :props="{ label: 'name', children: 'children' }">
                 <template #default="{ data }">
                   <span class="inline-flex items-center gap-1.5 text-xs">
-                    <el-tag v-if="data.menuType === 'D'" size="small" type="info" effect="plain">目录</el-tag>
-                    <el-tag v-else-if="data.menuType === 'M'" size="small" type="primary" effect="plain">页面</el-tag>
-                    <el-tag v-else-if="data.isVirtualView" size="small" type="success" effect="plain">查询</el-tag>
-                    <el-tag v-else size="small" type="warning" effect="plain">按钮</el-tag>
+                    <el-tag v-if="data.menuType === 'D'" size="small" type="info" effect="plain">{{ t('system.role.tagDir') }}</el-tag>
+                    <el-tag v-else-if="data.menuType === 'M'" size="small" type="primary" effect="plain">{{ t('system.role.tagPage') }}</el-tag>
+                    <el-tag v-else-if="data.isVirtualView" size="small" type="success" effect="plain">{{ t('system.role.tagQuery') }}</el-tag>
+                    <el-tag v-else size="small" type="warning" effect="plain">{{ t('system.role.tagButton') }}</el-tag>
                     <span>{{ data.name }}</span>
                   </span>
                 </template>

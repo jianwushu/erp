@@ -8,14 +8,16 @@ import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
   buildUnifiedStatusOptions,
+  compactRowActions,
   ImpExpDialog,
   ListPageLayout,
+  TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
-  useRowActionColWidth,
   type ColumnDef,
 } from '@/erp-kit'
 import { exportProvider } from '@/modules/platform/api'
+import { useBillNoQuery } from '../../../composables/useBillNoQuery'
 import {
   closePriceList,
   deletePriceList,
@@ -39,6 +41,8 @@ const customers = ref<SalCustomerOption[]>([])
 
 const { list: rows, total, loading, page, pageSize, query, load: refresh, search, reset } =
   useTable<SalPriceList>(listPriceLists, { billNo: '', customerId: '', priceLevel: '', status: '' })
+
+useBillNoQuery(query, search)
 
 async function loadRefs() {
   const orgRes = await listSalOrgOptions().catch(() => ({
@@ -165,7 +169,6 @@ function rowActionsOf(row: SalPriceList) {
   return rowActionMap.value.get(row.id) ?? getRowActionLayout(row)
 }
 
-const actionColWidth = useRowActionColWidth(rows, rowActionsOf)
 
 function openCreate() {
   router.push('/sal/price-list/edit')
@@ -289,49 +292,14 @@ onActivated(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('sal.common.action')" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('sal.common.action')" width="135" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row)">{{ t('sal.common.detail') }}</el-button>
-            <el-button
-              v-if="rowActionsOf(row).primary"
-              link
-              :type="rowActionsOf(row).primary!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).primary!.key)"
-            >
-              {{ rowActionsOf(row).primary!.label }}
-            </el-button>
-            <el-button
-              v-if="rowActionsOf(row).inlineExtra"
-              link
-              :type="rowActionsOf(row).inlineExtra!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).inlineExtra!.key)"
-            >
-              {{ rowActionsOf(row).inlineExtra!.label }}
-            </el-button>
-            <el-dropdown
-              v-if="rowActionsOf(row).more.length"
-              trigger="click"
-              @command="handleMoreCommand(row, $event)"
-            >
-              <el-button link type="primary">
-                {{ t('sal.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="act in rowActionsOf(row).more"
-                    :key="act.key"
-                    :command="act.key"
-                    :divided="act.divided"
-                    :style="act.danger ? { color: 'var(--el-color-danger)' } : undefined"
-                  >
-                    {{ act.label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </div>
+          <TableRowActions
+            :primary="compactRowActions(rowActionsOf(row)).primary"
+            :more="compactRowActions(rowActionsOf(row)).more"
+            :more-label="t('sal.common.more')"
+            @action="(k) => triggerRowAction(row, k as RowActionKey)"
+          />
         </template>
       </el-table-column>
     </el-table>

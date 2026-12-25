@@ -2,6 +2,7 @@ import {
   computed,
   defineComponent,
   h,
+  inject,
   markRaw,
   provide,
   ref,
@@ -9,6 +10,7 @@ import {
   shallowRef,
   watch,
   type Component,
+  type InjectionKey,
   type VNode,
 } from 'vue'
 import {
@@ -62,7 +64,24 @@ export interface BreadcrumbEntry {
   path?: string
 }
 
-const STORAGE_KEY_PREFIX = 'erp_open_tabs_v1'
+/** 布局向业务页面提供的标签页操作能力（页面通过 useTabActions() 获取）。 */
+export interface TabActions {
+  /** 覆盖当前页签标题（如编辑页加载数据后展示“编辑采购订单 · 单号”） */
+  setTabTitle(path: string, title: string): void
+  /** 关闭指定页签并跳转：优先 fallbackTo，其次相邻页签 */
+  closeRouteTab(targetPath: string, fallbackTo?: string): void
+  /** 刷新指定页签（重建缓存实例） */
+  refreshTab(path: string): void
+}
+
+export const TabActionsKey: InjectionKey<TabActions> = Symbol('ba:tab-actions')
+
+/** 业务页面获取标签页操作；不在布局内（或未提供）时返回 null，调用方需可选链判空。 */
+export function useTabActions(): TabActions | null {
+  return inject(TabActionsKey, null)
+}
+
+const STORAGE_KEY_PREFIX = 'ba_open_tabs_v1'
 
 const DASHBOARD_TAB: TabItem = {
   path: '/dashboard',

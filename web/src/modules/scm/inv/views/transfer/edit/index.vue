@@ -3,14 +3,15 @@
  * 库存调拨单专属页面（/inv/transfer/edit 新建；?id=xxx 编辑；?id=xxx&mode=view 查看）。
  * 权限：新建需 inv:transfer:add，编辑需 inv:transfer:edit，查看需 inv:transfer:list。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { DocFormPage } from '@/erp-kit'
+import { DocActionBar, DocFormPage, type DocActionItem, type DocActionMoreGroup } from '@/erp-kit'
 import TransferForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 import {
   auditTransfer,
   deleteTransfer,
@@ -26,7 +27,7 @@ const LIST_PATH = '/inv/transfer'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
@@ -195,6 +196,27 @@ function handleBack() {
   router.push(LIST_PATH)
 }
 
+async function handleCancelEdit() {
+  if (formRef.value?.isDirty()) {
+    try {
+      await ElMessageBox.confirm(t('inv.transfer.leaveConfirmMsg'), t('inv.common.leaveConfirmTitle'), {
+        type: 'warning',
+        confirmButtonText: t('inv.common.leaveConfirmBtn'),
+        cancelButtonText: t('inv.common.stayHereBtn'),
+      })
+    } catch {
+      return
+    }
+  }
+  dirty.value = false
+  if (docId.value) {
+    await formRef.value?.reload()
+    void router.replace({ path: route.path, query: { id: docId.value, mode: 'view' } })
+  } else {
+    leaveToList()
+  }
+}
+
 onBeforeRouteLeave(async () => {
   if (leavingAfterSave || mode.value === 'view') return true
   if (!formRef.value?.isDirty()) return true
@@ -209,6 +231,27 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewSecondaryAction = computed<DocActionItem | null>(() =>
+  canSwitchToEdit.value ? { key: 'edit', label: t('inv.common.edit') } : null,
+)
+const viewPrimaryAction = computed<DocActionItem | null>(() => {
+  if (canAudit.value) return { key: 'audit', label: t('inv.common.auditPost'), loading: actionBusy.value }
+  if (canReceive.value) return { key: 'receive', label: t('inv.transfer.receiveAction'), loading: actionBusy.value }
+  return null
+})
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const stateItems: DocActionItem[] = []
+  if (canUnaudit.value) stateItems.push({ key: 'unaudit', label: t('inv.common.unaudit') })
+  const dangerItems: DocActionItem[] = []
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('inv.common.deleteDraft'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'edit') handleSwitchToEdit()
+  else if (cmd === 'audit') void handleAudit()
+  else if (cmd === 'receive') void handleReceive()
+  else void handleMoreCommand(cmd)
+}
 </script>
 
 <template>
@@ -225,22 +268,17 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode !== 'view'">
-        <el-button size="small" @click="handleBack">{{ t('inv.common.cancel') }}</el-button>
+        <el-button size="small" @click="handleCancelEdit">{{ t('inv.common.cancel') }}</el-button>
         <el-button size="small" type="primary" :loading="saving" @click="handleSave">{{ t('inv.common.save') }}</el-button>
       </template>
       <template v-else>
-        <el-button v-if="canSwitchToEdit" size="small" @click="handleSwitchToEdit">{{ t('inv.common.edit') }}</el-button>
-        <el-button v-if="canAudit" size="small" type="primary" :loading="actionBusy" @click="handleAudit">{{ t('inv.common.auditPost') }}</el-button>
-        <el-button v-if="canReceive" size="small" type="primary" :loading="actionBusy" @click="handleReceive">{{ t('inv.transfer.receiveAction') }}</el-button>
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small" :icon="MoreFilled">{{ t('inv.common.more') }}</el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canUnaudit" command="unaudit">{{ t('inv.common.unaudit') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canDelete" command="delete" divided>{{ t('inv.common.deleteDraft') }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('inv.common.more')"
+          @action="handleViewBarAction"
+        />
       </template>
     </template>
     <TransferForm

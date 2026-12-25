@@ -353,8 +353,6 @@ export default {
     colChanged: '变更',
     profitEstShort: '预',
     profitActualShort: '实',
-    riskCredit: '超信用',
-    riskCreditFull: '超信誉额度',
     riskBelowFloor: '破底价',
     riskBelowFloorFull: '低于底价',
     riskLowMargin: '低毛利',
@@ -713,5 +711,11 @@ export default {
     minSalPrice: '最低售价',
     maxSalPrice: '最高售价',
     totalSalAmount: '销售总额',
+  },
+  workbench: {
+    customerLabel: '客户',
+    targetOutbound: '销售出库单',
+    actWorkbenchOutbound: '拆合单下推出库',
+    titleOrderToOutbound: '手动拆合单工作台：销售订单 → 销售出库',
   },
 }

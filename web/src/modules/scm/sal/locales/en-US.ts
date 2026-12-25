@@ -353,8 +353,6 @@ export default {
     colChanged: 'Changed',
     profitEstShort: 'Est',
     profitActualShort: 'Act',
-    riskCredit: 'Credit Exceeded',
-    riskCreditFull: 'Credit Limit Exceeded',
     riskBelowFloor: 'Below Floor',
     riskBelowFloorFull: 'Below Floor Price',
     riskLowMargin: 'Low Margin',
@@ -713,5 +711,11 @@ export default {
     minSalPrice: 'Min Price',
     maxSalPrice: 'Max Price',
     totalSalAmount: 'Total Sales Amount',
+  },
+  workbench: {
+    customerLabel: 'Customer',
+    targetOutbound: 'Sales Outbound',
+    actWorkbenchOutbound: 'Split/Merge to Outbound',
+    titleOrderToOutbound: 'Split/Merge Workbench: Sales Order → Outbound',
   },
 }

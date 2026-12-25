@@ -28,6 +28,9 @@ type Scope struct {
 	DeptID      *uuid.UUID
 	IsAdmin     bool
 	Permissions map[string]struct{}
+	// PermsExplicit 为 true 时即使 IsAdmin 也按 Permissions 逐项判定功能权限
+	// （用于多租户下按租户套餐收窄超管可调用的接口范围）。
+	PermsExplicit bool
 
 	// 数据权限（多角色并集预计算结果）
 	AllData       bool
@@ -41,7 +44,7 @@ func (s *Scope) HasPerm(code string) bool {
 	if s == nil {
 		return false
 	}
-	if s.IsAdmin {
+	if s.IsAdmin && !s.PermsExplicit {
 		return true
 	}
 	_, ok := s.Permissions[code]

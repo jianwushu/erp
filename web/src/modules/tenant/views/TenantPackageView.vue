@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type ElTree } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
@@ -8,8 +8,7 @@ import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
 import type { MenuNode } from '@/kernel/stores/auth'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
-import { formatDateTime } from '@/utils/time'
+import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import {
   createPackage,
   deletePackage,
@@ -17,7 +16,7 @@ import {
   listSystemMenus,
   updatePackage,
   type SysTenantPackage,
-} from '@/modules/tenant/api'
+} from '../api'
 
 const { t } = useI18n()
 const statusDict = useDict('sys_common_status')
@@ -29,13 +28,16 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   { keyword: '', status: '' as number | '' },
 )
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('tenant.pkg.name'), locked: true },
   { key: 'menuCount', label: t('tenant.pkg.menuCount') },
   { key: 'status', label: t('common.status') },
   { key: 'remark', label: t('tenant.pkg.remark') },
+  { key: 'createdBy', label: t('common.createdBy') },
   { key: 'createdAt', label: t('common.createdAt') },
-]
+  { key: 'updatedBy', label: t('common.updatedBy') },
+  { key: 'updatedAt', label: t('common.updatedAt') },
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -170,12 +172,10 @@ onMounted(async () => {
         </template>
       </el-table-column>
       <el-table-column v-if="isColVisible('remark')" prop="remark" :label="t('tenant.pkg.remark')" min-width="220" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('createdAt')" :label="t('common.createdAt')" width="170">
-        <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
-      </el-table-column>
+      <AuditColumns :is-visible="isColVisible" />
       <el-table-column :label="t('common.actions')" width="140" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-perm="'tenant:package:edit'" link type="primary" @click="openDialog(row)">{{ t('common.edit') }}</el-button>
             <el-button v-perm="'tenant:package:remove'" link type="danger" @click="onDelete(row)">{{ t('common.delete') }}</el-button>
           </div>

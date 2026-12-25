@@ -9,6 +9,7 @@ import {
   confirmQuote,
   deleteQuote,
   formatDate,
+  formatMoney,
   formatPrice,
   listPurOrgOptions,
   listQuotes,
@@ -18,13 +19,14 @@ import {
   type PurSupplierOption,
 } from '@/modules/scm/pur/api'
 import {
+  compactRowActions,
   DocTraceDrawer,
   ListPageLayout,
+  TableRowActions,
   buildUnifiedStatusOptions,
   unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
-  useRowActionColWidth,
   type ColumnDef,
 } from '@/erp-kit'
 
@@ -154,7 +156,7 @@ const listColumnDefs: ColumnDef[] = [
   { key: 'supplier', get label() { return t('pur.common.fields.supplier') } },
   { key: 'quoteDate', get label() { return t('pur.quickQuote.quoteDate') } },
   { key: 'validRange', get label() { return t('pur.quote.colValidRange') } },
-  { key: 'totalAmountWithTax', get label() { return t('pur.quote.colTotalAmountWithTax') } },
+  { key: 'totalAmountWithTax', get label() { return t('pur.quote.colTotalAmountWithTax') }, perm: 'erp:field:pur_price' },
   { key: 'quoteStatus', get label() { return t('pur.rfq.colQuoteStatus') } },
   { key: 'itemCount', get label() { return t('pur.priceList.colItemCount') } },
 ]
@@ -204,7 +206,6 @@ function rowActionsOf(row: PurQuote) {
   return rowActionMap.value.get(row.id) ?? getRowActionLayout(row)
 }
 
-const actionColWidth = useRowActionColWidth(rows, rowActionsOf)
 
 function triggerRowAction(row: PurQuote, key: RowActionKey) {
   switch (key) {
@@ -315,7 +316,7 @@ onActivated(() => {
       </el-table-column>
       <el-table-column v-if="canViewPurPrice && isListColVisible('totalAmountWithTax')" :label="t('pur.quote.colTotalAmountWithTax')" width="130" align="right">
         <template #default="{ row }">
-          <span class="font-mono font-medium">{{ row.currencyCode }} {{ formatPrice(row.totalAmountWithTax) }}</span>
+          <span class="font-mono font-medium">{{ row.currencyCode }} {{ formatMoney(row.totalAmountWithTax) }}</span>
         </template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('quoteStatus')" :label="t('pur.common.fields.status')" width="95" align="center">
@@ -326,43 +327,14 @@ onActivated(() => {
         </template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" :label="t('pur.priceList.colItemCount')" width="65" align="center" />
-      <el-table-column :label="t('pur.common.fields.operation')" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetailById(row.id)">{{ t('pur.priceList.actDetail') }}</el-button>
-            <el-button
-              v-if="rowActionsOf(row).primary"
-              link
-              :type="rowActionsOf(row).primary!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).primary!.key)"
-            >
-              {{ rowActionsOf(row).primary!.label }}
-            </el-button>
-            <el-button
-              v-if="rowActionsOf(row).inlineExtra"
-              link
-              :type="rowActionsOf(row).inlineExtra!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).inlineExtra!.key)"
-            >
-              {{ rowActionsOf(row).inlineExtra!.label }}
-            </el-button>
-            <el-dropdown v-if="rowActionsOf(row).more.length" trigger="click" @command="triggerRowAction(row, $event)">
-              <el-button link type="primary">{{ t('pur.common.actions.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="act in rowActionsOf(row).more"
-                    :key="act.key"
-                    :command="act.key"
-                    :divided="act.divided"
-                    :style="act.danger ? { color: 'var(--el-color-danger)' } : undefined"
-                  >
-                    {{ act.label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </div>
+          <TableRowActions
+            :primary="compactRowActions(rowActionsOf(row)).primary"
+            :more="compactRowActions(rowActionsOf(row)).more"
+            :more-label="t('pur.common.actions.more')"
+            @action="(k) => triggerRowAction(row, k as RowActionKey)"
+          />
         </template>
       </el-table-column>
     </el-table>

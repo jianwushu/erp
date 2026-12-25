@@ -273,8 +273,14 @@ function onNewLineItemChange(line: ChangeFormLine) {
   line.unitId = info.baseUnitId || ''
   line.itemLabel = `${info.itemCode} ${info.itemName}`
   if (info.refSalPrice && Number(line.newPrice) === 0 && Number(line.newPriceWithTax) === 0) {
-    line.newPrice = String(info.refSalPrice)
-    line.newPriceWithTax = (Number(info.refSalPrice) * (1 + Number(line.newTaxRate || 0) / 100)).toFixed(4)
+    const res = calcDocPricing({
+      taxIncluded: false,
+      exchangeRate: 1,
+      lines: [{ qty: 1, price: info.refSalPrice, taxRate: line.newTaxRate || 0 }],
+    })
+    const first = res.lines[0]
+    line.newPrice = first?.price || String(info.refSalPrice)
+    line.newPriceWithTax = first?.priceWithTax || String(info.refSalPrice)
   }
 }
 

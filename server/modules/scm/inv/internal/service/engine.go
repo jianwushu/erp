@@ -363,6 +363,9 @@ func (s *Service) BindKernel(k *boot.Kernel) {
 	s.tx = k.Tx
 	s.ext = k.Ext
 	s.logger = k.Logger
+	if s.mdm != nil {
+		s.mdm.RegisterRefChecker("inv", s.CheckMDMRef)
+	}
 }
 
 // MDM 返回主数据服务引用，供内部子包使用。

@@ -9,3 +9,5 @@ destructive_blocked: 破坏性工具禁止通过外部 Agent 直接执行
 rate_limited: MCP 调用过于频繁，请稍后重试
 tool_not_found: 未找到指定的 MCP 工具
 resource_not_found: 未找到指定的 MCP 资源
+forbidden_manage_other: 仅超级管理员可为其他账号签发或管理 MCP 令牌
+internal_error: MCP 服务内部错误

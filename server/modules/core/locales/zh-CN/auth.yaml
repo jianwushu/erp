@@ -14,3 +14,4 @@ old_password_wrong: 原密码不正确
 profile_invalid: 参数不完整
 password_required: 请输入原密码和新密码
 service_account_no_login: 服务账号禁止通过密码登录网页端
+cannot_kick_admin: 无权强退超级管理员账号

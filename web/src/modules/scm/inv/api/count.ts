@@ -111,6 +111,9 @@ export const createCountPlan = (data: Record<string, any>) =>
 export const startCountPlan = (id: string) =>
   request<InvCountDoc>({ url: `/inv/count-plans/${id}/start`, method: 'POST' })
 
+export const cancelCountPlan = (id: string) =>
+  request<InvCountPlan>({ url: `/inv/count-plans/${id}/cancel`, method: 'POST' })
+
 export const listCounts = (params?: {
   warehouseId?: string
   status?: string

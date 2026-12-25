@@ -3,10 +3,11 @@
  * 单据专属页面壳（新建 / 编辑页复用）：顶部固定操作栏（返回、标题、单号、状态徽标、操作按钮）+ 可滚动内容区。
  * 页面内容由默认插槽提供，各单据在表单组件内自行渲染表头卡片、明细页签与合计栏。
  */
-import { computed, inject, onActivated, watch } from 'vue'
+import { computed, onActivated, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ArrowLeft, TopRight } from '@element-plus/icons-vue'
+import { useTabActions } from '@/kernel'
 
 export type DocFormPageStatusType = 'primary' | 'success' | 'warning' | 'danger' | 'info' | 'teal'
 
@@ -92,6 +93,15 @@ const visibleSubStatus = computed<DocFormPageStatusMeta | null>(() => {
   return props.subStatus
 })
 
+const showClosedBadge = computed(() => {
+  if (!props.closed) return false
+  const closedText = t('erpKit.formPage.closed')
+  if (primaryStatus.value?.label === closedText || visibleSubStatus.value?.label === closedText) {
+    return false
+  }
+  return true
+})
+
 function badgeSemanticClass(type?: DocFormPageStatusType, label?: string): string {
   if (type === 'teal') return 'is-partial'
   if (type === 'success') return 'is-success'
@@ -107,7 +117,7 @@ function badgeSemanticClass(type?: DocFormPageStatusType, label?: string): strin
 
 const route = useRoute()
 const ownPath = route.path
-const setTabTitle = inject<((path: string, title: string) => void) | null>('erp:setTabTitle', null)
+const setTabTitle = useTabActions()?.setTabTitle ?? null
 
 function syncTabTitle() {
   if (!setTabTitle || !props.title) return
@@ -148,7 +158,7 @@ onActivated(syncTabTitle)
             <span v-if="changeLabel" class="erp-status-badge" :class="badgeSemanticClass(changeTagType, changeLabel)">
               <i class="dot" />{{ changeLabel }}
             </span>
-            <span v-if="closed" class="erp-status-badge is-neutral">
+            <span v-if="showClosedBadge" class="erp-status-badge is-neutral">
               <i class="dot" />{{ t('erpKit.formPage.closed') }}
             </span>
             <template v-if="sourceRef">

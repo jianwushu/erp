@@ -310,9 +310,6 @@ func (s *Service) validateOutboundSourceConsistency(txCtx context.Context, headO
 		if it.SOID != nil && *it.SOID != uuid.Nil && *it.SOID != sl.OrderID {
 			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的销售订单与订单行不匹配", it.LineNo))
 		}
-		if headOrderID != nil && *headOrderID != uuid.Nil && sl.OrderID != *headOrderID {
-			return httpx.BadRequest(fmt.Sprintf("第 %d 行关联的销售订单行不属于当前源销售订单", it.LineNo))
-		}
 		if it.ItemID != sl.ItemID {
 			return httpx.BadRequest(fmt.Sprintf("第 %d 行物料与上游销售订单第 %d 行不一致，关联源单行禁止更换物料", it.LineNo, sl.LineNo))
 		}
@@ -424,14 +421,32 @@ func (s *Service) UpdateOutbound(ctx context.Context, id uuid.UUID, req SaveOutb
 			return httpx.BadRequest("仅草稿或驳回状态的销售出库单允许编辑")
 		}
 		headOrderID := hdr.OrderID
-		if headOrderID != nil && *headOrderID != uuid.Nil {
+		// 若请求明细来自多张同客户销售订单（手动合并下推），单头 order_id 置空，由行级 so_id 与 bill_link 承载多源关系
+		distinctSO := make(map[uuid.UUID]struct{})
+		for _, it := range req.Items {
+			if it.SOID != nil && *it.SOID != uuid.Nil {
+				distinctSO[*it.SOID] = struct{}{}
+			}
+		}
+		if len(distinctSO) > 1 {
+			headOrderID = nil
+		} else if headOrderID != nil && *headOrderID != uuid.Nil {
 			if req.OrderID != nil && *req.OrderID != uuid.Nil && *req.OrderID != *headOrderID {
 				return httpx.BadRequest("已关联销售订单的出库单禁止变更源销售订单")
+			}
+		} else if len(distinctSO) == 1 {
+			for onlyID := range distinctSO {
+				idCopy := onlyID
+				headOrderID = &idCopy
 			}
 		} else {
 			headOrderID = req.OrderID
 		}
 		cur, rate := s.resolveExchangeRate(txCtx, req.CurrencyCode, req.ExchangeRate)
+		var oldItems []model.SalOutboundItem
+		if err := pgdb.DB(txCtx).Where("outbound_id = ?", id).Order("line_no ASC").Find(&oldItems).Error; err != nil {
+			return err
+		}
 		if err := pgdb.DB(txCtx).Where("outbound_id = ?", id).Delete(&model.SalOutboundItem{}).Error; err != nil {
 			return err
 		}
@@ -439,8 +454,20 @@ func (s *Service) UpdateOutbound(ctx context.Context, id uuid.UUID, req SaveOutb
 		if err != nil {
 			return err
 		}
-		if err := s.validateOutboundSourceConsistency(txCtx, headOrderID, req.CustomerID, items); err != nil {
+		mergedLinks, mergedSet, err := s.preserveSalMergedOutboundLinks(txCtx, id, oldItems, items)
+		if err != nil {
 			return err
+		}
+		checkItems := make([]model.SalOutboundItem, 0, len(items))
+		for _, it := range items {
+			if !mergedSet[it.ID] {
+				checkItems = append(checkItems, it)
+			}
+		}
+		if len(checkItems) > 0 {
+			if err := s.validateOutboundSourceConsistency(txCtx, headOrderID, req.CustomerID, checkItems); err != nil {
+				return err
+			}
 		}
 		whIDs := make([]uuid.UUID, 0, len(items)+2)
 		whIDs = append(whIDs, hdr.WarehouseID, req.WarehouseID)
@@ -471,6 +498,25 @@ func (s *Service) UpdateOutbound(ctx context.Context, id uuid.UUID, req SaveOutb
 			"version":               hdr.Version + 1,
 		}).Error; err != nil {
 			return err
+		}
+		if s.bill != nil && len(mergedLinks) > 0 {
+			allLinks := make([]billapi.LinkInput, 0, len(items)+len(mergedLinks))
+			for _, it := range items {
+				if it.SOID != nil && it.SOItemID != nil {
+					allLinks = append(allLinks, billapi.LinkInput{
+						SrcType:   billtype.SalOrder,
+						SrcID:     *it.SOID,
+						SrcLineID: *it.SOItemID,
+						TgtLineID: it.ID,
+						ItemID:    it.ItemID,
+						UnitID:    it.UnitID,
+						Qty:       it.Qty,
+						RuleCode:  "sal_order_to_outbound",
+					})
+				}
+			}
+			allLinks = append(allLinks, mergedLinks...)
+			return s.bill.Link(txCtx, billtype.SalOutbound, id, hdr.DocStatus, allLinks)
 		}
 		return s.linkOutboundSources(txCtx, id, hdr.DocStatus, items)
 	})
@@ -580,7 +626,6 @@ func (s *Service) onOutboundApprove(txCtx context.Context, id uuid.UUID) error {
 			BatchNo:      it.BatchNo,
 			StockStatus:  invapi.StockStatusNormal,
 			Qty:          it.BaseQty,
-			SerialNos:    splitSerialNos(it.SerialNos),
 			SerialPoolID: uuidPtrValue(it.SerialPoolID),
 			Remark:       it.Remark,
 		}
@@ -776,7 +821,6 @@ func (s *Service) PushOutboundToReturn(ctx context.Context, outboundID uuid.UUID
 			WarehouseID:    whID,
 			LocationID:     it.LocationID,
 			BatchNo:        it.BatchNo,
-			SerialNos:      it.SerialNos,
 			Price:          it.Price,
 			TaxRate:        it.TaxRate,
 			PriceWithTax:   it.PriceWithTax,
@@ -860,15 +904,17 @@ func (s *Service) buildOutboundItems(ctx context.Context, hdrID, defaultWh uuid.
 		if it.LocationID != nil && *it.LocationID != uuid.Nil {
 			locPairs = append(locPairs, whLocPair{LineNo: i + 1, WhID: whID, LocID: *it.LocationID})
 		}
-		var lineSerialNos string
 		var linePoolID *uuid.UUID
 		lineSerialCount := 0
-		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+		if s.inv != nil {
+			var sErr error
+			linePoolID, lineSerialCount, sErr = s.inv.SyncSerialPool(ctx, it.SerialPoolID, splitSerialNos(it.SerialNos))
+			if sErr != nil {
+				return nil, oppTotals{}, sErr
+			}
+		} else if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
 			pid := *it.SerialPoolID
 			linePoolID = &pid
-		} else if sns := splitSerialNos(it.SerialNos); len(sns) > 0 {
-			lineSerialNos = strings.TrimSpace(it.SerialNos)
-			lineSerialCount = len(sns)
 		}
 		lr := calcPricingLine(it.Qty, it.Price, it.PriceWithTax, it.TaxRate, decimal.Zero, taxIncluded, rate)
 		lineResults = append(lineResults, lr)
@@ -885,7 +931,6 @@ func (s *Service) buildOutboundItems(ctx context.Context, hdrID, defaultWh uuid.
 			WarehouseID:       whID,
 			LocationID:        it.LocationID,
 			BatchNo:           strings.TrimSpace(it.BatchNo),
-			SerialNos:         lineSerialNos,
 			SerialPoolID:      linePoolID,
 			SerialCount:       lineSerialCount,
 			Price:             lr.Price,
@@ -904,31 +949,15 @@ func (s *Service) buildOutboundItems(ctx context.Context, hdrID, defaultWh uuid.
 	}
 	if s.inv != nil {
 		serialLines := make([]invapi.SerialLineRef, 0, len(items))
-		var poolIDs []uuid.UUID
 		for _, it := range items {
-			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
-				poolIDs = append(poolIDs, *it.SerialPoolID)
-			}
 			serialLines = append(serialLines, invapi.SerialLineRef{
 				LineNo:       it.LineNo,
 				ItemID:       it.ItemID,
 				SerialPoolID: it.SerialPoolID,
-				SerialNos:    splitSerialNos(it.SerialNos),
 			})
 		}
 		if err := s.inv.CheckDuplicateSerialsAcrossLines(ctx, serialLines); err != nil {
 			return nil, oppTotals{}, err
-		}
-		if len(poolIDs) > 0 {
-			summaries, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
-			if err != nil {
-				return nil, oppTotals{}, err
-			}
-			for i := range items {
-				if items[i].SerialPoolID != nil {
-					items[i].SerialCount = summaries[*items[i].SerialPoolID].Count
-				}
-			}
 		}
 	}
 	return items, oppTotals{TotalQty: totalQty, DocResult: sumPricingLines(lineResults)}, nil
@@ -1049,13 +1078,6 @@ func (s *Service) toOutboundDTO(ctx context.Context, hdr *model.SalOutbound, wit
 					serialCount = sum.Count
 					serialPreview = sum.Preview
 				}
-			} else if sns := splitSerialNos(it.SerialNos); len(sns) > 0 {
-				serialCount = len(sns)
-				limit := len(sns)
-				if limit > 3 {
-					limit = 3
-				}
-				serialPreview = sns[:limit]
 			}
 			line := OutboundItemDTO{
 				ID:                it.ID,
@@ -1073,7 +1095,6 @@ func (s *Service) toOutboundDTO(ctx context.Context, hdr *model.SalOutbound, wit
 				WarehouseName:     whMap[it.WarehouseID].WhName,
 				LocationID:        it.LocationID,
 				BatchNo:           it.BatchNo,
-				SerialNos:         it.SerialNos,
 				SerialPoolID:      it.SerialPoolID,
 				SerialCount:       serialCount,
 				SerialPreview:     serialPreview,

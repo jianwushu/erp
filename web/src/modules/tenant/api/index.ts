@@ -14,7 +14,12 @@ export interface SysTenant {
   expireAt?: string | null
   status: number
   remark: string
+  createdBy?: string
+  createdByName?: string
   createdAt: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export interface SysTenantPackage {
@@ -23,7 +28,12 @@ export interface SysTenantPackage {
   menuIds: string[]
   status: number
   remark: string
+  createdBy?: string
+  createdByName?: string
   createdAt: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export interface SaveTenantPayload {

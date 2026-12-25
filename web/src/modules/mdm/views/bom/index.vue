@@ -3,16 +3,16 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, ArrowLeft, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { ArrowLeft, Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
+  compactRowActions,
   ImpExpDialog,
   ListPageLayout,
-  useActionColWidth,
+  TableRowActions,
   useColumnConfig,
   useFieldPerm,
-  type ActionLabelInput,
   type ColumnDef,
 } from '@/erp-kit'
 import { fetchFileObjectUrl, exportProvider } from '@/modules/platform/api'
@@ -24,13 +24,9 @@ import {
   explodeBom,
   labelOf,
   listBoms,
-  listItems,
-  listUnits,
-  listWarehouses,
   setDefaultBom,
   submitBom,
   unauditBom,
-  unwrapList,
   voidBom,
   whereUsedBom,
   type BomExplodeLine,
@@ -438,32 +434,38 @@ const {
   resetColumns: resetListColumns,
 } = useColumnConfig('mdm.bom.list', allListColumnDefs)
 
+function getBomRowActionSpec(row: MdmBom) {
+  const actions: Array<{ key: string; label: string; type?: 'primary' | 'success' | 'warning' | 'danger'; danger?: boolean; divided?: boolean }> = []
+  if (row.docStatus === 'draft' || row.docStatus === 'rejected') {
+    if (hasPerm('mdm:bom:edit')) actions.push({ key: 'edit', label: t('mdm.common.edit'), type: 'primary' })
+    if (hasPerm('mdm:bom:edit')) actions.push({ key: 'submit', label: t('mdm.bom.submitApproval') })
+    if (row.docStatus === 'draft' && hasPerm('mdm:bom:audit')) actions.push({ key: 'audit', label: t('mdm.bom.directAudit') })
+    actions.push({ key: 'explode', label: t('mdm.bom.explode') })
+    if (hasPerm('mdm:bom:edit')) actions.push({ key: 'void', label: t('mdm.bom.void'), divided: true })
+    if (hasPerm('mdm:bom:remove')) actions.push({ key: 'delete', label: t('mdm.common.delete'), danger: true })
+  } else if (row.docStatus === 'pending') {
+    if (hasPerm('mdm:bom:audit')) actions.push({ key: 'audit', label: t('mdm.bom.directAudit'), type: 'success' })
+    actions.push({ key: 'explode', label: t('mdm.bom.explode') })
+  } else if (row.docStatus === 'approved') {
+    actions.push({ key: 'explode', label: t('mdm.bom.explode'), type: 'primary' })
+    if (!row.isDefault && hasPerm('mdm:bom:edit')) actions.push({ key: 'setDefault', label: t('mdm.bom.setDefault') })
+    if (hasPerm('mdm:bom:unaudit')) actions.push({ key: 'unaudit', label: t('mdm.bom.unaudit') })
+  } else {
+    actions.push({ key: 'explode', label: t('mdm.bom.explode') })
+  }
+  return compactRowActions({ primary: actions[0], more: actions.slice(1) }, [])
+}
+
 function handleRowMoreCommand(row: MdmBom, cmd: string) {
-  if (cmd === 'submit') handleSubmit(row)
+  if (cmd === 'edit') enterMindMapForRow(row)
+  else if (cmd === 'explode') openExplode(row)
+  else if (cmd === 'submit') handleSubmit(row)
   else if (cmd === 'audit') handleAudit(row)
+  else if (cmd === 'unaudit') handleUnaudit(row)
+  else if (cmd === 'setDefault') handleSetDefault(row)
   else if (cmd === 'void') handleVoid(row)
   else if (cmd === 'delete') handleDelete(row)
 }
-
-const actionColWidth = useActionColWidth(list, (row) => {
-  const labels: ActionLabelInput[] = [t('mdm.bom.explode')]
-  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('mdm:bom:edit')) {
-    labels.push(t('mdm.common.edit'))
-  }
-  if (row.docStatus === 'pending' && hasPerm('mdm:bom:audit')) {
-    labels.push(t('mdm.bom.directAudit'))
-  }
-  if (row.docStatus === 'approved' && hasPerm('mdm:bom:unaudit')) {
-    labels.push(t('mdm.bom.unaudit'))
-  }
-  if (row.docStatus === 'approved' && !row.isDefault && hasPerm('mdm:bom:edit')) {
-    labels.push(t('mdm.bom.setDefault'))
-  }
-  if (row.docStatus === 'draft' || row.docStatus === 'rejected') {
-    labels.push({ label: t('mdm.common.more'), hasDropdown: true })
-  }
-  return labels
-})
 
 const route = useRoute()
 
@@ -713,77 +715,14 @@ onMounted(async () => {
           </div>
         </template>
       </el-table-column>
-      <el-table-column :label="t('mdm.common.actions')" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('mdm.common.actions')" width="135" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
-            <el-button link type="primary" @click="openExplode(row)">{{ t('mdm.bom.explode') }}</el-button>
-            <el-button
-              v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
-              v-perm="'mdm:bom:edit'"
-              link
-              type="primary"
-              @click="enterMindMapForRow(row)"
-            >
-              {{ t('mdm.common.edit') }}
-            </el-button>
-            <el-button
-              v-if="row.docStatus === 'pending'"
-              v-perm="'mdm:bom:audit'"
-              link
-              type="success"
-              @click="handleAudit(row)"
-            >
-              {{ t('mdm.bom.directAudit') }}
-            </el-button>
-            <el-button
-              v-if="row.docStatus === 'approved'"
-              v-perm="'mdm:bom:unaudit'"
-              link
-              type="warning"
-              @click="handleUnaudit(row)"
-            >
-              {{ t('mdm.bom.unaudit') }}
-            </el-button>
-            <el-button
-              v-if="row.docStatus === 'approved' && !row.isDefault"
-              v-perm="'mdm:bom:edit'"
-              link
-              type="success"
-              @click="handleSetDefault(row)"
-            >
-              {{ t('mdm.bom.setDefault') }}
-            </el-button>
-            <el-dropdown
-              v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'"
-              trigger="click"
-              @command="(cmd: string) => handleRowMoreCommand(row, cmd)"
-            >
-              <el-button link type="primary">
-                {{ t('mdm.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item v-perm="'mdm:bom:edit'" command="submit">{{ t('mdm.bom.submitApproval') }}</el-dropdown-item>
-                  <el-dropdown-item
-                    v-if="row.docStatus === 'draft'"
-                    v-perm="'mdm:bom:audit'"
-                    command="audit"
-                  >
-                    {{ t('mdm.bom.directAudit') }}
-                  </el-dropdown-item>
-                  <el-dropdown-item v-perm="'mdm:bom:edit'" command="void">{{ t('mdm.bom.void') }}</el-dropdown-item>
-                  <el-dropdown-item
-                    v-perm="'mdm:bom:remove'"
-                    command="delete"
-                    divided
-                    style="color: var(--el-color-danger)"
-                  >
-                    {{ t('mdm.common.delete') }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </div>
+          <TableRowActions
+            :primary="getBomRowActionSpec(row).primary"
+            :more="getBomRowActionSpec(row).more"
+            :more-label="t('mdm.common.more')"
+            @action="(cmd) => handleRowMoreCommand(row, cmd)"
+          />
         </template>
       </el-table-column>
     </el-table>

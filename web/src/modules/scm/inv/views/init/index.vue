@@ -3,12 +3,15 @@ import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
+import { exportProvider } from '@/modules/platform/api'
 import { useTable } from '@/kernel/composables/useTable'
 import {
+  compactRowActions,
   ImpExpDialog,
   ListPageLayout,
+  TableRowActions,
   useActionColWidth,
   useColumnConfig,
   useFieldPerm,
@@ -36,7 +39,22 @@ const { canViewInvCost } = useFieldPerm()
 
 const warehouses = ref<InvWarehouseOption[]>([])
 const importVisible = ref(false)
+const exporting = ref(false)
 let initialized = false
+
+async function handleExport() {
+  exporting.value = true
+  try {
+    const res = await exportProvider('inv.init', { ...query })
+    if (res.async) {
+      ElMessage.info('导出任务已提交，请在任务中心查看')
+    } else {
+      ElMessage.success('导出成功')
+    }
+  } finally {
+    exporting.value = false
+  }
+}
 
 const whMap = computed(() => {
   const m = new Map<string, string>()
@@ -241,6 +259,9 @@ const actionColWidth = useActionColWidth(list, (row) => {
       <el-button v-perm="'inv:init:import'" :icon="Upload" @click="importVisible = true">
         {{ t('inv.init.importBtn') }}
       </el-button>
+      <el-button v-perm="'inv:init:export'" :icon="Download" :loading="exporting" @click="handleExport">
+        导出
+      </el-button>
     </template>
 
     <el-table v-loading="loading" :data="list" height="100%" border stripe>
@@ -277,40 +298,12 @@ const actionColWidth = useActionColWidth(list, (row) => {
       <el-table-column v-if="isListColVisible('remark')" prop="remark" :label="t('inv.common.remark')" min-width="160" show-overflow-tooltip />
       <el-table-column :label="t('inv.common.actions')" :width="actionColWidth" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
-            <el-button link type="primary" @click="openView(row)">{{ t('inv.common.view') }}</el-button>
-            <el-button
-              v-for="act in getRowActions(row).inline"
-              :key="act.key"
-              link
-              :type="act.type"
-              @click="triggerRowAction(row, act.key)"
-            >
-              {{ act.label }}
-            </el-button>
-            <el-dropdown
-              v-if="getRowActions(row).more.length"
-              trigger="click"
-              @command="(cmd: RowActionKey) => triggerRowAction(row, cmd)"
-            >
-              <el-button link type="primary">
-                {{ t('inv.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="act in getRowActions(row).more"
-                    :key="act.key"
-                    :command="act.key"
-                    :divided="act.divided"
-                    :style="act.danger ? { color: 'var(--el-color-danger)' } : undefined"
-                  >
-                    {{ act.label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </div>
+          <TableRowActions
+            :primary="compactRowActions({ primary: getRowActions(row).inline[0], more: [...getRowActions(row).inline.slice(1), ...getRowActions(row).more] }).primary"
+            :more="compactRowActions({ primary: getRowActions(row).inline[0], more: [...getRowActions(row).inline.slice(1), ...getRowActions(row).more] }).more"
+            :more-label="t('inv.common.more')"
+            @action="(k) => triggerRowAction(row, k as RowActionKey)"
+          />
         </template>
       </el-table-column>
     </el-table>

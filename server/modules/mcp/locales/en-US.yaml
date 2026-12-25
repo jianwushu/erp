@@ -9,3 +9,5 @@ destructive_blocked: Destructive tools cannot be invoked directly by external ag
 rate_limited: Too many MCP requests, please try again later
 tool_not_found: MCP tool not found
 resource_not_found: MCP resource not found
+forbidden_manage_other: Only the super admin can issue or manage MCP tokens for other accounts
+internal_error: MCP internal error

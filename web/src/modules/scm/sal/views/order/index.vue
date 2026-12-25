@@ -10,21 +10,27 @@ import {
   DocTraceDrawer,
   ImpExpDialog,
   ListPageLayout,
+  SplitMergeWorkbench,
+  TableRowActions,
   UNIFIED_STATUS_OPTIONS,
   unifiedStatusMeta,
   useColumnConfig,
   useFieldPerm,
-  useRowActionColWidth,
   type ColumnDef,
+  type TableRowActionItem,
+  type WorkbenchSourceLine,
+  type WorkbenchTargetPayload,
 } from '@/erp-kit'
 import { useBillNoQuery } from '../../../composables/useBillNoQuery'
 import { exportProvider } from '@/modules/platform/api'
 import {
+  batchPushOrdersToOutbounds,
   closeOrder,
   deleteOrder,
   formatDate,
   formatMoney,
   formatQty,
+  getOrder,
   listOrders,
   listSalOrgOptions,
   pushOrderToOutbound,
@@ -190,20 +196,6 @@ function getRowActionLayout(row: SalOrder): {
   return { primary, inlineExtra: null, more: candidates }
 }
 
-const rowActionMap = computed(() => {
-  const map = new Map<string, ReturnType<typeof getRowActionLayout>>()
-  for (const r of rows.value) {
-    map.set(r.id, getRowActionLayout(r))
-  }
-  return map
-})
-
-function rowActionsOf(row: SalOrder) {
-  return rowActionMap.value.get(row.id) ?? getRowActionLayout(row)
-}
-
-const actionColWidth = useRowActionColWidth(rows, rowActionsOf)
-
 function openCreate() {
   router.push('/sal/order/edit')
 }
@@ -337,6 +329,169 @@ function goOrderChange(row: SalOrder) {
   router.push({ path: '/sal/order-change/edit', query: { orderId: row.id } })
 }
 
+const selectedOrders = ref<SalOrder[]>([])
+const salTableRef = ref<any>(null)
+const wbVisible = ref(false)
+const wbSourceLines = ref<WorkbenchSourceLine[]>([])
+const wbSubmitting = ref(false)
+const batchResultVisible = ref(false)
+const batchResultBills = ref<Array<{ id: string; billNo: string; lineCount: number; totalQty: string | number }>>([])
+
+const wbWarehouseOptions = computed(() =>
+  warehouses.value.map((w) => ({ id: w.id, label: w.whName })),
+)
+
+function isSalRowSelectable(row: SalOrder): boolean {
+  return canPushOutbound(row)
+}
+
+function onSalSelectionChange(list: SalOrder[]) {
+  selectedOrders.value = list
+}
+
+function clearSalSelection() {
+  salTableRef.value?.clearSelection?.()
+  selectedOrders.value = []
+}
+
+async function openSalWorkbench(sourceOrders: SalOrder[]) {
+  if (!sourceOrders.length) return
+  const details = await Promise.all(sourceOrders.map((o) => getOrder(o.id)))
+  const whMap = new Map(warehouses.value.map((w) => [w.id, w.whName]))
+  const lines: WorkbenchSourceLine[] = []
+  for (const d of details) {
+    for (const it of d.items || []) {
+      const rem = Number(it.qty || 0) - Number(it.linkedQty || 0)
+      if (!it.id || it.closed || rem <= 1e-9) continue
+      const whId = it.warehouseId || d.warehouseId || pickSalesWarehouse(warehouses.value)?.id || undefined
+      lines.push({
+        srcId: d.id,
+        srcBillNo: d.billNo,
+        srcLineId: it.id,
+        lineNo: it.lineNo ?? 0,
+        itemId: it.itemId,
+        itemCode: it.itemCode,
+        itemName: it.itemName || it.itemCode || it.itemId,
+        unitId: it.unitId || '',
+        unitName: it.unitName,
+        partnerId: d.customerId,
+        partnerName: d.customerName,
+        warehouseId: whId,
+        warehouseName: whId ? whMap.get(whId) : undefined,
+        remainQty: Number(rem.toFixed(6)),
+        price: Number(it.price || 0),
+        priceWithTax: Number(it.priceWithTax || 0),
+        taxRate: Number(it.taxRate || 0),
+        remark: it.remark || '',
+      })
+    }
+  }
+  if (lines.length === 0) {
+    ElMessage.warning(t('erpKit.workbench.noPushableLines'))
+    return
+  }
+  wbSourceLines.value = lines
+  wbVisible.value = true
+}
+
+async function handleSalWorkbenchSubmit(targets: WorkbenchTargetPayload[]) {
+  wbSubmitting.value = true
+  try {
+    const res = await batchPushOrdersToOutbounds({
+      targets: targets.map((t) => ({
+        warehouseId: t.warehouseId || undefined,
+        remark: t.remark || undefined,
+        items: t.items.map((it) => ({
+          itemId: it.itemId,
+          unitId: it.unitId,
+          qty: String(it.qty),
+          price: String(it.price),
+          priceWithTax: String(it.priceWithTax),
+          taxRate: String(it.taxRate),
+          warehouseId: it.warehouseId || undefined,
+          batchNo: it.batchNo || undefined,
+          remark: it.remark || undefined,
+          sources: it.sources.map((s) => ({
+            srcId: s.srcId,
+            srcLineId: s.srcLineId,
+            qty: String(s.qty),
+          })),
+        })),
+      })),
+    })
+    wbVisible.value = false
+    clearSalSelection()
+    await refresh()
+    if (res.bills.length === 1) {
+      ElMessage.success(t('erpKit.workbench.draftCreated', { billNo: res.bills[0].billNo }))
+      router.push({ path: '/sal/outbound/edit', query: { id: res.bills[0].id } })
+    } else if (res.bills.length > 1) {
+      batchResultBills.value = res.bills
+      batchResultVisible.value = true
+    }
+  } finally {
+    wbSubmitting.value = false
+  }
+}
+
+function getCompactSalRowActions(row: SalOrder): {
+  primary: TableRowActionItem | null
+  primaryMenu: TableRowActionItem[]
+  more: TableRowActionItem[]
+} {
+  const editable = row.status === 'draft' || row.status === 'rejected'
+  if (editable) {
+    const more: TableRowActionItem[] = []
+    if (hasPerm('sal:order:submit')) more.push({ key: 'submit', label: t('sal.common.submitApproval') })
+    if (hasPerm('sal:order:remove')) more.push({ key: 'delete', label: t('sal.common.delete'), danger: true, divided: more.length > 0 })
+    return {
+      primary: hasPerm('sal:order:edit') ? { key: 'edit', label: t('sal.common.edit') } : { key: 'trace', label: t('sal.common.trace') },
+      primaryMenu: [],
+      more,
+    }
+  }
+  if (row.status === 'closed') {
+    const canReopen = hasPerm('sal:order:reopen')
+    return {
+      primary: canReopen ? { key: 'reopen', label: t('sal.common.reopen') } : { key: 'trace', label: t('sal.common.trace') },
+      primaryMenu: [],
+      more: canReopen ? [{ key: 'trace', label: t('sal.common.trace') }] : [],
+    }
+  }
+  if (canPushOutbound(row) && hasPerm('sal:order:push')) {
+    const more: TableRowActionItem[] = [{ key: 'trace', label: t('sal.common.trace') }]
+    if (canContinueOrder(row) && hasPerm('sal:order:close')) more.push({ key: 'close', label: t('sal.common.close') })
+    return {
+      primary: { key: 'push', label: t('erpKit.actions.push') },
+      primaryMenu: [
+        { key: 'push', label: t('sal.order.actionPushOutbound') },
+        { key: 'workbenchOutbound', label: t('sal.workbench.actWorkbenchOutbound'), divided: true },
+      ],
+      more,
+    }
+  }
+  if (canContinueOrder(row) && hasPerm('sal:order:close')) {
+    return {
+      primary: { key: 'trace', label: t('sal.common.trace') },
+      primaryMenu: [],
+      more: [{ key: 'close', label: t('sal.common.close') }],
+    }
+  }
+  return {
+    primary: { key: 'trace', label: t('sal.common.trace') },
+    primaryMenu: [],
+    more: [],
+  }
+}
+
+function handleCompactSalRowAction(row: SalOrder, key: string) {
+  if (key === 'workbenchOutbound') {
+    void openSalWorkbench([row])
+    return
+  }
+  triggerRowAction(row, key as RowActionKey)
+}
+
 const importVisible = ref(false)
 async function handleExport() {
   await exportProvider('sal.order', {})
@@ -418,12 +573,22 @@ const {
     </template>
 
     <template #toolbar>
-      <el-button v-perm="'sal:order:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('sal.order.createBtn') }}</el-button>
-      <el-button v-perm="'sal:order:import'" :icon="Upload" @click="importVisible = true">{{ t('sal.common.import') }}</el-button>
-      <el-button v-perm="'sal:order:export'" :icon="Download" @click="handleExport">{{ t('sal.common.export') }}</el-button>
+      <template v-if="selectedOrders.length > 0">
+        <span class="mr-2 text-xs font-medium text-slate-600">{{ t('erpKit.actions.selectedCount', { count: selectedOrders.length }) }}</span>
+        <el-button v-perm="'sal:order:push'" type="primary" @click="openSalWorkbench(selectedOrders)">
+          {{ t('sal.workbench.actWorkbenchOutbound') }}
+        </el-button>
+        <el-button @click="clearSalSelection">{{ t('erpKit.actions.clearSelection') }}</el-button>
+      </template>
+      <template v-else>
+        <el-button v-perm="'sal:order:add'" type="primary" :icon="Plus" @click="openCreate">{{ t('sal.order.createBtn') }}</el-button>
+        <el-button v-perm="'sal:order:import'" :icon="Upload" @click="importVisible = true">{{ t('sal.common.import') }}</el-button>
+        <el-button v-perm="'sal:order:export'" :icon="Download" @click="handleExport">{{ t('sal.common.export') }}</el-button>
+      </template>
     </template>
 
-    <el-table v-loading="loading" :data="rows" height="100%" border stripe>
+    <el-table ref="salTableRef" v-loading="loading" :data="rows" height="100%" border stripe @selection-change="onSalSelectionChange">
+      <el-table-column v-if="hasPerm('sal:order:push')" type="selection" width="44" fixed="left" :selectable="isSalRowSelectable" />
       <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.order.colBillNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
@@ -456,7 +621,6 @@ const {
       </el-table-column>
       <el-table-column v-if="isListColVisible('risk')" :label="t('sal.order.colRisk')" width="150">
         <template #default="{ row }">
-          <el-tag v-if="row.creditExceeded" type="danger" size="small" class="mr-1">{{ t('sal.order.riskCredit') }}</el-tag>
           <el-tag v-if="row.belowFloorPrice" type="danger" size="small" class="mr-1">{{ t('sal.order.riskBelowFloor') }}</el-tag>
           <el-tag v-if="row.lowMargin" type="warning" size="small" class="mr-1">{{ t('sal.order.riskLowMargin') }}</el-tag>
         </template>
@@ -476,49 +640,15 @@ const {
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('sal.common.action')" :width="actionColWidth" fixed="right">
+      <el-table-column :label="t('sal.common.action')" width="135" fixed="right" align="center">
         <template #default="{ row }">
-          <div class="erp-row-actions">
-            <el-button link type="primary" @click="openDetail(row)">{{ t('sal.common.detail') }}</el-button>
-            <el-button
-              v-if="rowActionsOf(row).primary"
-              link
-              :type="rowActionsOf(row).primary!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).primary!.key)"
-            >
-              {{ rowActionsOf(row).primary!.label }}
-            </el-button>
-            <el-button
-              v-if="rowActionsOf(row).inlineExtra"
-              link
-              :type="rowActionsOf(row).inlineExtra!.type"
-              @click="triggerRowAction(row, rowActionsOf(row).inlineExtra!.key)"
-            >
-              {{ rowActionsOf(row).inlineExtra!.label }}
-            </el-button>
-            <el-dropdown
-              v-if="rowActionsOf(row).more.length"
-              trigger="click"
-              @command="handleMoreCommand(row, $event)"
-            >
-              <el-button link type="primary">
-                {{ t('sal.common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="act in rowActionsOf(row).more"
-                    :key="act.key"
-                    :command="act.key"
-                    :divided="act.divided"
-                    :style="act.danger ? { color: 'var(--el-color-danger)' } : undefined"
-                  >
-                    {{ act.label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </div>
+          <TableRowActions
+            :primary="getCompactSalRowActions(row).primary"
+            :primary-menu="getCompactSalRowActions(row).primaryMenu"
+            :more="getCompactSalRowActions(row).more"
+            :more-label="t('sal.common.more')"
+            @action="(k) => handleCompactSalRowAction(row, k)"
+          />
         </template>
       </el-table-column>
     </el-table>
@@ -541,6 +671,46 @@ const {
         <template #footer>
           <el-button @click="pushDialogVisible = false">{{ t('sal.common.cancel') }}</el-button>
           <el-button type="primary" :loading="pushing" @click="confirmPushOutbound">{{ t('sal.order.pushConfirmBtn') }}</el-button>
+        </template>
+      </el-dialog>
+
+      <SplitMergeWorkbench
+        v-model="wbVisible"
+        :title="t('sal.workbench.titleOrderToOutbound')"
+        :target-label="t('sal.workbench.targetOutbound')"
+        :partner-label="t('sal.workbench.customerLabel')"
+        :require-partner="true"
+        :editable-partner="false"
+        :require-warehouse="true"
+        :warehouse-options="wbWarehouseOptions"
+        :source-lines="wbSourceLines"
+        :submitting="wbSubmitting"
+        @submit="handleSalWorkbenchSubmit"
+      />
+
+      <el-dialog v-model="batchResultVisible" :title="t('erpKit.workbench.batchResultTitle')" width="520px">
+        <el-table :data="batchResultBills" border size="small">
+          <el-table-column prop="billNo" :label="t('erpKit.workbench.colBillNo')" min-width="150" />
+          <el-table-column prop="lineCount" :label="t('erpKit.workbench.colLineCount')" width="70" align="center" />
+          <el-table-column prop="totalQty" :label="t('erpKit.workbench.colTotalQty')" width="90" align="right" />
+          <el-table-column :label="t('erpKit.workbench.colActions')" width="90" align="center">
+            <template #default="{ row }">
+              <el-button
+                link
+                type="primary"
+                size="small"
+                @click="
+                  batchResultVisible = false;
+                  router.push({ path: '/sal/outbound/edit', query: { id: row.id } })
+                "
+              >
+                {{ t('erpKit.workbench.goEdit') }}
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <template #footer>
+          <el-button type="primary" @click="batchResultVisible = false">{{ t('erpKit.workbench.close') }}</el-button>
         </template>
       </el-dialog>
 

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Grid } from '@element-plus/icons-vue'
-import type { ColumnDef, ColumnPreset } from '../../composables/useColumnConfig'
+import type { ColumnDef, ColumnPreset } from '@/kit'
 
 const props = withDefaults(
   defineProps<{

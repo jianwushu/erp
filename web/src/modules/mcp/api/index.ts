@@ -13,7 +13,12 @@ export interface McpToken {
   lastUsedAt?: string
   status: number
   remark: string
+  createdBy?: string
+  createdByName?: string
   createdAt: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export interface McpToolInfo {

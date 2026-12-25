@@ -286,16 +286,16 @@ func TestValidateConvertRuleUpsertWhitelist(t *testing.T) {
 		t.Fatal("expected disabling mandatory rule sal_order_to_outbound to fail")
 	}
 
-	// 4. 禁止生产领料设置合单或容差
+	// 4. 禁止配置后台自动合单或分单策略
 	if err := validateConvertRuleUpsert(&UpsertConvertRuleReq{
-		RuleCode:           "mfg_order_to_pick",
-		SrcType:            billtype.MfgOrder,
-		TgtType:            billtype.MfgPick,
+		RuleCode:           "pur_po_to_receipt",
+		SrcType:            billtype.PurOrder,
+		TgtType:            billtype.PurReceipt,
 		Enabled:            true,
 		MergePolicy:        "by_partner",
 		RequireSrcApproved: &trueVal,
 	}); err == nil {
-		t.Fatal("expected mfg_order_to_pick with merge_policy to fail")
+		t.Fatal("expected merge_policy != none to fail")
 	}
 
 	// 5. 合法更新采购入库容差与停用采购直推入库路线
@@ -304,8 +304,8 @@ func TestValidateConvertRuleUpsertWhitelist(t *testing.T) {
 		SrcType:            billtype.PurOrder,
 		TgtType:            billtype.PurReceipt,
 		Enabled:            false,
-		MergePolicy:        "by_partner",
-		SplitPolicy:        "by_warehouse",
+		MergePolicy:        "none",
+		SplitPolicy:        "none",
 		OverTolerance:      decimal.NewFromInt(5),
 		RequireSrcApproved: &trueVal,
 	}); err != nil {
@@ -355,14 +355,14 @@ func TestValidateConvertRulesForLinksAndBuiltinRules(t *testing.T) {
 		t.Fatal("expected disabled rule to block link")
 	}
 
-	// 校验预置转换规则：仅保留 8 条核心可配置规则、无重复编码、源/目标单据类型合法且均强制 RequireSrcApproved=true
+	// 校验预置转换规则：仅保留 4 条采购流程管控规则、无重复编码、源/目标单据类型合法且均强制 RequireSrcApproved=true
 	rules := BuiltinConvertRules()
-	if len(rules) != 8 {
-		t.Fatalf("expected 8 core builtin convert rules, got %d", len(rules))
+	if len(rules) != 4 {
+		t.Fatalf("expected 4 core builtin convert rules, got %d", len(rules))
 	}
 	seen := make(map[string]struct{})
 	for _, r := range rules {
-		if r.RuleCode == "" || r.Name == "" || !r.RequireSrcApproved {
+		if r.RuleCode == "" || r.Name == "" || !r.RequireSrcApproved || r.MergePolicy != "none" || r.SplitPolicy != "none" {
 			t.Fatalf("invalid builtin convert rule: %+v", r)
 		}
 		if _, dup := seen[r.RuleCode]; dup {
@@ -379,26 +379,28 @@ func TestValidateConvertRulesForLinksAndBuiltinRules(t *testing.T) {
 }
 
 func TestNormalizeCoreConvertRuleAndToleranceScope(t *testing.T) {
-	// 非白名单历史规则必须被忽略
-	if got := normalizeCoreConvertRule(&model.BillConvertRule{
-		RuleCode:           "pur_receipt_to_return",
-		Enabled:            false,
-		OverTolerance:      decimal.NewFromInt(10),
-		RequireSrcApproved: false,
-	}); got != nil {
-		t.Fatalf("expected non-core rule to be ignored, got %+v", got)
+	// 非白名单历史规则（含已精简的固定主链路与跨部门规则）必须被忽略
+	for _, nonCore := range []string{"pur_receipt_to_return", "mfg_order_to_pick", "sal_order_to_outbound", "sal_order_to_mfg"} {
+		if got := normalizeCoreConvertRule(&model.BillConvertRule{
+			RuleCode:           nonCore,
+			Enabled:            false,
+			OverTolerance:      decimal.NewFromInt(10),
+			RequireSrcApproved: false,
+		}); got != nil {
+			t.Fatalf("expected non-core rule %s to be ignored, got %+v", nonCore, got)
+		}
 	}
 
-	// 白名单必需主链路与不允许容差的规则按能力矩阵收敛底线
+	// 白名单采购规则强制收敛底线：源单已审、merge/split=none、请购转采订容差=0
 	norm := normalizeCoreConvertRule(&model.BillConvertRule{
-		RuleCode:           "mfg_order_to_pick",
+		RuleCode:           "pur_req_to_po",
 		Enabled:            false,
 		MergePolicy:        "by_partner",
-		SplitPolicy:        "by_warehouse",
+		SplitPolicy:        "by_supplier",
 		OverTolerance:      decimal.NewFromInt(8),
 		RequireSrcApproved: false,
 	})
-	if norm == nil || !norm.Enabled || !norm.RequireSrcApproved || norm.MergePolicy != "none" || norm.SplitPolicy != "by_warehouse" || !norm.OverTolerance.IsZero() {
+	if norm == nil || norm.Enabled || !norm.RequireSrcApproved || norm.MergePolicy != "none" || norm.SplitPolicy != "none" || !norm.OverTolerance.IsZero() {
 		t.Fatalf("unexpected normalized core rule: %+v", norm)
 	}
 

@@ -145,9 +145,6 @@ func (s *Service) RunReconcile(ctx context.Context, triggerType string) (*api.Re
 		}
 	}
 
-	// 内置 bill 自身基础一致性检查：bill_outbox 死信事件巡检
-	results = append(results, s.checkOutboxDead(ctx))
-
 	finishedAt := time.Now()
 	durationMs := finishedAt.Sub(startedAt).Milliseconds()
 	totalChecks, passedChecks, diffTotal, status := SummarizeReconcileChecks(results)
@@ -182,15 +179,6 @@ func (s *Service) RunReconcile(ctx context.Context, triggerType string) (*api.Re
 	}
 
 	return toReconcileReport(&logRec), nil
-}
-
-func (s *Service) checkOutboxDead(_ context.Context) api.ReconcileCheckResult {
-	return api.ReconcileCheckResult{
-		Code:   "OUTBOX",
-		Name:   "可靠事件死信检查",
-		Module: "bill",
-		Status: ReconcileStatusPassed,
-	}
 }
 
 func (s *Service) notifyReconcileFailure(ctx context.Context, logRec *model.BillReconcileLog) {

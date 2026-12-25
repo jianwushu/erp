@@ -583,4 +583,10 @@ export default {
       updated: 'Production receipt updated',
     },
   },
+  workbench: {
+    targetPick: 'Production Pick',
+    actWorkbenchPick: 'Split Push to Pick',
+    titleOrderToPick: 'Split Workbench: Production Order → Material Pick',
+    noPushableBomLines: 'No remaining BOM lines available to pick for this order',
+  },
 }

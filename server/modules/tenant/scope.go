@@ -346,6 +346,11 @@ func (r *callbackTenantRunner) AsPlatform(ctx context.Context) context.Context {
 	return withPlatformFlag(ctx, true)
 }
 
+// PlatformTenantID 返回平台租户固定 ID（实现 ext.TenantRunner）。
+func (r *callbackTenantRunner) PlatformTenantID() uuid.UUID {
+	return PlatformTenantID
+}
+
 // Validate 校验租户存在、启用且未过期；平台表 sys_tenant 需在平台上下文中查询。
 func (r *callbackTenantRunner) Validate(ctx context.Context, tenantID uuid.UUID) error {
 	if tenantID == uuid.Nil {
@@ -369,6 +374,7 @@ var globalCachePrefixes = []string{
 	"core:refresh_lock:",
 	"core:captcha:",
 	"tenant:meta:",
+	"mcp:pat:",
 }
 
 // tenantCacheKeyer 实现 ext.CacheKeyer：自动为租户缓存 Key 加 t:{tid}: 前缀。

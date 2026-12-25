@@ -70,3 +70,17 @@ func TestDataScopeAdminAndSelfOnly(t *testing.T) {
 		t.Fatalf("expected self filter, got %q", sql)
 	}
 }
+
+func TestHasPermExplicitAdmin(t *testing.T) {
+	sc := &Scope{IsAdmin: true, PermsExplicit: true, Permissions: map[string]struct{}{"system:user:list": {}}}
+	if !sc.HasPerm("system:user:list") {
+		t.Fatal("expected explicit permission to pass")
+	}
+	if sc.HasPerm("system:user:remove") {
+		t.Fatal("expected explicit admin scope to deny unlisted permission")
+	}
+	full := &Scope{IsAdmin: true}
+	if !full.HasPerm("anything") {
+		t.Fatal("expected unrestricted admin to pass")
+	}
+}

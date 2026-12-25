@@ -14,3 +14,4 @@ old_password_wrong: Current password is incorrect
 profile_invalid: Incomplete profile parameters
 password_required: Please enter current and new password
 service_account_no_login: Service accounts cannot sign in with password
+cannot_kick_admin: Not allowed to force logout a super admin account

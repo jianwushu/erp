@@ -12,7 +12,7 @@ type TableSpec struct {
 	Source  string // 空表示主库 "default"
 	Name    string
 	Columns []string
-	Tenant  bool // true 表示注册 tenant 模块时必须开启 RLS
+	Tenant  bool // true 表示注册 tenant 模块时必须具备 tenant_id 列（由 tenant.sql 补齐）
 }
 
 // Requirement 由模块通过 SchemaDeclarer 接口声明，供启动只读自检使用。
@@ -55,7 +55,7 @@ func NewChecker(resolve DBResolver, tenantEnabled bool) *Checker {
 	return &Checker{resolve: resolve, tenantEnabled: tenantEnabled}
 }
 
-// Check 执行全部自检：表与列、权限码、租户 RLS 一致性、数据库连接角色。
+// Check 执行全部自检：表与列、权限码、租户 tenant_id 一致性。
 func (c *Checker) Check(ctx context.Context, reqs []Requirement, permsByModule map[string][]string) *CheckReport {
 	report := &CheckReport{}
 	defaultDB, ok := c.resolve("default")

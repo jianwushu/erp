@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useSlots } from 'vue'
-import type { ColumnDef, ColumnPreset } from '../../composables/useColumnConfig'
+import type { ColumnDef, ColumnPreset } from './useColumnConfig'
 import ListRightToolbar from './ListRightToolbar.vue'
 
 defineOptions({ name: 'ListPageLayout' })
@@ -100,24 +100,24 @@ function handlePaginationChange(p: number, ps: number) {
 </script>
 
 <template>
-  <div class="erp-list-page">
+  <div class="ba-list-page">
     <!-- 顶部条件搜索卡片 -->
-    <el-card v-if="hasSearchSlot" v-show="searchVisible" shadow="never" class="erp-list-search-card">
-      <div class="erp-list-search">
+    <el-card v-if="hasSearchSlot" v-show="searchVisible" shadow="never" class="ba-list-search-card">
+      <div class="ba-list-search">
         <slot name="search" />
       </div>
     </el-card>
 
     <!-- 下方列表主体卡片（撑满剩余视口高度） -->
-    <el-card shadow="never" class="erp-list-body-card">
+    <el-card shadow="never" class="ba-list-body-card">
       <!-- 可选顶部扩展区（如状态标签页 / 汇总条） -->
-      <div v-if="$slots.header" class="erp-list-header">
+      <div v-if="$slots.header" class="ba-list-header">
         <slot name="header" />
       </div>
 
       <!-- 工具栏：左侧操作按钮 + 右侧列表工具 -->
-      <div v-if="hasToolbarRow" class="erp-list-toolbar">
-        <div class="erp-list-toolbar-left">
+      <div v-if="hasToolbarRow" class="ba-list-toolbar">
+        <div class="ba-list-toolbar-left">
           <slot name="toolbar" />
         </div>
         <ListRightToolbar
@@ -139,12 +139,12 @@ function handlePaginationChange(p: number, ps: number) {
       </div>
 
       <!-- 表格主体（自适应剩余高度，内部滚动） -->
-      <div class="erp-list-table-wrap">
+      <div class="ba-list-table-wrap">
         <slot />
       </div>
 
       <!-- 底部分页区（固定锚定在卡片底部） -->
-      <div v-if="hasPagination" class="erp-list-pagination">
+      <div v-if="hasPagination" class="ba-list-pagination">
         <slot name="pagination">
           <el-pagination
             v-model:current-page="currentPage"
@@ -165,7 +165,7 @@ function handlePaginationChange(p: number, ps: number) {
 </template>
 
 <style scoped>
-.erp-list-page {
+.ba-list-page {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -175,47 +175,47 @@ function handlePaginationChange(p: number, ps: number) {
 }
 
 /* ---------- 搜索卡片 ---------- */
-.erp-list-search-card {
+.ba-list-search-card {
   flex-shrink: 0;
 }
 
-.erp-list-search-card :deep(.el-card__body) {
+.ba-list-search-card :deep(.el-card__body) {
   padding: 12px 16px;
 }
 
-.erp-list-search :deep(.el-form--inline) {
+.ba-list-search :deep(.el-form--inline) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 16px;
 }
 
-.erp-list-search :deep(.el-form--inline .el-form-item) {
+.ba-list-search :deep(.el-form--inline .el-form-item) {
   margin-right: 0;
   margin-bottom: 0;
 }
 
-.erp-list-search :deep(.el-form-item__label) {
+.ba-list-search :deep(.el-form-item__label) {
   font-size: 13px;
   color: #475569;
   font-weight: 500;
 }
 
-.erp-list-search :deep(.el-button),
-.erp-list-toolbar-left :deep(.el-button) {
+.ba-list-search :deep(.el-button),
+.ba-list-toolbar-left :deep(.el-button) {
   font-size: 13px;
   font-weight: 500;
 }
 
 /* ---------- 列表主体卡片 ---------- */
-.erp-list-body-card {
+.ba-list-body-card {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.erp-list-body-card :deep(.el-card__body) {
+.ba-list-body-card :deep(.el-card__body) {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -224,13 +224,13 @@ function handlePaginationChange(p: number, ps: number) {
 }
 
 /* ---------- 可选头部区 ---------- */
-.erp-list-header {
+.ba-list-header {
   flex-shrink: 0;
   margin-bottom: 10px;
 }
 
 /* ---------- 工具栏 ---------- */
-.erp-list-toolbar {
+.ba-list-toolbar {
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -240,38 +240,38 @@ function handlePaginationChange(p: number, ps: number) {
   margin-bottom: 12px;
 }
 
-.erp-list-toolbar-left {
+.ba-list-toolbar-left {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.erp-list-toolbar-left :deep(.el-button + .el-button) {
+.ba-list-toolbar-left :deep(.el-button + .el-button) {
   margin-left: 0;
 }
 
 /* ---------- 表格主体与统一字体/操作列排版 ---------- */
-.erp-list-table-wrap {
+.ba-list-table-wrap {
   flex: 1;
   min-height: 0;
   width: 100%;
   overflow: hidden;
 }
 
-.erp-list-table-wrap :deep(.el-table) {
+.ba-list-table-wrap :deep(.el-table) {
   font-size: 13px;
   color: #334155;
 }
 
-.erp-list-table-wrap :deep(.el-table th.el-table__cell) {
+.ba-list-table-wrap :deep(.el-table th.el-table__cell) {
   background-color: #f8fafc;
   color: #334155;
   font-weight: 600;
   font-size: 13px;
 }
 
-.erp-list-table-wrap :deep(.erp-row-actions) {
+.ba-list-table-wrap :deep(.ba-row-actions) {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -279,25 +279,25 @@ function handlePaginationChange(p: number, ps: number) {
   line-height: 1.2;
 }
 
-.erp-list-table-wrap :deep(.erp-row-actions .el-button) {
+.ba-list-table-wrap :deep(.ba-row-actions .el-button) {
   padding: 0;
   height: auto;
   font-size: 13px;
   font-weight: 400;
 }
 
-.erp-list-table-wrap :deep(.erp-row-actions .el-button + .el-button) {
+.ba-list-table-wrap :deep(.ba-row-actions .el-button + .el-button) {
   margin-left: 0;
 }
 
-.erp-list-table-wrap :deep(.erp-row-actions .el-dropdown) {
+.ba-list-table-wrap :deep(.ba-row-actions .el-dropdown) {
   display: inline-flex;
   align-items: center;
   line-height: 1.2;
 }
 
 /* ---------- 分页区 ---------- */
-.erp-list-pagination {
+.ba-list-pagination {
   flex-shrink: 0;
   display: flex;
   align-items: center;

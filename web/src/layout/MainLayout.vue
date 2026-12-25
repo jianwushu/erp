@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import SidebarMenuItem from './SidebarMenuItem.vue'
+import TabsBar from './TabsBar.vue'
 import { ElMessageBox } from 'element-plus'
 import { Expand, Fold, HomeFilled, SwitchButton, User } from '@element-plus/icons-vue'
 import { useAuthStore, type MenuNode } from '@/kernel/stores/auth'
 import { resetDynamicRoutes } from '@/kernel/router'
-import { currentLocale, LOCALE_LABELS, setLocale, supportedLocales } from '@/kernel/i18n'
+import { currentLocale, LOCALE_LABELS, resolveMenuTitle, setLocale, supportedLocales } from '@/kernel/i18n'
 import SlotMount from '@/kernel/components/SlotMount.vue'
+import {
+  findMenuTrailWithPaths,
+  TabActionsKey,
+  useTabs,
+  type BreadcrumbEntry,
+  type TabItem,
+} from '@/kernel/composables/useTabs'
 import { overrides } from '@/overrides'
 
 const { t, te } = useI18n()
@@ -17,15 +25,24 @@ const router = useRouter()
 const auth = useAuthStore()
 const collapsed = ref(false)
 
-const visibleMenus = computed(() => filterVisible(auth.menus))
+const {
+  tabs,
+  cachedTabNames,
+  isTrackableRoute,
+  syncRoute,
+  setTabTitle,
+  refreshTab,
+  closeTab,
+  closeLeft,
+  closeRight,
+  closeOthers,
+  closeAll,
+  reset: resetTabs,
+  getRouteCacheKey,
+  getWrappedComponent,
+} = useTabs(auth.user?.id)
 
-const pageTitle = computed(() => {
-  const key = route.meta.i18nKey as string | undefined
-  if (key && te(key)) return t(key)
-  if (route.path === '/dashboard') return t('layout.dashboard')
-  if (route.path === '/profile') return t('layout.profile')
-  return (route.meta.title as string) || t('layout.dashboard')
-})
+const visibleMenus = computed(() => filterVisible(auth.menus))
 
 function filterVisible(nodes: MenuNode[]): MenuNode[] {
   return nodes
@@ -36,6 +53,138 @@ function filterVisible(nodes: MenuNode[]): MenuNode[] {
     }))
 }
 
+const activeSidebarPath = computed(() => {
+  if (typeof route.meta?.activeMenu === 'string' && route.meta.activeMenu) {
+    return route.meta.activeMenu
+  }
+  const trail = findMenuTrailWithPaths(auth.menus, route.path)
+  for (let i = trail.length - 1; i >= 0; i -= 1) {
+    const { node, fullPath } = trail[i]
+    if (node.menuType === 'M' && node.visible && node.status === 1) {
+      return fullPath
+    }
+  }
+  if (typeof route.meta?.parentPath === 'string' && route.meta.parentPath) {
+    return route.meta.parentPath
+  }
+  return route.path
+})
+
+const breadcrumbs = computed<BreadcrumbEntry[]>(() => {
+  const homeTitle = t('layout.dashboard')
+  if (route.path === '/dashboard') {
+    return [{ title: homeTitle }]
+  }
+
+  const trail = findMenuTrailWithPaths(auth.menus, route.path)
+  if (trail.length > 0) {
+    return [
+      { title: homeTitle, path: '/dashboard' },
+      ...trail.map(({ node, fullPath }, idx) => ({
+        title: resolveMenuTitle(node),
+        path:
+          idx === trail.length - 1
+            ? route.fullPath
+            : node.menuType === 'M' && node.visible && node.status === 1
+              ? fullPath
+              : undefined,
+      })),
+    ]
+  }
+
+  const key = route.meta.i18nKey as string | undefined
+  const fallbackTitle =
+    key && te(key)
+      ? t(key)
+      : route.path === '/profile'
+        ? t('layout.profile')
+        : (route.meta.title as string) || homeTitle
+
+  const parentPath = typeof route.meta?.parentPath === 'string' ? route.meta.parentPath : ''
+  if (parentPath) {
+    const parentTrail = findMenuTrailWithPaths(auth.menus, parentPath)
+    if (parentTrail.length > 0) {
+      return [
+        { title: homeTitle, path: '/dashboard' },
+        ...parentTrail.map(({ node, fullPath }) => ({
+          title: resolveMenuTitle(node),
+          path: node.menuType === 'M' && node.visible && node.status === 1 ? fullPath : undefined,
+        })),
+        { title: fallbackTitle, path: route.fullPath },
+      ]
+    }
+  }
+
+  return [
+    { title: homeTitle, path: '/dashboard' },
+    { title: fallbackTitle },
+  ]
+})
+
+watch(
+  [() => route.fullPath, () => auth.menus],
+  () => {
+    syncRoute(route, auth.menus)
+  },
+  { immediate: true },
+)
+
+function onSelectTab(tab: TabItem) {
+  if (tab.fullPath !== route.fullPath) {
+    router.push(tab.fullPath)
+  }
+}
+
+function onRefreshTab(path: string) {
+  if (path !== route.path) {
+    const target = tabs.value.find((t) => t.path === path)
+    if (target) {
+      refreshTab(path)
+      router.push(target.fullPath)
+    }
+    return
+  }
+  refreshTab(path)
+}
+
+function onCloseTab(path: string) {
+  const nextPath = closeTab(path, route.path)
+  if (nextPath) router.push(nextPath)
+}
+
+function onCloseLeft(path: string) {
+  const nextPath = closeLeft(path, route.path)
+  if (nextPath) router.push(nextPath)
+}
+
+function onCloseRight(path: string) {
+  const nextPath = closeRight(path, route.path)
+  if (nextPath) router.push(nextPath)
+}
+
+function onCloseOthers(path: string) {
+  const nextPath = closeOthers(path, route.path)
+  if (nextPath) router.push(nextPath)
+}
+
+function onCloseAll() {
+  const nextPath = closeAll(route.path)
+  if (nextPath) router.push(nextPath)
+}
+
+provide(TabActionsKey, {
+  setTabTitle,
+  refreshTab,
+  closeRouteTab: (targetPath: string, fallbackTo?: string) => {
+    const nextPath = closeTab(targetPath, route.path)
+    if (nextPath) {
+      router.push(fallbackTo || nextPath)
+    } else if (fallbackTo && route.path !== fallbackTo) {
+      router.push(fallbackTo)
+    }
+  },
+})
+
 async function handleLogout() {
   try {
     await ElMessageBox.confirm(t('layout.logoutConfirm'), t('common.confirmTitle'), { type: 'warning' })
@@ -44,6 +193,7 @@ async function handleLogout() {
   }
   const loginPath = auth.getLoginPath()
   await auth.logout()
+  resetTabs()
   resetDynamicRoutes()
   router.replace(loginPath)
 }
@@ -66,7 +216,7 @@ async function handleLogout() {
 
       <el-scrollbar class="flex-1">
         <el-menu
-          :default-active="route.path"
+          :default-active="activeSidebarPath"
           :collapse="collapsed"
           router
           background-color="transparent"
@@ -94,14 +244,24 @@ async function handleLogout() {
         class="flex items-center justify-between px-4 border-b border-slate-200 shrink-0"
         :style="{ height: 'var(--ba-header-height)', backgroundColor: 'var(--ba-header-bg)' }"
       >
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 min-w-0">
           <el-button text @click="collapsed = !collapsed">
             <el-icon :size="18"><Expand v-if="collapsed" /><Fold v-else /></el-icon>
           </el-button>
-          <span class="text-sm font-medium text-slate-700">{{ pageTitle }}</span>
+          <el-breadcrumb separator="/" class="truncate">
+            <el-breadcrumb-item
+              v-for="(item, idx) in breadcrumbs"
+              :key="`${idx}-${item.title}`"
+              :to="item.path && idx < breadcrumbs.length - 1 ? item.path : undefined"
+            >
+              <span :class="idx === breadcrumbs.length - 1 ? 'font-medium text-slate-700' : 'text-slate-500'">
+                {{ item.title }}
+              </span>
+            </el-breadcrumb-item>
+          </el-breadcrumb>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 shrink-0">
           <SlotMount name="header:right" />
 
           <!-- 语言切换器：后端配置仅 1 种语言时自动隐藏 -->
@@ -140,8 +300,34 @@ async function handleLogout() {
         </div>
       </header>
 
+      <TabsBar
+        :tabs="tabs"
+        :active-path="route.path"
+        @select="onSelectTab"
+        @refresh="onRefreshTab"
+        @close="onCloseTab"
+        @close-left="onCloseLeft"
+        @close-right="onCloseRight"
+        @close-others="onCloseOthers"
+        @close-all="onCloseAll"
+      />
+
       <main class="flex-1 overflow-auto p-4">
-        <router-view />
+        <router-view v-slot="{ Component, route: currentRoute }">
+          <KeepAlive :include="cachedTabNames" :max="20">
+            <component
+              :is="getWrappedComponent(currentRoute)"
+              :inner="Component"
+              v-if="Component && isTrackableRoute(currentRoute)"
+              :key="getRouteCacheKey(currentRoute)"
+            />
+          </KeepAlive>
+          <component
+            :is="Component"
+            v-if="Component && !isTrackableRoute(currentRoute)"
+            :key="currentRoute.fullPath"
+          />
+        </router-view>
       </main>
     </div>
   </div>

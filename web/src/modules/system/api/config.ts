@@ -7,6 +7,12 @@ export interface SysConfig {
   value: string
   isBuiltin: boolean
   remark: string
+  createdBy?: string
+  createdByName?: string
+  createdAt?: string
+  updatedBy?: string
+  updatedByName?: string
+  updatedAt?: string
 }
 
 export const listConfigs = (params?: Record<string, any>) =>

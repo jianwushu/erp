@@ -6,7 +6,25 @@ import (
 	"errors"
 
 	"base-admin/pkg/appkit/httpx"
+	"base-admin/pkg/appkit/i18n"
 )
+
+// publicErrorMessage 将内部错误转换为对外可见文案，避免把数据库等内部错误细节暴露给 MCP 客户端。
+func publicErrorMessage(ctx context.Context, err error) string {
+	if err == nil {
+		return ""
+	}
+	var ae *httpx.AppError
+	if errors.As(err, &ae) {
+		if ae.MsgKey != "" {
+			return i18n.T(ctx, ae.MsgKey, ae.Args...)
+		}
+		if ae.Msg != "" {
+			return ae.Msg
+		}
+	}
+	return i18n.T(ctx, "mcp.internal_error")
+}
 
 const mcpProtocolVersion = "2025-03-26"
 
@@ -89,17 +107,12 @@ func (s *Service) HandleRPC(ctx context.Context, req rpcRequest) *rpcResponse {
 		}
 		res, err := s.CallTool(ctx, params.Name, params.Arguments)
 		if err != nil {
-			msg := err.Error()
-			var appErr *httpx.AppError
-			if errors.As(err, &appErr) {
-				msg = appErr.Error()
-			}
 			return &rpcResponse{
 				JSONRPC: "2.0",
 				ID:      req.ID,
 				Result: map[string]any{
 					"isError": true,
-					"content": []map[string]any{{"type": "text", "text": msg}},
+					"content": []map[string]any{{"type": "text", "text": publicErrorMessage(ctx, err)}},
 				},
 			}
 		}
@@ -128,7 +141,7 @@ func (s *Service) HandleRPC(ctx context.Context, req rpcRequest) *rpcResponse {
 		}
 		text, mime, err := s.ReadResource(ctx, params.URI)
 		if err != nil {
-			return &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32002, Message: err.Error()}}
+			return &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32002, Message: publicErrorMessage(ctx, err)}}
 		}
 		return &rpcResponse{
 			JSONRPC: "2.0",

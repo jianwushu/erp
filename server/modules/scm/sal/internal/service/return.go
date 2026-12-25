@@ -594,7 +594,6 @@ func (s *Service) onReturnApprove(txCtx context.Context, id uuid.UUID) error {
 			Qty:          it.BaseQty,
 			UnitCost:     it.CostUnitPrice,
 			Amount:       it.CostAmount,
-			SerialNos:    splitSerialNos(it.SerialNos),
 			SerialPoolID: uuidPtrValue(it.SerialPoolID),
 			Remark:       it.Remark,
 		})
@@ -737,15 +736,17 @@ func (s *Service) buildReturnItems(ctx context.Context, hdrID, defaultWh uuid.UU
 		costAmt := money.RoundAmount(baseQty.Mul(unitCost))
 		totalCost = totalCost.Add(costAmt)
 
-		var lineSerialNos string
 		var linePoolID *uuid.UUID
 		lineSerialCount := 0
-		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
+		if s.inv != nil {
+			var sErr error
+			linePoolID, lineSerialCount, sErr = s.inv.SyncSerialPool(ctx, it.SerialPoolID, splitSerialNos(it.SerialNos))
+			if sErr != nil {
+				return nil, oppTotals{}, decimal.Zero, sErr
+			}
+		} else if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
 			pid := *it.SerialPoolID
 			linePoolID = &pid
-		} else if sns := splitSerialNos(it.SerialNos); len(sns) > 0 {
-			lineSerialNos = strings.TrimSpace(it.SerialNos)
-			lineSerialCount = len(sns)
 		}
 
 		items = append(items, model.SalReturnItem{
@@ -762,7 +763,6 @@ func (s *Service) buildReturnItems(ctx context.Context, hdrID, defaultWh uuid.UU
 			WarehouseID:       whID,
 			LocationID:        it.LocationID,
 			BatchNo:           strings.TrimSpace(it.BatchNo),
-			SerialNos:         lineSerialNos,
 			SerialPoolID:      linePoolID,
 			SerialCount:       lineSerialCount,
 			Price:             lr.Price,
@@ -780,25 +780,6 @@ func (s *Service) buildReturnItems(ctx context.Context, hdrID, defaultWh uuid.UU
 	}
 	if err := s.validateLineLocations(ctx, locPairs); err != nil {
 		return nil, oppTotals{}, decimal.Zero, err
-	}
-	if s.inv != nil {
-		var poolIDs []uuid.UUID
-		for _, it := range items {
-			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
-				poolIDs = append(poolIDs, *it.SerialPoolID)
-			}
-		}
-		if len(poolIDs) > 0 {
-			summaries, err := s.inv.GetSerialPoolSummaries(ctx, poolIDs)
-			if err != nil {
-				return nil, oppTotals{}, decimal.Zero, err
-			}
-			for i := range items {
-				if items[i].SerialPoolID != nil {
-					items[i].SerialCount = summaries[*items[i].SerialPoolID].Count
-				}
-			}
-		}
 	}
 	return items, oppTotals{TotalQty: totalQty, DocResult: sumPricingLines(lineResults)}, totalCost, nil
 }
@@ -931,13 +912,6 @@ func (s *Service) toReturnDTO(ctx context.Context, hdr *model.SalReturn, withIte
 					serialCount = sum.Count
 					serialPreview = sum.Preview
 				}
-			} else if sns := splitSerialNos(it.SerialNos); len(sns) > 0 {
-				serialCount = len(sns)
-				limit := len(sns)
-				if limit > 3 {
-					limit = 3
-				}
-				serialPreview = sns[:limit]
 			}
 			line := ReturnItemDTO{
 				ID:                it.ID,
@@ -955,7 +929,6 @@ func (s *Service) toReturnDTO(ctx context.Context, hdr *model.SalReturn, withIte
 				WarehouseName:     whMap[it.WarehouseID].WhName,
 				LocationID:        it.LocationID,
 				BatchNo:           it.BatchNo,
-				SerialNos:         it.SerialNos,
 				SerialPoolID:      it.SerialPoolID,
 				SerialCount:       serialCount,
 				SerialPreview:     serialPreview,

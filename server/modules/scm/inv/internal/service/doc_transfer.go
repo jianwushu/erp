@@ -161,9 +161,6 @@ func (s *Service) GetTransfer(ctx context.Context, id uuid.UUID) (*TransferDetai
 				items[i].SerialCount = sum.Count
 				items[i].SerialPreview = sum.Preview
 			}
-		} else if len(items[i].SerialNos) > 0 {
-			items[i].SerialCount = len(items[i].SerialNos)
-			items[i].SerialPreview = previewOfSlice([]string(items[i].SerialNos))
 		}
 	}
 	resp := &TransferDetailResp{
@@ -221,7 +218,10 @@ func (s *Service) CreateTransfer(ctx context.Context, req SaveTransferReq) (*Tra
 			return nil, httpx.BadRequest(fmt.Sprintf("第 %d 行数量必须大于 0", i+1))
 		}
 		totalQty = totalQty.Add(it.Qty)
-		lineSns, linePoolID, lineSnCnt := resolveLineSerialInput(it.SerialPoolID, it.SerialNos)
+		linePoolID, lineSnCnt, sErr := s.SyncSerialPool(ctx, it.SerialPoolID, it.SerialNos)
+		if sErr != nil {
+			return nil, sErr
+		}
 		items = append(items, model.InvTransferItem{
 			ID:             pgdb.NewID(),
 			TransferID:     docID,
@@ -235,30 +235,10 @@ func (s *Service) CreateTransfer(ctx context.Context, req SaveTransferReq) (*Tra
 			Qty:            it.Qty,
 			UnitCost:       decimal.Zero,
 			Amount:         decimal.Zero,
-			SerialNos:      lineSns,
 			SerialPoolID:   linePoolID,
 			SerialCount:    lineSnCnt,
 			Remark:         strings.TrimSpace(it.Remark),
 		})
-	}
-	{
-		var poolIDs []uuid.UUID
-		for _, it := range items {
-			if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
-				poolIDs = append(poolIDs, *it.SerialPoolID)
-			}
-		}
-		if len(poolIDs) > 0 {
-			sums, sErr := s.GetSerialPoolSummaries(ctx, poolIDs)
-			if sErr != nil {
-				return nil, sErr
-			}
-			for i := range items {
-				if items[i].SerialPoolID != nil {
-					items[i].SerialCount = sums[*items[i].SerialPoolID].Count
-				}
-			}
-		}
 	}
 
 	doc := model.InvTransfer{
@@ -340,7 +320,10 @@ func (s *Service) UpdateTransfer(ctx context.Context, id uuid.UUID, req SaveTran
 				return httpx.BadRequest(fmt.Sprintf("第 %d 行数量必须大于 0", i+1))
 			}
 			totalQty = totalQty.Add(it.Qty)
-			lineSns, linePoolID, lineSnCnt := resolveLineSerialInput(it.SerialPoolID, it.SerialNos)
+			linePoolID, lineSnCnt, sErr := s.SyncSerialPool(txCtx, it.SerialPoolID, it.SerialNos)
+			if sErr != nil {
+				return sErr
+			}
 			items = append(items, model.InvTransferItem{
 				ID:             pgdb.NewID(),
 				TransferID:     id,
@@ -354,30 +337,10 @@ func (s *Service) UpdateTransfer(ctx context.Context, id uuid.UUID, req SaveTran
 				Qty:            it.Qty,
 				UnitCost:       decimal.Zero,
 				Amount:         decimal.Zero,
-				SerialNos:      lineSns,
 				SerialPoolID:   linePoolID,
 				SerialCount:    lineSnCnt,
 				Remark:         strings.TrimSpace(it.Remark),
 			})
-		}
-		{
-			var poolIDs []uuid.UUID
-			for _, it := range items {
-				if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
-					poolIDs = append(poolIDs, *it.SerialPoolID)
-				}
-			}
-			if len(poolIDs) > 0 {
-				sums, sErr := s.GetSerialPoolSummaries(txCtx, poolIDs)
-				if sErr != nil {
-					return sErr
-				}
-				for i := range items {
-					if items[i].SerialPoolID != nil {
-						items[i].SerialCount = sums[*items[i].SerialPoolID].Count
-					}
-				}
-			}
 		}
 		if err := db.Where("transfer_id = ?", id).Delete(&model.InvTransferItem{}).Error; err != nil {
 			return httpx.Internal("清理调拨明细失败", err)
@@ -468,7 +431,6 @@ func (s *Service) AuditTransfer(ctx context.Context, id uuid.UUID) (*TransferDet
 				BatchNo:     it.BatchNo,
 				StockStatus:  it.StockStatus,
 				Qty:          it.Qty,
-				SerialNos:    []string(it.SerialNos),
 				SerialPoolID: uuidPtrVal(it.SerialPoolID),
 				Remark:       it.Remark,
 			})
@@ -560,7 +522,6 @@ func (s *Service) AuditTransfer(ctx context.Context, id uuid.UUID) (*TransferDet
 					UnitCostWithTax: l.UnitCostWithTax,
 					TaxAmount:       l.TaxAmount,
 					AmountWithTax:   l.AmountWithTax,
-					SerialNos:       []string(it.SerialNos),
 					SerialPoolID:    uuidPtrVal(it.SerialPoolID),
 					Remark:      it.Remark,
 				})
@@ -633,7 +594,6 @@ func (s *Service) ReceiveTransfer(ctx context.Context, id uuid.UUID) (*TransferD
 				UnitCostWithTax: it.UnitCostWithTax,
 				TaxAmount:       it.TaxAmount,
 				AmountWithTax:   it.AmountWithTax,
-				SerialNos:       []string(it.SerialNos),
 				SerialPoolID:    uuidPtrVal(it.SerialPoolID),
 				Remark:      it.Remark,
 			})

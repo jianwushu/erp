@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/mcp/api"
 	"base-admin/modules/mcp/locales"
 	"base-admin/pkg/appkit/boot"
@@ -12,12 +13,19 @@ import (
 )
 
 type Module struct {
-	svc *Service
-	h   *handler
-	k   *boot.Kernel
+	svc     *Service
+	h       *handler
+	k       *boot.Kernel
+	userDir coreapi.UserDirectory
 }
 
-func New() *Module { return &Module{} }
+func New(userDirs ...coreapi.UserDirectory) *Module {
+	var userDir coreapi.UserDirectory
+	if len(userDirs) > 0 {
+		userDir = userDirs[0]
+	}
+	return &Module{userDir: userDir}
+}
 
 func (m *Module) Name() string        { return "mcp" }
 func (m *Module) DependsOn() []string { return []string{"core"} }
@@ -38,15 +46,14 @@ func (m *Module) Setup(k *boot.Kernel) error {
 		!strings.HasPrefix(ep, "http://") && !strings.HasPrefix(ep, "https://") {
 		return fmt.Errorf("mcp.publicEndpoint 必须以 http:// 或 https:// 开头")
 	}
-	m.svc = NewService(k, cfg)
+	m.svc = NewService(k, cfg, m.userDir)
 	m.h = newHandler(m.svc)
 
 	k.Ext.Capability.Add(m.Name(), func() map[string]any {
+		// 按 owner 聚合后前端读取 config.mcp.endpoint，此处返回扁平结构避免双重嵌套。
 		return map[string]any{
-			"mcp": map[string]any{
-				"endpoint": m.svc.PublicEndpoint(),
-				"protocol": mcpProtocolVersion,
-			},
+			"endpoint": m.svc.PublicEndpoint(),
+			"protocol": mcpProtocolVersion,
 		}
 	})
 	return nil

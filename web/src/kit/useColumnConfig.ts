@@ -1,5 +1,8 @@
-import { computed, ref, watch } from 'vue'
-import { useFieldPerm, type ErpFieldPermRequirement } from './useFieldPerm'
+import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
+import { hasPerm } from '@/kernel/directives/perm'
+
+/** 字段权限要求：单个权限码或权限码数组（数组表示任一满足即可见）。 */
+export type ColumnPerm = string | readonly string[]
 
 export interface ColumnDef {
   key: string
@@ -11,7 +14,7 @@ export interface ColumnDef {
   /** 是否锁定不可隐藏（如物料、数量） */
   locked?: boolean
   /** 字段权限要求（传数组表示任一满足即可见）；无权时自动从列筛选、预设及表格中隐藏 */
-  perm?: ErpFieldPermRequirement
+  perm?: ColumnPerm
 }
 
 export interface ColumnPreset {
@@ -20,28 +23,39 @@ export interface ColumnPreset {
   /** 选中此预设时显示的列 key 列表；传 '*' 表示全部显示 */
   keys: string[] | '*'
   /** 预设权限要求（可选；未传时也会在过滤掉无权列后若无非锁定列则自动隐藏） */
-  perm?: ErpFieldPermRequirement
+  perm?: ColumnPerm
 }
 
 /**
  * 明细表 / 列表列显隐筛选与本地持久化 composable。
+ * - columns / presets 支持传入 computed，语言切换时列标题可响应式更新；
+ * - 列/预设支持声明 perm（字段权限），无权列自动从筛选、预设与表格中隐藏。
  */
-export function useColumnConfig(storageKey: string, rawColumns: ColumnDef[], rawPresets: ColumnPreset[] = []) {
-  const { hasFieldPerm } = useFieldPerm()
+export function useColumnConfig(
+  storageKey: string,
+  columnsSource: MaybeRefOrGetter<ColumnDef[]>,
+  presetsSource: MaybeRefOrGetter<ColumnPreset[]> = [],
+) {
+  const rawColumns = computed(() => toValue(columnsSource))
+  const rawPresets = computed(() => toValue(presetsSource))
 
-  const defaultKeys = rawColumns
-    .filter((c) => c.locked || c.defaultVisible !== false)
-    .map((c) => c.key)
+  const checkPerm = (perm?: ColumnPerm): boolean => {
+    if (!perm) return true
+    if (typeof perm === 'string') return hasPerm(perm)
+    if (perm.length === 0) return true
+    return perm.some((p) => !p || hasPerm(p))
+  }
 
-  const lockedKeys = new Set(rawColumns.filter((c) => c.locked).map((c) => c.key))
-  const validKeySet = new Set(rawColumns.map((c) => c.key))
-  // 当前列结构快照：用于识别「上次保存后新增的列」，保证新列不被历史本地配置永久隐藏。
-  const columnKeys = rawColumns.map((c) => c.key)
-  const schema = columnKeys.join(',')
-
-  const columns = computed<ColumnDef[]>(() => rawColumns.filter((c) => hasFieldPerm(c.perm)))
+  const columns = computed<ColumnDef[]>(() => rawColumns.value.filter((c) => checkPerm(c.perm)))
   const authorizedKeySet = computed(() => new Set(columns.value.map((c) => c.key)))
   const authorizedLockedKeys = computed(() => new Set(columns.value.filter((c) => c.locked).map((c) => c.key)))
+  const defaultKeys = computed(() =>
+    rawColumns.value.filter((c) => c.locked || c.defaultVisible !== false).map((c) => c.key),
+  )
+  const lockedKeys = computed(() => new Set(rawColumns.value.filter((c) => c.locked).map((c) => c.key)))
+  const validKeySet = computed(() => new Set(rawColumns.value.map((c) => c.key)))
+  // 当前列结构快照：用于识别「上次保存后新增的列」，保证新列不被历史本地配置永久隐藏。
+  const schema = computed(() => rawColumns.value.map((c) => c.key).join(','))
 
   function resolvePresetKeySet(preset: ColumnPreset): Set<string> {
     if (preset.keys === '*') {
@@ -62,13 +76,14 @@ export function useColumnConfig(storageKey: string, rawColumns: ColumnDef[], raw
   }
 
   const presets = computed<ColumnPreset[]>(() => {
-    if (!rawPresets.length) return []
+    const source = rawPresets.value
+    if (!source.length) return []
     const allKeySet = authorizedKeySet.value
-    const hasStarPreset = rawPresets.some((p) => p.keys === '*' && hasFieldPerm(p.perm))
+    const hasStarPreset = source.some((p) => p.keys === '*' && checkPerm(p.perm))
 
     const filtered: ColumnPreset[] = []
-    for (const p of rawPresets) {
-      if (!hasFieldPerm(p.perm)) continue
+    for (const p of source) {
+      if (!checkPerm(p.perm)) continue
       if (p.keys === '*') {
         filtered.push(p)
         continue
@@ -90,10 +105,10 @@ export function useColumnConfig(storageKey: string, rawColumns: ColumnDef[], raw
   })
 
   function loadSaved(): string[] {
-    if (!storageKey || typeof window === 'undefined') return [...defaultKeys]
+    if (!storageKey || typeof window === 'undefined') return [...defaultKeys.value]
     try {
-      const raw = window.localStorage.getItem(`erp_col_cfg:${storageKey}`)
-      if (!raw) return [...defaultKeys]
+      const raw = window.localStorage.getItem(`ba_col_cfg:${storageKey}`)
+      if (!raw) return [...defaultKeys.value]
       const parsed = JSON.parse(raw)
       let savedKeys: string[] = []
       let savedSchemaKeys: Set<string> | null = null
@@ -105,22 +120,22 @@ export function useColumnConfig(storageKey: string, rawColumns: ColumnDef[], raw
           savedSchemaKeys = new Set(parsed.schema.split(',').filter(Boolean))
         }
       } else {
-        return [...defaultKeys]
+        return [...defaultKeys.value]
       }
-      const merged = new Set<string>(lockedKeys)
+      const merged = new Set<string>(lockedKeys.value)
       for (const k of savedKeys) {
-        if (validKeySet.has(k)) merged.add(k)
+        if (validKeySet.value.has(k)) merged.add(k)
       }
       // 旧版配置只有 key 数组，无法区分「用户主动隐藏」与「新增列未保存」，
       // 因此对旧版按默认可见性补齐；新版按列结构快照只补真正新增的列。
-      for (const col of rawColumns) {
+      for (const col of rawColumns.value) {
         if (col.locked || merged.has(col.key)) continue
         const isNewColumn = savedSchemaKeys ? !savedSchemaKeys.has(col.key) : col.defaultVisible !== false
         if (isNewColumn && col.defaultVisible !== false) merged.add(col.key)
       }
       return Array.from(merged)
     } catch {
-      return [...defaultKeys]
+      return [...defaultKeys.value]
     }
   }
 
@@ -132,8 +147,8 @@ export function useColumnConfig(storageKey: string, rawColumns: ColumnDef[], raw
       if (!storageKey || typeof window === 'undefined') return
       try {
         window.localStorage.setItem(
-          `erp_col_cfg:${storageKey}`,
-          JSON.stringify({ keys: vals, schema }),
+          `ba_col_cfg:${storageKey}`,
+          JSON.stringify({ keys: vals, schema: schema.value }),
         )
       } catch {
         // ignore quota errors
@@ -146,15 +161,15 @@ export function useColumnConfig(storageKey: string, rawColumns: ColumnDef[], raw
 
   function isVisible(key: string): boolean {
     if (!authorizedKeySet.value.has(key)) return false
-    if (lockedKeys.has(key)) return true
+    if (lockedKeys.value.has(key)) return true
     return visibleSet.value.has(key)
   }
 
   function setVisibleKeys(keys: string[]) {
-    const merged = new Set<string>(lockedKeys)
+    const merged = new Set<string>(lockedKeys.value)
     // 保留当前用户无权列的原有持久化状态，避免同浏览器切换账号后互相覆盖
     for (const k of visibleKeys.value) {
-      if (validKeySet.has(k) && !authorizedKeySet.value.has(k)) {
+      if (validKeySet.value.has(k) && !authorizedKeySet.value.has(k)) {
         merged.add(k)
       }
     }
@@ -175,11 +190,11 @@ export function useColumnConfig(storageKey: string, rawColumns: ColumnDef[], raw
   }
 
   function resetColumns() {
-    visibleKeys.value = [...defaultKeys]
+    visibleKeys.value = [...defaultKeys.value]
   }
 
-  const hiddenCount = computed(() =>
-    columns.value.filter((c) => !c.locked && !visibleSet.value.has(c.key)).length,
+  const hiddenCount = computed(
+    () => columns.value.filter((c) => !c.locked && !visibleSet.value.has(c.key)).length,
   )
 
   const authorizedVisibleSet = computed(

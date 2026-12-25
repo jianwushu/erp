@@ -12,4 +12,9 @@ export default {
   created: '角色已创建',
   updated: '角色已更新',
   deleteConfirm: '确定删除角色「{name}」吗？',
+  virtualViewPage: '查看页面（仅只读）',
+  tagDir: '目录',
+  tagPage: '页面',
+  tagQuery: '查询',
+  tagButton: '按钮',
 }

@@ -101,8 +101,10 @@ type ChannelConfig struct {
 	Status        int16       `gorm:"not null;default:1" json:"status"`
 	Remark        string      `gorm:"size:500;not null;default:''" json:"remark"`
 
-	HasSecret   bool `gorm:"-" json:"hasSecret"`
-	HasSMTPPass bool `gorm:"-" json:"hasSmtpPass"`
+	HasSecret     bool   `gorm:"-" json:"hasSecret"`
+	HasSMTPPass   bool   `gorm:"-" json:"hasSmtpPass"`
+	CreatedByName string `gorm:"-" json:"createdByName,omitempty"`
+	UpdatedByName string `gorm:"-" json:"updatedByName,omitempty"`
 }
 
 func (ChannelConfig) TableName() string { return "msg_channel_config" }

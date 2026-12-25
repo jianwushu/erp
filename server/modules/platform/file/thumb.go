@@ -10,8 +10,8 @@ import (
 	"math"
 )
 
-// maxImagePixels 允许解码的最大像素数（约 4000 万像素），避免恶意图片导致内存耗尽。
-const maxImagePixels = 40_000_000
+// maxImagePixels 允许解码的最大像素数（约 1600 万像素，约 64MB 解码内存），避免恶意图片导致内存耗尽。
+const maxImagePixels = 16_000_000
 
 // InspectAndThumb 解析 JPEG/PNG 尺寸，并对宽 > maxWidth 的图片生成等比双线性缩略图（纯 Go 零外部依赖）。
 // 非 JPEG/PNG 图片返回零值且不报错。

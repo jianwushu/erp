@@ -37,7 +37,11 @@ export interface ChannelConfig {
   remark: string
   hasSecret?: boolean
   hasSmtpPass?: boolean
+  createdBy?: string
+  createdByName?: string
   createdAt: string
+  updatedBy?: string
+  updatedByName?: string
   updatedAt: string
 }
 

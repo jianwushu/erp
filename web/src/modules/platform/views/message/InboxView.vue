@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -8,7 +8,7 @@ import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import { formatDateTime } from '@/utils/time'
 import {
   deleteInbox,
@@ -29,14 +29,14 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
   { category: '', level: '', isRead: '' },
 )
 
-const listColumnDefs: ColumnDef[] = [
+const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'isRead', label: t('platform.message.inbox.readStatus') },
   { key: 'category', label: t('platform.message.inbox.category') },
   { key: 'level', label: t('platform.message.inbox.level') },
   { key: 'title', label: t('platform.message.inbox.title'), locked: true },
   { key: 'content', label: t('platform.message.inbox.content') },
   { key: 'createdAt', label: t('common.createdAt') },
-]
+]))
 
 const {
   visibleKeys: listVisibleKeys,
@@ -218,7 +218,7 @@ onMounted(load)
       </el-table-column>
       <el-table-column :label="t('common.actions')" width="200" fixed="right">
         <template #default="{ row }">
-          <div class="erp-row-actions">
+          <div class="ba-row-actions">
             <el-button v-if="row.actionUrl" link type="primary" @click="onJump(row)">
               {{ t('platform.message.inbox.jump') }}
             </el-button>

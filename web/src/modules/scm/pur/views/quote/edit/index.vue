@@ -3,15 +3,18 @@
  * 供应商报价单专属新建 / 编辑 / 查看页（/pur/quote/edit）。
  * 风格 A+：顶栏未保存指示、源单胶囊、主/次/更多三段式动作。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
+  DocActionBar,
   DocFormPage,
   unifiedStatusMeta,
+  type DocActionItem,
+  type DocActionMoreGroup,
   type DocFormPageSourceRef,
   type DocFormPageStatusType,
 } from '@/erp-kit'
@@ -23,11 +26,12 @@ import {
   type PurQuote,
 } from '@/modules/scm/pur/api'
 import QuoteForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const docId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
@@ -193,7 +197,11 @@ function handleMoreCommand(cmd: string) {
 }
 
 function handleBack() {
-  router.push('/pur/quote')
+  if (closeRouteTab) {
+    closeRouteTab(route.path, '/pur/quote')
+  } else {
+    router.push('/pur/quote')
+  }
 }
 
 onBeforeRouteLeave(async () => {
@@ -210,6 +218,31 @@ onBeforeRouteLeave(async () => {
     return false
   }
 })
+const viewSecondaryAction = computed<DocActionItem | null>(() =>
+  isEditableStatus.value && hasPerm('pur:quote:edit') ? { key: 'edit', label: t('pur.common.actions.edit') } : null,
+)
+const viewPrimaryAction = computed<DocActionItem | null>(() => {
+  if (isEditableStatus.value && hasPerm('pur:quote:confirm')) {
+    return { key: 'confirm', label: t('pur.quickQuote.confirmQuote') }
+  }
+  if (doc.value?.quoteStatus === 'awarded' && doc.value?.rfqId && hasPerm('pur:order:add')) {
+    return { key: 'pushOrder', label: t('pur.rfq.pushOrderTitle') }
+  }
+  return null
+})
+const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const stateItems: DocActionItem[] = []
+  if (canReject.value) stateItems.push({ key: 'reject', label: t('pur.quote.actRejectQuote') })
+  const dangerItems: DocActionItem[] = []
+  if (canDelete.value) dangerItems.push({ key: 'delete', label: t('pur.common.actions.deleteDoc'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+function handleViewBarAction(cmd: string) {
+  if (cmd === 'edit') handleSwitchToEdit()
+  else if (cmd === 'confirm') void handleConfirm()
+  else if (cmd === 'pushOrder') void handlePushOrder()
+  else handleMoreCommand(cmd)
+}
 </script>
 
 <template>
@@ -240,46 +273,13 @@ onBeforeRouteLeave(async () => {
       </template>
 
       <template v-else-if="doc">
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small">
-            <span>{{ t('pur.common.actions.more') }}</span>
-            <el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canReject" command="reject">{{ t('pur.quote.actRejectQuote') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canDelete" command="delete" :divided="canReject" class="!text-red-600">
-                {{ t('pur.common.actions.deleteDoc') }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-
-        <el-button
-          v-if="isEditableStatus && hasPerm('pur:quote:edit')"
-          size="small"
-          @click="handleSwitchToEdit"
-        >
-          {{ t('pur.common.actions.edit') }}
-        </el-button>
-        <el-button
-          v-if="isEditableStatus"
-          v-perm="'pur:quote:confirm'"
-          size="small"
-          type="primary"
-          @click="handleConfirm"
-        >
-          {{ t('pur.quickQuote.confirmQuote') }}
-        </el-button>
-        <el-button
-          v-else-if="doc.quoteStatus === 'awarded' && doc.rfqId"
-          v-perm="'pur:order:add'"
-          size="small"
-          type="primary"
-          @click="handlePushOrder"
-        >
-          {{ t('pur.rfq.pushOrderTitle') }}
-        </el-button>
+        <DocActionBar
+          :secondary="viewSecondaryAction"
+          :primary="viewPrimaryAction"
+          :more-groups="viewMoreGroups"
+          :more-label="t('pur.common.actions.more')"
+          @action="handleViewBarAction"
+        />
       </template>
     </template>
 

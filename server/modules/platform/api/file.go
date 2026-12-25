@@ -9,20 +9,25 @@ import (
 
 // FileMeta 对外暴露的文件元数据。
 type FileMeta struct {
-	ID        uuid.UUID  `json:"id"`
-	BizType   string     `json:"bizType"`
-	BizID     *uuid.UUID `json:"bizId,omitempty"`
-	Tag       string     `json:"tag"`
-	OrigName  string     `json:"origName"`
-	MimeType  string     `json:"mimeType"`
-	SizeBytes int64      `json:"sizeBytes"`
-	SHA256    string     `json:"sha256"`
-	Width     int        `json:"width"`
-	Height    int        `json:"height"`
-	HasThumb  bool       `json:"hasThumb"`
-	IsTemp    bool       `json:"isTemp"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
-	CreatedAt time.Time  `json:"createdAt"`
+	ID            uuid.UUID  `json:"id"`
+	BizType       string     `json:"bizType"`
+	BizID         *uuid.UUID `json:"bizId,omitempty"`
+	Tag           string     `json:"tag"`
+	OrigName      string     `json:"origName"`
+	MimeType      string     `json:"mimeType"`
+	SizeBytes     int64      `json:"sizeBytes"`
+	SHA256        string     `json:"sha256"`
+	Width         int        `json:"width"`
+	Height        int        `json:"height"`
+	HasThumb      bool       `json:"hasThumb"`
+	IsTemp        bool       `json:"isTemp"`
+	ExpiresAt     *time.Time `json:"expiresAt,omitempty"`
+	CreatedBy     *uuid.UUID `json:"createdBy,omitempty"`
+	CreatedByName string     `json:"createdByName,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	UpdatedBy     *uuid.UUID `json:"updatedBy,omitempty"`
+	UpdatedByName string     `json:"updatedByName,omitempty"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
 }
 
 // SaveOpts 服务端程序化保存文件（如导入导出文件、错误报告）时的选项。

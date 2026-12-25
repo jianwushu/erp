@@ -7,12 +7,15 @@ import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
 import {
   buildUnifiedStatusOptions,
+  compactRowActions,
   DocTraceDrawer,
   ListPageLayout,
+  TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
   type ColumnDef,
 } from '@/erp-kit'
+import { hasPerm } from '@/kernel/directives/perm'
 import {
   deletePriceChange,
   listPriceChanges,
@@ -35,6 +38,30 @@ function openCreate(prefillPriceListId = '') {
     path: '/sal/price-change/edit',
     query: prefillPriceListId ? { priceListId: prefillPriceListId } : undefined,
   })
+}
+
+type RowActionKey = 'edit' | 'submit' | 'trace' | 'delete'
+
+function getRowActionSpec(row: SalPriceChange) {
+  const actions: Array<{ key: RowActionKey; label: string; type?: 'primary' | 'danger'; danger?: boolean }> = []
+  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:price_change:submit')) {
+    actions.push({ key: 'submit', label: t('sal.common.submitApproval'), type: 'primary' })
+  }
+  if ((row.docStatus === 'draft' || row.docStatus === 'rejected') && hasPerm('sal:price_change:edit')) {
+    actions.push({ key: 'edit', label: t('sal.common.edit') })
+  }
+  actions.push({ key: 'trace', label: t('sal.common.trace') })
+  if (row.docStatus === 'draft' && hasPerm('sal:price_change:remove')) {
+    actions.push({ key: 'delete', label: t('sal.common.delete'), danger: true })
+  }
+  return compactRowActions({ primary: actions[0], more: actions.slice(1) })
+}
+
+function triggerRowAction(row: SalPriceChange, key: string) {
+  if (key === 'submit') void handleSubmit(row)
+  else if (key === 'edit') openDetail(row, 'edit')
+  else if (key === 'trace') openTrace(row)
+  else if (key === 'delete') void handleDelete(row)
 }
 
 function openDetail(row: SalPriceChange, mode: 'view' | 'edit' = 'view') {
@@ -160,13 +187,14 @@ onActivated(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('sal.common.action')" width="220" fixed="right">
+      <el-table-column :label="t('sal.common.action')" width="135" fixed="right" align="center">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openDetail(row, 'view')">{{ t('sal.common.detail') }}</el-button>
-          <el-button v-if="row.docStatus === 'draft'" v-perm="'sal:price_change:edit'" link type="primary" @click="openDetail(row, 'edit')">{{ t('sal.common.edit') }}</el-button>
-          <el-button v-if="row.docStatus === 'draft' || row.docStatus === 'rejected'" v-perm="'sal:price_change:submit'" link type="primary" @click="handleSubmit(row)">{{ t('sal.common.submitApproval') }}</el-button>
-          <el-button link type="primary" @click="openTrace(row)">{{ t('sal.common.trace') }}</el-button>
-          <el-button v-if="row.docStatus === 'draft'" v-perm="'sal:price_change:remove'" link type="danger" @click="handleDelete(row)">{{ t('sal.common.delete') }}</el-button>
+          <TableRowActions
+            :primary="getRowActionSpec(row).primary"
+            :more="getRowActionSpec(row).more"
+            :more-label="t('sal.common.more')"
+            @action="(k) => triggerRowAction(row, k)"
+          />
         </template>
       </el-table-column>
     </el-table>

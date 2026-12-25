@@ -135,7 +135,10 @@ func (s *Service) CreateShipment(ctx context.Context, req SaveShipmentReq) (*Shi
 		if err != nil {
 			return err
 		}
-		idsJSON, nos := s.resolveOutboundRefs(txCtx, req.OutboundIDs)
+		idsJSON, nos, err := s.validateAndResolveOutboundRefs(txCtx, req.CustomerID, req.OutboundIDs)
+		if err != nil {
+			return err
+		}
 		hdr := model.SalShipment{
 			ShipmentNo:      no,
 			CustomerID:      req.CustomerID,
@@ -177,7 +180,10 @@ func (s *Service) UpdateShipment(ctx context.Context, id uuid.UUID, req SaveShip
 		if hdr.ShipStatus == salapi.ShipStatusShipped || hdr.ShipStatus == salapi.ShipStatusDelivered || hdr.ShipStatus == "cancelled" {
 			return httpx.BadRequest("已发货、已签收或已取消的发运记录不可修改")
 		}
-		idsJSON, nos := s.resolveOutboundRefs(txCtx, req.OutboundIDs)
+		idsJSON, nos, err := s.validateAndResolveOutboundRefs(txCtx, req.CustomerID, req.OutboundIDs)
+		if err != nil {
+			return err
+		}
 		if err := pgdb.DB(txCtx).Model(&hdr).Updates(map[string]any{
 			"customer_id":      req.CustomerID,
 			"outbound_ids":     idsJSON,
@@ -302,18 +308,41 @@ func (s *Service) DeliverShipment(ctx context.Context, id uuid.UUID, receiptNote
 	return s.GetShipment(ctx, id)
 }
 
-func (s *Service) resolveOutboundRefs(ctx context.Context, ids []uuid.UUID) (string, string) {
-	if len(ids) == 0 {
-		return "[]", ""
+func (s *Service) validateAndResolveOutboundRefs(ctx context.Context, customerID uuid.UUID, ids []uuid.UUID) (string, string, error) {
+	cleanIDs := make([]uuid.UUID, 0, len(ids))
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		cleanIDs = append(cleanIDs, id)
 	}
-	b, _ := json.Marshal(ids)
+	if len(cleanIDs) == 0 {
+		return "[]", "", nil
+	}
 	var obs []model.SalOutbound
-	_ = pgdb.DB(ctx).Select("bill_no").Where("id IN ?", ids).Find(&obs).Error
+	if err := pgdb.DB(ctx).Where("id IN ?", cleanIDs).Find(&obs).Error; err != nil {
+		return "", "", err
+	}
+	if len(obs) != len(cleanIDs) {
+		return "", "", httpx.BadRequest("部分关联的销售出库单不存在")
+	}
 	nos := make([]string, 0, len(obs))
 	for _, o := range obs {
+		if o.DocStatus != docstate.Approved {
+			return "", "", httpx.BadRequest("销售出库单 " + o.BillNo + " 未审核，禁止关联发运")
+		}
+		if customerID != uuid.Nil && o.CustomerID != customerID {
+			return "", "", httpx.BadRequest("销售出库单 " + o.BillNo + " 与发运单客户不一致")
+		}
 		nos = append(nos, o.BillNo)
 	}
-	return string(b), strings.Join(nos, ", ")
+	b, _ := json.Marshal(cleanIDs)
+	return string(b), strings.Join(nos, ", "), nil
 }
 
 // syncShipmentLinks 将发运单与关联的销售出库单写入 bill_link（TraceOnly=true），纳入全链路追溯图谱。

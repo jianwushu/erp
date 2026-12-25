@@ -4,19 +4,23 @@
  * 风格 A+：顶栏源单胶囊、未保存指示、主/次/更多三段式操作。
  * 权限：新建需 sal:outbound:add，编辑需 sal:outbound:edit，查看需 sal:outbound:list。
  */
-import { computed, inject, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MoreFilled } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
+  DocActionBar,
   DocFormPage,
   unifiedStatusMeta,
+  type DocActionItem,
+  type DocActionMoreGroup,
   type DocFormPageSourceRef,
   type DocFormPageStatusType,
 } from '@/erp-kit'
 import OutboundForm from '../form.vue'
+import { useTabActions } from '@/kernel'
 import {
   auditOutbound,
   createShipment,
@@ -31,7 +35,7 @@ import {
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const closeRouteTab = inject<((path: string, fallbackTo?: string) => void) | null>('erp:closeRouteTab', null)
+const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const orderId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
@@ -237,6 +241,49 @@ async function handlePushReturn() {
   router.push({ path: '/sal/return/edit', query: { id: ret.id } })
 }
 
+const outboundSecondaryAction = computed<DocActionItem | null>(() => {
+  if (canEditInView.value) return { key: 'edit', label: t('sal.common.edit') }
+  return null
+})
+
+const outboundPrimaryAction = computed<DocActionItem | null>(() => {
+  if (canAuditInView.value) return { key: 'audit', label: t('sal.common.auditPost') }
+  if (canShipmentInView.value) return { key: 'shipment', label: t('sal.outbound.actionCreateShipment') }
+  if (canPushReturnInView.value) return { key: 'pushReturn', label: t('sal.outbound.actionPushReturn') }
+  return null
+})
+
+const outboundPushOptions = computed<DocActionItem[]>(() => {
+  if (outboundPrimaryAction.value?.key === 'shipment' && hasSecondaryPushReturn.value) {
+    return [{ key: 'pushReturn', label: t('sal.outbound.actionPushReturn') }]
+  }
+  return []
+})
+
+const outboundMoreGroups = computed<DocActionMoreGroup[]>(() => {
+  const stateItems: DocActionItem[] = []
+  if (canUnauditInView.value) stateItems.push({ key: 'unaudit', label: t('sal.common.unaudit') })
+  const dangerItems: DocActionItem[] = []
+  if (canDeleteInView.value) dangerItems.push({ key: 'delete', label: t('sal.common.deleteDraft'), danger: true })
+  return [{ items: stateItems }, { items: dangerItems }]
+})
+
+function handleOutboundViewBarAction(cmd: string) {
+  switch (cmd) {
+    case 'edit':
+      goEditMode()
+      break
+    case 'audit':
+      void handleAudit()
+      break
+    case 'shipment':
+      openQuickShipment()
+      break
+    default:
+      void handleMoreCommand(cmd)
+  }
+}
+
 async function handleMoreCommand(cmd: string) {
   if (!doc.value) return
   switch (cmd) {
@@ -298,24 +345,14 @@ onBeforeRouteLeave(async () => {
   >
     <template #actions>
       <template v-if="mode === 'view'">
-        <el-button v-if="canEditInView" size="small" @click="goEditMode">{{ t('sal.common.edit') }}</el-button>
-        <el-button v-if="canAuditInView" size="small" type="primary" @click="handleAudit">{{ t('sal.common.auditPost') }}</el-button>
-        <el-button v-else-if="canShipmentInView" size="small" type="primary" @click="openQuickShipment">{{ t('sal.outbound.actionCreateShipment') }}</el-button>
-        <el-button v-else-if="canPushReturnInView" size="small" type="primary" @click="handlePushReturn">{{ t('sal.outbound.actionPushReturn') }}</el-button>
-        <el-dropdown v-if="hasMoreActions" trigger="click" @command="handleMoreCommand">
-          <el-button size="small">
-            {{ t('sal.common.more') }}<el-icon class="ml-1"><MoreFilled /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="hasSecondaryPushReturn" command="pushReturn">{{ t('sal.outbound.actionPushReturn') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canUnauditInView" command="unaudit">{{ t('sal.common.unaudit') }}</el-dropdown-item>
-              <el-dropdown-item v-if="canDeleteInView" command="delete" divided class="!text-red-600">
-                {{ t('sal.common.deleteDraft') }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <DocActionBar
+          :secondary="outboundSecondaryAction"
+          :primary="outboundPrimaryAction"
+          :push-options="outboundPushOptions"
+          :more-groups="outboundMoreGroups"
+          :more-label="t('sal.common.more')"
+          @action="handleOutboundViewBarAction"
+        />
       </template>
       <template v-else>
         <el-button size="small" @click="handleCancelEdit">{{ t('sal.common.cancel') }}</el-button>

@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// SalOrder 销售订单主表（含信用控制、底价/毛利红线、审核锁库、预估 vs 实际毛利闭环）。
+// SalOrder 销售订单主表（含底价/毛利红线、审核锁库、预估 vs 实际毛利闭环）。
 type SalOrder struct {
 	pgdb.BaseModel
 	BillNo                      string          `gorm:"type:varchar(64);not null" json:"billNo"`
@@ -24,10 +24,7 @@ type SalOrder struct {
 	PaymentTermID               *uuid.UUID      `gorm:"type:uuid" json:"paymentTermId,omitempty"`
 	ExpectedDate                *time.Time      `gorm:"type:date" json:"expectedDate,omitempty"`
 	SourceQuoteID               *uuid.UUID      `gorm:"type:uuid" json:"sourceQuoteId,omitempty"`
-	SourceOppID                 *uuid.UUID      `gorm:"type:uuid" json:"sourceOppId,omitempty"`
 	PlanTrackNo                 string          `gorm:"type:varchar(64);not null;default:''" json:"planTrackNo"`
-	CreditExceeded              bool            `gorm:"not null;default:false" json:"creditExceeded"`
-	CreditWarning               string          `gorm:"type:text;not null;default:''" json:"creditWarning"`
 	BelowFloorPrice             bool            `gorm:"not null;default:false" json:"belowFloorPrice"`
 	LowMargin                   bool            `gorm:"not null;default:false" json:"lowMargin"`
 	Reserved                    bool            `gorm:"not null;default:false" json:"reserved"`
@@ -44,7 +41,6 @@ type SalOrder struct {
 	TotalAmountWithTax          decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"totalAmountWithTax"`
 	BaseAmount                  decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"baseAmount"`
 	BaseAmountWithTax           decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"baseAmountWithTax"`
-	EstRevenue                  decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"estRevenue"`
 	EstCost                     decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"estCost"`
 	EstProfit                   decimal.Decimal `gorm:"type:numeric(20,2);not null;default:0" json:"estProfit"`
 	EstMarginRate               decimal.Decimal `gorm:"type:numeric(7,4);not null;default:0" json:"estMarginRate"`
@@ -73,7 +69,6 @@ type SalOrderItem struct {
 	UnitID            uuid.UUID       `gorm:"type:uuid;not null" json:"unitId"`
 	Qty               decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"qty"`
 	BaseQty           decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"baseQty"`
-	PlannedQty        decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"plannedQty"`
 	LinkedQty         decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"linkedQty"`
 	ExecutedQty       decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"executedQty"`
 	ReturnedQty       decimal.Decimal `gorm:"type:numeric(20,6);not null;default:0" json:"returnedQty"`

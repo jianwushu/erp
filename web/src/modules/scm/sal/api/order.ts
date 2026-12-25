@@ -51,7 +51,6 @@ export interface SalOrder extends SalAuditFields {
   warehouseId?: string | null
   warehouseName?: string
   sourceQuoteId?: string | null
-  sourceOppId?: string | null
   planTrackNo?: string
   sourceChannel?: string
   currencyCode: string
@@ -59,8 +58,6 @@ export interface SalOrder extends SalAuditFields {
   taxIncluded: boolean
   paymentTermId?: string | null
   expectedDate?: string | null
-  creditExceeded: boolean
-  creditWarning?: string
   belowFloorPrice: boolean
   lowMargin: boolean
   reserved: boolean
@@ -173,4 +170,21 @@ export const pushOrderToOutbound = (id: string, warehouseId?: string) =>
     url: `/sal/orders/${id}/push-outbound`,
     method: 'POST',
     data: warehouseId ? { warehouseId } : {},
+  })
+
+export interface SalBatchPushBillSummary {
+  id: string
+  billNo: string
+  docStatus: string
+  customerId?: string
+  warehouseId?: string
+  lineCount: number
+  totalQty: string | number
+}
+
+export const batchPushOrdersToOutbounds = (data: Record<string, any>) =>
+  request<{ bills: SalBatchPushBillSummary[] }>({
+    url: '/sal/orders/batch-push-outbound',
+    method: 'POST',
+    data,
   })
