@@ -247,7 +247,7 @@ function resetForCreate() {
   Object.assign(form, {
     id: '',
     billNo: '',
-    warehouseId: warehouses.value[0]?.id || '',
+    warehouseId: (warehouses.value.find((w) => w.whType !== 'defect') || warehouses.value[0])?.id || '',
     bizDate: todayStr(),
     reasonCode: 'sample',
     taxIncluded: false,

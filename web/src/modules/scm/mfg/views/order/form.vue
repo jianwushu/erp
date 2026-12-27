@@ -589,7 +589,7 @@ async function onOrderItemChange() {
   const info = itemMap.value.get(form.itemId)
   form.unitId = info?.baseUnitId || ''
   form.bomId = ''
-  if (!form.targetWhId && info?.defaultWhId) form.targetWhId = info.defaultWhId
+  if (info?.defaultWhId) form.targetWhId = info.defaultWhId
   form.boms = []
   itemBoms.value = []
   if (!form.itemId) return
@@ -1045,10 +1045,22 @@ defineExpose({
           <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
         </el-select>
       </DocKvField>
-      <DocKvField :label="t('mfg.order.header.planQty')" required :readonly="readonly" num :value="fmtQty(form.planQty)">
+      <DocKvField
+        :label="t('mfg.order.header.planQty')"
+        :hint="t('mfg.order.header.planQtyHint')"
+        required
+        :readonly="readonly"
+        num
+        :value="fmtQty(form.planQty)"
+      >
         <el-input v-model="form.planQty" :placeholder="t('mfg.order.header.planQtyPlaceholder')" />
       </DocKvField>
-      <DocKvField :label="t('mfg.order.header.bomVersion')" :readonly="readonly" :value="bomViewLabel">
+      <DocKvField
+        :label="t('mfg.order.header.bomVersion')"
+        :hint="t('mfg.order.header.bomVersionHint')"
+        :readonly="readonly"
+        :value="bomViewLabel"
+      >
         <el-select
           v-model="form.bomId"
           filterable

@@ -10,7 +10,6 @@ import (
 
 	"base-admin/modules/bill/api"
 	"base-admin/modules/bill/model"
-	msgapi "base-admin/modules/platform/api"
 	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
@@ -174,48 +173,7 @@ func (s *Service) RunReconcile(ctx context.Context, triggerType string) (*api.Re
 		return nil, err
 	}
 
-	if status == ReconcileStatusFailed {
-		s.notifyReconcileFailure(ctx, &logRec)
-	}
-
 	return toReconcileReport(&logRec), nil
-}
-
-func (s *Service) notifyReconcileFailure(ctx context.Context, logRec *model.BillReconcileLog) {
-	if s.msgSender == nil {
-		return
-	}
-	var recipients []uuid.UUID
-	if logRec.TriggeredBy != nil {
-		recipients = append(recipients, *logRec.TriggeredBy)
-	}
-	// 若定时任务无触发人，查询当前租户超级管理员或跳过
-	if len(recipients) == 0 {
-		var adminIDs []uuid.UUID
-		_ = pgdb.DB(ctx).Table("sys_user").Select("id").Where("status = 1 AND deleted_at IS NULL").Limit(5).Pluck("id", &adminIDs).Error
-		recipients = adminIDs
-	}
-	if len(recipients) == 0 {
-		return
-	}
-	failedCodes := make([]string, 0)
-	for _, it := range logRec.Items {
-		if it.Status != ReconcileStatusPassed {
-			failedCodes = append(failedCodes, fmt.Sprintf("%s(%d)", it.Code, it.DiffCount))
-		}
-	}
-	bizID := logRec.ID
-	_ = s.msgSender.Send(ctx, msgapi.SendReq{
-		UserIDs:   recipients,
-		Category:  msgapi.CategoryAlert,
-		Level:     msgapi.LevelUrgent,
-		BizType:   "reconcile_alert",
-		BizID:     &bizID,
-		Title:     fmt.Sprintf("【紧急】每日对账发现 %d 项数据差异（%s）", logRec.DiffCount, logRec.RunNo),
-		Content:   fmt.Sprintf("触发方式：%s；异常项：%s。请前往「每日对账报告」排查修复后再执行关账。", logRec.TriggerType, strings.Join(failedCodes, ", ")),
-		ActionURL: "/bill/reconcile",
-		DedupKey:  "reconcile:" + logRec.RunNo,
-	})
 }
 
 // RunReconcileAllTenants 遍历全部活跃租户执行每日对账任务（供 inv.reconcile.daily 定时任务调用）。

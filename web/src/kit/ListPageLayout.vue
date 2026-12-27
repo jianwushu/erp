@@ -13,6 +13,8 @@ const props = withDefaults(
     searchToggleable?: boolean
     /** 是否显示右侧刷新按钮 */
     showRefresh?: boolean
+    /** 是否显示右侧操作引导按钮 */
+    showTour?: boolean
     /** 列表加载态（同步给刷新按钮） */
     loading?: boolean
     /** 列定义（传了即在右侧工具栏启用列显隐） */
@@ -38,6 +40,7 @@ const props = withDefaults(
     showSearch: undefined,
     searchToggleable: true,
     showRefresh: true,
+    showTour: false,
     loading: false,
     columns: () => [],
     visibleKeys: () => [],
@@ -57,6 +60,7 @@ const emit = defineEmits<{
   (e: 'applyPreset', key: string): void
   (e: 'resetColumns'): void
   (e: 'refresh'): void
+  (e: 'startTour'): void
   (e: 'update:page', val: number): void
   (e: 'update:pageSize', val: number): void
   (e: 'pageChange', currentPage: number, pageSize: number): void
@@ -80,6 +84,7 @@ const hasToolbarRow = computed(
     Boolean(slots.tools) ||
     (props.searchToggleable && hasSearchSlot.value) ||
     props.showRefresh ||
+    props.showTour ||
     props.columns.length > 0,
 )
 const hasPagination = computed(() => Boolean(slots.pagination) || props.total !== undefined)
@@ -124,6 +129,7 @@ function handlePaginationChange(p: number, ps: number) {
           v-model:show-search="searchVisible"
           :enable-search-toggle="searchToggleable && hasSearchSlot"
           :show-refresh="showRefresh"
+          :show-tour="showTour"
           :loading="loading"
           :columns="columns"
           :visible-keys="visibleKeys"
@@ -133,6 +139,7 @@ function handlePaginationChange(p: number, ps: number) {
           @apply-preset="emit('applyPreset', $event)"
           @reset-columns="emit('resetColumns')"
           @refresh="emit('refresh')"
+          @start-tour="emit('startTour')"
         >
           <slot name="tools" />
         </ListRightToolbar>
@@ -262,6 +269,15 @@ function handlePaginationChange(p: number, ps: number) {
 .ba-list-table-wrap :deep(.el-table) {
   font-size: 13px;
   color: #334155;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 1440px 主流宽屏收敛单元格左右内边距，减少右侧固定操作列遮挡相邻列 */
+@media (max-width: 1600px) {
+  .ba-list-table-wrap :deep(.el-table .cell) {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
 }
 
 .ba-list-table-wrap :deep(.el-table th.el-table__cell) {

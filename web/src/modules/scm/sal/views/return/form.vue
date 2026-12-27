@@ -166,6 +166,7 @@ interface FormLine {
   serialPoolId?: string | null
   serialCount?: number
   serialPreview?: string[]
+  outboundSerialNos?: string[]
   price: string
   priceWithTax: string
   taxRate: string
@@ -217,6 +218,7 @@ function emptyLine(): FormLine {
     serialPoolId: null,
     serialCount: 0,
     serialPreview: [],
+    outboundSerialNos: [],
     price: '0',
     priceWithTax: '0',
     taxRate: '13',
@@ -280,6 +282,7 @@ async function loadReturn(id: string) {
         serialPoolId: it.serialPoolId || null,
         serialCount: it.serialCount || 0,
         serialPreview: it.serialPreview || [],
+        outboundSerialNos: it.outboundSerialNos || [],
         price: String(it.price ?? '0'),
         priceWithTax: String(it.priceWithTax ?? '0'),
         taxRate: String(it.taxRate ?? '13'),
@@ -681,6 +684,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
               direction="in"
               :exclude-pool-ids="form.items.filter((_, i) => i !== $index).map((l) => l.serialPoolId)"
               :exclude-serial-nos="form.items.filter((_, i) => i !== $index).flatMap((l) => l.serialNos || [])"
+              :source-serial-nos="row.outboundSerialNos || []"
               :disabled="readonly"
             />
           </template>

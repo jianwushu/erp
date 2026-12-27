@@ -82,26 +82,27 @@ VALUES
     '00000000-0000-7000-8000-000000000099',
     'sal_order',
     'sal_order',
-    '销售订单审批（超信用/低毛利特批）',
+    '销售订单审批（低毛利/低于底价特批）',
     'business',
-    '常规订单由销售经理审批；超信用或低毛利订单追加总经理特批',
+    '常规订单由销售经理审批；低于毛利红线（lowMargin=true）或低于底价（belowFloorPrice=true）追加总经理特批；制单人自动跳过',
     '[
-      {"key":"sal_mgr_approve","name":"销售经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"]},
-      {"key":"ceo_special","name":"总经理特批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"]}
+      {"key":"sal_mgr_approve","name":"销售经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"],"dedupeInitiator":true},
+      {"key":"ceo_special","name":"总经理特批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true}
     ]'::jsonb,
     '{
       "nodes":[
         {"id":"start","type":"start","name":"提交销售订单","x":80,"y":160},
-        {"id":"n_sal_mgr","type":"approval","name":"销售经理审批","x":280,"y":160,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"]},
-        {"id":"cond_risk","type":"exclusive_gateway","name":"超信用或低毛利?","x":480,"y":160},
-        {"id":"n_ceo","type":"approval","name":"总经理特批","x":680,"y":80,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"]},
+        {"id":"n_sal_mgr","type":"approval","name":"销售经理审批","x":280,"y":160,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"],"dedupeInitiator":true},
+        {"id":"cond_risk","type":"exclusive_gateway","name":"低毛利或低于底价?","x":480,"y":160},
+        {"id":"n_ceo","type":"approval","name":"总经理特批","x":680,"y":80,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true},
         {"id":"end","type":"end","name":"锁库生效","x":880,"y":160}
       ],
       "edges":[
         {"id":"e1","from":"start","to":"n_sal_mgr","priority":1},
         {"id":"e2","from":"n_sal_mgr","to":"cond_risk","priority":1},
-        {"id":"e3","from":"cond_risk","to":"n_ceo","label":"需特批","priority":1,"conditions":[{"field":"creditExceeded","operator":"eq","value":true}]},
-        {"id":"e4","from":"cond_risk","to":"end","label":"正常","priority":2,"isDefault":true},
+        {"id":"e3_margin","from":"cond_risk","to":"n_ceo","label":"低于毛利红线","priority":1,"conditions":[{"field":"lowMargin","operator":"eq","value":true}]},
+        {"id":"e3_floor","from":"cond_risk","to":"n_ceo","label":"低于底价","priority":2,"conditions":[{"field":"belowFloorPrice","operator":"eq","value":true}]},
+        {"id":"e4","from":"cond_risk","to":"end","label":"正常","priority":3,"isDefault":true},
         {"id":"e5","from":"n_ceo","to":"end","priority":1}
       ]
     }'::jsonb,
@@ -112,25 +113,25 @@ VALUES
     '00000099-0000-7000-8000-000100020001'
   ),
   (
-    '00000099-0000-7000-8000-000200060003',
+    '00000099-0000-7000-8000-000200060011',
     '00000000-0000-7000-8000-000000000099',
-    'inv_count_diff',
-    'inv_count_diff',
-    '盘盈盘亏调账审批',
+    'sal_order_change',
+    'sal_order_change',
+    '销售订单变更审批',
     'business',
-    '盘点差异单经租户管理员复核后过账生效',
+    '已审核销售订单的数量/价格/交期变更需经销售经理审批后原子生效，防止专员绕过审批改单；制单人自动跳过',
     '[
-      {"key":"admin_check","name":"管理员复核","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"]}
+      {"key":"sal_mgr_approve","name":"销售经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"],"dedupeInitiator":true}
     ]'::jsonb,
     '{
       "nodes":[
-        {"id":"start","type":"start","name":"提交盘盈亏单","x":80,"y":140},
-        {"id":"n_admin","type":"approval","name":"管理员复核","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"]},
-        {"id":"end","type":"end","name":"过账生效","x":560,"y":140}
+        {"id":"start","type":"start","name":"提交销售订单变更","x":80,"y":140},
+        {"id":"n_sal_mgr","type":"approval","name":"销售经理审批","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"变更生效","x":560,"y":140}
       ],
       "edges":[
-        {"id":"e1","from":"start","to":"n_admin","priority":1},
-        {"id":"e2","from":"n_admin","to":"end","priority":1}
+        {"id":"e1","from":"start","to":"n_sal_mgr","priority":1},
+        {"id":"e2","from":"n_sal_mgr","to":"end","priority":1}
       ]
     }'::jsonb,
     '{"allowWithdrawAfterFirstApprove":true}'::jsonb,
@@ -140,25 +141,53 @@ VALUES
     '00000099-0000-7000-8000-000100020001'
   ),
   (
-    '00000099-0000-7000-8000-000200060004',
+    '00000099-0000-7000-8000-000200060012',
     '00000000-0000-7000-8000-000000000099',
-    'mdm_bom',
-    'mdm_bom',
-    'BOM 版本发布与变更审批',
+    'sal_price_list',
+    'sal_price_list',
+    '销售价目表审批',
     'business',
-    'BOM 变更经生产主管审核后正式启用',
+    '销售价目表与底价红线生效前由销售经理复核；制单人自动跳过',
     '[
-      {"key":"mfg_lead_approve","name":"生产主管审核","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010007"]}
+      {"key":"sal_mgr_approve","name":"销售经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"],"dedupeInitiator":true}
     ]'::jsonb,
     '{
       "nodes":[
-        {"id":"start","type":"start","name":"提交 BOM 变更","x":80,"y":140},
-        {"id":"n_mfg","type":"approval","name":"生产主管审核","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010007"]},
-        {"id":"end","type":"end","name":"BOM 生效","x":560,"y":140}
+        {"id":"start","type":"start","name":"提交销售价目表","x":80,"y":140},
+        {"id":"n_sal_mgr","type":"approval","name":"销售经理审批","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"价目表生效","x":560,"y":140}
       ],
       "edges":[
-        {"id":"e1","from":"start","to":"n_mfg","priority":1},
-        {"id":"e2","from":"n_mfg","to":"end","priority":1}
+        {"id":"e1","from":"start","to":"n_sal_mgr","priority":1},
+        {"id":"e2","from":"n_sal_mgr","to":"end","priority":1}
+      ]
+    }'::jsonb,
+    '{"allowWithdrawAfterFirstApprove":true}'::jsonb,
+    '[]'::jsonb,
+    1,
+    1,
+    '00000099-0000-7000-8000-000100020001'
+  ),
+  (
+    '00000099-0000-7000-8000-000200060013',
+    '00000000-0000-7000-8000-000000000099',
+    'sal_price_change',
+    'sal_price_change',
+    '销售价目变更审批',
+    'business',
+    '已审核销售价目表的调价/增行/停用需经销售经理审批后生效；制单人自动跳过',
+    '[
+      {"key":"sal_mgr_approve","name":"销售经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"],"dedupeInitiator":true}
+    ]'::jsonb,
+    '{
+      "nodes":[
+        {"id":"start","type":"start","name":"提交销售价目变更","x":80,"y":140},
+        {"id":"n_sal_mgr","type":"approval","name":"销售经理审批","x":320,"y":140,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"调价生效","x":560,"y":140}
+      ],
+      "edges":[
+        {"id":"e1","from":"start","to":"n_sal_mgr","priority":1},
+        {"id":"e2","from":"n_sal_mgr","to":"end","priority":1}
       ]
     }'::jsonb,
     '{"allowWithdrawAfterFirstApprove":true}'::jsonb,
@@ -520,11 +549,42 @@ WHERE d.tenant_id = '00000000-0000-7000-8000-000000000099'
   AND d.code = 'pur_order_change';
 
 -- ============================================================================
--- 8. 幂等修正：停用旧的采购询价发布审批流（pur_rfq 发布已改为直通，改为对定标 pur_rfq_award 审批）
+-- 8. 幂等修正：停用旧的采购询价发布审批流与未接入工作流的幽灵定义（mdm_bom / inv_count_diff）
 -- ============================================================================
 UPDATE wf_definition
 SET status = 0,
     updated_at = now()
 WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
-  AND biz_type = 'pur_rfq'
+  AND biz_type IN ('pur_rfq', 'mdm_bom', 'inv_count_diff')
   AND status = 1;
+
+-- ============================================================================
+-- 9. 幂等修正：修复存量库 sal_order 审批流死分支（creditExceeded 已移除 -> lowMargin / belowFloorPrice）
+-- ============================================================================
+UPDATE wf_definition d
+SET name = '销售订单审批（低毛利/低于底价特批）',
+    description = '常规订单由销售经理审批；低于毛利红线（lowMargin=true）或低于底价（belowFloorPrice=true）追加总经理特批；制单人自动跳过',
+    graph = '{
+      "nodes":[
+        {"id":"start","type":"start","name":"提交销售订单","x":80,"y":160},
+        {"id":"n_sal_mgr","type":"approval","name":"销售经理审批","x":280,"y":160,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"],"dedupeInitiator":true},
+        {"id":"cond_risk","type":"exclusive_gateway","name":"低毛利或低于底价?","x":480,"y":160},
+        {"id":"n_ceo","type":"approval","name":"总经理特批","x":680,"y":80,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true},
+        {"id":"end","type":"end","name":"锁库生效","x":880,"y":160}
+      ],
+      "edges":[
+        {"id":"e1","from":"start","to":"n_sal_mgr","priority":1},
+        {"id":"e2","from":"n_sal_mgr","to":"cond_risk","priority":1},
+        {"id":"e3_margin","from":"cond_risk","to":"n_ceo","label":"低于毛利红线","priority":1,"conditions":[{"field":"lowMargin","operator":"eq","value":true}]},
+        {"id":"e3_floor","from":"cond_risk","to":"n_ceo","label":"低于底价","priority":2,"conditions":[{"field":"belowFloorPrice","operator":"eq","value":true}]},
+        {"id":"e4","from":"cond_risk","to":"end","label":"正常","priority":3,"isDefault":true},
+        {"id":"e5","from":"n_ceo","to":"end","priority":1}
+      ]
+    }'::jsonb,
+    nodes = '[
+      {"key":"sal_mgr_approve","name":"销售经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010005"],"dedupeInitiator":true},
+      {"key":"ceo_special","name":"总经理特批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true}
+    ]'::jsonb,
+    updated_at = now()
+WHERE d.tenant_id = '00000000-0000-7000-8000-000000000099'
+  AND d.code = 'sal_order';

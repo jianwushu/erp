@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Refresh, DataAnalysis, Checked } from '@element-plus/icons-vue'
+import { Refresh, DataAnalysis, Checked, Guide } from '@element-plus/icons-vue'
+import { PageTour, usePageTour } from '@/erp-kit'
 import { currentLocale } from '@/kernel/i18n'
 import { useAuthStore } from '@/kernel/stores/auth'
 import { formatDateTime } from '@/utils/time'
@@ -30,6 +31,7 @@ function fmtMoney(val: string | number | null | undefined, masked?: boolean): st
 
 const alertTypeLabels = computed<Record<string, string>>(() => ({
   below_safety: t('bill.dashboard.alertBelowSafety'),
+  below_min: t('bill.dashboard.alertBelowRop'),
   below_rop: t('bill.dashboard.alertBelowRop'),
   above_max: t('bill.dashboard.alertAboveMax'),
   near_expiry: t('bill.dashboard.alertNearExpiry'),
@@ -47,6 +49,55 @@ async function load() {
     loading.value = false
   }
 }
+
+const quickActionsRef = ref<HTMLElement | null>(null)
+const kpiGridRef = ref<HTMLElement | null>(null)
+const overviewSectionRef = ref<HTMLElement | null>(null)
+
+const dashboardTour = usePageTour({
+  key: 'erp.dashboard',
+  version: 1,
+  autoStart: true,
+  delay: 650,
+  steps: () => [
+    {
+      target: '[data-tour="layout-sidebar"]',
+      title: t('bill.dashboard.tourSidebarTitle'),
+      description: t('bill.dashboard.tourSidebarDesc'),
+      placement: 'right',
+    },
+    {
+      target: '[data-tour="layout-tabs"]',
+      title: t('bill.dashboard.tourTabsTitle'),
+      description: t('bill.dashboard.tourTabsDesc'),
+      placement: 'bottom',
+    },
+    {
+      target: () => quickActionsRef.value,
+      title: t('bill.dashboard.tourQuickTitle'),
+      description: t('bill.dashboard.tourQuickDesc'),
+      placement: 'bottom-end',
+    },
+    {
+      target: () => kpiGridRef.value,
+      title: t('bill.dashboard.tourKpiTitle'),
+      description: t('bill.dashboard.tourKpiDesc'),
+      placement: 'bottom',
+    },
+    {
+      target: () => overviewSectionRef.value,
+      title: t('bill.dashboard.tourOverviewTitle'),
+      description: t('bill.dashboard.tourOverviewDesc'),
+      placement: 'top',
+    },
+    {
+      target: '[data-tour="layout-header-right"]',
+      title: t('bill.dashboard.tourHeaderRightTitle'),
+      description: t('bill.dashboard.tourHeaderRightDesc'),
+      placement: 'bottom-end',
+    },
+  ],
+})
 
 onMounted(load)
 </script>
@@ -70,7 +121,7 @@ onMounted(load)
             </span>
           </p>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div ref="quickActionsRef" class="flex flex-wrap items-center gap-2">
           <el-button size="small" @click="router.push('/inv/stock')">{{ t('bill.dashboard.quickStock') }}</el-button>
           <el-button size="small" @click="router.push('/pur/order')">{{ t('bill.dashboard.quickPurOrder') }}</el-button>
           <el-button size="small" @click="router.push('/sal/order')">{{ t('bill.dashboard.quickSalOrder') }}</el-button>
@@ -79,12 +130,13 @@ onMounted(load)
             {{ t('bill.dashboard.quickReconcile') }}
           </el-button>
           <el-button size="small" :icon="Refresh" :loading="loading" @click="load">{{ t('bill.common.refresh') }}</el-button>
+          <el-button size="small" :icon="Guide" @click="dashboardTour.start()">{{ t('common.pageGuide') }}</el-button>
         </div>
       </div>
     </el-card>
 
     <!-- 6 张核心 KPI 卡片 -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+    <div ref="kpiGridRef" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
       <el-card shadow="never" class="kpi-card">
         <div class="text-xs text-slate-500">{{ t('bill.dashboard.kpiPendingBills') }}</div>
         <div class="text-2xl font-bold text-slate-800 mt-1 tabular-nums">
@@ -171,7 +223,7 @@ onMounted(load)
     </div>
 
     <!-- 中区：生产财务概览 + 库存预警 -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <div ref="overviewSectionRef" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <!-- 左 2 列：生产概览 -->
       <div class="lg:col-span-2 space-y-4">
         <div class="grid grid-cols-1 gap-4">
@@ -208,7 +260,7 @@ onMounted(load)
           <template #header>
             <div class="flex items-center justify-between">
               <span class="font-medium text-slate-700">{{ t('bill.dashboard.latestAlertsTitle') }}</span>
-              <el-button type="primary" link size="small" @click="router.push('/inv/stock')">{{ t('bill.dashboard.quickStock') }}</el-button>
+              <el-button type="primary" link size="small" @click="router.push('/inv/alert')">{{ t('inv.menu.alert') }}</el-button>
             </div>
           </template>
           <div v-if="(invMod.recentAlerts || []).length > 0" class="space-y-2.5">
@@ -218,7 +270,7 @@ onMounted(load)
               class="p-2 rounded bg-slate-50 border border-slate-100 text-xs"
             >
               <div class="flex items-center justify-between mb-1">
-                <el-tag size="small" :type="al.level === 'critical' ? 'danger' : 'warning'">
+                <el-tag size="small" :type="al.level === 'urgent' || al.level === 'critical' ? 'danger' : 'warning'">
                   {{ alertTypeLabels[al.alertType] || al.alertType }}
                 </el-tag>
                 <span class="text-slate-400">{{ formatDateTime(al.firstRaisedAt) }}</span>
@@ -253,5 +305,12 @@ onMounted(load)
         </el-table-column>
       </el-table>
     </el-card>
+
+    <PageTour
+      v-model="dashboardTour.open.value"
+      :steps="dashboardTour.resolvedSteps.value"
+      @finish="dashboardTour.handleFinish"
+      @close="dashboardTour.handleClose"
+    />
   </div>
 </template>

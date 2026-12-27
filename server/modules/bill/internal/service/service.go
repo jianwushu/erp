@@ -20,9 +20,8 @@ type Service struct {
 	cache     *cache.Client
 	events    *event.Bus
 	ext       *ext.Registry
-	logger    *zap.Logger
-	msgSender msgapi.Sender
-	fileSvc   msgapi.Service
+	logger  *zap.Logger
+	fileSvc msgapi.Service
 
 	mu              sync.RWMutex
 	specs           map[string]api.BillTypeSpec
@@ -40,9 +39,8 @@ type Service struct {
 var _ api.Service = (*Service)(nil)
 
 // New 创建 bill 核心服务实例。
-func New(msgSender msgapi.Sender) *Service {
+func New() *Service {
 	return &Service{
-		msgSender:     msgSender,
 		specs:           make(map[string]api.BillTypeSpec),
 		sources:         make(map[string]api.SourceProvider),
 		detailProviders: make(map[string]api.DetailProvider),

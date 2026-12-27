@@ -20,7 +20,7 @@ func TestSeedSQLConsistency(t *testing.T) {
 			t.Errorf("seed.sql 缺少权限码: %s", p.Code)
 		}
 	}
-	for _, dictCode := range []string{"inv_direction", "inv_stock_status", "inv_reserve_type", "inv_reserve_status"} {
+	for _, dictCode := range []string{"inv_direction", "inv_stock_status", "inv_reserve_type", "inv_reserve_status", "inv_alert_type", "inv_alert_level", "inv_alert_status"} {
 		if !strings.Contains(content, "'"+dictCode+"'") {
 			t.Errorf("seed.sql 缺少字典编码: %s", dictCode)
 		}

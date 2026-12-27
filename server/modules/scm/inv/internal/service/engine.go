@@ -6,15 +6,17 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	billapi "base-admin/modules/bill/api"
-	invapi "base-admin/modules/scm/inv/api"
-	"base-admin/modules/scm/inv/model"
 	mdmapi "base-admin/modules/mdm/api"
 	msgapi "base-admin/modules/platform/api"
+	invapi "base-admin/modules/scm/inv/api"
+	"base-admin/modules/scm/inv/model"
 	"base-admin/pkg/appkit/auth"
 	"base-admin/pkg/appkit/boot"
+	"base-admin/pkg/appkit/event"
 	"base-admin/pkg/appkit/ext"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
@@ -340,29 +342,45 @@ func BuildIdempotencyKey(billType string, billID uuid.UUID, postSeq int, billLin
 
 // Service inv 库存核心服务，实现 invapi.Service。
 type Service struct {
-	mdm       mdmapi.Service
-	bill      billapi.Service
-	msgSender msgapi.Sender
-	tx        *pgdb.TxManager
-	ext       *ext.Registry
-	logger    *zap.Logger
+	mdm             mdmapi.Service
+	bill            billapi.Service
+	msg             msgapi.Sender
+	tx              *pgdb.TxManager
+	ext             *ext.Registry
+	events          *event.Bus
+	logger          *zap.Logger
+	alertWorkerOnce sync.Once
+	alertQueue      chan alertRealtimeTask
+	alertRuleCache  sync.Map
 }
 
 var _ invapi.Service = (*Service)(nil)
 
-// New 创建 inv 核心服务实例。
-func New(mdmSvc mdmapi.Service, billSvc billapi.Service) *Service {
+// New 创建 inv 核心服务实例；可选传入消息中心 Sender（未注入时退化为 NoopSender）。
+func New(mdmSvc mdmapi.Service, billSvc billapi.Service, msgSender ...msgapi.Sender) *Service {
+	var sender msgapi.Sender
+	if len(msgSender) > 0 {
+		sender = msgSender[0]
+	}
 	return &Service{
 		mdm:  mdmSvc,
 		bill: billSvc,
+		msg:  msgapi.OrNoop(sender),
 	}
+}
+
+// SetMessageSender 注入或替换消息中心 Sender（不替换 Service 实例指针，保证上游模块持有的 inv/api.Service 引用一致）。
+func (s *Service) SetMessageSender(sender msgapi.Sender) {
+	s.msg = msgapi.OrNoop(sender)
 }
 
 // BindKernel 绑定应用内核基础设施。
 func (s *Service) BindKernel(k *boot.Kernel) {
 	s.tx = k.Tx
 	s.ext = k.Ext
+	s.events = k.Events
 	s.logger = k.Logger
+	s.startAlertWorker()
 	if s.mdm != nil {
 		s.mdm.RegisterRefChecker("inv", s.CheckMDMRef)
 	}
@@ -760,6 +778,7 @@ func (s *Service) Post(txCtx context.Context, cmd invapi.PostCmd) ([]invapi.Ledg
 	if err := db.Create(&ledgersToCreate).Error; err != nil {
 		return nil, httpx.Internal("写入库存流水失败", err)
 	}
+	s.publishStockChanged(txCtx, cmd.BillType, cmd.BillNo, ledgersToCreate)
 
 	return results, nil
 }
@@ -990,6 +1009,11 @@ func (s *Service) Reverse(txCtx context.Context, billType string, billID uuid.UU
 	if err := db.Create(&reversals).Error; err != nil {
 		return nil, httpx.Internal("写入冲销流水失败", err)
 	}
+	revBillNo := ""
+	if len(reversals) > 0 {
+		revBillNo = reversals[0].BillNo
+	}
+	s.publishStockChanged(txCtx, billType, revBillNo, reversals)
 
 	return results, nil
 }
@@ -1626,6 +1650,9 @@ func (s *Service) resolveBatchForLine(txCtx context.Context, db *gorm.DB, ln *in
 			if expiry == nil && ln.ProdDate != nil && item.ShelfLifeDays > 0 {
 				e := ln.ProdDate.AddDate(0, 0, item.ShelfLifeDays)
 				expiry = &e
+			}
+			if item.EnableExpiry && expiry == nil {
+				return httpx.BadRequest(fmt.Sprintf("物料 %s 启用了效期管理，请填写有效期至", item.ItemCode))
 			}
 			batch = model.InvBatch{
 				ID:         pgdb.NewID(),

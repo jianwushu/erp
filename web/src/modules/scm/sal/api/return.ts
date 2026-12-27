@@ -22,6 +22,7 @@ export interface SalReturnItem {
   serialPoolId?: string | null
   serialCount?: number
   serialPreview?: string[]
+  outboundSerialNos?: string[]
   price?: string
   taxRate: string
   priceWithTax?: string

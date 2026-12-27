@@ -45,10 +45,10 @@ const myColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'maxSensitivity', label: t('mcp.maxSensitivity') },
   { key: 'allowedTools', label: t('mcp.allowedTools') },
   { key: 'expiresAt', label: t('mcp.expiresAt') },
-  { key: 'createdBy', label: t('common.createdBy') },
-  { key: 'createdAt', label: t('common.createdAt') },
-  { key: 'updatedBy', label: t('common.updatedBy') },
-  { key: 'updatedAt', label: t('common.updatedAt') },
+  { key: 'createdBy', label: t('common.createdBy'), defaultVisible: false },
+  { key: 'createdAt', label: t('common.createdAt'), defaultVisible: false },
+  { key: 'updatedBy', label: t('common.updatedBy'), defaultVisible: false },
+  { key: 'updatedAt', label: t('common.updatedAt'), defaultVisible: false },
 ]))
 
 const allColumnDefs = computed<ColumnDef[]>(() => ([
@@ -58,10 +58,10 @@ const allColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'mode', label: t('mcp.mode') },
   { key: 'maxSensitivity', label: t('mcp.maxSensitivity') },
   { key: 'status', label: t('common.status') },
-  { key: 'createdBy', label: t('common.createdBy') },
-  { key: 'createdAt', label: t('common.createdAt') },
-  { key: 'updatedBy', label: t('common.updatedBy') },
-  { key: 'updatedAt', label: t('common.updatedAt') },
+  { key: 'createdBy', label: t('common.createdBy'), defaultVisible: false },
+  { key: 'createdAt', label: t('common.createdAt'), defaultVisible: false },
+  { key: 'updatedBy', label: t('common.updatedBy'), defaultVisible: false },
+  { key: 'updatedAt', label: t('common.updatedAt'), defaultVisible: false },
 ]))
 
 const toolsColumnDefs = computed<ColumnDef[]>(() => ([

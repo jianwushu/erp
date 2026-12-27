@@ -1,0 +1,7 @@
+invalid_params: 参数格式错误
+invalid_scope: 生效范围取值无效（仅支持 all / include / exclude）
+invalid_font_size: 字体大小需在 10 到 40 之间
+invalid_rotate: 旋转角度需在 -90 到 90 之间
+invalid_gap: 水印间距需在 40 到 400 之间
+invalid_z_index: 层级 z-index 需在 1 到 9999 之间
+content_required: 启用水印时必须填写水印内容模板

@@ -20,8 +20,6 @@ error:
   has_downstream: Downstream documents exist; unaudit is forbidden
   award_qty_exceeded: Total awarded quantity for an item exceeds demand quantity
   non_lowest_reason_required: Non-lowest bid award requires an explicit reason
-  non_lowest_perm_required: Missing permission for non-lowest bid override (pur:compare:override_lowest)
-  compare_required: Order amount exceeds threshold; approved bid comparison or valid price list is required
   warehouse_denied: Current account has no permission for the selected warehouse
   over_receipt_exceeded: Receipt quantity exceeds purchase order over-receipt tolerance
   over_return_exceeded: Return quantity exceeds returnable quantity of source receipt

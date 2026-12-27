@@ -51,6 +51,7 @@ export interface SalOrder extends SalAuditFields {
   warehouseId?: string | null
   warehouseName?: string
   sourceQuoteId?: string | null
+  sourceQuoteNo?: string
   planTrackNo?: string
   sourceChannel?: string
   currencyCode: string

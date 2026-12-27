@@ -171,6 +171,50 @@ func (s *Service) GetSerialPoolSummaries(ctx context.Context, poolIDs []uuid.UUI
 	return out, nil
 }
 
+// ListSerialPoolValues 批量查询多个序列号池内的序列号列表（每个池最多返回 limitPerPool 条，默认 500）。
+func (s *Service) ListSerialPoolValues(ctx context.Context, poolIDs []uuid.UUID, limitPerPool int) (map[uuid.UUID][]string, error) {
+	out := make(map[uuid.UUID][]string, len(poolIDs))
+	if len(poolIDs) == 0 {
+		return out, nil
+	}
+	if limitPerPool <= 0 {
+		limitPerPool = 500
+	}
+	uniq := make([]uuid.UUID, 0, len(poolIDs))
+	seen := make(map[uuid.UUID]struct{}, len(poolIDs))
+	for _, id := range poolIDs {
+		if id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniq = append(uniq, id)
+	}
+	if len(uniq) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		PoolID   uuid.UUID `gorm:"column:pool_id"`
+		SerialNo string    `gorm:"column:serial_no"`
+	}
+	if err := pgdb.DB(ctx).Model(&model.InvBillSerial{}).
+		Select("pool_id, serial_no").
+		Where("pool_id IN ?", uniq).
+		Order("pool_id ASC, seq_no ASC, id ASC").
+		Limit(len(uniq) * limitPerPool).
+		Scan(&rows).Error; err != nil {
+		return nil, httpx.Internal("查询序列号池明细失败", err)
+	}
+	for _, r := range rows {
+		if len(out[r.PoolID]) < limitPerPool {
+			out[r.PoolID] = append(out[r.PoolID], r.SerialNo)
+		}
+	}
+	return out, nil
+}
+
 // ListSerialPool 分页查询序列号池内容。
 func (s *Service) ListSerialPool(ctx context.Context, poolID uuid.UUID, keyword string, page, pageSize int) (*SerialPoolListResp, error) {
 	if poolID == uuid.Nil {

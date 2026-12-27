@@ -7,6 +7,7 @@ import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue
 import { hasPerm } from '@/kernel/directives/perm'
 import { useTable } from '@/kernel/composables/useTable'
 import {
+  FieldLabel,
   ImageGallery,
   ImpExpDialog,
   ListPageLayout,
@@ -748,7 +749,10 @@ onMounted(() => {
                   style="width: 100%"
                 />
               </el-form-item>
-              <el-form-item :label="t('mdm.item.itemType')">
+              <el-form-item>
+                <template #label>
+                  <FieldLabel :label="t('mdm.item.itemType')" :hint="t('mdm.item.itemTypeHint')" />
+                </template>
                 <el-select v-model="form.itemType" style="width: 100%" @change="handleItemTypeChange">
                   <el-option
                     v-for="opt in ITEM_TYPE_OPTIONS"
@@ -758,7 +762,10 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item :label="t('mdm.item.supplyType')">
+              <el-form-item>
+                <template #label>
+                  <FieldLabel :label="t('mdm.item.supplyType')" :hint="t('mdm.item.supplyTypeHint')" />
+                </template>
                 <el-select v-model="form.supplyType" style="width: 100%">
                   <el-option
                     v-for="opt in SUPPLY_TYPE_OPTIONS"
@@ -816,7 +823,10 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item :label="t('mdm.item.trackMode')">
+              <el-form-item>
+                <template #label>
+                  <FieldLabel :label="t('mdm.item.trackMode')" :hint="t('mdm.item.trackModeHint')" />
+                </template>
                 <el-select v-model="form.trackMode" :disabled="!form.needStock" style="width: 100%">
                   <el-option
                     v-for="opt in TRACK_MODE_OPTIONS"
@@ -826,7 +836,10 @@ onMounted(() => {
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item :label="t('mdm.item.enableExpiry')">
+              <el-form-item>
+                <template #label>
+                  <FieldLabel :label="t('mdm.item.enableExpiry')" :hint="t('mdm.item.enableExpiryHint')" />
+                </template>
                 <div class="flex items-center gap-3">
                   <el-switch v-model="form.enableExpiry" :disabled="!form.needStock" />
                   <el-input-number
@@ -840,7 +853,10 @@ onMounted(() => {
                   <span v-if="form.needStock && form.enableExpiry" class="text-xs text-gray-500">{{ t('mdm.common.days') }}</span>
                 </div>
               </el-form-item>
-              <el-form-item :label="t('mdm.item.needInspect')">
+              <el-form-item>
+                <template #label>
+                  <FieldLabel :label="t('mdm.item.needInspect')" :hint="t('mdm.item.needInspectHint')" />
+                </template>
                 <el-switch v-model="form.needInspect" :active-text="t('mdm.item.inspectRequired')" :inactive-text="t('mdm.item.inspectExempt')" />
               </el-form-item>
             </div>

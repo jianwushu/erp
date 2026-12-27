@@ -8,7 +8,6 @@ import (
 
 	billapi "base-admin/modules/bill/api"
 	mdmapi "base-admin/modules/mdm/api"
-	msgapi "base-admin/modules/platform/api"
 	invapi "base-admin/modules/scm/inv/api"
 	mfgapi "base-admin/modules/scm/mfg/api"
 	"base-admin/modules/scm/mfg/model"
@@ -32,20 +31,18 @@ type Service struct {
 	bill billapi.Service
 	inv  invapi.Service
 	pur  purapi.Service
-	msg  msgapi.Sender
 	tx   *pgdb.TxManager
 }
 
 var _ mfgapi.Service = (*Service)(nil)
 
 // New 创建 mfg 核心服务实例。
-func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service, purSvc purapi.Service, msgSender msgapi.Sender) *Service {
+func New(mdmSvc mdmapi.Service, billSvc billapi.Service, invSvc invapi.Service, purSvc purapi.Service) *Service {
 	return &Service{
 		mdm:  mdmSvc,
 		bill: billSvc,
 		inv:  invSvc,
 		pur:  purSvc,
-		msg:  msgSender,
 	}
 }
 

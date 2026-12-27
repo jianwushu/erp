@@ -875,12 +875,28 @@ func (s *Service) linkOutboundSources(txCtx context.Context, outboundID uuid.UUI
 
 func (s *Service) buildOutboundItems(ctx context.Context, hdrID, defaultWh uuid.UUID, taxIncluded bool, rate decimal.Decimal, reqs []OutboundItemReq) ([]model.SalOutboundItem, oppTotals, error) {
 	itemIDs := make([]uuid.UUID, 0, len(reqs))
+	soItemIDs := make([]uuid.UUID, 0)
 	for _, it := range reqs {
 		itemIDs = append(itemIDs, it.ItemID)
+		if it.SOItemID != nil && *it.SOItemID != uuid.Nil {
+			soItemIDs = append(soItemIDs, *it.SOItemID)
+		}
 	}
 	var itemMap map[uuid.UUID]mdmapi.ItemInfo
 	if s.mdm != nil && len(itemIDs) > 0 {
 		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
+	}
+	// L5 脱敏角色（无 erp:field:sal_price 权限，如仓库主管/仓管员）保存出库单时，
+	// 忽略前端回传的脱敏零价，强制从源销售订单行回填真实成交单价与税率。
+	canEditPrice := mask.HasFieldPerm(ctx, mask.PermSalPrice, "S2")
+	soPriceMap := make(map[uuid.UUID]model.SalOrderItem)
+	if !canEditPrice && len(soItemIDs) > 0 {
+		var soLines []model.SalOrderItem
+		if err := pgdb.DB(ctx).Select("id, price, tax_rate, price_with_tax").Where("id IN ?", soItemIDs).Find(&soLines).Error; err == nil {
+			for _, sl := range soLines {
+				soPriceMap[sl.ID] = sl
+			}
+		}
 	}
 	items := make([]model.SalOutboundItem, 0, len(reqs))
 	lineResults := make([]pricing.LineResult, 0, len(reqs))
@@ -916,7 +932,13 @@ func (s *Service) buildOutboundItems(ctx context.Context, hdrID, defaultWh uuid.
 			pid := *it.SerialPoolID
 			linePoolID = &pid
 		}
-		lr := calcPricingLine(it.Qty, it.Price, it.PriceWithTax, it.TaxRate, decimal.Zero, taxIncluded, rate)
+		price, priceWithTax, taxRate := it.Price, it.PriceWithTax, it.TaxRate
+		if !canEditPrice && it.SOItemID != nil {
+			if sl, ok := soPriceMap[*it.SOItemID]; ok {
+				price, priceWithTax, taxRate = sl.Price, sl.PriceWithTax, sl.TaxRate
+			}
+		}
+		lr := calcPricingLine(it.Qty, price, priceWithTax, taxRate, decimal.Zero, taxIncluded, rate)
 		lineResults = append(lineResults, lr)
 		totalQty = totalQty.Add(it.Qty)
 		items = append(items, model.SalOutboundItem{
@@ -934,7 +956,7 @@ func (s *Service) buildOutboundItems(ctx context.Context, hdrID, defaultWh uuid.
 			SerialPoolID:      linePoolID,
 			SerialCount:       lineSerialCount,
 			Price:             lr.Price,
-			TaxRate:           it.TaxRate,
+			TaxRate:           taxRate,
 			PriceWithTax:      lr.PriceWithTax,
 			Amount:            lr.Amount,
 			TaxAmount:         lr.TaxAmount,

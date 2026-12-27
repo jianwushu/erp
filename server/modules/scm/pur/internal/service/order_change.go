@@ -453,6 +453,17 @@ func (s *Service) CreateOrderChange(ctx context.Context, req SaveOrderChangeReq)
 				ci.OldClosed = orig.Closed
 				simQtyMap[orig.ID] = ln.NewQty
 				simAmtMap[orig.ID] = calc.AmountWithTax
+				// 未发生任何实质字段变化的行跳过不写入变更明细，避免未改动行被误标为「变更」
+				sameDate := (orig.ExpectedDate == nil && ci.NewExpectedDate == nil) ||
+					(orig.ExpectedDate != nil && ci.NewExpectedDate != nil && orig.ExpectedDate.Truncate(24*time.Hour).Equal(ci.NewExpectedDate.Truncate(24*time.Hour)))
+				if ci.NewQty.Equal(orig.Qty) &&
+					ci.NewPrice.Equal(orig.Price) &&
+					ci.NewPriceWithTax.Equal(orig.PriceWithTax) &&
+					ci.NewTaxRate.Equal(orig.TaxRate) &&
+					ci.NewClosed == orig.Closed &&
+					sameDate {
+					continue
+				}
 			} else {
 				if ln.ItemID == uuid.Nil || ln.UnitID == uuid.Nil {
 					return httpx.BadRequest(fmt.Sprintf("第 %d 行新增行必须指定物料与单位", i+1))
@@ -471,6 +482,12 @@ func (s *Service) CreateOrderChange(ctx context.Context, req SaveOrderChangeReq)
 				addedAmt = addedAmt.Add(calc.AmountWithTax)
 			}
 			chgItems = append(chgItems, ci)
+		}
+		if len(chgItems) == 0 {
+			return httpx.BadRequest("请至少修改一项明细内容后再提交变更单")
+		}
+		for idx := range chgItems {
+			chgItems[idx].LineNo = idx + 1
 		}
 
 		newTotalQty := addedQty
@@ -686,6 +703,14 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 				if calcErr != nil {
 					return calcErr
 				}
+				addWhID := po.WarehouseID
+				if (addWhID == nil || *addWhID == uuid.Nil) && s.mdm != nil {
+					if itemsMap, err := s.mdm.GetItems(txCtx, []uuid.UUID{ci.ItemID}); err == nil {
+						if info, ok := itemsMap[ci.ItemID]; ok && info.DefaultWhID != nil && *info.DefaultWhID != uuid.Nil {
+							addWhID = info.DefaultWhID
+						}
+					}
+				}
 				newItem := model.PurOrderItem{
 					ID:                pgdb.NewID(),
 					OrderID:           po.ID,
@@ -704,7 +729,7 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 					BaseAmountWithTax: calc.AmountWithTaxLocal,
 					PriceSource:       "manual",
 					ExpectedDate:      ci.NewExpectedDate,
-					WarehouseID:       po.WarehouseID,
+					WarehouseID:       addWhID,
 					Closed:            ci.NewClosed,
 					Remark:            ci.Remark,
 				}

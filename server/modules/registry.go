@@ -21,9 +21,9 @@ import (
 func All() []boot.Module {
 	coreMod := core.New()
 	platformMod := platform.New(coreMod.API())
-	billMod := bill.New(platformMod.Sender()).WithFileService(platformMod.FileAPI())
+	billMod := bill.New().WithFileService(platformMod.FileAPI())
 	mdmMod := mdm.New(platformMod.Registry()).WithFileService(platformMod.FileAPI())
-	scmMod := scm.New(mdmMod.API(), billMod.API(), platformMod.Sender(), platformMod.Registry())
+	scmMod := scm.New(mdmMod.API(), billMod.API(), platformMod.Registry()).WithMessageSender(platformMod.Sender())
 	qmsMod := qms.New(mdmMod.API(), scmMod.PurAPI())
 
 	return []boot.Module{

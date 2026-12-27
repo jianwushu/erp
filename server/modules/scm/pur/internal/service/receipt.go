@@ -554,8 +554,16 @@ func (s *Service) buildReceiptItems(
 	reqs []ReceiptItemReq,
 ) ([]model.PurReceiptItem, decimal.Decimal, pricing.DocResult, error) {
 	itemIDs := make([]uuid.UUID, 0, len(reqs))
+	poItemIDs := make([]uuid.UUID, 0)
+	receiveItemIDs := make([]uuid.UUID, 0)
 	for _, r := range reqs {
 		itemIDs = append(itemIDs, r.ItemID)
+		if r.PoItemID != nil && *r.PoItemID != uuid.Nil {
+			poItemIDs = append(poItemIDs, *r.PoItemID)
+		}
+		if r.ReceiveItemID != nil && *r.ReceiveItemID != uuid.Nil {
+			receiveItemIDs = append(receiveItemIDs, *r.ReceiveItemID)
+		}
 	}
 	var itemMap map[uuid.UUID]mdmapi.ItemInfo
 	if s.mdm != nil && len(itemIDs) > 0 {
@@ -563,6 +571,29 @@ func (s *Service) buildReceiptItems(
 		itemMap, err = s.mdm.GetItems(ctx, itemIDs)
 		if err != nil {
 			return nil, decimal.Zero, pricing.DocResult{}, err
+		}
+	}
+	// L5 脱敏角色（无 erp:field:pur_price 权限，如仓库主管）保存关联源单的入库单时，
+	// 忽略前端回传的脱敏零价，强制从源收料行/源采购订单行回填真实成交单价与税率。
+	canEditPrice := mask.HasFieldPerm(ctx, mask.PermPurPrice, "S2")
+	poPriceMap := make(map[uuid.UUID]model.PurOrderItem)
+	recPriceMap := make(map[uuid.UUID]model.PurReceiveItem)
+	if !canEditPrice {
+		if len(receiveItemIDs) > 0 {
+			var recLines []model.PurReceiveItem
+			if err := pgdb.DB(ctx).Select("id, price, tax_rate, price_with_tax").Where("id IN ?", receiveItemIDs).Find(&recLines).Error; err == nil {
+				for _, rl := range recLines {
+					recPriceMap[rl.ID] = rl
+				}
+			}
+		}
+		if len(poItemIDs) > 0 {
+			var poLines []model.PurOrderItem
+			if err := pgdb.DB(ctx).Select("id, price, tax_rate, price_with_tax").Where("id IN ?", poItemIDs).Find(&poLines).Error; err == nil {
+				for _, pl := range poLines {
+					poPriceMap[pl.ID] = pl
+				}
+			}
 		}
 	}
 
@@ -599,11 +630,25 @@ func (s *Service) buildReceiptItems(
 		}
 		baseQty := s.resolveBaseQty(ctx, r.ItemID, unitID, r.Qty, info)
 
+		price, priceWithTax, taxRate := r.Price, r.PriceWithTax, r.TaxRate
+		if !canEditPrice {
+			if r.ReceiveItemID != nil {
+				if rl, ok := recPriceMap[*r.ReceiveItemID]; ok {
+					price, priceWithTax, taxRate = rl.Price, rl.PriceWithTax, rl.TaxRate
+				}
+			}
+			if r.PoItemID != nil && price.IsZero() && priceWithTax.IsZero() {
+				if pl, ok := poPriceMap[*r.PoItemID]; ok {
+					price, priceWithTax, taxRate = pl.Price, pl.PriceWithTax, pl.TaxRate
+				}
+			}
+		}
+
 		calc, err := pricing.CalcLine(pricing.LineInput{
 			Qty:          r.Qty,
-			Price:        r.Price,
-			PriceWithTax: r.PriceWithTax,
-			TaxRate:      r.TaxRate,
+			Price:        price,
+			PriceWithTax: priceWithTax,
+			TaxRate:      taxRate,
 		}, taxIncluded, exchangeRate)
 		if err != nil {
 			return nil, decimal.Zero, pricing.DocResult{}, httpx.BadRequest(err.Error())

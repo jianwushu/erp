@@ -828,6 +828,7 @@ const {
             :more="getCompactMfgRowActions(row).more"
             :more-label="t('mfg.common.actions.more')"
             @action="(k) => handleCompactMfgRowAction(row, k)"
+            @detail="openDetail(row, 'view')"
           />
         </template>
       </el-table-column>

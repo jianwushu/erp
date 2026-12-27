@@ -16,13 +16,14 @@ type Module struct {
 	msg msgapi.Sender
 }
 
-// New 创建 workflow 模块实例，可选注入消息中心 Sender 以发送审批待办、抄送与结果通知。
+// New 创建 workflow 模块实例，可选注入消息中心 Sender 以发送审批流通知；
+// 未注入或消息子域拆卸时自动使用 NoopSender，不影响审批核心功能。
 func New(msgSender ...msgapi.Sender) *Module {
 	var sender msgapi.Sender
 	if len(msgSender) > 0 {
 		sender = msgSender[0]
 	}
-	return &Module{msg: sender}
+	return &Module{msg: msgapi.OrNoop(sender)}
 }
 
 func (m *Module) Name() string        { return "workflow" }
@@ -34,6 +35,23 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	}
 	m.svc = service.New(k, m.msg)
 	m.h = handler.New(m.svc)
+
+	// 注册审批流消息场景（供消息中心前台配置路由与推送渠道；拆卸消息子域时为空操作）
+	m.msg.RegisterScene(msgapi.SceneMeta{
+		Code:         service.NotifySceneCode,
+		Module:       m.Name(),
+		Name:         "审批流通知",
+		Category:     msgapi.CategoryApproval,
+		DefaultLevel: msgapi.LevelWarn,
+		Description:  "覆盖审批待办、加签、转办、代理、抄送及审批通过/驳回/撤回等全流程状态通知",
+		DefaultInbox: msgapi.BoolPtr(true),
+		AudienceHint: "当前节点待办审批人（含代理人）、抄送人或流程发起人",
+		VarHints: []msgapi.VarHint{
+			{Key: "title", Label: "消息标题"},
+			{Key: "content", Label: "消息摘要"},
+			{Key: "actionUrl", Label: "跳转链接"},
+		},
+	})
 
 	// 订阅审批通知事件：事务提交后统一写入站内信并按渠道订阅外推
 	if k.Events != nil {

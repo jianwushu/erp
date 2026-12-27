@@ -94,7 +94,7 @@ export function formatPrice(v?: string | number | null): string {
   if (v === undefined || v === null || v === '') return '-'
   const n = Number(v)
   if (!Number.isFinite(n)) return String(v)
-  const fixed = n.toFixed(6).replace(/0+$/, '')
+  const fixed = n.toFixed(4).replace(/0+$/, '')
   const parts = fixed.split('.')
   if (parts.length === 1) return `${parts[0]}.00`
   if (parts[1].length < 2) return `${parts[0]}.${parts[1].padEnd(2, '0')}`

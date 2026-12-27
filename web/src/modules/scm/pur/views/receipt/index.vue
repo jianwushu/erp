@@ -438,6 +438,7 @@ function handleMoreCommand(row: PurReceipt, cmd: string | number | Record<string
             :more="getCompactReceiptRowActions(row).more"
             :more-label="t('pur.common.actions.more')"
             @action="(k) => triggerRowAction(row, k as RowActionKey)"
+            @detail="openDetail(row, 'view')"
           />
         </template>
       </el-table-column>
@@ -445,8 +446,8 @@ function handleMoreCommand(row: PurReceipt, cmd: string | number | Record<string
 
     <template #extra>
       <!-- 下推采购退料单弹窗 -->
-      <el-dialog v-model="retDialogVisible" :title="t('pur.receipt.pushReturnDialogTitle')" width="460px">
-        <el-form label-width="95px">
+      <el-dialog v-model="retDialogVisible" :title="t('pur.receipt.pushReturnDialogTitle')" width="500px">
+        <el-form label-width="115px">
           <el-form-item :label="t('pur.receipt.sourceReceiptLabel')">
             <el-input :model-value="retSourceRow?.billNo" disabled />
           </el-form-item>

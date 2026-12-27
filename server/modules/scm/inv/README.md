@@ -1,31 +1,39 @@
-# `inv` 库存管理模块
+# `inv` 库存管理子域
 
-`inv` 是 ERP 全系统**唯一允许写入库存余额、成本与流水的核心模块**。所有采购入库、销售出库、生产领退料、完工入库、库内作业单据、调拨、盘盈盘亏均须在事务内调用 `inv/api.Service`（`Post` / `Reverse`）。
+隶属 `scm` 聚合模块（`DependsOn = ["core", "bill", "mdm"]`），是 ERP 全系统**唯一允许写入库存余额、成本与流水的核心子域**。所有采购入库/退料、销售出库/退货、生产领退料/完工入库、库内作业、调拨与盘盈盘亏均须在事务内调用 `inv/api.Service`（`Post` / `Reverse`）。
 
-## 人工执行的 SQL
+## 核心能力
 
-按以下顺序人工执行（禁止 AutoMigrate）：
+- **库存核心引擎（`inv/api.Service`）**：
+  - 过账与冲销：`Post`、`Reverse`、`ActiveLedgerBillIDs`（移动加权平均成本、不可变流水 `inv_ledger`）；
+  - 预留与可用量：`Reserve`、`ReleaseReserve`、`QueryAvailable`（支持 `IncludeSupplyDemand: true` 附带预计入/出与预计可用量）、`QueryStockPick`、`GetAvgCost`；
+  - 冻结与序列号池：`CheckFrozen`、`Freeze`、`Unfreeze`、`GetSerialPoolSummaries`、`ListSerialPoolValues`、`SyncSerialPool`、`CheckDuplicateSerialsAcrossLines`、`CheckDuplicateInboundBatches`（`inv_bill_serial` 支持 10w+ 级单据序列号分页导入、在库挑选、校验与过账）。
+- **库内作业单据**：期初库存（`inv_init`，支持 `inv.init` 导入导出）、其他入库（`inv_other_in`）、其他出库（`inv_other_out`）、库存调拨（`inv_transfer`，支持 `one_step` 一步原子调拨与 `two_step` 两步在途调拨）。
+- **6 类盘点体系**：支持 `full / cycle / spot / moved / location / category`，支持盲盘（`blind_mode`）、冻结库存（`freeze_stock`）、一盘/复盘阈值判定与盘盈盘亏（`inv_count_diff`）过账自动解冻。
+- **库存预警中心（`inv_alert_rule` / `inv_alert_log`）**：支持 `below_safety / below_min / above_max / near_expiry / expired / slow_moving` 6 类预警，未解除前按 `(warehouse_id, item_id, batch_id, alert_type)` 去重，恢复正常自动 `resolved`；注册租户级每日巡检 `inv.alert.scan`（`0 8 * * *`），并订阅 `inv.stock.changed` 进程内事件经异步队列实时增量检测数量类预警。
+- **收发存汇总、对账与驾驶舱**：`/api/v1/inv/summary` 收发存汇总（金额列按 `erp:field:inv_cost` 脱敏）；注册 `bill` 对账检查器（I1/I2/I3/I8）、驾驶舱指标 `DashboardMetrics`、MDM 引用检查器及平台级每日全租户对账任务 `inv.reconcile.daily`（`0 2 * * *`）。
 
-1. `server/modules/inv/sql/schema.sql`（24 张表 DDL：核心 8 表 + 库内单据 8 表 + 盘点体系 5 表 + 预警 2 表 + 月结快照 1 表）
-2. `server/modules/inv/sql/seed.sql`（11 个二级菜单、全部按钮权限码与 7 组库存字典，可重复执行）
-3. `server/modules/inv/sql/tenant.sql`（启用多租户时执行，为全部 24 张表注入 RLS 策略与 `tenant_id`）
+## 消息场景接入（可选）
 
-> 已有数据库升级：
-> - `schema.sql` 末尾新增单据序列号池表 `inv_bill_serial`（及 `tenant.sql` 中对应的 `tenant_enable('inv_bill_serial')` 与唯一索引），并为 `inv_init_item / inv_other_in_item / inv_other_out_item / inv_transfer_item / inv_count_item / inv_count_diff_item` 增量增加 `serial_pool_id / serial_count`，用于大批量序列号（10w+）暂存、分页查询与批量过账，需人工执行；
-> - `schema.sql` 中包含 `ALTER TABLE inv_count_item / inv_count_diff_item ADD COLUMN IF NOT EXISTS serial_nos`，用于盘点与盘盈盘亏明细支持序列号录入，需人工执行（平台不做自动迁移）。
+经 `scm.New(...).WithMessageSender(platformMod.Sender())` 注入 `Sender` 后，自动注册 2 个消息场景（拆卸 `platform/message` 时退化为 `NoopSender`）：
+- `inv.alert.digest`：库存预警巡检汇总（广播，`warn`）；
+- `inv.alert.urgent`：紧急库存预警（断货/低于最低库存/批次已过期，`urgent`）。
 
-## 模块装配与可选注入
+## 人工执行 SQL
 
-`inv.New(mdmSvc, billSvc, opts...)` 保持向后兼容，支持通过可选选项注入通用能力：
-
-```go
-invMod := inv.New(
-    mdmMod.API(),
-    billMod.API(),
-    inv.WithImpExp(impexpMod.API()),       // 可选：注册 inv.init 期初库存导入导出 Provider
-    inv.WithMessageSender(msgMod.API()),   // 可选：预警巡检自动推送站内信
-)
+```powershell
+psql "$DB_DSN" -f server/modules/scm/inv/sql/schema.sql
+psql "$DB_DSN" -f server/modules/scm/inv/sql/tenant.sql   # 通过 tenant_enable + GORM 全局回调隔离
+psql "$DB_DSN" -f server/modules/scm/inv/sql/seed.sql
 ```
+
+- **数据表（24 张，全部租户隔离）**：
+  - 核心/冻结/序列号池（9）：`inv_stock`、`inv_cost`、`inv_ledger`、`inv_reserve`、`inv_batch`、`inv_serial`、`inv_serial_trace`、`inv_bill_serial`、`inv_freeze`
+  - 库内单据（8）：`inv_init` / `_item`、`inv_other_in` / `_item`、`inv_other_out` / `_item`、`inv_transfer` / `_item`
+  - 盘点体系（5）：`inv_count_plan`、`inv_count`、`inv_count_item`、`inv_count_diff`、`inv_count_diff_item`
+  - 预警中心（2）：`inv_alert_rule`、`inv_alert_log`
+- **菜单与字典**：10 个可见二级菜单 + 4 个库内单据隐藏编辑页（`/inv/{init,other-in,other-out,transfer}/edit`，菜单 ID `...30e1~30e4`），9 组库存字典。
+- **升级说明**：`schema.sql` 末尾已统一将明细表的旧 `serial_nos` 列清理（`DROP COLUMN IF EXISTS serial_nos`）并收敛至 `inv_bill_serial` 序列号池。
 
 ## 业务参数（`bill_param`）
 
@@ -34,14 +42,10 @@ invMod := inv.New(
 | `inv.cost.scope` | `tenant` | 成本核算范围：`tenant`（全租户统一均价）或 `warehouse`（按仓库独立均价） |
 | `inv.allow_negative` | `false` | 全局负库存开关；仓库级配置不得比全局更宽松（`global && warehouse`） |
 
-## 功能清单
+## 权限码、路由、导入导出、MCP 与前端
 
-- **核心库存引擎（`inv/api`）**：`Post` / `Reverse` / `Reserve` / `ReleaseReserve` / `QueryAvailable` / `RegisterSupplyDemand` / `ListSupplyDemand` / `CheckFrozen` / `Freeze` / `Unfreeze` / `GetAvgCost`。
-- **库内作业单据**：期初库存单（`inv_init`，支持 `inv.init` Excel 导入导出）、其他入库单（`inv_other_in`）、其他出库单（`inv_other_out`）、调拨单（`inv_transfer`，支持 `one_step` 一步原子调拨与 `two_step` 两步在途调拨）。内置 `inv.docs` 供需提供者将待审单据与两步在途单纳入供需推演。
-- **6 类盘点体系**：支持 `full` / `cycle` / `spot` / `moved` / `location` / `category`，支持盲盘（`blind_mode`）、冻结库存（`freeze_stock`）、一盘/复盘阈值判定与盘盈盘亏过账自动解冻。
-- **多维度预警中心**：支持 `below_safety` / `below_rop` / `above_max` / `near_expiry` / `expired` / `slow_moving`，未解除前按 `(warehouse_id, item_id, alert_type)` 去重，恢复正常自动 `resolved`，并向 `scheduler` 注册每日任务 `inv.alert.scan`。
-- **供需推演、收发存汇总与月结关账**：实时库存增强 `expectedInQty`/`expectedOutQty`/`projectedAvailableQty`，`/supply-demand` 逐笔明细，`/projection` 未来 N 天结余曲线与跌破预警，`/summary` 收发存汇总（金额列按 `erp:field:inv_cost` 脱敏），`/period-close` 校验无待审单据并生成 `inv_period_balance` 快照。
-
-## 库存单据隐藏菜单路由（`seed.sql` 第 3 段）
-
-期初库存、其他入库、其他出库、库存调拨 4 类单据的新建、编辑、查看统一改为隐藏菜单专属页（`/inv/<doc>/edit`，无 `id` 为新建、`?id=xxx` 为编辑、`?id=xxx&mode=view` 为只读查看），隐藏菜单 ID 段 `00000000-0000-7000-8000-0000000030e1` ~ `30e4`。已有库升级请重新执行 `server/modules/scm/inv/sql/seed.sql`（幂等插入隐藏菜单并自动按租户复制授权给已拥有对应列表菜单的角色）。
+- **权限码（共 39 个）**：`inv:{stock,ledger,reserve,batch,serial,summary}:list`、`inv:init:{list,add,edit,remove,audit,unaudit,import,export}`、`inv:other_in:*`、`inv:other_out:*`、`inv:transfer:{...,receive}`、`inv:count:{list,add,edit,freeze,audit}`、`inv:alert:{list,manage,scan}`。
+- **主要路由（`/api/v1/inv`）**：`/options*`、`/stocks*`、`/ledgers`、`/reserves`、`/batches`、`/serials*`、`/serial-pools/*`、`/init*`、`/other-in*`、`/other-out*`、`/transfers*`、`/count-plans*`、`/counts*`、`/count-diffs*`、`/summary`、`/alerts*`、`/alert-rules*`。
+- **导入导出 Provider（1 个）**：`inv.init`（成本列按 `erp:field:inv_cost` 脱敏）。
+- **MCP 工具（21 个，全部只读）**：`erp.inv.{stock_query,stock_detail,ledger_list,reserve_list,batch_list,serial_list,serial_trace,summary,init_list,init_get,other_in_list,other_in_get,other_out_list,other_out_get,transfer_list,transfer_get,count_plan_list,count_list,count_get,count_diff_list,count_diff_get}`。
+- **前端（`web/src/modules/scm/inv`）**：视图 `stock`、`ledger`、`trace`、`init(+edit)`、`other-in(+edit)`、`other-out(+edit)`、`transfer(+edit)`、`count`、`summary`、`alert`。

@@ -122,7 +122,8 @@ func (s *Service) newWorkflowHandler() wfapi.BizHandler {
 			if ev.BizID == nil || *ev.BizID == uuid.Nil {
 				return nil
 			}
-			return s.handleWorkflowTerminal(txCtx, ev.BizType, *ev.BizID, docstate.Rejected, docstate.ActionWithdraw, ev.Comment)
+			// 撤回审批回到草稿状态（而非已驳回），避免与审批人驳回混淆
+			return s.handleWorkflowTerminal(txCtx, ev.BizType, *ev.BizID, docstate.Draft, docstate.ActionWithdraw, ev.Comment)
 		},
 	}
 }

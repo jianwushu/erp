@@ -38,10 +38,10 @@ const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'contactName', label: t('tenant.list.contactName') },
   { key: 'expireAt', label: t('tenant.list.expireAt') },
   { key: 'status', label: t('common.status') },
-  { key: 'createdBy', label: t('common.createdBy') },
-  { key: 'createdAt', label: t('common.createdAt') },
-  { key: 'updatedBy', label: t('common.updatedBy') },
-  { key: 'updatedAt', label: t('common.updatedAt') },
+  { key: 'createdBy', label: t('common.createdBy'), defaultVisible: false },
+  { key: 'createdAt', label: t('common.createdAt'), defaultVisible: false },
+  { key: 'updatedBy', label: t('common.updatedBy'), defaultVisible: false },
+  { key: 'updatedAt', label: t('common.updatedAt'), defaultVisible: false },
 ]))
 
 const {

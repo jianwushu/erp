@@ -30,7 +30,7 @@
 
 - **仓库 / 库位**：`WH-RAW` 原料仓（`RAW-A01` / `RAW-B01`）、`WH-FG` 成品仓（`FG-A01`）、`WH-DEF` 不良品仓
 - **供应商（3 家）**：`SUP-001` 华芯微电子（A 级）、`SUP-002` 捷迅精密（B 级）、`SUP-003` 宏达电路（C 级）
-- **客户（2 家）**：`CUS-001` 智联自动化（A 级，信用额度 50 万）、`CUS-002` 蓝海能源（B 级，信用额度 8 万）
+- **客户（2 家）**：`CUS-001` 智联自动化（A 级，VIP 价级）、`CUS-002` 蓝海能源（B 级，STD 价级）（注：客户表 `credit_limit` 仅作静态档案参考，不参与销售订单拦截）
 - **物料（10 种）**：
   - 产成品：`FG-X1` 智能控制器 X1（序列号跟踪，带主图）
   - 半成品：`SEMI-PCBA-X1` X1 主控板 PCBA（批次跟踪）
@@ -73,4 +73,4 @@ go run ./cmd/dbinit -mode cleanup-biz
 .\scripts\demo_seed\cleanup_demo_tenant.ps1
 ```
 
-> 已有库升级提示：`02_bill_wf_config.sql` 可重复执行，但第 4 步为 `ON CONFLICT (id) DO NOTHING`，新增流程定义（如 `pur_rfq`）不会自动补入旧库；每次流程定义有新增或调整后，需重跑一次完整的 `02_bill_wf_config.sql`（或重新执行 `seed_all.ps1`）。校验 SQL：`SELECT code, status FROM wf_definition WHERE tenant_id='00000000-0000-7000-8000-000000000099' ORDER BY code;`（应为 9 条，含 `pur_rfq`）。
+> 已有库升级提示：`02_bill_wf_config.sql` 可重复执行；每次流程定义有新增或调整后，重跑一次 `02_bill_wf_config.sql`（或重新执行 `seed_all.ps1`）即可幂等更新。校验 SQL：`SELECT code, status FROM wf_definition WHERE tenant_id='00000000-0000-7000-8000-000000000099' AND status = 1 ORDER BY code;`（应为 10 条启用流程：采购 6 条 `pur_order` / `pur_order_change` / `pur_price_change` / `pur_price_list` / `pur_requisition` / `pur_rfq_award` + 销售 4 条 `sal_order` / `sal_order_change` / `sal_price_change` / `sal_price_list`）。

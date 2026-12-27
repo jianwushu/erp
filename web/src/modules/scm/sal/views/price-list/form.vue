@@ -40,10 +40,12 @@ const props = withDefaults(
   defineProps<{
     /** 空表示新建，否则为编辑/查看的价目表 ID */
     orderId?: string
+    /** 整表到期替换时传入原价目表 ID，自动带入有效明细 */
+    replaceFromId?: string
     /** 是否只读查看模式 */
     readonly?: boolean
   }>(),
-  { orderId: '', readonly: false },
+  { orderId: '', replaceFromId: '', readonly: false },
 )
 
 const emit = defineEmits<{
@@ -85,12 +87,12 @@ const {
     { key: 'priceWithTax', get label() { return t('sal.priceList.priceInclTax') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true },
     { key: 'taxRate', get label() { return t('sal.common.taxRatePct') }, get group() { return t('sal.common.colGroup.finance') }, defaultVisible: true },
     { key: 'floorPrice', get label() { return t('sal.priceList.floorPriceExclTax') }, get group() { return t('sal.common.colGroup.floor') }, defaultVisible: true },
-    { key: 'floorPriceWithTax', get label() { return t('sal.priceList.floorPriceInclTax') }, get group() { return t('sal.common.colGroup.floor') }, defaultVisible: false },
+    { key: 'floorPriceWithTax', get label() { return t('sal.priceList.floorPriceInclTax') }, get group() { return t('sal.common.colGroup.floor') }, defaultVisible: true },
     { key: 'remark', get label() { return t('sal.common.lineRemark') }, get group() { return t('sal.common.colGroup.other') }, defaultVisible: false },
   ],
   [
     { key: 'all', get label() { return t('sal.common.preset.all') }, keys: '*' },
-    { key: 'compact', get label() { return t('sal.common.preset.compact') }, keys: ['item', 'minQty', 'priceWithTax', 'floorPrice'] },
+    { key: 'compact', get label() { return t('sal.common.preset.compact') }, keys: ['item', 'minQty', 'priceWithTax', 'floorPriceWithTax'] },
     { key: 'floor', get label() { return t('sal.common.preset.floor') }, keys: ['item', 'minQty', 'price', 'floorPrice', 'floorPriceWithTax'] },
   ],
 )
@@ -117,6 +119,8 @@ const form = reactive({
   taxIncluded: true,
   effectiveFrom: todayStr(),
   effectiveTo: addDaysStr(365),
+  replacedFromId: '',
+  replacedFromBillNo: '',
   remark: '',
   items: [] as FormLine[],
 })
@@ -172,6 +176,8 @@ function resetForCreate() {
     taxIncluded: true,
     effectiveFrom: todayStr(),
     effectiveTo: addDaysStr(365),
+    replacedFromId: '',
+    replacedFromBillNo: '',
     remark: '',
     items: [emptyLine()],
   })
@@ -180,6 +186,48 @@ function resetForCreate() {
   emit('loaded', null)
   initialSnapshot = snapshot()
   emit('dirtyChange', false)
+}
+
+async function loadFromReplaceSource(sourceId: string) {
+  loading.value = true
+  emit('loading', true)
+  try {
+    const src = await getPriceList(sourceId)
+    currentDetail.value = null
+    activeTab.value = 'items'
+    emit('loaded', null)
+    const activeItems = (src.items || []).filter((it) => !it.closed)
+    Object.assign(form, {
+      name: src.name || '',
+      customerId: src.customerId || '',
+      priceLevel: src.priceLevel || '',
+      currencyCode: src.currencyCode || 'CNY',
+      taxIncluded: src.taxIncluded,
+      effectiveFrom: todayStr(),
+      effectiveTo: addDaysStr(365),
+      replacedFromId: src.id,
+      replacedFromBillNo: src.billNo,
+      remark: t('sal.priceList.replaceRemark', { billNo: src.billNo }),
+      items: activeItems.length
+        ? activeItems.map((it) => ({
+            itemId: it.itemId,
+            unitId: it.unitId,
+            minQty: String(it.minQty || '1'),
+            price: String(it.price || '0'),
+            priceWithTax: String(it.priceWithTax || '0'),
+            floorPrice: String(it.floorPrice || '0'),
+            floorPriceWithTax: String(it.floorPriceWithTax || '0'),
+            taxRate: String(it.taxRate || '13'),
+            remark: it.remark || '',
+          }))
+        : [emptyLine()],
+    })
+    initialSnapshot = snapshot()
+    emit('dirtyChange', false)
+  } finally {
+    loading.value = false
+    emit('loading', false)
+  }
 }
 
 async function loadDetail(id: string) {
@@ -197,6 +245,8 @@ async function loadDetail(id: string) {
       taxIncluded: detail.taxIncluded,
       effectiveFrom: formatDate(detail.effectiveFrom),
       effectiveTo: detail.effectiveTo ? formatDate(detail.effectiveTo) : '',
+      replacedFromId: detail.replacedFromId || '',
+      replacedFromBillNo: '',
       remark: detail.remark || '',
       items: (detail.items || []).map((it) => ({
         itemId: it.itemId,
@@ -243,17 +293,21 @@ onMounted(async () => {
   refsLoaded = true
   if (props.orderId) {
     await loadDetail(props.orderId)
+  } else if (props.replaceFromId) {
+    await loadFromReplaceSource(props.replaceFromId)
   } else {
     resetForCreate()
   }
 })
 
 watch(
-  () => props.orderId,
-  async (id, oldId) => {
-    if (!refsLoaded || id === oldId) return
+  () => [props.orderId, props.replaceFromId],
+  async ([id, repId], [oldId, oldRepId]) => {
+    if (!refsLoaded || (id === oldId && repId === oldRepId)) return
     if (id) {
       await loadDetail(id)
+    } else if (repId) {
+      await loadFromReplaceSource(repId)
     } else {
       resetForCreate()
     }
@@ -301,6 +355,7 @@ function buildPayload() {
     taxIncluded: form.taxIncluded,
     effectiveFrom: `${form.effectiveFrom}T00:00:00Z`,
     effectiveTo: form.effectiveTo ? `${form.effectiveTo}T00:00:00Z` : null,
+    replacedFromId: form.replacedFromId || null,
     remark: form.remark,
     items: validLines.map((l) => ({
       itemId: l.itemId,
@@ -404,6 +459,13 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
 
 <template>
   <div v-loading="loading" class="space-y-3">
+    <el-alert
+      v-if="!readonly && form.replacedFromBillNo"
+      type="info"
+      :closable="false"
+      show-icon
+      :title="t('sal.priceList.replaceBanner', { billNo: form.replacedFromBillNo })"
+    />
     <DocHeaderCard :closed="currentDetail?.closed" :close-reason="currentDetail?.closeReason" :audit-doc="currentDetail">
       <DocKvField :label="t('sal.priceList.nameLabel')" :readonly="readonly" :value="form.name">
         <el-input v-model="form.name" :placeholder="t('sal.priceList.namePlaceholder')" />

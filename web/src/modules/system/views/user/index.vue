@@ -37,10 +37,10 @@ const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'phone', label: t('system.user.phone') },
   { key: 'gender', label: t('system.user.gender') },
   { key: 'status', label: t('common.status') },
-  { key: 'createdBy', label: t('common.createdBy') },
-  { key: 'createdAt', label: t('common.createdAt') },
-  { key: 'updatedBy', label: t('common.updatedBy') },
-  { key: 'updatedAt', label: t('common.updatedAt') },
+  { key: 'createdBy', label: t('common.createdBy'), defaultVisible: false },
+  { key: 'createdAt', label: t('common.createdAt'), defaultVisible: false },
+  { key: 'updatedBy', label: t('common.updatedBy'), defaultVisible: false },
+  { key: 'updatedAt', label: t('common.updatedAt'), defaultVisible: false },
 ]))
 
 const {
@@ -94,8 +94,6 @@ const form = reactive({
   roleIds: [] as string[],
   remark: '',
   ext: {} as Record<string, any>,
-  wecomUserId: '',
-  feishuOpenId: '',
 })
 
 async function loadMeta() {
@@ -110,15 +108,13 @@ function openCreate() {
   editingId.value = ''
   Object.assign(form, {
     deptId: query.deptId || null, username: '', password: '', nickname: '', phone: '', email: '',
-    gender: 'unknown', status: 1, roleIds: [], remark: '',
-    ext: {}, wecomUserId: '', feishuOpenId: '',
+    gender: 'unknown', status: 1, roleIds: [], remark: '', ext: {},
   })
   dialogVisible.value = true
 }
 
 function openEdit(row: SysUser) {
   editingId.value = row.id
-  const ext = row.ext ? { ...row.ext } : {}
   Object.assign(form, {
     deptId: row.deptId || null,
     username: row.username,
@@ -130,9 +126,7 @@ function openEdit(row: SysUser) {
     status: row.status,
     roleIds: row.roleIds || [],
     remark: row.remark || '',
-    ext,
-    wecomUserId: typeof ext.wecomUserId === 'string' ? ext.wecomUserId : '',
-    feishuOpenId: typeof ext.feishuOpenId === 'string' ? ext.feishuOpenId : '',
+    ext: row.ext ? { ...row.ext } : {},
   })
   dialogVisible.value = true
 }
@@ -140,16 +134,7 @@ function openEdit(row: SysUser) {
 async function submit() {
   saving.value = true
   try {
-    const { wecomUserId, feishuOpenId, ...rest } = form
-    // 保留 ext 中的其它自定义键，仅更新两个推送身份字段
-    const ext: Record<string, any> = { ...form.ext }
-    const wecom = wecomUserId.trim()
-    const feishu = feishuOpenId.trim()
-    if (wecom) ext.wecomUserId = wecom
-    else delete ext.wecomUserId
-    if (feishu) ext.feishuOpenId = feishu
-    else delete ext.feishuOpenId
-    const payload = { ...rest, deptId: rest.deptId || null, ext }
+    const payload = { ...form, deptId: form.deptId || null, ext: { ...form.ext } }
     if (editingId.value) {
       await updateUser(editingId.value, payload)
       ElMessage.success(t('system.user.updated'))
@@ -325,12 +310,6 @@ onMounted(() => {
               <el-radio :value="1">{{ t('common.enabled') }}</el-radio>
               <el-radio :value="0">{{ t('common.disabled') }}</el-radio>
             </el-radio-group>
-          </el-form-item>
-          <el-form-item :label="t('system.user.wecomUserId')">
-            <el-input v-model="form.wecomUserId" :placeholder="t('system.user.wecomUserIdPlaceholder')" clearable />
-          </el-form-item>
-          <el-form-item :label="t('system.user.feishuOpenId')">
-            <el-input v-model="form.feishuOpenId" :placeholder="t('system.user.feishuOpenIdPlaceholder')" clearable />
           </el-form-item>
           <SlotMount name="user:form-extra" :payload="{ form }" />
         </el-form>

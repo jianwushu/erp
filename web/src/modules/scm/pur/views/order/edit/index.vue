@@ -484,11 +484,11 @@ const viewPushOptions = computed<DocActionItem[]>(() => {
   if (viewPrimaryAction.value?.key === 'pushReceive') {
     if (canPushReceipt.value) opts.push({ key: 'pushReceipt', label: t('pur.order.actPushReceipt') })
     if (canPushShipment.value) opts.push({ key: 'pushShipment', label: t('pur.order.actPushShipment') })
-    opts.push({ key: 'workbenchReceive', label: t('pur.workbench.actWorkbenchReceive') })
+    opts.push({ key: 'workbenchReceive', label: t('pur.workbench.actWorkbenchReceive'), divided: opts.length > 0 })
     if (canPushReceipt.value) opts.push({ key: 'workbenchReceipt', label: t('pur.workbench.actWorkbenchReceipt') })
   } else if (viewPrimaryAction.value?.key === 'pushReceipt') {
     if (canPushShipment.value) opts.push({ key: 'pushShipment', label: t('pur.order.actPushShipment') })
-    opts.push({ key: 'workbenchReceipt', label: t('pur.workbench.actWorkbenchReceipt') })
+    opts.push({ key: 'workbenchReceipt', label: t('pur.workbench.actWorkbenchReceipt'), divided: opts.length > 0 })
   }
   return opts
 })

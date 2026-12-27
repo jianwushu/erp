@@ -50,9 +50,9 @@ function initInputs() {
     }))
   } else {
     kvRows.value = [
-      { key: 'amountWithTax', value: '50000' },
-      { key: 'estMarginRate', value: '0.15' },
-      { key: 'creditExceeded', value: 'false' },
+      { key: 'totalAmountWithTax', value: '50000' },
+      { key: 'lowMargin', value: 'false' },
+      { key: 'belowFloorPrice', value: 'false' },
     ]
   }
   syncKvToJson()

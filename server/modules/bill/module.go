@@ -20,13 +20,9 @@ type Module struct {
 	h   *handler.Handler
 }
 
-// New 创建 bill 模块实例，可选注入 message.Sender 以支持业务流程编排内置 notify 动作。
-func New(msgSender ...msgapi.Sender) *Module {
-	var sender msgapi.Sender
-	if len(msgSender) > 0 {
-		sender = msgSender[0]
-	}
-	svc := service.New(sender)
+// New 创建 bill 模块实例。
+func New() *Module {
+	svc := service.New()
 	return &Module{
 		svc: svc,
 		h:   handler.New(svc),

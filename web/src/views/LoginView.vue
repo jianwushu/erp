@@ -16,8 +16,9 @@ const route = useRoute()
 const auth = useAuthStore()
 
 const loading = ref(false)
-const captchaEnabled = ref(true)
+const captchaEnabled = ref(false)
 const captchaImage = ref('')
+let captchaSeq = 0
 const form = reactive({
   username: 'demo_admin',
   password: 'Admin@123',
@@ -27,6 +28,7 @@ const form = reactive({
 })
 
 async function loadCaptcha() {
+  const seq = ++captchaSeq
   try {
     const tenantCode = String(form.extra?.tenantCode || '').trim()
     const res = await request<{ enabled: boolean; captchaId?: string; image?: string }>({
@@ -34,12 +36,14 @@ async function loadCaptcha() {
       method: 'GET',
       params: tenantCode ? { tenantCode } : undefined,
     })
+    if (seq !== captchaSeq) return
     captchaEnabled.value = !!res?.enabled
     form.captchaId = res?.captchaId || ''
     captchaImage.value = res?.image || ''
     form.captchaCode = ''
   } catch {
-    // 瞬时失败保留验证码区域并允许点击重试，不直接隐藏
+    if (seq !== captchaSeq) return
+    // 瞬时失败保留已有状态，不误闪验证码
     captchaImage.value = ''
   }
 }
@@ -71,7 +75,15 @@ async function onSubmit() {
   }
 }
 
-onMounted(loadCaptcha)
+onMounted(() => {
+  // 多租户下拉模式由 TenantLoginInput 异步选定租户后通过 watch(tenantCode) 触发一次请求，
+  // 避免租户列表未返回前抢跑请求平台级 /captcha 导致免验证码租户闪现验证码。
+  const tenantCfg = auth.capabilities.config?.tenant
+  const isTenantSelect = Boolean(tenantCfg && tenantCfg.loginMode !== 'domain')
+  if (!isTenantSelect || String(form.extra?.tenantCode || '').trim()) {
+    void loadCaptcha()
+  }
+})
 </script>
 
 <template>

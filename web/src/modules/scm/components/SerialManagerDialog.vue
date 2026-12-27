@@ -29,6 +29,8 @@ const props = withDefaults(
     excludePoolIds?: Array<string | null | undefined>
     /** 同单其他明细行已占用的旧数组序列号（防止跨行重复录入） */
     excludeSerialNos?: string[]
+    /** 来源单据已发序列号候选列表（如销售退货单勾选原出库单已发序列号） */
+    sourceSerialNos?: string[]
   }>(),
   {
     poolId: null,
@@ -40,6 +42,7 @@ const props = withDefaults(
     readonly: false,
     excludePoolIds: () => [],
     excludeSerialNos: () => [],
+    sourceSerialNos: () => [],
   },
 )
 
@@ -61,7 +64,7 @@ function createUuid(): string {
   })
 }
 
-const activeTab = ref<'scan' | 'import' | 'stock'>('scan')
+const activeTab = ref<'source' | 'scan' | 'import' | 'stock'>('scan')
 const currentPoolId = ref<string | null>(null)
 const poolTotal = ref(0)
 const preview = ref<string[]>([])
@@ -84,6 +87,55 @@ const submitting = ref(false)
 // 文件导入
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const importing = ref(false)
+
+// 原单已发选号（退货入库等来源单据候选模式）
+const sourceKeyword = ref('')
+const sourceSelected = ref<string[]>([])
+const enteredSerialSet = computed(() => new Set(listRows.value))
+const filteredSourceRows = computed(() => {
+  const kw = sourceKeyword.value.trim().toLowerCase()
+  const excluded = otherSerialSet.value
+  return (props.sourceSerialNos || [])
+    .filter((sn) => !excluded.has(sn) && (!kw || sn.toLowerCase().includes(kw)))
+    .map((serialNo) => ({
+      serialNo,
+      entered: enteredSerialSet.value.has(serialNo),
+    }))
+})
+
+function handleSourceSelectionChange(rows: Array<{ serialNo: string }>) {
+  sourceSelected.value = rows.map((r) => r.serialNo)
+}
+
+function isSourceRowSelectable(row: { entered: boolean }) {
+  return !row.entered
+}
+
+async function handlePickSelectedSource(serials?: string[]) {
+  const targets = (serials ?? sourceSelected.value).filter((s) => !otherSerialSet.value.has(s))
+  if (!targets.length || submitting.value) return
+  submitting.value = true
+  try {
+    const pid = await ensurePoolId()
+    const res = await appendSerialPool(pid, {
+      serialNos: targets,
+      excludePoolIds: otherPoolIds.value.length ? otherPoolIds.value : undefined,
+    })
+    poolTotal.value = res.total
+    preview.value = res.preview || []
+    sourceSelected.value = []
+    notifyParent(false)
+    if (res.added > 0) {
+      ElMessage.success(`已加入 ${res.added} 个原单序列号（当前共 ${res.total} 个）`)
+    } else {
+      ElMessage.info('所选序列号均已在当前列表中')
+    }
+    listPage.value = 1
+    await loadPoolPage()
+  } finally {
+    submitting.value = false
+  }
+}
 
 // 在库选号（出库模式）
 const stockLoading = ref(false)
@@ -226,7 +278,9 @@ watch(
   (open) => {
     if (!open) return
     currentPoolId.value = props.poolId || null
-    activeTab.value = props.direction === 'out' ? 'stock' : 'scan'
+    activeTab.value = props.sourceSerialNos.length > 0 ? 'source' : props.direction === 'out' ? 'stock' : 'scan'
+    sourceKeyword.value = ''
+    sourceSelected.value = []
     listKeyword.value = ''
     listPage.value = 1
     selectedRows.value = []
@@ -640,6 +694,60 @@ const listTableData = computed(() =>
 
     <!-- 编辑态录入区 -->
     <el-tabs v-if="!readonly" v-model="activeTab" class="mb-3">
+      <el-tab-pane v-if="sourceSerialNos.length > 0" :label="`原单已发选号 (${sourceSerialNos.length})`" name="source">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <el-input
+              v-model="sourceKeyword"
+              size="small"
+              clearable
+              placeholder="筛选原出库单已发序列号"
+              style="width: 220px"
+            />
+            <el-button
+              size="small"
+              type="primary"
+              :disabled="!sourceSelected.length"
+              :loading="submitting"
+              @click="handlePickSelectedSource()"
+            >
+              加入已选 ({{ sourceSelected.length }})
+            </el-button>
+          </div>
+          <el-button
+            size="small"
+            type="success"
+            plain
+            :disabled="!filteredSourceRows.some((r) => !r.entered)"
+            :loading="submitting"
+            @click="handlePickSelectedSource(filteredSourceRows.filter((r) => !r.entered).map((r) => r.serialNo))"
+          >
+            一键全选未录
+          </el-button>
+        </div>
+        <el-table
+          :data="filteredSourceRows"
+          size="small"
+          border
+          height="210"
+          @selection-change="handleSourceSelectionChange"
+        >
+          <el-table-column type="selection" width="44" :selectable="isSourceRowSelectable" />
+          <el-table-column prop="serialNo" label="原出库单序列号" min-width="240">
+            <template #default="{ row }">
+              <span class="font-mono">{{ row.serialNo }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="100" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.entered ? 'success' : 'info'" size="small">
+                {{ row.entered ? '已录入' : '待勾选' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
       <el-tab-pane v-if="direction === 'out'" :label="t('scm.serialManager.tabStock')" name="stock">
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">

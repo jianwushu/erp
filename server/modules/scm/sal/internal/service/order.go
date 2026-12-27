@@ -139,6 +139,7 @@ type OrderDTO struct {
 	PaymentTermID   *uuid.UUID      `json:"paymentTermId,omitempty"`
 	ExpectedDate    *time.Time      `json:"expectedDate,omitempty"`
 	SourceQuoteID   *uuid.UUID      `json:"sourceQuoteId,omitempty"`
+	SourceQuoteNo   string          `json:"sourceQuoteNo,omitempty"`
 	PlanTrackNo     string          `json:"planTrackNo"`
 	BelowFloorPrice bool            `json:"belowFloorPrice"`
 	LowMargin       bool            `json:"lowMargin"`
@@ -1376,6 +1377,12 @@ func (s *Service) toOrderDTO(ctx context.Context, hdr *model.SalOrder, withItems
 	dto.Status = string(statusProj.Status)
 	dto.StatusLabel = statusProj.Label
 	dto.StatusTag = statusProj.Tag
+	if hdr.SourceQuoteID != nil && *hdr.SourceQuoteID != uuid.Nil {
+		var sq struct{ BillNo string }
+		if err := pgdb.DB(ctx).Model(&model.SalQuotation{}).Select("bill_no").Where("id = ?", *hdr.SourceQuoteID).Take(&sq).Error; err == nil {
+			dto.SourceQuoteNo = sq.BillNo
+		}
+	}
 	if s.mdm != nil {
 		if c, err := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeCustomer, hdr.CustomerID); err == nil && c != nil {
 			dto.CustomerCode = c.Code

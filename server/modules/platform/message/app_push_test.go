@@ -37,8 +37,12 @@ func TestTruncateRunesAndPlainBody(t *testing.T) {
 		t.Errorf("short string should be unchanged, got %q", got)
 	}
 	body := plainBody("采购单 PO-001 待审批", msgapi.CategoryApproval, msgapi.LevelWarn)
-	if !strings.Contains(body, "[WARN]") || !strings.Contains(body, "approval") || !strings.Contains(body, "PO-001") {
+	if strings.Contains(body, "[WARN]") || strings.Contains(body, "approval") || !strings.Contains(body, "审批通知") || !strings.Contains(body, "PO-001") {
 		t.Errorf("unexpected plain body: %q", body)
+	}
+	urgentBody := plainBody("采购单 PO-001 待审批", msgapi.CategoryApproval, msgapi.LevelUrgent)
+	if !strings.Contains(urgentBody, "【紧急】") || !strings.Contains(urgentBody, "审批通知") {
+		t.Errorf("unexpected urgent plain body: %q", urgentBody)
 	}
 }
 

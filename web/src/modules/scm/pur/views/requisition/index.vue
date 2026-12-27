@@ -428,11 +428,13 @@ function getCompactReqRowActions(row: PurRequisition): {
   if (canPushRequisition(row)) {
     const pushMenu: TableRowActionItem[] = []
     if (hasPerm('pur:requisition:push')) {
-      pushMenu.push({ key: 'workbenchPo', label: t('pur.workbench.actWorkbenchPo') })
       pushMenu.push({ key: 'push', label: t('pur.requisition.actPushOrder') })
     }
     if (hasPerm('pur:rfq:add')) {
-      pushMenu.push({ key: 'pushRfq', label: t('pur.requisition.actPushRfq'), divided: pushMenu.length > 0 })
+      pushMenu.push({ key: 'pushRfq', label: t('pur.requisition.actPushRfq') })
+    }
+    if (hasPerm('pur:requisition:push')) {
+      pushMenu.push({ key: 'workbenchPo', label: t('pur.workbench.actSplitPo'), divided: pushMenu.length > 0 })
     }
     const more: TableRowActionItem[] = [{ key: 'trace', label: t('pur.requisition.actTrace') }]
     if (canCloseRequisition(row) && hasPerm('pur:requisition:close')) {
@@ -657,6 +659,7 @@ onActivated(() => {
             :more="getCompactReqRowActions(row).more"
             :more-label="t('pur.common.actions.more')"
             @action="(k) => handleCompactReqRowAction(row, k)"
+            @detail="openDetail(row, true)"
           />
         </template>
       </el-table-column>

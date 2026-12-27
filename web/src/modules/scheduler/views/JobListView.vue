@@ -53,10 +53,10 @@ const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'lastStatus', label: t('scheduler.lastStatus') },
   { key: 'lastDuration', label: t('scheduler.lastDuration') },
   { key: 'lastError', label: t('scheduler.lastError') },
-  { key: 'createdBy', label: t('common.createdBy') },
-  { key: 'createdAt', label: t('common.createdAt') },
-  { key: 'updatedBy', label: t('common.updatedBy') },
-  { key: 'updatedAt', label: t('common.updatedAt') },
+  { key: 'createdBy', label: t('common.createdBy'), defaultVisible: false },
+  { key: 'createdAt', label: t('common.createdAt'), defaultVisible: false },
+  { key: 'updatedBy', label: t('common.updatedBy'), defaultVisible: false },
+  { key: 'updatedAt', label: t('common.updatedAt'), defaultVisible: false },
 ]))
 
 const {

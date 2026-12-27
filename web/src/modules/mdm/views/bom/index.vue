@@ -10,9 +10,11 @@ import {
   compactRowActions,
   ImpExpDialog,
   ListPageLayout,
+  PageTour,
   TableRowActions,
   useColumnConfig,
   useFieldPerm,
+  usePageTour,
   type ColumnDef,
 } from '@/erp-kit'
 import { fetchFileObjectUrl, exportProvider } from '@/modules/platform/api'
@@ -77,6 +79,32 @@ const mindMapFocusBomId = ref<string | null>(null)
 const mindMapParentLabel = ref('')
 const mindMapHistory = ref<Array<{ itemId: string; bomId: string | null; label: string }>>([])
 const mindMapRef = ref<InstanceType<typeof BomMindMap> | null>(null)
+const bomSearchRef = ref<HTMLElement | null>(null)
+const bomToolbarRef = ref<HTMLElement | null>(null)
+
+const bomTour = usePageTour({
+  key: 'erp.mdm.bom',
+  version: 1,
+  autoStart: false,
+  steps: () => [
+    {
+      target: () => bomSearchRef.value,
+      title: t('mdm.bom.tourSearchTitle'),
+      description: t('mdm.bom.tourSearchDesc'),
+      placement: 'bottom',
+    },
+    {
+      target: () => bomToolbarRef.value,
+      title: t('mdm.bom.tourToolbarTitle'),
+      description: t('mdm.bom.tourToolbarDesc'),
+      placement: 'bottom-start',
+    },
+    {
+      title: t('mdm.bom.tourMindMapTitle'),
+      description: t('mdm.bom.tourMindMapDesc'),
+    },
+  ],
+})
 
 // 对比勾选状态
 const selectedCompareIds = ref<string[]>([])
@@ -553,11 +581,14 @@ onMounted(async () => {
     :loading="loading"
     :columns="listColumns"
     :total="total"
+    show-tour
     @refresh="load"
     @page-change="load"
     @reset-columns="resetListColumns"
+    @start-tour="bomTour.start()"
   >
     <template #search>
+      <div ref="bomSearchRef">
       <el-form :inline="true" :model="query" @submit.prevent="search">
         <el-form-item :label="t('mdm.common.keyword')">
           <el-input
@@ -600,9 +631,11 @@ onMounted(async () => {
           <el-button :icon="Refresh" @click="reset">{{ t('mdm.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
+      </div>
     </template>
 
     <template #toolbar>
+      <div ref="bomToolbarRef" class="inline-flex flex-wrap items-center gap-2">
       <el-button v-perm="'mdm:bom:add'" type="primary" :icon="Plus" @click="openCreate()">
         {{ t('mdm.bom.add') }}
       </el-button>
@@ -621,6 +654,7 @@ onMounted(async () => {
       >
         {{ t('mdm.bom.compareBtn', { count: selectedCompareIds.length }) }}
       </el-button>
+      </div>
     </template>
 
     <el-table
@@ -847,6 +881,13 @@ onMounted(async () => {
           <img v-if="lightboxUrl" :src="lightboxUrl" :alt="lightboxTitle" class="max-h-[72vh] max-w-full object-contain" />
         </div>
       </el-dialog>
+
+      <PageTour
+        v-model="bomTour.open.value"
+        :steps="bomTour.resolvedSteps.value"
+        @finish="bomTour.handleFinish"
+        @close="bomTour.handleClose"
+      />
     </template>
   </ListPageLayout>
 </template>

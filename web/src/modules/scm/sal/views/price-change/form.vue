@@ -326,17 +326,22 @@ async function handleSave(): Promise<boolean> {
 }
 
 async function handleSubmit(): Promise<boolean> {
-  if (!currentDetail.value || saving.value) return false
-  await ElMessageBox.confirm(
-    t('sal.priceChange.submitConfirm', { billNo: currentDetail.value.billNo }),
-    t('sal.common.confirmSubmitApprovalTitle'),
-  )
+  if (saving.value) return false
+  const tip = currentDetail.value
+    ? t('sal.priceChange.submitConfirm', { billNo: currentDetail.value.billNo })
+    : t('sal.priceChange.submitCreateConfirm', '确认保存并提交此销售价目变更单审批？')
+  try {
+    await ElMessageBox.confirm(tip, t('sal.common.confirmSubmitApprovalTitle'))
+  } catch {
+    return false
+  }
+  const saved = await save()
+  if (!saved) return false
   saving.value = true
   try {
-    await submitPriceChange(currentDetail.value.id)
-    ElMessage.success(t('sal.common.submittedMsg'))
-    initialSnapshot = snapshot()
-    emit('dirtyChange', false)
+    const submitted = await submitPriceChange(saved.id)
+    ElMessage.success(submitted.docStatus === 'pending' ? t('sal.common.submittedMsg') : t('sal.common.approvedDirectMsg'))
+    emit('saved', submitted)
     return true
   } finally {
     saving.value = false

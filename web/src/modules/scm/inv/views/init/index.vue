@@ -303,6 +303,7 @@ const actionColWidth = useActionColWidth(list, (row) => {
             :more="compactRowActions({ primary: getRowActions(row).inline[0], more: [...getRowActions(row).inline.slice(1), ...getRowActions(row).more] }).more"
             :more-label="t('inv.common.more')"
             @action="(k) => triggerRowAction(row, k as RowActionKey)"
+            @detail="openView(row)"
           />
         </template>
       </el-table-column>

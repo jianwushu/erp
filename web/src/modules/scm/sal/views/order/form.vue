@@ -312,9 +312,9 @@ async function loadOrder(id: string) {
     } else {
       orderChanges.value = []
     }
-    sourceQuoteNo.value = ''
-    emit('sourceQuoteNo', '')
-    if (detail.sourceQuoteId && hasPerm('sal:quotation:list')) {
+    sourceQuoteNo.value = detail.sourceQuoteNo || ''
+    emit('sourceQuoteNo', sourceQuoteNo.value)
+    if (detail.sourceQuoteId && !sourceQuoteNo.value && hasPerm('sal:quotation:list')) {
       getQuotation(detail.sourceQuoteId)
         .then((q) => {
           if (currentOrder.value?.id === detail.id) {
@@ -1023,9 +1023,13 @@ const execProgress = computed(() => {
   let executed = 0
   let reserved = 0
   for (const it of srcItems) {
-    total += Number(it.qty || 0)
-    executed += Number(it.executedQty || 0)
-    reserved += Number(it.reservedQty || 0)
+    const qty = Number(it.qty || 0)
+    const execQty = Number(it.executedQty || 0)
+    const rawRes = Number(it.reservedQty || 0)
+    total += qty
+    executed += execQty
+    // 部分出库后剩余仍在库锁定的数量 = max(0, 行锁库量 - 已出库量) 或不超过剩余未出量
+    reserved += Math.min(Math.max(0, qty - execQty), Math.max(0, rawRes - execQty))
   }
   const unfulfilled = Math.max(0, total - executed)
   const show = Boolean(
@@ -1261,7 +1265,13 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
         </el-select>
       </DocKvField>
 
-      <DocKvField :label="t('sal.common.currencyAndRate')" :readonly="readonly" mono :value="t('sal.common.currencyRateDisplay', { code: form.currencyCode, rate: form.exchangeRate })">
+      <DocKvField
+        :label="t('sal.common.currencyAndRate')"
+        :hint="t('sal.common.currencyAndRateHint')"
+        :readonly="readonly"
+        mono
+        :value="t('sal.common.currencyRateDisplay', { code: form.currencyCode, rate: form.exchangeRate })"
+      >
         <div class="flex w-full items-center gap-1.5">
           <el-select v-model="form.currencyCode" class="min-w-0 flex-1" @change="onCurrencyChange">
             <el-option v-for="c in currencies" :key="c.currencyCode" :label="`${c.currencyCode} ${c.currencyName}`" :value="c.currencyCode" />
@@ -1830,7 +1840,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
                     {{ profitMetrics.hasActualOut ? `¥${formatMoney(profitMetrics.outCost)}` : '—' }}
                   </td>
                   <td class="px-4 py-2.5 text-right tabular-nums text-slate-500">
-                    {{ profitMetrics.hasReturn ? `-¥${formatMoney(profitMetrics.retCost)}` : '—' }}
+                    {{ profitMetrics.hasReturn ? `-¥${formatMoney(Math.abs(profitMetrics.retCost))}` : '—' }}
                   </td>
                   <td class="px-4 py-2.5 text-right tabular-nums font-medium text-slate-900">
                     {{ profitMetrics.hasActualOut ? `¥${formatMoney(profitMetrics.netCost)}` : '—' }}
@@ -1856,7 +1866,7 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
                     {{ profitMetrics.hasActualOut ? `¥${formatMoney(profitMetrics.outProfit)}` : '—' }}
                   </td>
                   <td class="px-4 py-2.5 text-right tabular-nums text-slate-500">
-                    {{ profitMetrics.hasReturn ? `-¥${formatMoney(profitMetrics.retProfit)}` : '—' }}
+                    {{ profitMetrics.hasReturn ? formatSignedMoney(-profitMetrics.retProfit) : '—' }}
                   </td>
                   <td
                     class="px-4 py-2.5 text-right tabular-nums"

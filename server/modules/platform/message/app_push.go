@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -19,11 +20,16 @@ import (
 )
 
 const (
-	weComTokenURL     = "https://qyapi.weixin.qq.com/cgi-bin/gettoken"
-	weComSendURL      = "https://qyapi.weixin.qq.com/cgi-bin/message/send"
-	feishuTokenURL    = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
-	feishuSendURL     = "https://open.feishu.cn/open-apis/im/v1/messages"
-	tokenRefreshAhead = 5 * time.Minute
+	weComTokenURL         = "https://qyapi.weixin.qq.com/cgi-bin/gettoken"
+	weComSendURL          = "https://qyapi.weixin.qq.com/cgi-bin/message/send"
+	weComMediaUploadURL   = "https://qyapi.weixin.qq.com/cgi-bin/media/upload"
+	feishuTokenURL        = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
+	feishuSendURL         = "https://open.feishu.cn/open-apis/im/v1/messages"
+	feishuBatchSendURL    = "https://open.feishu.cn/open-apis/message/v4/batch_send/"
+	feishuFileUploadURL   = "https://open.feishu.cn/open-apis/im/v1/files"
+	tokenRefreshAhead     = 5 * time.Minute
+	weComBatchUserLimit   = 1000
+	feishuBatchUserLimit  = 200
 )
 
 // cachedToken 自建应用 access_token 进程内缓存条目。
@@ -54,16 +60,17 @@ func (s *Service) setCachedToken(key, token string, ttl time.Duration) {
 	s.tokens[key] = cachedToken{Token: token, ExpiresAt: time.Now().Add(ttl)}
 }
 
-// clearCachedTokens 清理指定渠道的 access_token 缓存（密钥或应用凭证变更后调用）。
+// clearCachedTokens 清理指定渠道的 access_token 与邮箱身份解析缓存（密钥或应用凭证变更后调用）。
 func (s *Service) clearCachedTokens(channelID uuid.UUID) {
 	s.tokenMu.Lock()
-	defer s.tokenMu.Unlock()
 	marker := ":" + channelID.String() + ":"
 	for k := range s.tokens {
 		if strings.Contains(k, marker) {
 			delete(s.tokens, k)
 		}
 	}
+	s.tokenMu.Unlock()
+	s.clearCachedEmailIDs(channelID)
 }
 
 // pushIdentity 用户在企业微信 / 飞书中的身份映射（来源于 sys_user.ext 与 email）。
@@ -75,7 +82,7 @@ type pushIdentity struct {
 }
 
 // loadPushIdentities 批量加载接收人的企微/飞书身份（通过 core/api.UserDirectory 查询，不直接访问 sys_user 表）。
-// 约定：sys_user.ext.wecomUserId 存企业微信成员 UserID；ext.feishuOpenId 存飞书 open_id，缺省时回退使用 sys_user.email。
+// 约定：sys_user.ext.wecomUserId / ext.feishuOpenId 优先，缺失时按 sys_user.email 自动惰性解析。
 func (s *Service) loadPushIdentities(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]pushIdentity, error) {
 	out := make(map[uuid.UUID]pushIdentity, len(userIDs))
 	if len(userIDs) == 0 {
@@ -245,28 +252,7 @@ func feishuHeaderTemplate(level string) string {
 	}
 }
 
-func (s *Service) sendWeComAppMessage(ctx context.Context, token string, ch ChannelConfig, toUser, title, content, category, level, actionURL string) error {
-	absURL := resolveActionURL(ch.PortalBaseURL, actionURL)
-	body := map[string]any{
-		"touser":                   toUser,
-		"agentid":                  ch.AgentID,
-		"enable_duplicate_check":   1,
-		"duplicate_check_interval": 1800,
-	}
-	if absURL != "" {
-		body["msgtype"] = "textcard"
-		body["textcard"] = map[string]any{
-			"title":       truncateRunes(title, 120),
-			"description": truncateRunes(plainBody(content, category, level), 500),
-			"url":         absURL,
-			"btntxt":      "查看详情",
-		}
-	} else {
-		body["msgtype"] = "text"
-		body["text"] = map[string]any{
-			"content": truncateRunes(formatMarkdownBody(title, content, category, level, actionURL), 600),
-		}
-	}
+func (s *Service) sendWeComAppPayload(ctx context.Context, token string, body map[string]any) error {
 	u := fmt.Sprintf("%s?access_token=%s", weComSendURL, url.QueryEscape(token))
 	raw, err := postJSONBody(ctx, s.httpClient, u, body, "")
 	if err != nil {
@@ -286,55 +272,132 @@ func (s *Service) sendWeComAppMessage(ctx context.Context, token string, ch Chan
 	return nil
 }
 
-func plainBody(content, category, level string) string {
-	parts := make([]string, 0, 3)
-	if level != "" {
-		parts = append(parts, "["+strings.ToUpper(level)+"]")
+func (s *Service) sendWeComAppMessage(ctx context.Context, token string, ch ChannelConfig, toUser string, p deliveryPayload) error {
+	absURL := resolveActionURL(ch.PortalBaseURL, p.ActionURL)
+	body := map[string]any{
+		"touser":                   toUser,
+		"agentid":                  ch.AgentID,
+		"enable_duplicate_check":   1,
+		"duplicate_check_interval": 1800,
 	}
-	if category != "" {
-		parts = append(parts, "分类："+category)
+	switch {
+	case p.Format == msgapi.FormatText:
+		body["msgtype"] = "text"
+		body["text"] = map[string]any{
+			"content": truncateRunes(formatPlainTextBody(p.Title, p.Content, p.Level, absURL), 600),
+		}
+	case absURL != "":
+		body["msgtype"] = "textcard"
+		body["textcard"] = map[string]any{
+			"title":       truncateRunes(p.Title, 120),
+			"description": truncateRunes(plainBody(stripMarkdown(p.Content), p.Category, p.Level), 500),
+			"url":         absURL,
+			"btntxt":      "查看详情",
+		}
+	case p.Format == msgapi.FormatMarkdown:
+		body["msgtype"] = "markdown"
+		body["markdown"] = map[string]any{
+			"content": truncateRunes(formatMarkdownBody(p.Title, p.Content, p.Category, p.Level, absURL), 2048),
+		}
+	default:
+		body["msgtype"] = "text"
+		body["text"] = map[string]any{
+			"content": truncateRunes(formatPlainTextBody(p.Title, p.Content, p.Level, absURL), 600),
+		}
+	}
+	return s.sendWeComAppPayload(ctx, token, body)
+}
+
+func (s *Service) uploadWeComAppFile(ctx context.Context, token string, f resolvedFile) (string, error) {
+	u := fmt.Sprintf("%s?access_token=%s&type=file", weComMediaUploadURL, url.QueryEscape(token))
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("media", f.FileName)
+	if err != nil {
+		return "", err
+	}
+	if _, err := part.Write(f.Content); err != nil {
+		return "", err
+	}
+	_ = writer.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, &body)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return "", sanitizeHTTPRequestError(u, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	var out struct {
+		ErrCode int    `json:"errcode"`
+		ErrMsg  string `json:"errmsg"`
+		MediaID string `json:"media_id"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("wecom media upload decode failed: %w", err)
+	}
+	if out.ErrCode != 0 || out.MediaID == "" {
+		return "", fmt.Errorf("wecom media upload errcode=%d errmsg=%s", out.ErrCode, out.ErrMsg)
+	}
+	return out.MediaID, nil
+}
+
+func plainBody(content, category, level string) string {
+	parts := make([]string, 0, 2)
+	var header []string
+	if strings.EqualFold(strings.TrimSpace(level), msgapi.LevelUrgent) {
+		header = append(header, "【紧急】")
+	}
+	if catLabel := categoryLabel(category); catLabel != "" {
+		header = append(header, catLabel)
+	}
+	if len(header) > 0 {
+		parts = append(parts, strings.Join(header, " "))
 	}
 	if strings.TrimSpace(content) != "" {
-		parts = append(parts, content)
+		parts = append(parts, strings.TrimSpace(content))
 	}
 	return strings.Join(parts, "\n")
 }
 
-func (s *Service) sendFeishuAppMessage(ctx context.Context, token, receiveIDType, receiveID string, ch ChannelConfig, title, content, category, level, actionURL string) error {
-	absURL := resolveActionURL(ch.PortalBaseURL, actionURL)
-	var msgType, contentJSON string
-	if absURL != "" {
+func buildFeishuAppCardOrText(ch ChannelConfig, p deliveryPayload) (msgType string, cardObj map[string]any, textContent string) {
+	absURL := resolveActionURL(ch.PortalBaseURL, p.ActionURL)
+	if p.Format != msgapi.FormatText && (absURL != "" || p.Format == msgapi.FormatMarkdown || strings.Contains(p.Content, "**") || strings.Contains(p.Content, "\n")) {
 		card := map[string]any{
 			"config": map[string]any{"wide_screen_mode": true},
 			"header": map[string]any{
-				"title":    map[string]any{"tag": "plain_text", "content": truncateRunes(title, 100)},
-				"template": feishuHeaderTemplate(level),
+				"title":    map[string]any{"tag": "plain_text", "content": truncateRunes(p.Title, 100)},
+				"template": feishuHeaderTemplate(p.Level),
 			},
-			"elements": []any{
-				map[string]any{
-					"tag":  "div",
-					"text": map[string]any{"tag": "lark_md", "content": truncateRunes(formatMarkdownBody(title, content, category, level, ""), 1500)},
-				},
-				map[string]any{
-					"tag": "action",
-					"actions": []any{
-						map[string]any{
-							"tag":  "button",
-							"text": map[string]any{"tag": "plain_text", "content": "查看详情"},
-							"type": "primary",
-							"url":  absURL,
-						},
-					},
-				},
-			},
+			"elements": buildFeishuCardElements(p.Content, p.Category, absURL, ""),
 		}
-		b, _ := json.Marshal(card)
-		msgType, contentJSON = "interactive", string(b)
+		return "interactive", card, ""
+	}
+	var b strings.Builder
+	b.WriteString(p.Title)
+	if strings.TrimSpace(p.Content) != "" {
+		b.WriteString("\n")
+		b.WriteString(stripMarkdown(p.Content))
+	}
+	if absURL != "" {
+		b.WriteString("\n")
+		b.WriteString(absURL)
+	}
+	return "text", nil, b.String()
+}
+
+func (s *Service) sendFeishuAppMessage(ctx context.Context, token, receiveIDType, receiveID string, ch ChannelConfig, p deliveryPayload) error {
+	msgType, cardObj, textBody := buildFeishuAppCardOrText(ch, p)
+	var contentJSON string
+	if msgType == "interactive" {
+		b, _ := json.Marshal(cardObj)
+		contentJSON = string(b)
 	} else {
-		b, _ := json.Marshal(map[string]string{
-			"text": formatMarkdownBody(title, content, category, level, actionURL),
-		})
-		msgType, contentJSON = "text", string(b)
+		b, _ := json.Marshal(map[string]string{"text": textBody})
+		contentJSON = string(b)
 	}
 	body := map[string]any{
 		"receive_id": receiveID,
@@ -359,8 +422,111 @@ func (s *Service) sendFeishuAppMessage(ctx context.Context, token, receiveIDType
 	return nil
 }
 
-// dispatchPerUserChannel 按接收人逐人推送自建应用消息（企业微信应用消息 / 飞书应用消息）。
-// 单个成员映射缺失或推送失败不影响其他成员，最终返回首个错误供日志/测试接口使用。
+// sendFeishuAppBatch 通过飞书 batch_send 接口批量推送（单次最多 200 个 open_id），适用于早报/多接收人推送。
+func (s *Service) sendFeishuAppBatch(ctx context.Context, token string, openIDs []string, ch ChannelConfig, p deliveryPayload) error {
+	msgType, cardObj, textBody := buildFeishuAppCardOrText(ch, p)
+	for start := 0; start < len(openIDs); start += feishuBatchUserLimit {
+		end := start + feishuBatchUserLimit
+		if end > len(openIDs) {
+			end = len(openIDs)
+		}
+		batch := openIDs[start:end]
+		body := map[string]any{
+			"open_ids": batch,
+			"msg_type": msgType,
+		}
+		if msgType == "interactive" {
+			body["card"] = cardObj
+		} else {
+			body["content"] = map[string]string{"text": textBody}
+		}
+		reqCtx, cancel := context.WithTimeout(ctx, externalPushTimeout)
+		raw, err := postJSONBody(reqCtx, s.httpClient, feishuBatchSendURL, body, token)
+		cancel()
+		if err != nil {
+			return err
+		}
+		var out struct {
+			Code int    `json:"code"`
+			Msg  string `json:"msg"`
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return fmt.Errorf("feishu batch_send decode failed: %w", err)
+		}
+		if out.Code != 0 {
+			return fmt.Errorf("feishu batch_send code=%d msg=%s", out.Code, out.Msg)
+		}
+	}
+	return nil
+}
+
+func (s *Service) uploadFeishuAppFile(ctx context.Context, token string, f resolvedFile) (string, error) {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	_ = writer.WriteField("file_type", "stream")
+	_ = writer.WriteField("file_name", f.FileName)
+	part, err := writer.CreateFormFile("file", f.FileName)
+	if err != nil {
+		return "", err
+	}
+	if _, err := part.Write(f.Content); err != nil {
+		return "", err
+	}
+	_ = writer.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, feishuFileUploadURL, &body)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return "", sanitizeHTTPRequestError(feishuFileUploadURL, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	var out struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Data struct {
+			FileKey string `json:"file_key"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("feishu file upload decode failed: %w", err)
+	}
+	if out.Code != 0 || out.Data.FileKey == "" {
+		return "", fmt.Errorf("feishu file upload code=%d msg=%s", out.Code, out.Msg)
+	}
+	return out.Data.FileKey, nil
+}
+
+func (s *Service) sendFeishuFileSingle(ctx context.Context, token, receiveIDType, receiveID, fileKey string) error {
+	contentBytes, _ := json.Marshal(map[string]string{"file_key": fileKey})
+	body := map[string]any{
+		"receive_id": receiveID,
+		"msg_type":   "file",
+		"content":    string(contentBytes),
+	}
+	u := fmt.Sprintf("%s?receive_id_type=%s", feishuSendURL, url.QueryEscape(receiveIDType))
+	raw, err := postJSONBody(ctx, s.httpClient, u, body, token)
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return err
+	}
+	if out.Code != 0 {
+		return fmt.Errorf("feishu file send code=%d msg=%s", out.Code, out.Msg)
+	}
+	return nil
+}
+
+// dispatchPerUserChannel 兼容旧签名（供 TestChannel 复用）。
 func (s *Service) dispatchPerUserChannel(
 	ctx context.Context,
 	logger *zap.Logger,
@@ -369,7 +535,27 @@ func (s *Service) dispatchPerUserChannel(
 	recipients []uuid.UUID,
 	title, content, category, level, actionURL string,
 ) error {
-	if len(recipients) == 0 {
+	return s.dispatchAppChannel(ctx, logger, ch, identities, recipients, deliveryPayload{
+		Title:     title,
+		Content:   content,
+		Category:  category,
+		Level:     level,
+		Format:    msgapi.FormatAuto,
+		ActionURL: actionURL,
+	})
+}
+
+// dispatchAppChannel 执行自建应用消息推送（支持定向/批量、邮箱自动解析平台 ID、以及文件消息）。
+func (s *Service) dispatchAppChannel(
+	ctx context.Context,
+	logger *zap.Logger,
+	ch ChannelConfig,
+	identities map[uuid.UUID]pushIdentity,
+	recipients []uuid.UUID,
+	p deliveryPayload,
+) error {
+	isBatchAll := p.Target.DeliverMode == msgapi.DeliverBatch && p.Target.BatchAll
+	if !isBatchAll && len(recipients) == 0 && len(p.ExtraEmails) == 0 {
 		return nil
 	}
 	var firstErr error
@@ -378,6 +564,7 @@ func (s *Service) dispatchPerUserChannel(
 			firstErr = err
 		}
 	}
+
 	switch ch.ChannelType {
 	case msgapi.ChannelWeComApp:
 		token, err := s.weComAccessToken(ctx, ch)
@@ -386,21 +573,65 @@ func (s *Service) dispatchPerUserChannel(
 				zap.String("channelId", ch.ID.String()), zap.Error(err))
 			return err
 		}
-		for _, uid := range recipients {
-			ident, ok := identities[uid]
-			if !ok || ident.WeComUserID == "" {
-				logger.Warn("message: skip wecom_app push, user missing ext.wecomUserId",
-					zap.String("channelId", ch.ID.String()), zap.String("userId", uid.String()))
-				recordErr(fmt.Errorf("user %s missing wecomUserId", uid.String()))
+
+		// 构造投递批次：BatchAll 直接使用 "@all"，否则每批最多 1000 个 UserID 用 "|" 拼接单次批量送达
+		var batches []string
+		if isBatchAll {
+			batches = []string{"@all"}
+		} else {
+			wecomUsers := s.resolveWeComUsersForPush(ctx, logger, token, ch, identities, recipients, p.ExtraEmails)
+			if len(wecomUsers) == 0 {
+				return fmt.Errorf("no valid wecom user ids resolved")
+			}
+			for start := 0; start < len(wecomUsers); start += weComBatchUserLimit {
+				end := start + weComBatchUserLimit
+				if end > len(wecomUsers) {
+					end = len(wecomUsers)
+				}
+				batches = append(batches, strings.Join(wecomUsers[start:end], "|"))
+			}
+		}
+
+		// 预上传文件素材（所有批次复用同一个 media_id）
+		mediaIDs := make([]string, 0, len(p.Files))
+		for _, f := range p.Files {
+			if len(f.Content) == 0 {
 				continue
 			}
+			upCtx, cancel := context.WithTimeout(ctx, externalPushTimeout*2)
+			mid, err := s.uploadWeComAppFile(upCtx, token, f)
+			cancel()
+			if err != nil {
+				logger.Warn("message: wecom_app file upload failed", zap.String("fileName", f.FileName), zap.Error(err))
+				recordErr(err)
+				continue
+			}
+			mediaIDs = append(mediaIDs, mid)
+		}
+
+		for _, toUser := range batches {
 			pushCtx, cancel := context.WithTimeout(ctx, externalPushTimeout)
-			err := s.sendWeComAppMessage(pushCtx, token, ch, ident.WeComUserID, title, content, category, level, actionURL)
+			err := s.sendWeComAppMessage(pushCtx, token, ch, toUser, p)
 			cancel()
 			if err != nil {
 				logger.Warn("message: wecom_app push failed",
-					zap.String("channelId", ch.ID.String()), zap.String("userId", uid.String()), zap.Error(err))
+					zap.String("channelId", ch.ID.String()), zap.Error(err))
 				recordErr(err)
+			}
+			for _, mid := range mediaIDs {
+				fCtx, fCancel := context.WithTimeout(ctx, externalPushTimeout)
+				err := s.sendWeComAppPayload(fCtx, token, map[string]any{
+					"touser":  toUser,
+					"agentid": ch.AgentID,
+					"msgtype": "file",
+					"file":    map[string]any{"media_id": mid},
+				})
+				fCancel()
+				if err != nil {
+					logger.Warn("message: wecom_app file push failed",
+						zap.String("channelId", ch.ID.String()), zap.Error(err))
+					recordErr(err)
+				}
 			}
 		}
 
@@ -411,28 +642,75 @@ func (s *Service) dispatchPerUserChannel(
 				zap.String("channelId", ch.ID.String()), zap.Error(err))
 			return err
 		}
-		for _, uid := range recipients {
-			ident, ok := identities[uid]
-			receiveIDType, receiveID := "open_id", ""
-			if ok {
-				receiveID = ident.FeishuOpenID
-				if receiveID == "" && ident.Email != "" {
-					receiveIDType, receiveID = "email", ident.Email
-				}
-			}
-			if receiveID == "" {
-				logger.Warn("message: skip feishu_app push, user missing ext.feishuOpenId and email",
-					zap.String("channelId", ch.ID.String()), zap.String("userId", uid.String()))
-				recordErr(fmt.Errorf("user %s missing feishuOpenId/email", uid.String()))
+		openIDs, fallbackEmails := s.resolveFeishuTargetsForPush(ctx, token, ch, identities, recipients, p.ExtraEmails)
+		if len(openIDs) == 0 && len(fallbackEmails) == 0 {
+			return fmt.Errorf("no valid feishu open_ids or emails resolved")
+		}
+
+		// 预上传文件素材
+		fileKeys := make([]string, 0, len(p.Files))
+		for _, f := range p.Files {
+			if len(f.Content) == 0 {
 				continue
 			}
+			upCtx, cancel := context.WithTimeout(ctx, externalPushTimeout*2)
+			fk, err := s.uploadFeishuAppFile(upCtx, token, f)
+			cancel()
+			if err != nil {
+				logger.Warn("message: feishu_app file upload failed", zap.String("fileName", f.FileName), zap.Error(err))
+				recordErr(err)
+				continue
+			}
+			fileKeys = append(fileKeys, fk)
+		}
+
+		// open_id 列表：批量模式或多人时走 batch_send（单次最多 200 人）
+		if len(openIDs) > 1 || (p.Target.DeliverMode == msgapi.DeliverBatch && len(openIDs) > 0) {
+			if err := s.sendFeishuAppBatch(ctx, token, openIDs, ch, p); err != nil {
+				logger.Warn("message: feishu_app batch push failed",
+					zap.String("channelId", ch.ID.String()), zap.Error(err))
+				recordErr(err)
+			}
+		} else if len(openIDs) == 1 {
 			pushCtx, cancel := context.WithTimeout(ctx, externalPushTimeout)
-			err := s.sendFeishuAppMessage(pushCtx, token, receiveIDType, receiveID, ch, title, content, category, level, actionURL)
+			err := s.sendFeishuAppMessage(pushCtx, token, "open_id", openIDs[0], ch, p)
 			cancel()
 			if err != nil {
 				logger.Warn("message: feishu_app push failed",
-					zap.String("channelId", ch.ID.String()), zap.String("userId", uid.String()), zap.Error(err))
+					zap.String("channelId", ch.ID.String()), zap.Error(err))
 				recordErr(err)
+			}
+		}
+
+		// 未能换取 open_id 的邮箱回退逐个以 receive_id_type=email 发送
+		for _, email := range fallbackEmails {
+			pushCtx, cancel := context.WithTimeout(ctx, externalPushTimeout)
+			err := s.sendFeishuAppMessage(pushCtx, token, "email", email, ch, p)
+			cancel()
+			if err != nil {
+				logger.Warn("message: feishu_app email push failed",
+					zap.String("channelId", ch.ID.String()), zap.String("email", email), zap.Error(err))
+				recordErr(err)
+			}
+		}
+
+		// 发送文件消息
+		for _, fk := range fileKeys {
+			for _, oid := range openIDs {
+				fCtx, fCancel := context.WithTimeout(ctx, externalPushTimeout)
+				err := s.sendFeishuFileSingle(fCtx, token, "open_id", oid, fk)
+				fCancel()
+				if err != nil {
+					recordErr(err)
+				}
+			}
+			for _, email := range fallbackEmails {
+				fCtx, fCancel := context.WithTimeout(ctx, externalPushTimeout)
+				err := s.sendFeishuFileSingle(fCtx, token, "email", email, fk)
+				fCancel()
+				if err != nil {
+					recordErr(err)
+				}
 			}
 		}
 	}

@@ -488,7 +488,7 @@ function triggerRowAction(row: PurReceive, key: RowActionKey) {
       <template v-if="selectedReceives.length > 0">
         <span class="mr-2 text-xs font-medium text-slate-600">{{ t('erpKit.actions.selectedCount', { count: selectedReceives.length }) }}</span>
         <el-button v-perm="'pur:receive:push'" type="primary" @click="openReceiveWorkbench(selectedReceives)">
-          {{ t('pur.workbench.actWorkbenchReceipt') }}
+          {{ t('pur.workbench.actWorkbenchReceiptFull') }}
         </el-button>
         <el-button @click="clearReceiveSelection">{{ t('erpKit.actions.clearSelection') }}</el-button>
       </template>
@@ -563,6 +563,7 @@ function triggerRowAction(row: PurReceive, key: RowActionKey) {
             :more="getCompactReceiveRowActions(row).more"
             :more-label="t('pur.common.actions.more')"
             @action="(k) => handleCompactReceiveRowAction(row, k)"
+            @detail="openDetail(row, 'view')"
           />
         </template>
       </el-table-column>

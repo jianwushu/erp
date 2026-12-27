@@ -51,7 +51,10 @@ export interface PurItemOption {
   supplyType: string
   categoryId?: string | null
   baseUnitId: string
+  baseUnitName?: string
   trackMode: string
+  enableExpiry?: boolean
+  shelfLifeDays?: number
   needInspect?: boolean
   defaultWhId?: string | null
 }

@@ -101,7 +101,7 @@ const sourceRef = computed<DocFormPageSourceRef | null>(() => {
   if (!d?.sourceQuoteId) return null
   return {
     label: t('sal.quote.title'),
-    billNo: sourceQuoteNo.value || d.sourceQuoteId,
+    billNo: d.sourceQuoteNo || sourceQuoteNo.value || d.sourceQuoteId,
     sourceLabel: metaOf(SOURCE_CHANNEL_OPTIONS, d.sourceChannel || 'push').label,
     onClick: () => {
       router.push({ path: '/sal/quotation/edit', query: { id: d.sourceQuoteId, mode: 'view' } })
@@ -331,7 +331,7 @@ const viewPrimaryAction = computed<DocActionItem | null>(() => {
 
 const viewPushOptions = computed<DocActionItem[]>(() => {
   if (viewPrimaryAction.value?.key !== 'pushOutbound') return []
-  return [{ key: 'workbenchOutbound', label: t('sal.workbench.actWorkbenchOutbound') }]
+  return [{ key: 'workbenchOutbound', label: t('sal.workbench.actSplitOutbound') }]
 })
 
 const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {

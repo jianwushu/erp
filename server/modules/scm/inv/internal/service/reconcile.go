@@ -374,11 +374,30 @@ func (s *Service) DashboardMetrics(ctx context.Context) (map[string]any, error) 
 		pendingCount += c
 	}
 
+	// 活跃库存预警统计与最新 5 条（供驾驶舱卡片展示）
+	var activeAlertCount int64
+	alertDB := db.Model(&model.InvAlertLog{}).Where("status = ?", model.AlertStatusActive)
+	if s.mdm != nil {
+		if scoped, err := s.mdm.ApplyWarehouseScope(ctx, alertDB, "warehouse_id"); err == nil {
+			alertDB = scoped
+		}
+	}
+	_ = alertDB.Count(&activeAlertCount).Error
+
+	var recentAlerts []model.InvAlertLog
+	if activeAlertCount > 0 {
+		_ = alertDB.Order("CASE WHEN level = 'urgent' THEN 0 ELSE 1 END ASC, first_raised_at DESC").
+			Limit(5).
+			Find(&recentAlerts).Error
+	}
+
 	res := map[string]any{
-		"skuCount":     stockStats.SkuCount,
-		"totalQty":     stockStats.TotalQty.StringFixed(2),
-		"costMasked":   !canSeeCost,
-		"pendingCount": pendingCount,
+		"skuCount":         stockStats.SkuCount,
+		"totalQty":         stockStats.TotalQty.StringFixed(2),
+		"costMasked":       !canSeeCost,
+		"pendingCount":     pendingCount,
+		"activeAlertCount": activeAlertCount,
+		"recentAlerts":     recentAlerts,
 	}
 	if canSeeCost {
 		res["totalValue"] = totalValue.StringFixed(2)

@@ -465,7 +465,7 @@ function getCompactSalRowActions(row: SalOrder): {
       primary: { key: 'push', label: t('erpKit.actions.push') },
       primaryMenu: [
         { key: 'push', label: t('sal.order.actionPushOutbound') },
-        { key: 'workbenchOutbound', label: t('sal.workbench.actWorkbenchOutbound'), divided: true },
+        { key: 'workbenchOutbound', label: t('sal.workbench.actSplitOutbound'), divided: true },
       ],
       more,
     }
@@ -648,6 +648,7 @@ const {
             :more="getCompactSalRowActions(row).more"
             :more-label="t('sal.common.more')"
             @action="(k) => handleCompactSalRowAction(row, k)"
+            @detail="openDetail(row)"
           />
         </template>
       </el-table-column>

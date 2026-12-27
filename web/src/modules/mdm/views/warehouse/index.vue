@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { ImpExpDialog, ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { FieldLabel, ImpExpDialog, ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { exportProvider } from '@/modules/platform/api'
 import {
   createLocation,
@@ -536,7 +536,10 @@ onMounted(loadWarehouses)
         <el-form-item :label="t('mdm.warehouse.whName')" required>
           <el-input v-model="whForm.whName" :placeholder="t('mdm.warehouse.whNamePlaceholder')" />
         </el-form-item>
-        <el-form-item :label="t('mdm.warehouse.whType')">
+        <el-form-item>
+          <template #label>
+            <FieldLabel :label="t('mdm.warehouse.whType')" :hint="t('mdm.warehouse.whTypeHint')" />
+          </template>
           <el-select v-model="whForm.whType" style="width: 100%">
             <el-option
               v-for="opt in WH_TYPE_OPTIONS"
@@ -547,10 +550,16 @@ onMounted(loadWarehouses)
           </el-select>
         </el-form-item>
         <div class="grid grid-cols-2 gap-2">
-          <el-form-item :label="t('mdm.warehouse.allowNegative')">
+          <el-form-item>
+            <template #label>
+              <FieldLabel :label="t('mdm.warehouse.allowNegative')" :hint="t('mdm.warehouse.allowNegativeHint')" />
+            </template>
             <el-switch v-model="whForm.allowNegative" />
           </el-form-item>
-          <el-form-item :label="t('mdm.warehouse.enableLocation')">
+          <el-form-item>
+            <template #label>
+              <FieldLabel :label="t('mdm.warehouse.enableLocation')" :hint="t('mdm.warehouse.enableLocationHint')" />
+            </template>
             <el-switch v-model="whForm.enableLocation" />
           </el-form-item>
         </div>

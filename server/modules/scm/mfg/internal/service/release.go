@@ -9,7 +9,6 @@ import (
 
 	billapi "base-admin/modules/bill/api"
 	mdmapi "base-admin/modules/mdm/api"
-	msgapi "base-admin/modules/platform/api"
 	invapi "base-admin/modules/scm/inv/api"
 	"base-admin/modules/scm/mfg/model"
 	purapi "base-admin/modules/scm/pur/api"
@@ -477,7 +476,9 @@ func (s *Service) ListSubstitutes(ctx context.Context, orderID uuid.UUID) ([]Sub
 			if !conv.IsPositive() {
 				conv = decimal.NewFromInt(1)
 			}
-			subReq := money.RoundQty(b.ShortageQty.Mul(conv), 6)
+			// ApplySubstitute 执行整行替换（释放原行已预扣并按整行 RequiredQty × conv 重算替代料需求），
+			// 此处预览数量须与实际替换后的 newReqQty 严格一致，避免前端显示按缺口计算的误导数值。
+			subReq := money.RoundQty(b.RequiredQty.Mul(conv), 6)
 			out = append(out, SubstituteCandidate{
 				OrderBomID:     b.ID,
 				MainItemID:     b.ChildItemID,
@@ -593,7 +594,6 @@ func (s *Service) TriggerShortagePR(ctx context.Context, orderID uuid.UUID, bomI
 	var prID *uuid.UUID
 	var prNo string
 	var logs []model.MfgShortageLog
-	var notify *shortageNotifyInfo
 
 	err := s.inTx(ctx, func(txCtx context.Context) error {
 		db := pgdb.DB(txCtx)
@@ -631,13 +631,12 @@ func (s *Service) TriggerShortagePR(ctx context.Context, orderID uuid.UUID, bomI
 			return httpx.BadRequest("该生产订单当前缺料已全部触发补采，暂无新增增量缺口")
 		}
 		var err error
-		action, prID, prNo, logs, notify, err = s.handleShortagesInTx(txCtx, head, items, true)
+		action, prID, prNo, logs, err = s.handleShortagesInTx(txCtx, head, items, true)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.sendShortageNotify(ctx, notify)
 
 	views := s.enrichShortageViews(ctx, logs)
 	mask.Apply(ctx, &views)
@@ -662,14 +661,6 @@ type shortageCalcItem struct {
 	InTransitQty decimal.Decimal
 	ShortageQty  decimal.Decimal
 	FromTrigger  bool
-}
-
-type shortageNotifyInfo struct {
-	Head         model.MfgOrder
-	ItemCount    int
-	PrBillNo     string
-	TotalEstExcl decimal.Decimal
-	TotalEstIncl decimal.Decimal
 }
 
 // FilterIncrementalShortageBoms 过滤存在净增量缺口（shortage_qty - pr_qty > 0）的用料行。
@@ -981,12 +972,11 @@ func (s *Service) reserveBomLines(
 	return reservedByBom, shortages, nil
 }
 
-// handleShortages 写入/更新 mfg_shortage_log 并发送缺料通知；manualTrigger=true 时额外生成采购申请草稿（增量防重复 pr_qty）。
+// handleShortages 写入/更新 mfg_shortage_log；manualTrigger=true 时额外生成采购申请草稿（增量防重复 pr_qty）。
 func (s *Service) handleShortages(ctx context.Context, head model.MfgOrder, items []shortageCalcItem, manualTrigger bool) (string, *uuid.UUID, string, []model.MfgShortageLog, error) {
 	var action, prBillNo string
 	var prID *uuid.UUID
 	var logs []model.MfgShortageLog
-	var notify *shortageNotifyInfo
 
 	err := s.inTx(ctx, func(txCtx context.Context) error {
 		var lockedHead model.MfgOrder
@@ -994,13 +984,12 @@ func (s *Service) handleShortages(ctx context.Context, head model.MfgOrder, item
 			head = lockedHead
 		}
 		var err error
-		action, prID, prBillNo, logs, notify, err = s.handleShortagesInTx(txCtx, head, items, manualTrigger)
+		action, prID, prBillNo, logs, err = s.handleShortagesInTx(txCtx, head, items, manualTrigger)
 		return err
 	})
 	if err != nil {
 		return action, nil, "", nil, err
 	}
-	s.sendShortageNotify(ctx, notify)
 	return action, prID, prBillNo, logs, nil
 }
 
@@ -1051,7 +1040,7 @@ func BuildShortagePrLines(
 	return prLines
 }
 
-func (s *Service) handleShortagesInTx(txCtx context.Context, head model.MfgOrder, items []shortageCalcItem, manualTrigger bool) (string, *uuid.UUID, string, []model.MfgShortageLog, *shortageNotifyInfo, error) {
+func (s *Service) handleShortagesInTx(txCtx context.Context, head model.MfgOrder, items []shortageCalcItem, manualTrigger bool) (string, *uuid.UUID, string, []model.MfgShortageLog, error) {
 	// 缺料补采一律人工触发：下达/再预扣只记录缺料与发送通知，不自动生成采购申请单
 	action := "notify"
 	if manualTrigger && s.pur != nil {
@@ -1125,10 +1114,10 @@ func (s *Service) handleShortagesInTx(txCtx context.Context, head model.MfgOrder
 				Lines:         prLines,
 			})
 			if err != nil {
-				return action, nil, "", nil, nil, err
+				return action, nil, "", nil, err
 			}
 			if draftRes == nil {
-				return action, nil, "", nil, nil, httpx.BadRequest("生成缺料采购申请失败：未返回单据信息")
+				return action, nil, "", nil, httpx.BadRequest("生成缺料采购申请失败：未返回单据信息")
 			}
 			idCopy := draftRes.BillID
 			prID = &idCopy
@@ -1145,7 +1134,7 @@ func (s *Service) handleShortagesInTx(txCtx context.Context, head model.MfgOrder
 	if len(bomIDs) > 0 {
 		if err := db.Where("order_bom_id IN ? AND resolved = false", bomIDs).
 			Order("created_at DESC").Find(&existingLogs).Error; err != nil {
-			return action, prID, prBillNo, nil, nil, err
+			return action, prID, prBillNo, nil, err
 		}
 	}
 	existingByBom := make(map[uuid.UUID][]model.MfgShortageLog, len(bomIDs))
@@ -1188,7 +1177,7 @@ func (s *Service) handleShortagesInTx(txCtx context.Context, head model.MfgOrder
 					"pr_qty":     gorm.Expr("pr_qty + ?", addPrQty),
 					"updated_at": now,
 				}).Error; err != nil {
-				return action, prID, prBillNo, nil, nil, err
+				return action, prID, prBillNo, nil, err
 			}
 		}
 
@@ -1196,7 +1185,7 @@ func (s *Service) handleShortagesInTx(txCtx context.Context, head model.MfgOrder
 		if len(existingList) == 0 {
 			logRow := BuildMergedShortageLog(nil, head, it, addPrQty, action, prID, prBillNo, estExcl, estIncl)
 			if err := db.Create(&logRow).Error; err != nil {
-				return action, prID, prBillNo, nil, nil, err
+				return action, prID, prBillNo, nil, err
 			}
 			logs = append(logs, logRow)
 			continue
@@ -1226,7 +1215,7 @@ func (s *Service) handleShortagesInTx(txCtx context.Context, head model.MfgOrder
 			"remark":              merged.Remark,
 			"updated_at":          now,
 		}).Error; err != nil {
-			return action, prID, prBillNo, nil, nil, err
+			return action, prID, prBillNo, nil, err
 		}
 		merged.UpdatedAt = now
 		logs = append(logs, merged)
@@ -1245,14 +1234,7 @@ func (s *Service) handleShortagesInTx(txCtx context.Context, head model.MfgOrder
 		}
 	}
 
-	notify := &shortageNotifyInfo{
-		Head:         head,
-		ItemCount:    len(items),
-		PrBillNo:     prBillNo,
-		TotalEstExcl: totalEstExcl,
-		TotalEstIncl: totalEstIncl,
-	}
-	return action, prID, prBillNo, logs, notify, nil
+	return action, prID, prBillNo, logs, nil
 }
 
 func (s *Service) recordFallbackShortageLogs(ctx context.Context, head model.MfgOrder, items []shortageCalcItem, cause error) []model.MfgShortageLog {
@@ -1273,43 +1255,6 @@ func (s *Service) recordFallbackShortageLogs(ctx context.Context, head model.Mfg
 		return nil
 	})
 	return logs
-}
-
-func (s *Service) sendShortageNotify(ctx context.Context, info *shortageNotifyInfo) {
-	if s.msg == nil || info == nil {
-		return
-	}
-	head := info.Head
-	userIDs := make([]uuid.UUID, 0, 2)
-	if head.OwnerID != nil {
-		userIDs = append(userIDs, *head.OwnerID)
-	}
-	if uid := currentUserID(ctx); uid != nil {
-		userIDs = append(userIDs, *uid)
-	}
-	content := fmt.Sprintf("生产订单 %s 下达检测存在 %d 项缺料，预计采购花费未税 %s / 含税 %s。",
-		head.BillNo, info.ItemCount, info.TotalEstExcl.StringFixed(2), info.TotalEstIncl.StringFixed(2))
-	if info.PrBillNo != "" {
-		content += fmt.Sprintf(" 已自动生成采购申请单 %s。", info.PrBillNo)
-	}
-	dedupKey := fmt.Sprintf("mfg_shortage:%s:%d", head.ID.String(), info.ItemCount)
-	if info.PrBillNo != "" {
-		dedupKey = fmt.Sprintf("mfg_shortage:%s:%s", head.ID.String(), info.PrBillNo)
-	}
-	orderIDCopy := head.ID
-	_ = s.msg.Send(ctx, msgapi.SendReq{
-		UserIDs:   userIDs,
-		PermCodes: []string{"mfg:shortage:trigger", "mfg:shortage:sub-mo", "pur:requisition:push"},
-		Category:  msgapi.CategoryShortage,
-		Level:     msgapi.LevelWarn,
-		Title:     fmt.Sprintf("生产工单 %s 缺料预警", head.BillNo),
-		Content:   content,
-		BizType:   billtype.MfgOrder,
-		BizID:     &orderIDCopy,
-		ActionURL: "/mfg/order",
-		DedupKey:  dedupKey,
-		SkipInbox: true,
-	})
 }
 
 func (s *Service) enrichShortageViews(ctx context.Context, rows []model.MfgShortageLog) []ShortageLogView {

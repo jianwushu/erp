@@ -102,6 +102,7 @@ type ReturnItemDTO struct {
 	SerialPoolID      *uuid.UUID       `json:"serialPoolId,omitempty"`
 	SerialCount       int              `json:"serialCount"`
 	SerialPreview     []string         `json:"serialPreview,omitempty"`
+	OutboundSerialNos []string         `json:"outboundSerialNos,omitempty"`
 	Price             *decimal.Decimal `json:"price,omitempty" mask:"erp:field:sal_price" sens:"S2"`
 	TaxRate           decimal.Decimal  `json:"taxRate"`
 	PriceWithTax      *decimal.Decimal `json:"priceWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
@@ -684,12 +685,41 @@ func (s *Service) linkReturnSources(txCtx context.Context, returnID uuid.UUID, s
 
 func (s *Service) buildReturnItems(ctx context.Context, hdrID, defaultWh uuid.UUID, taxIncluded bool, rate decimal.Decimal, reqs []ReturnItemReq) ([]model.SalReturnItem, oppTotals, decimal.Decimal, error) {
 	itemIDs := make([]uuid.UUID, 0, len(reqs))
+	obItemIDs := make([]uuid.UUID, 0)
+	soItemIDs := make([]uuid.UUID, 0)
 	for _, it := range reqs {
 		itemIDs = append(itemIDs, it.ItemID)
+		if it.OutboundItemID != nil && *it.OutboundItemID != uuid.Nil {
+			obItemIDs = append(obItemIDs, *it.OutboundItemID)
+		}
+		if it.SOItemID != nil && *it.SOItemID != uuid.Nil {
+			soItemIDs = append(soItemIDs, *it.SOItemID)
+		}
 	}
 	var itemMap map[uuid.UUID]mdmapi.ItemInfo
 	if s.mdm != nil && len(itemIDs) > 0 {
 		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
+	}
+	canEditPrice := mask.HasFieldPerm(ctx, mask.PermSalPrice, "S2")
+	obPriceMap := make(map[uuid.UUID]model.SalOutboundItem)
+	soPriceMap := make(map[uuid.UUID]model.SalOrderItem)
+	if !canEditPrice {
+		if len(obItemIDs) > 0 {
+			var obLines []model.SalOutboundItem
+			if err := pgdb.DB(ctx).Select("id, price, tax_rate, price_with_tax").Where("id IN ?", obItemIDs).Find(&obLines).Error; err == nil {
+				for _, ol := range obLines {
+					obPriceMap[ol.ID] = ol
+				}
+			}
+		}
+		if len(soItemIDs) > 0 {
+			var soLines []model.SalOrderItem
+			if err := pgdb.DB(ctx).Select("id, price, tax_rate, price_with_tax").Where("id IN ?", soItemIDs).Find(&soLines).Error; err == nil {
+				for _, sl := range soLines {
+					soPriceMap[sl.ID] = sl
+				}
+			}
+		}
 	}
 	items := make([]model.SalReturnItem, 0, len(reqs))
 	lineResults := make([]pricing.LineResult, 0, len(reqs))
@@ -715,7 +745,20 @@ func (s *Service) buildReturnItems(ctx context.Context, hdrID, defaultWh uuid.UU
 		if it.LocationID != nil && *it.LocationID != uuid.Nil {
 			locPairs = append(locPairs, whLocPair{LineNo: i + 1, WhID: whID, LocID: *it.LocationID})
 		}
-		lr := calcPricingLine(it.Qty, it.Price, it.PriceWithTax, it.TaxRate, decimal.Zero, taxIncluded, rate)
+		price, priceWithTax, taxRate := it.Price, it.PriceWithTax, it.TaxRate
+		if !canEditPrice {
+			if it.OutboundItemID != nil {
+				if ol, ok := obPriceMap[*it.OutboundItemID]; ok {
+					price, priceWithTax, taxRate = ol.Price, ol.PriceWithTax, ol.TaxRate
+				}
+			}
+			if it.SOItemID != nil && price.IsZero() && priceWithTax.IsZero() {
+				if sl, ok := soPriceMap[*it.SOItemID]; ok {
+					price, priceWithTax, taxRate = sl.Price, sl.PriceWithTax, sl.TaxRate
+				}
+			}
+		}
+		lr := calcPricingLine(it.Qty, price, priceWithTax, taxRate, decimal.Zero, taxIncluded, rate)
 		lineResults = append(lineResults, lr)
 		totalQty = totalQty.Add(it.Qty)
 
@@ -766,7 +809,7 @@ func (s *Service) buildReturnItems(ctx context.Context, hdrID, defaultWh uuid.UU
 			SerialPoolID:      linePoolID,
 			SerialCount:       lineSerialCount,
 			Price:             lr.Price,
-			TaxRate:           it.TaxRate,
+			TaxRate:           taxRate,
 			PriceWithTax:      lr.PriceWithTax,
 			Amount:            lr.Amount,
 			TaxAmount:         lr.TaxAmount,
@@ -903,6 +946,42 @@ func (s *Service) toReturnDTO(ctx context.Context, hdr *model.SalReturn, withIte
 		if s.inv != nil && len(poolIDs) > 0 {
 			poolSummaries, _ = s.inv.GetSerialPoolSummaries(ctx, poolIDs)
 		}
+		// 批量查询来源出库单行已发序列号（供前端销售退货一键勾选）
+		outboundSerialMap := make(map[uuid.UUID][]string)
+		var outItemIDs []uuid.UUID
+		for _, it := range hdr.Items {
+			if it.OutboundItemID != nil && *it.OutboundItemID != uuid.Nil {
+				outItemIDs = append(outItemIDs, *it.OutboundItemID)
+			}
+		}
+		if len(outItemIDs) > 0 {
+			var outItems []struct {
+				ID           uuid.UUID  `gorm:"column:id"`
+				SerialPoolID *uuid.UUID `gorm:"column:serial_pool_id"`
+			}
+			if err := pgdb.DB(ctx).Model(&model.SalOutboundItem{}).
+				Select("id, serial_pool_id").
+				Where("id IN ?", outItemIDs).
+				Find(&outItems).Error; err == nil && len(outItems) > 0 {
+				var outPoolIDs []uuid.UUID
+				for _, oi := range outItems {
+					if oi.SerialPoolID != nil && *oi.SerialPoolID != uuid.Nil {
+						outPoolIDs = append(outPoolIDs, *oi.SerialPoolID)
+					}
+				}
+				var outPoolMap map[uuid.UUID][]string
+				if s.inv != nil && len(outPoolIDs) > 0 {
+					outPoolMap, _ = s.inv.ListSerialPoolValues(ctx, outPoolIDs, 500)
+				}
+				for _, oi := range outItems {
+					if oi.SerialPoolID != nil && *oi.SerialPoolID != uuid.Nil {
+						if sns := outPoolMap[*oi.SerialPoolID]; len(sns) > 0 {
+							outboundSerialMap[oi.ID] = sns
+						}
+					}
+				}
+			}
+		}
 		dto.Items = make([]ReturnItemDTO, 0, len(hdr.Items))
 		for _, it := range hdr.Items {
 			serialCount := it.SerialCount
@@ -912,6 +991,10 @@ func (s *Service) toReturnDTO(ctx context.Context, hdr *model.SalReturn, withIte
 					serialCount = sum.Count
 					serialPreview = sum.Preview
 				}
+			}
+			var outSerials []string
+			if it.OutboundItemID != nil && *it.OutboundItemID != uuid.Nil {
+				outSerials = outboundSerialMap[*it.OutboundItemID]
 			}
 			line := ReturnItemDTO{
 				ID:                it.ID,
@@ -932,6 +1015,7 @@ func (s *Service) toReturnDTO(ctx context.Context, hdr *model.SalReturn, withIte
 				SerialPoolID:      it.SerialPoolID,
 				SerialCount:       serialCount,
 				SerialPreview:     serialPreview,
+				OutboundSerialNos: outSerials,
 				Price:             decPtr(it.Price),
 				TaxRate:           it.TaxRate,
 				PriceWithTax:      decPtr(it.PriceWithTax),

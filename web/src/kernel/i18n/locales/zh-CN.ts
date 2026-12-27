@@ -38,6 +38,7 @@ export default {
     columnSettings: '列显示设置',
     resetDefault: '恢复默认',
     generalFields: '通用字段',
+    pageGuide: '操作引导',
   },
   layout: {
     dashboard: '首页',

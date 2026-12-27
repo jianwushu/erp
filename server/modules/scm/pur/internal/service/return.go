@@ -544,11 +544,18 @@ func (s *Service) buildReturnItems(
 		}
 		baseQty := s.resolveBaseQty(ctx, r.ItemID, unitID, r.Qty, info)
 
+		price, priceWithTax, taxRate := r.Price, r.PriceWithTax, r.TaxRate
+		if !mask.HasFieldPerm(ctx, mask.PermPurPrice, "S2") && r.ReceiptItemID != nil {
+			if rl, ok := recItemMap[*r.ReceiptItemID]; ok {
+				price, priceWithTax, taxRate = rl.Price, rl.PriceWithTax, rl.TaxRate
+			}
+		}
+
 		calc, err := pricing.CalcLine(pricing.LineInput{
 			Qty:          r.Qty,
-			Price:        r.Price,
-			PriceWithTax: r.PriceWithTax,
-			TaxRate:      r.TaxRate,
+			Price:        price,
+			PriceWithTax: priceWithTax,
+			TaxRate:      taxRate,
 		}, taxIncluded, exchangeRate)
 		if err != nil {
 			return nil, decimal.Zero, pricing.DocResult{}, httpx.BadRequest(err.Error())

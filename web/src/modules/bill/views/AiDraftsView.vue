@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Check, Delete, Link } from '@element-plus/icons-vue'
 import { hasPerm } from '@/kernel/directives/perm'
-import { ListPageLayout, useActionColWidth, useColumnConfig, type ActionLabelInput } from '@/erp-kit'
+import { ListPageLayout, PageTour, useActionColWidth, useColumnConfig, usePageTour, type ActionLabelInput } from '@/erp-kit'
 import { formatDateTime } from '@/utils/time'
 import { confirmAIDraft, listAIDrafts, voidAIDraft, type BillAIDraft } from '@/modules/bill/api'
 
@@ -132,6 +132,25 @@ async function handleVoid(row: BillAIDraft) {
   }
 }
 
+const statusTabsRef = ref<HTMLElement | null>(null)
+const aiDraftsTour = usePageTour({
+  key: 'erp.bill.aiDrafts',
+  version: 1,
+  autoStart: false,
+  steps: () => [
+    {
+      target: () => statusTabsRef.value,
+      title: t('bill.aiDrafts.tourStatusTitle'),
+      description: t('bill.aiDrafts.tourStatusDesc'),
+      placement: 'bottom-start',
+    },
+    {
+      title: t('bill.aiDrafts.tourWorkflowTitle'),
+      description: t('bill.aiDrafts.tourWorkflowDesc'),
+    },
+  ],
+})
+
 onMounted(load)
 </script>
 
@@ -143,9 +162,11 @@ onMounted(load)
     v-model:page="query.page"
     v-model:page-size="query.pageSize"
     :total="total"
+    show-tour
     @reset-columns="resetColumns"
     @refresh="load"
     @page-change="load"
+    @start-tour="aiDraftsTour.start()"
   >
     <template #search>
       <el-form :inline="true" @submit.prevent="handleTabChange">
@@ -177,12 +198,14 @@ onMounted(load)
     </template>
 
     <template #toolbar>
+      <div ref="statusTabsRef">
       <el-radio-group v-model="query.status" @change="handleTabChange">
         <el-radio-button value="pending">{{ t('bill.aiDrafts.tabPending') }}</el-radio-button>
         <el-radio-button value="confirmed">{{ t('bill.aiDrafts.tabConfirmed') }}</el-radio-button>
         <el-radio-button value="voided">{{ t('bill.aiDrafts.tabVoided') }}</el-radio-button>
         <el-radio-button value="">{{ t('bill.common.all') }}</el-radio-button>
       </el-radio-group>
+      </div>
     </template>
 
     <el-table v-loading="loading" :data="rows" border stripe height="100%">
@@ -264,5 +287,14 @@ onMounted(load)
         </template>
       </el-table-column>
     </el-table>
+
+    <template #extra>
+      <PageTour
+        v-model="aiDraftsTour.open.value"
+        :steps="aiDraftsTour.resolvedSteps.value"
+        @finish="aiDraftsTour.handleFinish"
+        @close="aiDraftsTour.handleClose"
+      />
+    </template>
   </ListPageLayout>
 </template>

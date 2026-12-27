@@ -363,8 +363,8 @@ onBeforeRouteLeave(async () => {
       @dirty-change="(v) => (dirty = v)"
     />
 
-    <el-dialog v-model="retDialogVisible" :title="t('pur.receipt.pushReturnDialogTitle')" width="460px" destroy-on-close>
-      <el-form :model="retForm" label-width="95px">
+    <el-dialog v-model="retDialogVisible" :title="t('pur.receipt.pushReturnDialogTitle')" width="500px" destroy-on-close>
+      <el-form :model="retForm" label-width="115px">
         <el-form-item :label="t('pur.receipt.sourceReceiptLabel')">
           <el-input :model-value="doc?.billNo" disabled />
         </el-form-item>

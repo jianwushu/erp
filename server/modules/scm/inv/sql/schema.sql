@@ -1017,3 +1017,92 @@ ALTER TABLE inv_other_out_item DROP COLUMN IF EXISTS serial_nos;
 ALTER TABLE inv_transfer_item DROP COLUMN IF EXISTS serial_nos;
 ALTER TABLE inv_count_item DROP COLUMN IF EXISTS serial_nos;
 ALTER TABLE inv_count_diff_item DROP COLUMN IF EXISTS serial_nos;
+
+-- 15. 库存预警规则配置表与预警记录表
+CREATE TABLE IF NOT EXISTS inv_alert_rule (
+    id                 uuid         PRIMARY KEY,
+    rule_name          varchar(120) NOT NULL,
+    alert_type         varchar(24)  NOT NULL,
+    warehouse_id       uuid,
+    category_id        uuid,
+    item_id            uuid,
+    include_in_transit boolean      NOT NULL DEFAULT false,
+    near_expiry_days   int          NOT NULL DEFAULT 30,
+    slow_moving_days   int          NOT NULL DEFAULT 90,
+    cooldown_hours     int          NOT NULL DEFAULT 24,
+    enabled            boolean      NOT NULL DEFAULT true,
+    remark             varchar(255) NOT NULL DEFAULT '',
+    version            int          NOT NULL DEFAULT 1,
+    created_by         uuid,
+    updated_by         uuid,
+    created_at         timestamptz  NOT NULL DEFAULT now(),
+    updated_at         timestamptz  NOT NULL DEFAULT now(),
+    deleted_at         timestamptz
+);
+
+-- inv_alert_rule 字段备注
+COMMENT ON COLUMN inv_alert_rule.id                 IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_alert_rule.rule_name          IS '预警规则名称';
+COMMENT ON COLUMN inv_alert_rule.alert_type         IS '预警类型：below_safety低于安全库存 / below_min低于最低库存 / above_max高于最高库存 / near_expiry临期 / expired已过期 / slow_moving呆滞';
+COMMENT ON COLUMN inv_alert_rule.warehouse_id       IS '限定仓库ID（为空表示全部启用仓库）';
+COMMENT ON COLUMN inv_alert_rule.category_id        IS '限定物料分类ID（为空表示全部分类）';
+COMMENT ON COLUMN inv_alert_rule.item_id            IS '限定物料ID（为空表示全部物料）';
+COMMENT ON COLUMN inv_alert_rule.include_in_transit IS '可用量计算是否计入在途数量';
+COMMENT ON COLUMN inv_alert_rule.near_expiry_days   IS '临期预警提前天数';
+COMMENT ON COLUMN inv_alert_rule.slow_moving_days   IS '呆滞预警无出库天数';
+COMMENT ON COLUMN inv_alert_rule.cooldown_hours     IS '重复推送冷却小时数';
+COMMENT ON COLUMN inv_alert_rule.enabled            IS '是否启用';
+COMMENT ON COLUMN inv_alert_rule.remark             IS '备注';
+COMMENT ON COLUMN inv_alert_rule.version            IS '乐观锁版本号';
+COMMENT ON COLUMN inv_alert_rule.created_by         IS '创建人用户ID';
+COMMENT ON COLUMN inv_alert_rule.updated_by         IS '更新人用户ID';
+COMMENT ON COLUMN inv_alert_rule.created_at         IS '创建时间';
+COMMENT ON COLUMN inv_alert_rule.updated_at         IS '更新时间';
+COMMENT ON COLUMN inv_alert_rule.deleted_at         IS '软删除时间，为空表示未删除';
+
+CREATE INDEX IF NOT EXISTS idx_inv_alert_rule_type_enabled
+    ON inv_alert_rule (alert_type, enabled) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS inv_alert_log (
+    id              uuid           PRIMARY KEY,
+    rule_id         uuid,
+    warehouse_id    uuid           NOT NULL,
+    item_id         uuid           NOT NULL,
+    batch_id        uuid           NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+    alert_type      varchar(24)    NOT NULL,
+    level           varchar(16)    NOT NULL DEFAULT 'warn',
+    status          varchar(16)    NOT NULL DEFAULT 'active',
+    current_qty     numeric(20,6)  NOT NULL DEFAULT 0,
+    threshold_qty   numeric(20,6)  NOT NULL DEFAULT 0,
+    suggest_qty     numeric(20,6)  NOT NULL DEFAULT 0,
+    message         varchar(500)   NOT NULL DEFAULT '',
+    first_raised_at timestamptz    NOT NULL DEFAULT now(),
+    last_checked_at timestamptz    NOT NULL DEFAULT now(),
+    resolved_at     timestamptz,
+    resolved_by     uuid,
+    resolve_remark  varchar(255)   NOT NULL DEFAULT ''
+);
+
+-- inv_alert_log 字段备注
+COMMENT ON COLUMN inv_alert_log.id              IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_alert_log.rule_id         IS '命中的预警规则ID';
+COMMENT ON COLUMN inv_alert_log.warehouse_id    IS '仓库ID';
+COMMENT ON COLUMN inv_alert_log.item_id         IS '物料ID';
+COMMENT ON COLUMN inv_alert_log.batch_id        IS '批次ID（全零 UUID 表示非批次维度）';
+COMMENT ON COLUMN inv_alert_log.alert_type      IS '预警类型：below_safety / below_min / above_max / near_expiry / expired / slow_moving';
+COMMENT ON COLUMN inv_alert_log.level           IS '预警级别：warn警告 / urgent紧急';
+COMMENT ON COLUMN inv_alert_log.status          IS '预警状态：active活跃中 / resolved已解除';
+COMMENT ON COLUMN inv_alert_log.current_qty     IS '当前数量（可用量或在库量）';
+COMMENT ON COLUMN inv_alert_log.threshold_qty   IS '阈值数量（安全库存/最低库存/最高库存或天数）';
+COMMENT ON COLUMN inv_alert_log.suggest_qty     IS '建议补货或处理数量';
+COMMENT ON COLUMN inv_alert_log.message         IS '预警描述信息';
+COMMENT ON COLUMN inv_alert_log.first_raised_at IS '首次触发时间';
+COMMENT ON COLUMN inv_alert_log.last_checked_at IS '最近一次巡检确认时间';
+COMMENT ON COLUMN inv_alert_log.resolved_at     IS '解除时间';
+COMMENT ON COLUMN inv_alert_log.resolved_by     IS '人工解除操作人ID（为空表示系统自动解除）';
+COMMENT ON COLUMN inv_alert_log.resolve_remark  IS '解除说明';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_alert_log_active
+    ON inv_alert_log (warehouse_id, item_id, batch_id, alert_type) WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS idx_inv_alert_log_status_time
+    ON inv_alert_log (status, first_raised_at DESC);

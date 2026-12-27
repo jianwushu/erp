@@ -15,6 +15,8 @@ export interface StockView {
   itemName?: string
   spec?: string
   unitName?: string
+  coverFileId?: string | null
+  imageFileIds?: string[]
   batchId?: string
   batchNo?: string
   stockStatus: string
@@ -82,48 +84,14 @@ export interface ProjectionResp {
   timeline: ProjectionDay[]
 }
 
-export interface InvAlertRule {
-  id: string
-  ruleName?: string
-  alertType: string
-  warehouseId?: string | null
-  whName?: string
-  itemId?: string | null
-  itemCode?: string
-  itemName?: string
-  includeInTransit?: boolean
-  advanceDays?: number
-  slowMovingDays?: number
-  thresholdQty?: string | number | null
-  enabled: boolean
-  remark?: string
-  updatedAt?: string
-}
-
-export interface InvAlertLog {
-  id: string
-  alertType: string
-  warehouseId?: string
-  whName?: string
-  itemId?: string
-  itemCode?: string
-  itemName?: string
-  batchNo?: string
-  currentQty?: string | number
-  thresholdVal?: string | number
-  suggestQty?: string | number | null
-  message: string
-  status: string
-  triggeredAt: string
-  resolvedAt?: string | null
-}
-
 export interface StockDetailResp {
   itemId: string
   itemCode?: string
   itemName?: string
   spec?: string
   unitName?: string
+  coverFileId?: string | null
+  imageFileIds?: string[]
   warehouseId?: string
   totalOnHand: string | number
   totalReserved: string | number

@@ -146,6 +146,46 @@ ALTER TABLE msg_channel_config ADD COLUMN IF NOT EXISTS agent_id        int     
 ALTER TABLE msg_channel_config ADD COLUMN IF NOT EXISTS app_id          varchar(64)  NOT NULL DEFAULT '';
 ALTER TABLE msg_channel_config ADD COLUMN IF NOT EXISTS portal_base_url varchar(255) NOT NULL DEFAULT '';
 
+CREATE TABLE IF NOT EXISTS msg_scene_route (
+    id               uuid         PRIMARY KEY,
+    scene_code       varchar(64)  NOT NULL,
+    enabled          boolean      NOT NULL DEFAULT true,
+    inbox_enabled    boolean      NOT NULL DEFAULT true,
+    msg_format       varchar(16)  NOT NULL DEFAULT 'auto',
+    title_tpl        varchar(300) NOT NULL DEFAULT '',
+    content_tpl      text         NOT NULL DEFAULT '',
+    targets          jsonb        NOT NULL DEFAULT '[]'::jsonb,
+    extra_emails     jsonb        NOT NULL DEFAULT '[]'::jsonb,
+    extra_role_codes jsonb        NOT NULL DEFAULT '[]'::jsonb,
+    remark           varchar(500) NOT NULL DEFAULT '',
+    created_by       uuid,
+    created_at       timestamptz  NOT NULL DEFAULT now(),
+    updated_by       uuid,
+    updated_at       timestamptz  NOT NULL DEFAULT now(),
+    deleted_at       timestamptz
+);
+
+-- msg_scene_route 字段备注
+COMMENT ON COLUMN msg_scene_route.id               IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN msg_scene_route.scene_code       IS '业务场景编码（由业务模块启动时注册，如 workflow.notify）';
+COMMENT ON COLUMN msg_scene_route.enabled          IS '场景总开关：true启用 false停用';
+COMMENT ON COLUMN msg_scene_route.inbox_enabled    IS '是否写入站内信：true写入 false跳过';
+COMMENT ON COLUMN msg_scene_route.msg_format       IS '消息内容格式：auto自动适配 text纯文本 markdown富文本';
+COMMENT ON COLUMN msg_scene_route.title_tpl        IS '可选标题模板（Go text/template 语法，留空使用业务默认标题）';
+COMMENT ON COLUMN msg_scene_route.content_tpl      IS '可选正文模板（Go text/template 语法，留空使用业务默认正文）';
+COMMENT ON COLUMN msg_scene_route.targets          IS '绑定的外部推送渠道与触达策略列表（JSON 数组，含 channelId/deliverMode/batchAll/mentionMode/mentionEmails）';
+COMMENT ON COLUMN msg_scene_route.extra_emails     IS '额外追加接收人邮箱列表（JSON 字符串数组，推送时按平台自动解析 ID）';
+COMMENT ON COLUMN msg_scene_route.extra_role_codes IS '额外追加接收角色编码列表（JSON 字符串数组，适合早报批量推送）';
+COMMENT ON COLUMN msg_scene_route.remark           IS '备注';
+COMMENT ON COLUMN msg_scene_route.created_by       IS '创建人用户ID';
+COMMENT ON COLUMN msg_scene_route.created_at       IS '创建时间';
+COMMENT ON COLUMN msg_scene_route.updated_by       IS '更新人用户ID';
+COMMENT ON COLUMN msg_scene_route.updated_at       IS '更新时间';
+COMMENT ON COLUMN msg_scene_route.deleted_at       IS '软删除时间，为空表示未删除';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_msg_scene_route_code
+    ON msg_scene_route (scene_code) WHERE deleted_at IS NULL;
+
 -- ==================== impexp：通用导入导出引擎 ====================
 
 CREATE TABLE IF NOT EXISTS impexp_job (
@@ -193,4 +233,53 @@ CREATE INDEX IF NOT EXISTS idx_impexp_job_creator
 
 CREATE INDEX IF NOT EXISTS idx_impexp_job_provider
     ON impexp_job (provider_key, job_type)
+    WHERE deleted_at IS NULL;
+
+-- ==================== watermark：全局防泄密水印 ====================
+
+CREATE TABLE IF NOT EXISTS sys_watermark_config (
+    id            uuid         PRIMARY KEY,
+    config_key    varchar(32)  NOT NULL DEFAULT 'default',
+    enabled       boolean      NOT NULL DEFAULT false,
+    content_tpl   varchar(500) NOT NULL DEFAULT '{nickname} {username}\n{date}',
+    font_size     int          NOT NULL DEFAULT 14,
+    font_color    varchar(32)  NOT NULL DEFAULT 'rgba(100, 116, 139, 0.14)',
+    rotate        int          NOT NULL DEFAULT -22,
+    gap_x         int          NOT NULL DEFAULT 140,
+    gap_y         int          NOT NULL DEFAULT 110,
+    z_index       int          NOT NULL DEFAULT 3500,
+    scope         varchar(32)  NOT NULL DEFAULT 'all',
+    exclude_paths jsonb        NOT NULL DEFAULT '[]'::jsonb,
+    include_paths jsonb        NOT NULL DEFAULT '[]'::jsonb,
+    remark        varchar(500) NOT NULL DEFAULT '',
+    created_by    uuid,
+    created_at    timestamptz  NOT NULL DEFAULT now(),
+    updated_by    uuid,
+    updated_at    timestamptz  NOT NULL DEFAULT now(),
+    deleted_at    timestamptz
+);
+
+-- sys_watermark_config 字段备注
+COMMENT ON COLUMN sys_watermark_config.id            IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN sys_watermark_config.config_key    IS '配置键，默认 default（每租户单条）';
+COMMENT ON COLUMN sys_watermark_config.enabled       IS '是否启用全局水印';
+COMMENT ON COLUMN sys_watermark_config.content_tpl   IS '水印文案模板，支持换行与变量 {nickname}/{username}/{phone}/{email}/{date}/{datetime}';
+COMMENT ON COLUMN sys_watermark_config.font_size     IS '字体大小（px，范围 10~40）';
+COMMENT ON COLUMN sys_watermark_config.font_color    IS '字体颜色（支持 rgba/hex）';
+COMMENT ON COLUMN sys_watermark_config.rotate        IS '旋转角度（度，范围 -90~90）';
+COMMENT ON COLUMN sys_watermark_config.gap_x         IS '水平间距（px，范围 40~400）';
+COMMENT ON COLUMN sys_watermark_config.gap_y         IS '垂直间距（px，范围 40~400）';
+COMMENT ON COLUMN sys_watermark_config.z_index       IS '水印层 z-index（范围 1~9999）';
+COMMENT ON COLUMN sys_watermark_config.scope         IS '生效范围：all全站 include仅指定路径前缀 exclude排除指定路径前缀';
+COMMENT ON COLUMN sys_watermark_config.exclude_paths IS '排除路由前缀列表（JSON 字符串数组，scope=exclude 时生效）';
+COMMENT ON COLUMN sys_watermark_config.include_paths IS '包含路由前缀列表（JSON 字符串数组，scope=include 时生效）';
+COMMENT ON COLUMN sys_watermark_config.remark        IS '备注说明';
+COMMENT ON COLUMN sys_watermark_config.created_by    IS '创建人用户ID';
+COMMENT ON COLUMN sys_watermark_config.created_at    IS '创建时间';
+COMMENT ON COLUMN sys_watermark_config.updated_by    IS '更新人用户ID';
+COMMENT ON COLUMN sys_watermark_config.updated_at    IS '更新时间';
+COMMENT ON COLUMN sys_watermark_config.deleted_at    IS '软删除时间，为空表示未删除';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_watermark_config_key
+    ON sys_watermark_config (config_key)
     WHERE deleted_at IS NULL;

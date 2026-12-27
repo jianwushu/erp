@@ -157,7 +157,7 @@ const currentDiff = ref<InvCountDiffDoc | null>(null)
 function openCreatePlan() {
   Object.assign(planForm, {
     planName: '',
-    warehouseId: warehouses.value[0]?.id || '',
+    warehouseId: (warehouses.value.find((w) => w.whType !== 'defect') || warehouses.value[0])?.id || '',
     countType: 'full',
     blindMode: true,
     freezeStock: true,
@@ -319,7 +319,7 @@ async function handleSaveCountItems() {
 
 async function handleGenerateDiff(row: InvCountDoc) {
   await ElMessageBox.confirm(
-    t('inv.count.generateDiffConfirmMsg', { billNo: row.billNo }),
+    t('inv.count.generateDiffConfirmMsg', { billNo: row.countNo || row.billNo || '' }),
     t('inv.count.generateDiffConfirmTitle'),
     { type: 'warning' },
   )
@@ -710,7 +710,9 @@ function resetActiveColumns() {
 
     <!-- Tab 2: 盘点单 -->
     <el-table v-else-if="activeTab === 'count'" v-loading="countTable.loading.value" :data="countTable.list.value" height="100%" border stripe>
-      <el-table-column v-if="countCols.isVisible('billNo')" prop="billNo" :label="t('inv.count.countBillNo')" width="170" fixed="left" show-overflow-tooltip />
+      <el-table-column v-if="countCols.isVisible('billNo')" :label="t('inv.count.countBillNo')" width="170" fixed="left" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.countNo || row.billNo || '-' }}</template>
+      </el-table-column>
       <el-table-column v-if="countCols.isVisible('planNo')" prop="planNo" :label="t('inv.count.sourcePlan')" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ row.planNo || row.planId }}</template>
       </el-table-column>
@@ -766,7 +768,7 @@ function resetActiveColumns() {
     <el-table v-else v-loading="diffTable.loading.value" :data="diffTable.list.value" height="100%" border stripe>
       <el-table-column v-if="diffCols.isVisible('billNo')" prop="billNo" :label="t('inv.count.diffBillNo')" width="170" fixed="left" show-overflow-tooltip />
       <el-table-column v-if="diffCols.isVisible('countBillNo')" :label="t('inv.count.sourceCountBill')" min-width="165" show-overflow-tooltip>
-        <template #default="{ row }">{{ row.countBillNo || row.countId }}</template>
+        <template #default="{ row }">{{ row.countNo || row.countBillNo || row.countId }}</template>
       </el-table-column>
       <el-table-column v-if="diffCols.isVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
@@ -782,7 +784,7 @@ function resetActiveColumns() {
       </el-table-column>
       <el-table-column v-if="diffCols.isVisible('gainQty')" :label="t('inv.count.gainQty')" width="100" align="right">
         <template #default="{ row }">
-          <span class="tabular-nums text-emerald-700">+{{ formatQty(row.gainQty) }}</span>
+          <span class="tabular-nums text-emerald-700">+{{ formatQty(row.profitQty ?? row.gainQty) }}</span>
         </template>
       </el-table-column>
       <el-table-column v-if="diffCols.isVisible('lossQty')" :label="t('inv.count.lossQty')" width="100" align="right">
@@ -907,7 +909,7 @@ function resetActiveColumns() {
     <!-- 实盘与复盘录入弹窗 -->
     <el-dialog
       v-model="countDialogVisible"
-      :title="t('inv.count.entryDialogTitle', { billNo: currentCount?.billNo || '' })"
+      :title="t('inv.count.entryDialogTitle', { billNo: currentCount?.countNo || currentCount?.billNo || '' })"
       width="920px"
     >
       <div v-if="currentCount" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded bg-gray-50 p-2.5 text-xs">
@@ -1057,7 +1059,7 @@ function resetActiveColumns() {
             {{ currentDiff.whName || whMap.get(currentDiff.warehouseId) }}
           </el-descriptions-item>
           <el-descriptions-item :label="t('inv.common.auditedAt')">
-            {{ formatDateTime(currentDiff.auditedAt) }}
+            {{ formatDateTime(currentDiff.approvedAt || currentDiff.auditedAt) }}
           </el-descriptions-item>
         </el-descriptions>
 
@@ -1100,7 +1102,7 @@ function resetActiveColumns() {
             </template>
           </el-table-column>
           <el-table-column v-if="canViewInvCost" :label="t('inv.count.diffAmount')" width="110" align="right">
-            <template #default="{ row }">{{ formatMoney(row.diffAmount) }}</template>
+            <template #default="{ row }">{{ formatMoney(row.amount ?? row.diffAmount) }}</template>
           </el-table-column>
         </el-table>
 

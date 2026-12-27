@@ -210,7 +210,7 @@ function resetForCreate() {
     id: '',
     billNo: '',
     transferMode: 'one_step',
-    fromWarehouseId: warehouses.value[0]?.id || '',
+    fromWarehouseId: (warehouses.value.find((w) => w.whType !== 'defect') || warehouses.value[0])?.id || '',
     toWarehouseId: warehouses.value[1]?.id || '',
     bizDate: todayStr(),
     remark: '',
@@ -411,7 +411,14 @@ defineExpose({ handleSave, isDirty, reload, saving })
 <template>
   <div v-loading="loading" class="space-y-3">
     <DocHeaderCard :audit-doc="currentDetail">
-      <DocKvField :label="t('inv.transfer.transferMode')" required :span="4" :readonly="readonly" :value="transferModeViewLabel">
+      <DocKvField
+        :label="t('inv.transfer.transferMode')"
+        :hint="t('inv.transfer.transferModeHint')"
+        required
+        :span="4"
+        :readonly="readonly"
+        :value="transferModeViewLabel"
+      >
         <el-radio-group v-model="form.transferMode">
           <el-radio-button value="one_step">{{ t('inv.transfer.oneStepDesc') }}</el-radio-button>
           <el-radio-button value="two_step">{{ t('inv.transfer.twoStepDesc') }}</el-radio-button>

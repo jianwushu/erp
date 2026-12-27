@@ -626,7 +626,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
 
       <template v-if="isSporadic">
         <div
-          class="span-4 rounded-lg border border-amber-200/80 bg-amber-50/40 px-3 py-2.5"
+          class="col-span-full rounded-lg border border-amber-200/80 bg-amber-50/40 px-3 py-2.5"
         >
           <div class="mb-2 flex items-center justify-between text-xs font-medium text-amber-800">
             <span>{{ t('pur.receive.sporadicSourceBanner') }}</span>

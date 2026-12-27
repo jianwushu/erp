@@ -56,8 +56,11 @@ const isEmpty = computed(
     <span class="erp-kv-label">
       <span v-if="required && !readonly" class="req-star">*</span>
       <span>{{ label }}</span>
-      <el-tooltip v-if="hint" :content="hint" placement="top">
-        <el-icon class="cursor-help text-slate-400" :size="13"><QuestionFilled /></el-icon>
+      <el-tooltip v-if="hint" placement="top" :show-after="120">
+        <template #content>
+          <div class="max-w-[280px] whitespace-pre-line leading-5">{{ hint }}</div>
+        </template>
+        <el-icon class="cursor-help text-slate-400 hover:text-slate-600" :size="13"><QuestionFilled /></el-icon>
       </el-tooltip>
     </span>
 

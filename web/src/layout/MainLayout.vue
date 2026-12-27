@@ -202,6 +202,7 @@ async function handleLogout() {
 <template>
   <div class="flex h-screen w-screen overflow-hidden">
     <aside
+      data-tour="layout-sidebar"
       class="flex flex-col transition-all duration-200 shrink-0 select-none"
       :style="{
         width: collapsed ? '64px' : 'var(--ba-sidebar-width)',
@@ -261,7 +262,7 @@ async function handleLogout() {
           </el-breadcrumb>
         </div>
 
-        <div class="flex items-center gap-3 shrink-0">
+        <div data-tour="layout-header-right" class="flex items-center gap-3 shrink-0">
           <SlotMount name="header:right" />
 
           <!-- 语言切换器：后端配置仅 1 种语言时自动隐藏 -->
@@ -300,17 +301,19 @@ async function handleLogout() {
         </div>
       </header>
 
-      <TabsBar
-        :tabs="tabs"
-        :active-path="route.path"
-        @select="onSelectTab"
-        @refresh="onRefreshTab"
-        @close="onCloseTab"
-        @close-left="onCloseLeft"
-        @close-right="onCloseRight"
-        @close-others="onCloseOthers"
-        @close-all="onCloseAll"
-      />
+      <div data-tour="layout-tabs">
+        <TabsBar
+          :tabs="tabs"
+          :active-path="route.path"
+          @select="onSelectTab"
+          @refresh="onRefreshTab"
+          @close="onCloseTab"
+          @close-left="onCloseLeft"
+          @close-right="onCloseRight"
+          @close-others="onCloseOthers"
+          @close-all="onCloseAll"
+        />
+      </div>
 
       <main class="flex-1 overflow-auto p-4">
         <router-view v-slot="{ Component, route: currentRoute }">
@@ -330,5 +333,7 @@ async function handleLogout() {
         </router-view>
       </main>
     </div>
+
+    <SlotMount name="layout:overlay" />
   </div>
 </template>

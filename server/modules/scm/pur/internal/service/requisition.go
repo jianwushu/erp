@@ -424,10 +424,29 @@ func (s *Service) GetRequisition(ctx context.Context, id uuid.UUID) (*Requisitio
 			agg.RemainQty = agg.RemainQty.Add(it.Qty.Sub(it.LinkedQty))
 		}
 	}
+	unitNameMap := make(map[uuid.UUID]string)
+	if s.mdm != nil && len(items) > 0 {
+		if activeItems, err := s.mdm.ListActiveItems(ctx, "", 500); err == nil {
+			for _, ai := range activeItems {
+				if ai.BaseUnitID != uuid.Nil && ai.BaseUnitName != "" {
+					unitNameMap[ai.BaseUnitID] = ai.BaseUnitName
+				}
+				for _, u := range ai.Uoms {
+					if u.UnitID != uuid.Nil && u.UnitName != "" {
+						unitNameMap[u.UnitID] = u.UnitName
+					}
+				}
+			}
+		}
+	}
 	applyRequisitionStage(&resp.RequisitionView, agg)
 	for _, it := range items {
 		info := itemMap[it.ItemID]
 		summary := summarizeLineChanges(changeMap[it.ID])
+		uName := unitNameMap[it.UnitID]
+		if uName == "" {
+			uName = info.BaseUnitName
+		}
 		resp.Items = append(resp.Items, RequisitionItemView{
 			ID:                  it.ID,
 			RequisitionID:       it.RequisitionID,
@@ -437,7 +456,7 @@ func (s *Service) GetRequisition(ctx context.Context, id uuid.UUID) (*Requisitio
 			ItemName:            info.ItemName,
 			Spec:                info.Spec,
 			UnitID:              it.UnitID,
-			UnitName:            info.BaseUnitName,
+			UnitName:            uName,
 			Qty:                 it.Qty,
 			LinkedQty:           it.LinkedQty,
 			ExecutedQty:         it.ExecutedQty,

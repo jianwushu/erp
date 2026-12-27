@@ -15,5 +15,8 @@ app_id_required: 应用 AppID 不能为空
 app_secret_required: 应用密钥不能为空
 portal_base_url_invalid: 门户地址必须以 http:// 或 https:// 开头
 test_identity_missing: 当前用户不存在，无法测试专人推送
-wecom_identity_missing: 当前用户未配置企业微信成员账号（sys_user.ext.wecomUserId）
-feishu_identity_missing: 当前用户未配置飞书 open_id 或邮箱
+wecom_identity_missing: 当前用户未配置邮箱或企业微信账号
+feishu_identity_missing: 当前用户未配置邮箱或飞书账号
+scene_code_required: 业务场景编码不能为空
+msg_format_invalid: 无效的消息内容格式（仅支持 auto/text/markdown）
+template_invalid: 消息模板语法错误：%s

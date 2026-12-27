@@ -1,5 +1,6 @@
 import { request } from '@/kernel/http'
 import type { PageResult } from '@/kernel/composables/useTable'
+import type { FileMeta } from '@/modules/platform/api'
 
 export interface MdmBomSubstitute {
   id?: string
@@ -335,6 +336,22 @@ export const updateBom = (id: string, data: Partial<MdmBom>) =>
 
 export const deleteBom = (id: string) =>
   request<void>({ url: `/mdm/boms/${id}`, method: 'DELETE' })
+
+export const uploadBomMedia = (file: File, opts?: { bizId?: string; tag?: string }) => {
+  const fd = new FormData()
+  fd.append('file', file)
+  if (opts?.bizId) fd.append('bizId', opts.bizId)
+  if (opts?.tag) fd.append('tag', opts.tag)
+  return request<FileMeta>({
+    url: '/mdm/boms/media',
+    method: 'POST',
+    data: fd,
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+export const deleteBomMedia = (fileId: string) =>
+  request<void>({ url: `/mdm/boms/media/${fileId}`, method: 'DELETE' })
 
 export const submitBom = (id: string) =>
   request<MdmBom>({ url: `/mdm/boms/${id}/submit`, method: 'POST' })

@@ -388,8 +388,8 @@ const viewPrimaryAction = computed<DocActionItem | null>(() => {
   }
   if (canPush.value && hasPerm('pur:requisition:push')) {
     return {
-      key: 'workbenchPo',
-      label: t('pur.workbench.actWorkbenchPo'),
+      key: 'pushOrder',
+      label: t('pur.requisition.actPushPoFull'),
       badge: pendingRowCount.value > 0 ? t('pur.requisition.pendingRowsBadge', { count: pendingRowCount.value }) : undefined,
     }
   }
@@ -403,13 +403,12 @@ const viewPrimaryAction = computed<DocActionItem | null>(() => {
 })
 
 const viewPushOptions = computed<DocActionItem[]>(() => {
-  if (viewPrimaryAction.value?.key !== 'workbenchPo') return []
-  const opts: DocActionItem[] = [
-    { key: 'pushOrder', label: t('pur.requisition.actPushPoFull') },
-  ]
+  if (viewPrimaryAction.value?.key !== 'pushOrder') return []
+  const opts: DocActionItem[] = []
   if (hasPerm('pur:rfq:add')) {
     opts.push({ key: 'pushRfq', label: t('pur.requisition.actPushRfqFull') })
   }
+  opts.push({ key: 'workbenchPo', label: t('pur.workbench.actSplitPo'), divided: opts.length > 0 })
   return opts
 })
 

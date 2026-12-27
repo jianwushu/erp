@@ -112,13 +112,14 @@ const canPushReceipt = computed(
     Number(currentDoc.value.remainReceiptQty || 0) > 0 &&
     hasPerm('mfg:receipt:add'),
 )
-const canUnaudit = computed(
+const showUnaudit = computed(
   () =>
     !!currentDoc.value &&
     currentDoc.value.docStatus === 'approved' &&
-    currentDoc.value.canUnaudit !== false &&
     hasPerm('mfg:pick:unaudit'),
 )
+const unauditDisabled = computed(() => currentDoc.value?.canUnaudit === false)
+const unauditTooltip = computed(() => (unauditDisabled.value ? currentDoc.value?.unauditBlockedReason || '存在下游单据，当前不可反审核' : undefined))
 const canDelete = computed(() => currentDoc.value?.docStatus === 'draft' && hasPerm('mfg:pick:remove'))
 
 const viewPrimaryAction = computed(() => {
@@ -131,7 +132,7 @@ const viewPrimaryAction = computed(() => {
 const hasMoreActions = computed(
   () =>
     (canPushReturn.value && viewPrimaryAction.value !== 'pushReturn') ||
-    canUnaudit.value ||
+    showUnaudit.value ||
     canDelete.value,
 )
 
@@ -285,7 +286,14 @@ const barMoreGroups = computed<DocActionMoreGroup[]>(() => {
     extItems.push({ key: 'pushReturn', label: t('mfg.pick.actions.pushReturn') })
   }
   const stateItems: DocActionItem[] = []
-  if (canUnaudit.value) stateItems.push({ key: 'unaudit', label: t('mfg.common.actions.unaudit') })
+  if (showUnaudit.value) {
+    stateItems.push({
+      key: 'unaudit',
+      label: t('mfg.common.actions.unaudit'),
+      disabled: unauditDisabled.value,
+      tooltip: unauditTooltip.value,
+    })
+  }
   const dangerItems: DocActionItem[] = []
   if (canDelete.value) dangerItems.push({ key: 'delete', label: t('mfg.common.actions.deleteDraft'), danger: true })
   return [{ items: extItems }, { items: stateItems }, { items: dangerItems }]

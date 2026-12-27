@@ -267,6 +267,7 @@ function handleMoreCommand(row: MfgReturnView, cmd: string | number | Record<str
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('mfg.common.actions.more')"
             @action="(k) => triggerRowAction(row, k as RowActionKey)"
+            @detail="openDetail(row, 'view')"
           />
         </template>
       </el-table-column>

@@ -640,6 +640,28 @@ func (s *Service) GetItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]
 	return out, nil
 }
 
+func (s *Service) GetItemImages(ctx context.Context, itemIDs []uuid.UUID) (map[uuid.UUID][]mdmapi.ItemImageInfo, error) {
+	out := make(map[uuid.UUID][]mdmapi.ItemImageInfo, len(itemIDs))
+	if len(itemIDs) == 0 {
+		return out, nil
+	}
+	var imgs []model.ItemImage
+	if err := pgdb.DB(ctx).
+		Where("item_id IN ?", itemIDs).
+		Order("is_cover DESC, sort ASC, created_at ASC").
+		Find(&imgs).Error; err != nil {
+		return nil, err
+	}
+	for _, img := range imgs {
+		out[img.ItemID] = append(out[img.ItemID], mdmapi.ItemImageInfo{
+			FileID:  img.FileID,
+			IsCover: img.IsCover,
+			Sort:    img.Sort,
+		})
+	}
+	return out, nil
+}
+
 func (s *Service) GetItemByCode(ctx context.Context, code string) (*mdmapi.ItemInfo, error) {
 	var it model.Item
 	if err := pgdb.DB(ctx).Where("item_code = ?", strings.TrimSpace(code)).First(&it).Error; err != nil {

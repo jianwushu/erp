@@ -707,6 +707,7 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
             :more="getCompactRowActions(row).more"
             :more-label="t('pur.common.actions.more')"
             @action="(k) => handleCompactRowAction(row, k)"
+            @detail="openDetail(row, 'view')"
           />
         </template>
       </el-table-column>

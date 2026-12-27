@@ -34,7 +34,7 @@ func (s *stubTraceSource) Summary(_ context.Context, billID uuid.UUID) (*api.Doc
 }
 
 func TestRegisterAndGetUnlinkHooks(t *testing.T) {
-	svc := New(nil)
+	svc := New()
 	svc.RegisterUnlinkHook("", func(context.Context, uuid.UUID, []api.LinkInput) error { return nil })
 	svc.RegisterUnlinkHook(billtype.PurRequisition, nil)
 	if len(svc.getUnlinkHooks(billtype.PurRequisition)) != 0 {
@@ -65,7 +65,7 @@ func TestRegisterAndGetUnlinkHooks(t *testing.T) {
 }
 
 func TestLoadActiveSummaryFiltersDeletedAndVoided(t *testing.T) {
-	svc := New(nil)
+	svc := New()
 	deletedID := uuid.New()
 	notFoundID := uuid.New()
 	voidedID := uuid.New()
@@ -166,7 +166,7 @@ func (s *stubDetailProvider) TraceDetail(_ context.Context, _ uuid.UUID, _ int) 
 }
 
 func TestTraceDetailMaskingAndFallback(t *testing.T) {
-	svc := New(nil)
+	svc := New()
 	poID := uuid.New()
 	prID := uuid.New()
 	amt := "1200.00"
@@ -314,7 +314,7 @@ func TestValidateConvertRuleUpsertWhitelist(t *testing.T) {
 }
 
 func TestValidateConvertRulesForLinksAndBuiltinRules(t *testing.T) {
-	svc := New(nil)
+	svc := New()
 	poDraftID := uuid.New()
 	poApprovedID := uuid.New()
 	missingID := uuid.New()
@@ -427,7 +427,7 @@ func TestNormalizeCoreConvertRuleAndToleranceScope(t *testing.T) {
 		}
 	}
 
-	svc := New(nil)
+	svc := New()
 	if tol := svc.ResolvePushTolerance(context.Background(), "pur_receipt_to_return", billtype.PurReceipt, billtype.PurReturn); !tol.IsZero() {
 		t.Fatalf("expected zero tolerance for pur_receipt_to_return, got %s", tol.String())
 	}

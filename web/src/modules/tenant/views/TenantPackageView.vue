@@ -33,10 +33,10 @@ const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'menuCount', label: t('tenant.pkg.menuCount') },
   { key: 'status', label: t('common.status') },
   { key: 'remark', label: t('tenant.pkg.remark') },
-  { key: 'createdBy', label: t('common.createdBy') },
-  { key: 'createdAt', label: t('common.createdAt') },
-  { key: 'updatedBy', label: t('common.updatedBy') },
-  { key: 'updatedAt', label: t('common.updatedAt') },
+  { key: 'createdBy', label: t('common.createdBy'), defaultVisible: false },
+  { key: 'createdAt', label: t('common.createdAt'), defaultVisible: false },
+  { key: 'updatedBy', label: t('common.updatedBy'), defaultVisible: false },
+  { key: 'updatedAt', label: t('common.updatedAt'), defaultVisible: false },
 ]))
 
 const {

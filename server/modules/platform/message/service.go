@@ -32,9 +32,17 @@ type Service struct {
 	k          *boot.Kernel
 	httpClient *http.Client
 	userDir    coreapi.UserDirectory
+	fileSvc    msgapi.Service
+
+	sceneMu    sync.RWMutex
+	scenes     map[string]msgapi.SceneMeta
+	sceneOrder []string
 
 	tokenMu sync.Mutex
 	tokens  map[string]cachedToken
+
+	emailIDMu    sync.Mutex
+	emailIDCache map[string]cachedIdentity
 
 	extDedupMu sync.Mutex
 	extDedup   map[string]time.Time
@@ -43,7 +51,11 @@ type Service struct {
 	pushSem chan struct{}
 }
 
-func newService(userDir coreapi.UserDirectory) *Service {
+func newService(userDir coreapi.UserDirectory, fileSvc ...msgapi.Service) *Service {
+	var fs msgapi.Service
+	if len(fileSvc) > 0 {
+		fs = fileSvc[0]
+	}
 	return &Service{
 		httpClient: &http.Client{
 			Timeout: externalPushTimeout,
@@ -64,10 +76,13 @@ func newService(userDir coreapi.UserDirectory) *Service {
 				return nil
 			},
 		},
-		userDir:  userDir,
-		tokens:   make(map[string]cachedToken),
-		extDedup: make(map[string]time.Time),
-		pushSem:  make(chan struct{}, maxPushConcurrency),
+		userDir:      userDir,
+		fileSvc:      fs,
+		scenes:       make(map[string]msgapi.SceneMeta),
+		tokens:       make(map[string]cachedToken),
+		emailIDCache: make(map[string]cachedIdentity),
+		extDedup:     make(map[string]time.Time),
+		pushSem:      make(chan struct{}, maxPushConcurrency),
 	}
 }
 
@@ -94,18 +109,72 @@ func (s *Service) enqueuePush(logger *zap.Logger, fn func()) {
 	}()
 }
 
-// Send 发送站内信并按级别/分类异步触发外部渠道推送。
+// Send 发送站内信并按场景路由（或未配置路由时按分类/级别兜底）异步触发外部渠道推送。
 func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
+	logger := log.FromCtx(ctx)
+	sceneCode := strings.TrimSpace(req.Scene)
+	var (
+		sceneMeta     msgapi.SceneMeta
+		hasSceneMeta  bool
+		route         *SceneRoute
+		extraEmails   []string
+		extraRoles    []string
+		msgFormat     = strings.TrimSpace(req.Format)
+	)
+	if sceneCode != "" {
+		sceneMeta, hasSceneMeta = s.getScene(sceneCode)
+		if pgdb.DB(ctx) != nil {
+			var r SceneRoute
+			if err := pgdb.DB(ctx).Where("scene_code = ?", sceneCode).First(&r).Error; err == nil {
+				route = &r
+			}
+		}
+		// 场景已被前台路由显式关闭时直接跳过
+		if route != nil && !route.Enabled {
+			return nil
+		}
+	}
+
 	title := strings.TrimSpace(req.Title)
+	content := req.Content
+	if route != nil {
+		vars := make(map[string]any, len(req.Vars)+3)
+		vars["title"] = title
+		vars["content"] = content
+		vars["actionUrl"] = strings.TrimSpace(req.ActionURL)
+		for k, v := range req.Vars {
+			vars[k] = v
+		}
+		if strings.TrimSpace(route.TitleTpl) != "" {
+			title = renderTemplate(logger, route.TitleTpl, title, vars)
+		}
+		if strings.TrimSpace(route.ContentTpl) != "" {
+			content = renderTemplate(logger, route.ContentTpl, content, vars)
+		}
+		if strings.TrimSpace(route.MsgFormat) != "" {
+			msgFormat = route.MsgFormat
+		}
+		extraEmails = []string(route.ExtraEmails)
+		extraRoles = []string(route.ExtraRoleCodes)
+	}
 	if title == "" {
 		return httpx.BadRequestKey("message.title_required")
 	}
+	if msgFormat == "" {
+		msgFormat = msgapi.FormatAuto
+	}
 
 	category := strings.TrimSpace(req.Category)
+	if category == "" && hasSceneMeta {
+		category = sceneMeta.Category
+	}
 	if category == "" {
 		category = msgapi.CategorySystem
 	}
 	level := strings.TrimSpace(req.Level)
+	if !isValidLevel(level) && hasSceneMeta {
+		level = sceneMeta.DefaultLevel
+	}
 	if !isValidLevel(level) {
 		level = msgapi.LevelInfo
 	}
@@ -115,7 +184,15 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 	}
 	dedupKey := strings.TrimSpace(req.DedupKey)
 
-	// 1. 解析并去重接收用户（UserIDs + PermCodes，含内置 super_admin）
+	// 决定是否落站内信：优先取前台场景路由，其次取场景默认设置与请求 SkipInbox
+	inboxEnabled := !req.SkipInbox
+	if route != nil {
+		inboxEnabled = route.InboxEnabled
+	} else if hasSceneMeta && !defaultInboxOf(sceneMeta) {
+		inboxEnabled = false
+	}
+
+	// 1. 解析并去重接收用户（UserIDs + PermCodes + 路由追加的 ExtraRoleCodes）
 	recipientSet := make(map[uuid.UUID]struct{}, len(req.UserIDs))
 	recipients := make([]uuid.UUID, 0, len(req.UserIDs))
 	addUser := func(uid uuid.UUID) {
@@ -144,15 +221,26 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 		}
 	}
 
-	hasTargets := len(req.UserIDs) > 0 || len(req.PermCodes) > 0
-	if hasTargets && len(recipients) == 0 {
+	if len(extraRoles) > 0 && s.userDir != nil {
+		roleUserIDs, err := s.userDir.ResolveRoleUsers(ctx, extraRoles)
+		if err != nil {
+			logger.Warn("message: resolve extra role users failed", zap.Error(err))
+		} else {
+			for _, uid := range roleUserIDs {
+				addUser(uid)
+			}
+		}
+	}
+
+	hasTargets := len(req.UserIDs) > 0 || len(req.PermCodes) > 0 || len(extraRoles) > 0
+	if hasTargets && len(recipients) == 0 && len(extraEmails) == 0 {
 		return nil
 	}
 
-	// 2+3. 同一事务内按 DedupKey 串行化（advisory xact lock）后查重并批量写入站内信，
-	// 避免并发请求同时查不到记录而重复插入；当 req.SkipInbox 为 true 时跳过站内信落库，仅做内存去重后触发外推。
+	// 2+3. 同一事务内按 DedupKey 串行化（advisory xact lock）后查重并批量写入站内信；
+	// 不落站内信时仅做内存去重后触发外推。
 	now := time.Now()
-	if req.SkipInbox {
+	if !inboxEnabled {
 		var allow bool
 		recipients, allow = s.filterSkipInboxDedup(ctx, dedupKey, dedupWindow, recipients)
 		if !allow {
@@ -205,7 +293,7 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 						Category:  category,
 						Level:     level,
 						Title:     title,
-						Content:   req.Content,
+						Content:   content,
 						BizType:   strings.TrimSpace(req.BizType),
 						BizID:     req.BizID,
 						ActionURL: strings.TrimSpace(req.ActionURL),
@@ -225,42 +313,71 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 		}
 	}
 
-	// 若指定了目标用户/权限但全部被去重跳过，则不再重复触发外部推送
-	if hasTargets && len(recipients) == 0 {
+	// 若指定了目标用户/权限但全部被去重跳过（且无额外邮箱），则不再重复触发外部推送
+	if hasTargets && len(recipients) == 0 && len(extraEmails) == 0 {
 		return nil
 	}
 
-	// 4. 查询匹配的启用推送渠道并异步外推（失败仅打日志，不阻塞主业务）
+	// 4. 加载启用推送渠道，决定投递目标列表（优先走场景路由 Targets，未配路由时走旧分类/级别兜底）
 	var channels []ChannelConfig
 	if err := pgdb.DB(ctx).Where("status = 1").Find(&channels).Error; err != nil {
-		log.FromCtx(ctx).Warn("message: load push channels failed", zap.Error(err))
+		logger.Warn("message: load push channels failed", zap.Error(err))
+		return nil
+	}
+	channelMap := make(map[uuid.UUID]ChannelConfig, len(channels))
+	var helperWeComApp, helperFeishuApp *ChannelConfig
+	for i := range channels {
+		ch := channels[i]
+		channelMap[ch.ID] = ch
+		if ch.ChannelType == msgapi.ChannelWeComApp && helperWeComApp == nil {
+			c := ch
+			helperWeComApp = &c
+		}
+		if ch.ChannelType == msgapi.ChannelFeishuApp && helperFeishuApp == nil {
+			c := ch
+			helperFeishuApp = &c
+		}
+	}
+
+	type dispatchJob struct {
+		Channel ChannelConfig
+		Target  RouteTarget
+	}
+	jobs := make([]dispatchJob, 0, len(channels))
+	if route != nil {
+		for _, t := range route.Targets {
+			if ch, ok := channelMap[t.ChannelID]; ok {
+				jobs = append(jobs, dispatchJob{Channel: ch, Target: t})
+			}
+		}
+	} else {
+		for _, ch := range channels {
+			if !channelMatches(ch, category, level) {
+				continue
+			}
+			jobs = append(jobs, dispatchJob{
+				Channel: ch,
+				Target: RouteTarget{
+					ChannelID:   ch.ID,
+					DeliverMode: msgapi.DeliverPerUser,
+					MentionMode: msgapi.MentionNone,
+				},
+			})
+		}
+	}
+	if len(jobs) == 0 {
 		return nil
 	}
 
-	broadcast := make([]ChannelConfig, 0, len(channels))
-	perUser := make([]ChannelConfig, 0)
-	for _, ch := range channels {
-		if !channelMatches(ch, category, level) {
-			continue
-		}
-		if msgapi.IsPerUserChannel(ch.ChannelType) {
-			perUser = append(perUser, ch)
-		} else {
-			broadcast = append(broadcast, ch)
-		}
-	}
-	if len(broadcast) == 0 && len(perUser) == 0 {
-		return nil
-	}
-
-	logger := log.FromCtx(ctx)
-	content := req.Content
 	actionURL := strings.TrimSpace(req.ActionURL)
 	recipientsCopy := append([]uuid.UUID(nil), recipients...)
+	extraEmailsCopy := append([]string(nil), extraEmails...)
 
-	// 自建应用专人推送需要先解析接收人的企微/飞书身份（同步查询，避免 goroutine 内使用已取消的请求上下文）
+	// 同步加载附件字节与接收人基础身份（避免 goroutine 使用已取消的请求上下文）
+	resolvedFiles := s.resolveFiles(ctx, req.Files)
+	needIdentities := len(recipientsCopy) > 0
 	var identities map[uuid.UUID]pushIdentity
-	if len(perUser) > 0 && len(recipientsCopy) > 0 {
+	if needIdentities {
 		ids, err := s.loadPushIdentities(ctx, recipientsCopy)
 		if err != nil {
 			logger.Warn("message: load push identities failed", zap.Error(err))
@@ -269,23 +386,53 @@ func (s *Service) Send(ctx context.Context, req msgapi.SendReq) error {
 		identities = ids
 	}
 
-	s.enqueuePush(logger, func() {
-		for _, ch := range broadcast {
-			if err := dispatchExternal(context.Background(), s.httpClient, ch, title, content, category, level, actionURL); err != nil {
-				logger.Warn("message: external push failed",
-					zap.String("channelId", ch.ID.String()),
-					zap.String("channelName", ch.Name),
-					zap.String("channelType", ch.ChannelType),
-					zap.Error(err),
-				)
-			}
+	// 汇总 SMTP 收件人邮箱（接收人邮箱 + 路由额外邮箱）
+	smtpEmails := make([]string, 0, len(recipientsCopy)+len(extraEmailsCopy))
+	for _, uid := range recipientsCopy {
+		if e := strings.TrimSpace(identities[uid].Email); e != "" {
+			smtpEmails = append(smtpEmails, e)
 		}
-		for _, ch := range perUser {
-			if err := s.dispatchPerUserChannel(context.Background(), logger, ch, identities, recipientsCopy, title, content, category, level, actionURL); err != nil {
-				logger.Warn("message: per-user push failed",
-					zap.String("channelId", ch.ID.String()),
-					zap.String("channelName", ch.Name),
-					zap.String("channelType", ch.ChannelType),
+	}
+	smtpEmails = append(smtpEmails, extraEmailsCopy...)
+
+	s.enqueuePush(logger, func() {
+		bgCtx := context.Background()
+		for _, job := range jobs {
+			payload := deliveryPayload{
+				Title:       title,
+				Content:     content,
+				Category:    category,
+				Level:       level,
+				Format:      msgFormat,
+				ActionURL:   actionURL,
+				Files:       resolvedFiles,
+				Target:      job.Target,
+				ExtraEmails: extraEmailsCopy,
+			}
+			if msgapi.IsPerUserChannel(job.Channel.ChannelType) {
+				if err := s.dispatchAppChannel(bgCtx, logger, job.Channel, identities, recipientsCopy, payload); err != nil {
+					logger.Warn("message: app push failed",
+						zap.String("channelId", job.Channel.ID.String()),
+						zap.String("channelName", job.Channel.Name),
+						zap.String("channelType", job.Channel.ChannelType),
+						zap.Error(err),
+					)
+				}
+				continue
+			}
+
+			var helperApp *ChannelConfig
+			if job.Channel.ChannelType == msgapi.ChannelWeCom {
+				helperApp = helperWeComApp
+			} else if job.Channel.ChannelType == msgapi.ChannelFeishu {
+				helperApp = helperFeishuApp
+			}
+			mentionAll, mentionIDs := s.resolveRobotMentions(bgCtx, logger, job.Channel, helperApp, identities, recipientsCopy, job.Target)
+			if err := dispatchExternalPayload(bgCtx, s.httpClient, job.Channel, payload, mentionAll, mentionIDs, smtpEmails); err != nil {
+				logger.Warn("message: external push failed",
+					zap.String("channelId", job.Channel.ID.String()),
+					zap.String("channelName", job.Channel.Name),
+					zap.String("channelType", job.Channel.ChannelType),
 					zap.Error(err),
 				)
 			}
@@ -612,7 +759,11 @@ func (s *Service) TestChannel(ctx context.Context, id, operatorID uuid.UUID, rec
 			ident := pushIdentity{UserID: operatorID}
 			switch ch.ChannelType {
 			case msgapi.ChannelWeComApp:
-				ident.WeComUserID = receiver
+				if strings.Contains(receiver, "@") {
+					ident.Email = receiver
+				} else {
+					ident.WeComUserID = receiver
+				}
 			case msgapi.ChannelFeishuApp:
 				if strings.Contains(receiver, "@") {
 					ident.Email = receiver
@@ -630,7 +781,7 @@ func (s *Service) TestChannel(ctx context.Context, id, operatorID uuid.UUID, rec
 			if !ok {
 				return httpx.BadRequestKey("message.test_identity_missing")
 			}
-			if ch.ChannelType == msgapi.ChannelWeComApp && ident.WeComUserID == "" {
+			if ch.ChannelType == msgapi.ChannelWeComApp && ident.WeComUserID == "" && ident.Email == "" {
 				return httpx.BadRequestKey("message.wecom_identity_missing")
 			}
 			if ch.ChannelType == msgapi.ChannelFeishuApp && ident.FeishuOpenID == "" && ident.Email == "" {

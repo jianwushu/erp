@@ -194,6 +194,7 @@ onActivated(() => {
             :more="getRowActionSpec(row).more"
             :more-label="t('sal.common.more')"
             @action="(k) => triggerRowAction(row, k)"
+            @detail="openDetail(row, 'view')"
           />
         </template>
       </el-table-column>

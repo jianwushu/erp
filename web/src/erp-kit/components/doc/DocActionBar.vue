@@ -14,8 +14,10 @@ export interface DocActionItem {
   label: string
   badge?: string | number
   disabled?: boolean
+  tooltip?: string
   loading?: boolean
   danger?: boolean
+  divided?: boolean
 }
 
 export interface DocActionMoreGroup {
@@ -98,6 +100,7 @@ const visiblePushOptions = computed(() => props.pushOptions.filter((o) => o && o
                 :key="opt.key"
                 :command="opt.key"
                 :disabled="opt.disabled"
+                :divided="opt.divided"
               >
                 {{ opt.label }}
               </el-dropdown-item>
@@ -145,7 +148,10 @@ const visiblePushOptions = computed(() => props.pushOptions.filter((o) => o && o
               :divided="gi > 0 && ii === 0"
               :class="item.danger ? '!text-red-600' : ''"
             >
-              {{ item.label }}
+              <el-tooltip v-if="item.tooltip" :content="item.tooltip" placement="left">
+                <span>{{ item.label }}</span>
+              </el-tooltip>
+              <span v-else>{{ item.label }}</span>
             </el-dropdown-item>
           </template>
         </el-dropdown-menu>

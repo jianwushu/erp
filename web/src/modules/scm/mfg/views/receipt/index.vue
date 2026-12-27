@@ -262,6 +262,7 @@ function handleMoreCommand(row: MfgReceiptView, cmd: string | number | Record<st
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('mfg.common.actions.more')"
             @action="(k) => triggerRowAction(row, k as RowActionKey)"
+            @detail="openDetail(row, 'view')"
           />
         </template>
       </el-table-column>

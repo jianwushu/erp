@@ -33,6 +33,7 @@ type InvCount struct {
 	pgdb.BaseModel
 	CountNo      string    `gorm:"column:count_no;size:40;not null" json:"countNo"`
 	PlanID       uuid.UUID `gorm:"column:plan_id;type:uuid;not null" json:"planId"`
+	PlanNo       string    `gorm:"-" json:"planNo,omitempty"`
 	WarehouseID  uuid.UUID `gorm:"column:warehouse_id;type:uuid;not null" json:"warehouseId"`
 	CountType    string    `gorm:"column:count_type;size:16;not null" json:"countType"`
 	BlindMode    bool      `gorm:"column:blind_mode;not null;default:false" json:"blindMode"`
@@ -84,6 +85,7 @@ type InvCountDiff struct {
 	BillDate     time.Time       `gorm:"column:bill_date;type:date;not null" json:"billDate"`
 	PlanID       uuid.UUID       `gorm:"column:plan_id;type:uuid;not null" json:"planId"`
 	CountID      uuid.UUID       `gorm:"column:count_id;type:uuid;not null" json:"countId"`
+	CountNo      string          `gorm:"-" json:"countNo,omitempty"`
 	WarehouseID  uuid.UUID       `gorm:"column:warehouse_id;type:uuid;not null" json:"warehouseId"`
 	DocStatus    string          `gorm:"column:doc_status;size:16;not null" json:"docStatus"`
 	PostSeq      int             `gorm:"column:post_seq;not null;default:0" json:"postSeq"`
@@ -95,6 +97,7 @@ type InvCountDiff struct {
 	LossAmount          decimal.Decimal `gorm:"column:loss_amount;type:numeric(20,2);not null" json:"lossAmount" mask:"erp:field:inv_cost" sens:"S2"`
 	LossTaxAmount       decimal.Decimal `gorm:"column:loss_tax_amount;type:numeric(20,2);not null" json:"lossTaxAmount" mask:"erp:field:inv_cost" sens:"S2"`
 	LossAmountWithTax   decimal.Decimal `gorm:"column:loss_amount_with_tax;type:numeric(20,2);not null" json:"lossAmountWithTax" mask:"erp:field:inv_cost" sens:"S2"`
+	NetAmount           decimal.Decimal `gorm:"-" json:"netAmount" mask:"erp:field:inv_cost" sens:"S2"`
 	Remark       string          `gorm:"column:remark;size:500;not null" json:"remark"`
 	Version      int             `gorm:"column:version;not null;default:1" json:"version"`
 	ApprovedBy   *uuid.UUID      `gorm:"column:approved_by;type:uuid" json:"approvedBy,omitempty"`
@@ -110,11 +113,16 @@ type InvCountDiffItem struct {
 	CountItemID uuid.UUID       `gorm:"column:count_item_id;type:uuid;not null" json:"countItemId"`
 	LineNo      int             `gorm:"column:line_no;not null" json:"lineNo"`
 	ItemID      uuid.UUID       `gorm:"column:item_id;type:uuid;not null" json:"itemId"`
+	ItemCode    string          `gorm:"-" json:"itemCode,omitempty"`
+	ItemName    string          `gorm:"-" json:"itemName,omitempty"`
 	LocationID  uuid.UUID       `gorm:"column:location_id;type:uuid;not null" json:"locationId"`
 	BatchID     uuid.UUID       `gorm:"column:batch_id;type:uuid;not null" json:"batchId"`
 	StockStatus string          `gorm:"column:stock_status;size:16;not null" json:"stockStatus"`
 	Direction   string          `gorm:"column:direction;size:8;not null" json:"direction"` // in(盘盈) | out(盘亏)
 	Qty         decimal.Decimal `gorm:"column:qty;type:numeric(20,6);not null" json:"qty"`
+	BookQty     decimal.Decimal `gorm:"-" json:"bookQty"`
+	ActualQty   decimal.Decimal `gorm:"-" json:"actualQty"`
+	DiffQty     decimal.Decimal `gorm:"-" json:"diffQty"`
 	UnitCost        decimal.Decimal `gorm:"column:unit_cost;type:numeric(20,6);not null" json:"unitCost" mask:"erp:field:inv_cost" sens:"S2"`
 	Amount          decimal.Decimal `gorm:"column:amount;type:numeric(20,2);not null" json:"amount" mask:"erp:field:inv_cost" sens:"S2"`
 	TaxRate         decimal.Decimal `gorm:"column:tax_rate;type:numeric(8,4);not null" json:"taxRate"`

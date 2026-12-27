@@ -5,15 +5,16 @@ import (
 	"time"
 
 	billapi "base-admin/modules/bill/api"
-	erpimpexp "base-admin/pkg/appkit/impexp"
+	mdmapi "base-admin/modules/mdm/api"
+	msgapi "base-admin/modules/platform/api"
 	invapi "base-admin/modules/scm/inv/api"
 	"base-admin/modules/scm/inv/internal/handler"
 	invimpexp "base-admin/modules/scm/inv/internal/impexp"
 	"base-admin/modules/scm/inv/internal/service"
 	"base-admin/modules/scm/inv/locales"
-	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/ext"
+	erpimpexp "base-admin/pkg/appkit/impexp"
 	"base-admin/pkg/appkit/schema"
 )
 
@@ -21,8 +22,10 @@ import (
 type Module struct {
 	svc       *service.Service
 	h         *handler.Handler
+	mdmSvc    mdmapi.Service
 	billSvc   billapi.Service
 	impexpReg erpimpexp.Registry
+	msg       msgapi.Sender
 }
 
 // New 创建 inv 模块实例，依赖 mdm 与 bill 对外服务接口；可选传入 impexp.Registry 注册期初导入导出。
@@ -31,13 +34,23 @@ func New(mdmSvc mdmapi.Service, billSvc billapi.Service, impexpReg ...erpimpexp.
 	if len(impexpReg) > 0 {
 		reg = impexpReg[0]
 	}
-	svc := service.New(mdmSvc, billSvc)
+	msg := msgapi.OrNoop(nil)
+	svc := service.New(mdmSvc, billSvc, msg)
 	return &Module{
 		svc:       svc,
 		h:         handler.New(svc),
+		mdmSvc:    mdmSvc,
 		billSvc:   billSvc,
 		impexpReg: reg,
+		msg:       msg,
 	}
+}
+
+// WithMessageSender 注入消息中心 Sender（可选：用于库存预警场景注册与推送；拆卸消息子域时自动退化为 NoopSender）。
+func (m *Module) WithMessageSender(sender msgapi.Sender) *Module {
+	m.msg = msgapi.OrNoop(sender)
+	m.svc.SetMessageSender(m.msg)
+	return m
 }
 
 func (m *Module) Name() string { return "inv" }
@@ -57,6 +70,63 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	invimpexp.Register(m.impexpReg, m.svc, invimpexp.Perms{
 		InitImport: PermInitImport,
 		InitExport: PermInitExport,
+	})
+
+	// 注册库存预警消息场景（供消息中心前台「推送渠道 → 场景路由」配置；拆卸消息子域时为空操作）
+	m.msg.RegisterScene(msgapi.SceneMeta{
+		Code:         service.AlertSceneDigest,
+		Module:       m.Name(),
+		Name:         "库存预警巡检汇总",
+		Category:     msgapi.CategoryAlert,
+		DefaultLevel: msgapi.LevelWarn,
+		Description:  "每日定时巡检或出库触发常规库存预警（低于安全库存/超储/临期/呆滞）时聚合推送",
+		DefaultInbox: msgapi.BoolPtr(true),
+		AudienceHint: "拥有库存预警查询权限（inv:alert:list）的仓管、计划或采购人员",
+		IsBroadcast:  true,
+		VarHints: []msgapi.VarHint{
+			{Key: "totalCount", Label: "活跃预警总数"},
+			{Key: "newCount", Label: "本次新增数量"},
+			{Key: "urgentCount", Label: "紧急预警数量"},
+			{Key: "summary", Label: "预警明细摘要"},
+			{Key: "scanTime", Label: "巡检时间"},
+			{Key: "actionUrl", Label: "预警中心链接"},
+		},
+	})
+	m.msg.RegisterScene(msgapi.SceneMeta{
+		Code:         service.AlertSceneUrgent,
+		Module:       m.Name(),
+		Name:         "紧急库存预警",
+		Category:     msgapi.CategoryShortage,
+		DefaultLevel: msgapi.LevelUrgent,
+		Description:  "物料低于最低库存/断货或批次已过期时立即推送，支持独立配置紧急渠道与 @人 策略",
+		DefaultInbox: msgapi.BoolPtr(true),
+		AudienceHint: "拥有库存预警查询权限（inv:alert:list）的仓管、计划或采购人员",
+		VarHints: []msgapi.VarHint{
+			{Key: "totalCount", Label: "紧急预警数"},
+			{Key: "summary", Label: "紧急预警明细"},
+			{Key: "billNo", Label: "触发单据号（实时触发时有值）"},
+			{Key: "scanTime", Label: "触发时间"},
+			{Key: "actionUrl", Label: "预警中心链接"},
+		},
+	})
+
+	// 订阅过账提交事件，执行轻量异步增量预警检测（仅数量类，零阻塞过账主链路）
+	if k.Events != nil {
+		k.Events.Subscribe(service.AlertStockChangedTopic, m.svc.HandleStockChanged)
+	}
+
+	// 注册租户级库存预警每日巡检任务
+	k.Ext.JobRegistry.Add(m.Name(), ext.Job{
+		Key:         "inv.alert.scan",
+		Name:        "库存预警每日巡检",
+		Description: "按租户配置的预警规则扫描安全库存、最低/最高库存、临期、过期与呆滞库存，自动解除已恢复项并推送摘要",
+		DefaultCron: "0 8 * * *",
+		Timeout:     10 * time.Minute,
+		Scope:       ext.JobScopeTenant,
+		Run: func(ctx context.Context, _ map[string]any) error {
+			_, err := m.svc.ScanAlerts(ctx)
+			return err
+		},
 	})
 
 	// WP-21 注册不变式对账检查器、驾驶舱指标提供者与每日凌晨对账任务 inv.reconcile.daily
@@ -198,6 +268,16 @@ func (m *Module) Schema() schema.Requirement {
 				Columns: []string{"id", "diff_id", "line_no", "item_id", "location_id", "batch_id", "stock_status", "direction", "qty", "unit_cost", "amount"},
 				Tenant:  true,
 			},
+			{
+				Name:    "inv_alert_rule",
+				Columns: []string{"id", "rule_name", "alert_type", "warehouse_id", "category_id", "item_id", "include_in_transit", "near_expiry_days", "slow_moving_days", "cooldown_hours", "enabled"},
+				Tenant:  true,
+			},
+			{
+				Name:    "inv_alert_log",
+				Columns: []string{"id", "rule_id", "warehouse_id", "item_id", "batch_id", "alert_type", "level", "status", "current_qty", "threshold_qty", "suggest_qty", "message", "first_raised_at", "last_checked_at"},
+				Tenant:  true,
+			},
 		},
 	}
 }
@@ -282,4 +362,15 @@ func (m *Module) Routes(r *boot.Router) {
 
 	// 收发存汇总
 	g.GET("/summary", r.Perm(PermSummaryList), m.h.GetSummary)
+
+	// 库存预警中心与规则配置
+	g.GET("/alerts", r.Perm(PermAlertList), m.h.ListAlertLogs)
+	g.POST("/alerts/scan", r.Perm(PermAlertScan), m.h.ScanAlerts)
+	g.POST("/alerts/batch-resolve", r.Perm(PermAlertManage), m.h.BatchResolveAlertLogs)
+	g.POST("/alerts/:id/resolve", r.Perm(PermAlertManage), m.h.ResolveAlertLog)
+	g.GET("/alert-rules", r.Perm(PermAlertList), m.h.ListAlertRules)
+	g.POST("/alert-rules", r.Perm(PermAlertManage), m.h.CreateAlertRule)
+	g.PUT("/alert-rules/:id", r.Perm(PermAlertManage), m.h.UpdateAlertRule)
+	g.PUT("/alert-rules/:id/toggle", r.Perm(PermAlertManage), m.h.ToggleAlertRule)
+	g.DELETE("/alert-rules/:id", r.Perm(PermAlertManage), m.h.DeleteAlertRule)
 }

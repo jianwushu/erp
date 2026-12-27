@@ -34,6 +34,9 @@ func (m *stubMDM) GetItems(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]md
 	}
 	return out, nil
 }
+func (m *stubMDM) GetItemImages(_ context.Context, _ []uuid.UUID) (map[uuid.UUID][]mdmapi.ItemImageInfo, error) {
+	return map[uuid.UUID][]mdmapi.ItemImageInfo{}, nil
+}
 func (m *stubMDM) GetItemByCode(_ context.Context, _ string) (*mdmapi.ItemInfo, error) { return nil, nil }
 func (m *stubMDM) GetPartner(_ context.Context, _ string, id uuid.UUID) (*mdmapi.PartnerInfo, error) {
 	return m.partners[id], nil

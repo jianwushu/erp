@@ -314,6 +314,7 @@ type Service interface {
 	GetAvgCost(ctx context.Context, whID, itemID uuid.UUID) (decimal.Decimal, error)
 	ActiveLedgerBillIDs(ctx context.Context, billType string) (map[uuid.UUID]bool, error)
 	GetSerialPoolSummaries(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.UUID]SerialPoolSummary, error)
+	ListSerialPoolValues(ctx context.Context, poolIDs []uuid.UUID, limitPerPool int) (map[uuid.UUID][]string, error)
 	SyncSerialPool(ctx context.Context, existingPoolID *uuid.UUID, rawSerials []string) (*uuid.UUID, int, error)
 	CheckDuplicateSerialsAcrossLines(ctx context.Context, lines []SerialLineRef) error
 	CheckDuplicateInboundBatches(ctx context.Context, excludeBillType string, excludeBillID uuid.UUID, lines []BatchCheckLine) error

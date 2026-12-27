@@ -3,7 +3,6 @@ package mfg
 import (
 	billapi "base-admin/modules/bill/api"
 	mdmapi "base-admin/modules/mdm/api"
-	platformapi "base-admin/modules/platform/api"
 	invapi "base-admin/modules/scm/inv/api"
 	mfgapi "base-admin/modules/scm/mfg/api"
 	"base-admin/modules/scm/mfg/internal/handler"
@@ -31,14 +30,13 @@ func New(
 	billSvc billapi.Service,
 	invSvc invapi.Service,
 	purSvc purapi.Service,
-	msgSender platformapi.Sender,
 	impexpReg ...erpimpexp.Registry,
 ) *Module {
 	var reg erpimpexp.Registry
 	if len(impexpReg) > 0 {
 		reg = impexpReg[0]
 	}
-	svc := service.New(mdmSvc, billSvc, invSvc, purSvc, msgSender)
+	svc := service.New(mdmSvc, billSvc, invSvc, purSvc)
 	return &Module{
 		svc:       svc,
 		h:         handler.New(svc),

@@ -19,6 +19,9 @@ import (
 // 写入站内信并按推送渠道订阅配置外推，避免事务回滚导致误通知或推送早于提交。
 const NotifyTopic = "workflow.notify"
 
+// NotifySceneCode 审批流在消息中心注册的唯一业务场景码。
+const NotifySceneCode = "workflow.notify"
+
 // 审批通知跳转的前端路由。
 const (
 	notifyURLTodo = "/workflow/todo"
@@ -66,11 +69,17 @@ func (s *Service) HandleNotifyEvent(ctx context.Context, payload any) error {
 		return nil
 	}
 	err := s.msg.Send(ctx, msgapi.SendReq{
+		Scene:     NotifySceneCode,
 		UserIDs:   ev.UserIDs,
 		Category:  msgapi.CategoryApproval,
 		Level:     ev.Level,
 		Title:     ev.Title,
 		Content:   ev.Content,
+		Vars: map[string]any{
+			"title":     ev.Title,
+			"content":   ev.Content,
+			"actionUrl": ev.ActionURL,
+		},
 		BizType:   "workflow",
 		BizID:     ev.BizID,
 		ActionURL: ev.ActionURL,
@@ -107,21 +116,21 @@ func instanceBizID(inst *model.WfInstance) *uuid.UUID {
 func approvalContent(inst *model.WfInstance, nodeName, extra string) string {
 	parts := make([]string, 0, 5)
 	if inst.DefinitionName != "" {
-		parts = append(parts, "流程："+inst.DefinitionName)
+		parts = append(parts, "**流程**："+inst.DefinitionName)
 	}
 	if nodeName != "" {
-		parts = append(parts, "节点："+nodeName)
+		parts = append(parts, "**节点**："+nodeName)
 	}
 	if inst.InitiatorName != "" {
-		parts = append(parts, "发起人："+inst.InitiatorName)
+		parts = append(parts, "**发起人**："+inst.InitiatorName)
 	}
 	if inst.Summary != "" {
-		parts = append(parts, "摘要："+inst.Summary)
+		parts = append(parts, "**摘要**："+inst.Summary)
 	}
 	if extra != "" {
 		parts = append(parts, extra)
 	}
-	return strings.Join(parts, "；")
+	return strings.Join(parts, "\n")
 }
 
 // notifyTaskAssigned 通知新产生的待办任务处理人。

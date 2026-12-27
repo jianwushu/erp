@@ -193,7 +193,7 @@ async function handleMoreCommand(cmd: string) {
 }
 
 function handleBack() {
-  router.push(LIST_PATH)
+  leaveToList()
 }
 
 async function handleCancelEdit() {

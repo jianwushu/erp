@@ -39,10 +39,10 @@ const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'perms', label: t('system.menu.perms') },
   { key: 'sort', label: t('common.sort') },
   { key: 'status', label: t('common.status') },
-  { key: 'createdBy', label: t('common.createdBy') },
-  { key: 'createdAt', label: t('common.createdAt') },
-  { key: 'updatedBy', label: t('common.updatedBy') },
-  { key: 'updatedAt', label: t('common.updatedAt') },
+  { key: 'createdBy', label: t('common.createdBy'), defaultVisible: false },
+  { key: 'createdAt', label: t('common.createdAt'), defaultVisible: false },
+  { key: 'updatedBy', label: t('common.updatedBy'), defaultVisible: false },
+  { key: 'updatedAt', label: t('common.updatedAt'), defaultVisible: false },
 ]))
 
 const {
@@ -52,10 +52,10 @@ const {
 } = useColumnConfig('system.menu.list', listColumnDefs)
 
 // ---------- 树形展开 / 收起状态 ----------
+// 首次加载默认折叠（避免菜单与按钮权限节点过多时一次性渲染全部行导致卡顿）；
 // 展开状态由 expandedKeys 自行维护，刷新数据（新增/编辑/删除）后重新套用，
-// 避免更新菜单后节点展开状态被重置。
+// 避免更新菜单后已展开节点被重置。
 const expandedKeys = ref<Set<string>>(new Set())
-let expansionInited = false
 
 function collectExpandableRows(nodes: MenuNode[], out: MenuNode[] = []) {
   for (const n of nodes) {
@@ -83,11 +83,14 @@ function setExpanded(id: string, expanded: boolean) {
 }
 
 async function applyExpansion() {
+  if (expandedKeys.value.size === 0) return
   await nextTick()
   const table = tableRef.value
   if (!table) return
   for (const row of collectExpandableRows(tree.value)) {
-    table.toggleRowExpansion(row, expandedKeys.value.has(row.id))
+    if (expandedKeys.value.has(row.id)) {
+      table.toggleRowExpansion(row, true)
+    }
   }
 }
 
@@ -116,13 +119,6 @@ async function load() {
   loading.value = true
   try {
     tree.value = (await listMenus()) || []
-    if (!expansionInited) {
-      // 首次加载默认全部展开
-      expansionInited = true
-      const next = new Set(expandedKeys.value)
-      for (const row of collectExpandableRows(tree.value)) next.add(row.id)
-      expandedKeys.value = next
-    }
     await applyExpansion()
   } finally {
     loading.value = false

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { Picture, Refresh, Search } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
-import { ListPageLayout, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
+import { FieldLabel, ListPageLayout, PageTour, useColumnConfig, useFieldPerm, usePageTour, type ColumnDef } from '@/erp-kit'
+import { fetchFileObjectUrl } from '@/modules/platform/api'
 import {
   formatLocationLabel,
   normalizeLocationId,
@@ -85,6 +87,101 @@ function handleFilterWhChange() {
   }
 }
 
+// ==================== 物料缩略图缓存与多图预览 ====================
+
+const thumbUrls = ref<Record<string, string>>({})
+const thumbPending = new Set<string>()
+const fullUrls = new Map<string, string>()
+const viewerVisible = ref(false)
+const viewerUrls = ref<string[]>([])
+const viewerInitialIndex = ref(0)
+const viewerLoading = ref(false)
+
+async function ensureThumb(fileId?: string | null) {
+  if (!fileId || thumbUrls.value[fileId] || thumbPending.has(fileId)) return
+  thumbPending.add(fileId)
+  try {
+    const url = await fetchFileObjectUrl(fileId, 'thumb')
+    thumbUrls.value = { ...thumbUrls.value, [fileId]: url }
+  } catch {
+    try {
+      const url = await fetchFileObjectUrl(fileId, 'content')
+      thumbUrls.value = { ...thumbUrls.value, [fileId]: url }
+    } catch {
+      // 忽略单张缩略图加载失败
+    }
+  } finally {
+    thumbPending.delete(fileId)
+  }
+}
+
+function collectRowImageIds(imageFileIds?: string[], coverFileId?: string | null): string[] {
+  const seen = new Set<string>()
+  const ids: string[] = []
+  if (coverFileId && !seen.has(coverFileId)) {
+    seen.add(coverFileId)
+    ids.push(coverFileId)
+  }
+  for (const id of imageFileIds || []) {
+    if (id && !seen.has(id)) {
+      seen.add(id)
+      ids.push(id)
+    }
+  }
+  return ids
+}
+
+async function openImagePreview(imageFileIds?: string[], coverFileId?: string | null) {
+  const ids = collectRowImageIds(imageFileIds, coverFileId)
+  if (!ids.length || viewerLoading.value) return
+  viewerLoading.value = true
+  try {
+    const urls = await Promise.all(
+      ids.map(async (id) => {
+        const cached = fullUrls.get(id)
+        if (cached) return cached
+        try {
+          const url = await fetchFileObjectUrl(id, 'content')
+          fullUrls.set(id, url)
+          return url
+        } catch {
+          return thumbUrls.value[id] || ''
+        }
+      }),
+    )
+    const valid = urls.filter(Boolean)
+    if (!valid.length) {
+      ElMessage.error(t('inv.stock.imagePreviewFailed'))
+      return
+    }
+    viewerUrls.value = valid
+    viewerInitialIndex.value = 0
+    viewerVisible.value = true
+  } finally {
+    viewerLoading.value = false
+  }
+}
+
+watch(
+  () => list.value,
+  (rows) => {
+    for (const row of rows) {
+      if (row.coverFileId) void ensureThumb(row.coverFileId)
+    }
+  },
+  { immediate: true },
+)
+
+onUnmounted(() => {
+  for (const url of Object.values(thumbUrls.value)) {
+    URL.revokeObjectURL(url)
+  }
+  for (const url of fullUrls.values()) {
+    URL.revokeObjectURL(url)
+  }
+  fullUrls.clear()
+})
+
 // ==================== 库存多维明细抽屉（库存分布 / 预留占用 / 出入库流水） ====================
 
 const detailVisible = ref(false)
@@ -93,6 +190,18 @@ const detailTab = ref<'stocks' | 'reserves' | 'ledgers'>('stocks')
 const detailAllWh = ref(false)
 const detailTarget = ref<StockView | null>(null)
 const stockDetail = ref<StockDetailResp | null>(null)
+
+const detailCoverFileId = computed(() => stockDetail.value?.coverFileId || detailTarget.value?.coverFileId || null)
+const detailImageFileIds = computed(() =>
+  collectRowImageIds(
+    stockDetail.value?.imageFileIds?.length ? stockDetail.value.imageFileIds : detailTarget.value?.imageFileIds,
+    detailCoverFileId.value,
+  ),
+)
+
+watch(detailCoverFileId, (fid) => {
+  if (fid) void ensureThumb(fid)
+})
 
 async function loadOptions() {
   const opt = await getInvOptions()
@@ -184,6 +293,29 @@ const {
   isVisible: isListColVisible,
   resetColumns: resetListColumns,
 } = useColumnConfig('inv.stock.list', allListColumns)
+
+const stockSearchRef = ref<HTMLElement | null>(null)
+const stockTour = usePageTour({
+  key: 'erp.scm.inv.stock',
+  version: 1,
+  autoStart: false,
+  steps: () => [
+    {
+      target: () => stockSearchRef.value,
+      title: t('inv.stock.tourSearchTitle'),
+      description: t('inv.stock.tourSearchDesc'),
+      placement: 'bottom',
+    },
+    {
+      title: t('inv.stock.tourFourQtyTitle'),
+      description: t('inv.stock.tourFourQtyDesc'),
+    },
+    {
+      title: t('inv.stock.tourDrillTitle'),
+      description: t('inv.stock.tourDrillDesc'),
+    },
+  ],
+})
 </script>
 
 <template>
@@ -194,11 +326,14 @@ const {
     :loading="loading"
     :columns="listColumnDefs"
     :total="total"
+    show-tour
     @refresh="load"
     @page-change="load"
     @reset-columns="resetListColumns"
+    @start-tour="stockTour.start()"
   >
     <template #search>
+      <div ref="stockSearchRef">
       <el-form :inline="true" :model="query" @submit.prevent="search">
         <el-form-item :label="t('inv.common.warehouse')">
           <el-select
@@ -246,6 +381,7 @@ const {
           <el-button :icon="Refresh" @click="reset">{{ t('inv.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
+      </div>
     </template>
 
     <template #toolbar>
@@ -270,13 +406,43 @@ const {
           <span v-else class="text-gray-400">{{ formatLocation(row.locationId) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('item')" :label="t('inv.common.item')" min-width="210" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('item')" :label="t('inv.common.item')" min-width="250">
         <template #default="{ row }">
-          <el-link type="primary" @click="openStockDetail(row)">
-            {{ row.itemName || row.itemId }}
-          </el-link>
-          <div class="text-xs text-gray-400">
-            {{ row.itemCode }}<span v-if="row.spec"> · {{ row.spec }}</span>
+          <div class="flex items-center gap-2.5">
+            <div
+              class="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border bg-slate-50"
+              :class="
+                row.coverFileId
+                  ? 'cursor-pointer border-slate-200 transition hover:border-blue-400 hover:shadow-sm'
+                  : 'border-dashed border-slate-200 text-slate-300'
+              "
+              :title="row.coverFileId ? t('inv.stock.clickPreviewImage') : undefined"
+              @click.stop="row.coverFileId && openImagePreview(row.imageFileIds, row.coverFileId)"
+            >
+              <img
+                v-if="row.coverFileId && thumbUrls[row.coverFileId]"
+                :src="thumbUrls[row.coverFileId]"
+                :alt="row.itemName || row.itemCode || ''"
+                class="h-full w-full object-cover"
+              />
+              <el-icon v-else :size="16"><Picture /></el-icon>
+              <span
+                v-if="(row.imageFileIds?.length || 0) > 1"
+                class="absolute bottom-0 right-0 rounded-tl bg-slate-900/70 px-1 text-[10px] leading-tight text-white"
+              >
+                {{ row.imageFileIds!.length }}
+              </span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="truncate">
+                <el-link type="primary" @click="openStockDetail(row)">
+                  {{ row.itemName || row.itemId }}
+                </el-link>
+              </div>
+              <div class="truncate text-xs text-gray-400">
+                {{ row.itemCode }}<span v-if="row.spec"> · {{ row.spec }}</span>
+              </div>
+            </div>
           </div>
         </template>
       </el-table-column>
@@ -293,24 +459,36 @@ const {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('onHandQty')" :label="t('inv.stock.onHand')" width="95" align="right">
+      <el-table-column v-if="isListColVisible('onHandQty')" :label="t('inv.stock.onHand')" width="105" align="right">
+        <template #header>
+          <FieldLabel :label="t('inv.stock.onHand')" :hint="t('inv.stock.onHandHint')" />
+        </template>
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatQty(row.onHandQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('reservedQty')" :label="t('inv.stock.reserved')" width="90" align="right">
+      <el-table-column v-if="isListColVisible('reservedQty')" :label="t('inv.stock.reserved')" width="100" align="right">
+        <template #header>
+          <FieldLabel :label="t('inv.stock.reserved')" :hint="t('inv.stock.reservedHint')" />
+        </template>
         <template #default="{ row }">
           <span class="tabular-nums text-amber-600">{{ formatQty(row.reservedQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('availableQty')" :label="t('inv.stock.available')" width="95" align="right">
+      <el-table-column v-if="isListColVisible('availableQty')" :label="t('inv.stock.available')" width="105" align="right">
+        <template #header>
+          <FieldLabel :label="t('inv.stock.available')" :hint="t('inv.stock.availableHint')" />
+        </template>
         <template #default="{ row }">
           <span class="tabular-nums font-semibold" :class="toNumber(row.availableQty) < 0 ? 'text-red-600' : 'text-emerald-700'">
             {{ formatQty(row.availableQty) }}
           </span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('inTransitQty')" :label="t('inv.stock.inTransit')" width="85" align="right">
+      <el-table-column v-if="isListColVisible('inTransitQty')" :label="t('inv.stock.inTransit')" width="95" align="right">
+        <template #header>
+          <FieldLabel :label="t('inv.stock.inTransit')" :hint="t('inv.stock.inTransitHint')" />
+        </template>
         <template #default="{ row }">
           <span class="tabular-nums text-gray-600">{{ formatQty(row.inTransitQty) }}</span>
         </template>
@@ -370,7 +548,27 @@ const {
     >
       <div v-loading="detailLoading" class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3 rounded bg-gray-50 p-3">
-          <div class="flex flex-wrap items-center gap-6 text-sm">
+          <div class="flex flex-wrap items-center gap-5 text-sm">
+            <div
+              v-if="detailCoverFileId"
+              class="relative flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded border border-slate-200 bg-white transition hover:border-blue-400 hover:shadow-sm"
+              :title="t('inv.stock.clickPreviewImage')"
+              @click="openImagePreview(detailImageFileIds, detailCoverFileId)"
+            >
+              <img
+                v-if="thumbUrls[detailCoverFileId]"
+                :src="thumbUrls[detailCoverFileId]"
+                :alt="stockDetail?.itemName || detailTarget?.itemName || ''"
+                class="h-full w-full object-cover"
+              />
+              <el-icon v-else :size="18" class="text-slate-300"><Picture /></el-icon>
+              <span
+                v-if="detailImageFileIds.length > 1"
+                class="absolute bottom-0 right-0 rounded-tl bg-slate-900/70 px-1 text-[10px] leading-tight text-white"
+              >
+                {{ detailImageFileIds.length }}
+              </span>
+            </div>
             <div><span class="text-gray-500">{{ t('inv.stock.totalOnHand') }}</span><b class="tabular-nums">{{ formatQty(stockDetail?.totalOnHand) }}</b></div>
             <div><span class="text-gray-500">{{ t('inv.stock.totalReserved') }}</span><b class="tabular-nums text-amber-600">{{ formatQty(stockDetail?.totalReserved) }}</b></div>
             <div><span class="text-gray-500">{{ t('inv.stock.totalAvailable') }}</span><b class="tabular-nums text-emerald-700">{{ formatQty(stockDetail?.totalAvailable) }}</b></div>
@@ -471,6 +669,21 @@ const {
         </el-tabs>
       </div>
     </el-drawer>
+
+    <el-image-viewer
+      v-if="viewerVisible && viewerUrls.length > 0"
+      :url-list="viewerUrls"
+      :initial-index="viewerInitialIndex"
+      teleported
+      @close="viewerVisible = false"
+    />
+
+    <PageTour
+      v-model="stockTour.open.value"
+      :steps="stockTour.resolvedSteps.value"
+      @finish="stockTour.handleFinish"
+      @close="stockTour.handleClose"
+    />
     </template>
   </ListPageLayout>
 </template>

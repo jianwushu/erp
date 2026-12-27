@@ -15,5 +15,8 @@ app_id_required: App ID is required
 app_secret_required: App secret is required
 portal_base_url_invalid: Portal base URL must start with http:// or https://
 test_identity_missing: Current user not found, cannot test per-user push
-wecom_identity_missing: Current user has no WeCom member ID (sys_user.ext.wecomUserId)
-feishu_identity_missing: Current user has no Feishu open_id or email
+wecom_identity_missing: Current user has no email or WeCom account configured
+feishu_identity_missing: Current user has no email or Feishu account configured
+scene_code_required: Scene code is required
+msg_format_invalid: Invalid message format (must be auto/text/markdown)
+template_invalid: "Invalid message template syntax: %s"

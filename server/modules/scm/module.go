@@ -3,7 +3,7 @@ package scm
 import (
 	billapi "base-admin/modules/bill/api"
 	mdmapi "base-admin/modules/mdm/api"
-	platformapi "base-admin/modules/platform/api"
+	msgapi "base-admin/modules/platform/api"
 	"base-admin/modules/scm/inv"
 	"base-admin/modules/scm/mfg"
 	"base-admin/modules/scm/pur"
@@ -28,13 +28,12 @@ type Module struct {
 func New(
 	mdmSvc mdmapi.Service,
 	billSvc billapi.Service,
-	msgSender platformapi.Sender,
 	impexpReg ...erpimpexp.Registry,
 ) *Module {
 	invMod := inv.New(mdmSvc, billSvc, impexpReg...)
 	purMod := pur.New(mdmSvc, billSvc, invMod.API(), impexpReg...)
 	salMod := sal.New(mdmSvc, billSvc, invMod.API(), purMod.API(), impexpReg...)
-	mfgMod := mfg.New(mdmSvc, billSvc, invMod.API(), purMod.API(), msgSender, impexpReg...)
+	mfgMod := mfg.New(mdmSvc, billSvc, invMod.API(), purMod.API(), impexpReg...)
 	return &Module{inv: invMod, pur: purMod, sal: salMod, mfg: mfgMod}
 }
 
@@ -51,6 +50,12 @@ func (m *Module) SubModules() []boot.Module {
 
 // PurAPI 返回采购子域对外服务接口（供 qms 等外部模块跨模块调用）。
 func (m *Module) PurAPI() purapi.Service { return m.pur.API() }
+
+// WithMessageSender 注入消息中心 Sender 并透传给库存子域（用于库存预警场景注册与推送）。
+func (m *Module) WithMessageSender(sender msgapi.Sender) *Module {
+	m.inv.WithMessageSender(sender)
+	return m
+}
 
 // Perms 聚合四个业务域的全部权限码（唯一来源仍在各子域 perms.go）。
 func (m *Module) Perms() []authz.Perm {

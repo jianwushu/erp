@@ -73,18 +73,28 @@ async function handleSubmit(row: SalPriceList) {
 }
 
 async function handleClose(row: SalPriceList) {
-  const { value } = await ElMessageBox.prompt(
-    t('sal.priceList.closePromptMsg'),
-    t('sal.priceList.closePromptTitle', { billNo: row.billNo }),
-    { inputPlaceholder: t('sal.priceList.closeReasonPlaceholder') },
-  )
-  await closePriceList(row.id, value || '')
+  let value = ''
+  try {
+    const res = await ElMessageBox.prompt(
+      t('sal.priceList.closePromptMsg'),
+      t('sal.priceList.closePromptTitle', { billNo: row.billNo }),
+      { inputPlaceholder: t('sal.priceList.closeReasonPlaceholder') },
+    )
+    value = res.value || ''
+  } catch {
+    return
+  }
+  await closePriceList(row.id, value)
   ElMessage.success(t('sal.priceList.closedMsg'))
   refresh()
 }
 
 function goPriceChange(row: SalPriceList) {
   router.push({ path: '/sal/price-change/edit', query: { priceListId: row.id } })
+}
+
+function goReplace(row: SalPriceList) {
+  router.push({ path: '/sal/price-list/edit', query: { replaceFromId: row.id } })
 }
 
 async function handleDelete(row: SalPriceList) {
@@ -115,7 +125,7 @@ const {
   resetColumns: resetListColumns,
 } = useColumnConfig('sal.price_list.list', listColumnDefs)
 
-type RowActionKey = 'edit' | 'submit' | 'change' | 'close' | 'delete'
+type RowActionKey = 'edit' | 'submit' | 'change' | 'replace' | 'close' | 'delete'
 
 interface RowActionItem {
   key: RowActionKey
@@ -139,6 +149,9 @@ function getRowActionLayout(row: SalPriceList): {
   }
   if (row.docStatus === 'approved' && !row.closed && hasPerm('sal:price_change:add')) {
     candidates.push({ key: 'change', label: t('sal.priceList.actionChange'), type: 'primary' })
+  }
+  if (row.docStatus === 'approved' && hasPerm('sal:price_list:add')) {
+    candidates.push({ key: 'replace', label: t('sal.priceList.actionReplace') })
   }
   if (row.docStatus === 'approved' && !row.closed && hasPerm('sal:price_list:close')) {
     candidates.push({ key: 'close', label: t('sal.priceList.actionClose'), type: 'warning' })
@@ -188,6 +201,9 @@ function triggerRowAction(row: SalPriceList, key: RowActionKey) {
       break
     case 'change':
       goPriceChange(row)
+      break
+    case 'replace':
+      goReplace(row)
       break
     case 'close':
       void handleClose(row)
@@ -299,6 +315,7 @@ onActivated(() => {
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('sal.common.more')"
             @action="(k) => triggerRowAction(row, k as RowActionKey)"
+            @detail="openDetail(row)"
           />
         </template>
       </el-table-column>

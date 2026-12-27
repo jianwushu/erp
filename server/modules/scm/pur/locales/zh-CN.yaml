@@ -20,8 +20,6 @@ error:
   has_downstream: 存在下游关联单据，禁止反审核
   award_qty_exceeded: 同一物料中标数量合计不能超过需求数量
   non_lowest_reason_required: 存在非最低价中标行，必须填写定标理由
-  non_lowest_perm_required: 缺少非最低价中标权限（pur:compare:override_lowest）
-  compare_required: 采购含税金额超过强制比价阈值，须先完成货比三家比价定标或维护有效价目表
   warehouse_denied: 当前账号无权操作所选仓库
   over_receipt_exceeded: 采购入库数量超出订单允许的超收容差
   over_return_exceeded: 采购退料数量超过原入库单可退数量

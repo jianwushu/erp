@@ -38,6 +38,7 @@ export default {
     columnSettings: 'Column Settings',
     resetDefault: 'Reset Default',
     generalFields: 'General',
+    pageGuide: 'Page Guide',
   },
   layout: {
     dashboard: 'Dashboard',

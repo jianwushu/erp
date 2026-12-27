@@ -4,7 +4,7 @@
       <el-tabs v-model="activeTab" @tab-change="handleTabChange">
         <!-- ==================== Tab 1: IQC 来料抽样检验单 ==================== -->
         <el-tab-pane :label="t('qms.iqc.tabOrders')" name="orders">
-          <div class="kpi-grid mb-12">
+          <div ref="iqcKpiRef" class="kpi-grid mb-12">
             <div class="kpi-card">
               <div class="kpi-label">{{ t('qms.iqc.kpiTotalOrders') }}</div>
               <div class="kpi-value">{{ orderSummary.total }}</div>
@@ -59,11 +59,12 @@
             </el-form-item>
           </el-form>
 
-          <div class="toolbar-row mb-12">
+          <div ref="iqcToolbarRef" class="toolbar-row mb-12">
             <div class="toolbar-left">
               <el-button v-perm="'qms:iqc:add'" type="primary" @click="openCreateOrder">{{ t('qms.iqc.createOrder') }}</el-button>
               <el-button v-perm="'qms:iqc:export'" type="warning" plain @click="handleExportOrders">{{ t('qms.iqc.exportExcel') }}</el-button>
             </div>
+            <el-button size="small" :icon="Guide" @click="iqcTour.start()">{{ t('common.pageGuide') }}</el-button>
           </div>
 
           <el-table v-loading="orderLoading" :data="orders" border stripe>
@@ -83,12 +84,18 @@
             <el-table-column :label="t('qms.iqc.lotQty')" width="90" align="right">
               <template #default="{ row }">{{ formatQty(row.lotQty) }}</template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.strictness')" width="95" align="center">
+            <el-table-column :label="t('qms.iqc.strictness')" width="110" align="center">
+              <template #header>
+                <FieldLabel :label="t('qms.iqc.strictness')" :hint="t('qms.iqc.strictnessHint')" />
+              </template>
               <template #default="{ row }">
-                <DictTag code="qms_iqc_strictness" :value="row.strictness" />
+                <el-tag size="small" :type="strictnessTagType(row.strictness)">{{ strictnessText(row.strictness) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.aqlPlan')" min-width="195" align="center">
+            <el-table-column :label="t('qms.iqc.aqlPlan')" min-width="205" align="center">
+              <template #header>
+                <FieldLabel :label="t('qms.iqc.aqlPlan')" :hint="t('qms.iqc.aqlPlanHint')" />
+              </template>
               <template #default="{ row }">
                 <span v-if="row.strictness === 'EXEMPT'" class="text-success">{{ t('qms.iqc.exemptZero') }}</span>
                 <span v-else class="mono">
@@ -110,9 +117,12 @@
                 <span>{{ row.inspectedQty }} / <b :class="row.defectQty > row.acQty ? 'text-danger' : 'text-success'">{{ row.defectQty }}</b></span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.inspectionResult')" width="105" align="center">
+            <el-table-column :label="t('qms.iqc.inspectionResult')" width="115" align="center">
+              <template #header>
+                <FieldLabel :label="t('qms.iqc.inspectionResult')" :hint="t('qms.iqc.inspectionResultHint')" />
+              </template>
               <template #default="{ row }">
-                <DictTag code="qms_iqc_result" :value="row.result" />
+                <el-tag size="small" :type="resultTagType(row.result)">{{ resultText(row.result) }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column :label="t('qms.iqc.switchingLog')" prop="switchingLog" min-width="210" show-overflow-tooltip />
@@ -438,26 +448,26 @@
           {{ t('qms.iqc.resultsTplHint', { serialHint: inspectForm.recordSerialNos ? t('qms.iqc.resultsTplSerialHint') : '' }) }}
         </div>
         <el-table :data="inspectForm.defectDetails" border size="small" class="mb-12">
-          <el-table-column :label="t('qms.iqc.category')" prop="category" width="90" />
-          <el-table-column :label="t('qms.iqc.inspectItem')" prop="itemName" min-width="130">
+          <el-table-column :label="t('qms.iqc.category')" prop="category" width="82" fixed="left" />
+          <el-table-column :label="t('qms.iqc.inspectItem')" prop="itemName" width="120" fixed="left" show-overflow-tooltip>
             <template #default="{ row }">
               <el-input v-if="!inspectReadonly && !row.standard" v-model="row.itemName" size="small" :placeholder="t('qms.iqc.inspectItem')" />
               <span v-else>{{ row.itemName }}</span>
             </template>
           </el-table-column>
-          <el-table-column :label="t('qms.iqc.lowerLimit')" prop="lowerLimit" width="95" align="center">
+          <el-table-column :label="t('qms.iqc.lowerLimit')" prop="lowerLimit" width="76" align="center">
             <template #default="{ row }">{{ row.lowerLimit || '-' }}</template>
           </el-table-column>
-          <el-table-column :label="t('qms.iqc.upperLimit')" prop="upperLimit" width="95" align="center">
+          <el-table-column :label="t('qms.iqc.upperLimit')" prop="upperLimit" width="76" align="center">
             <template #default="{ row }">{{ row.upperLimit || '-' }}</template>
           </el-table-column>
-          <el-table-column :label="t('qms.iqc.fixedValue')" prop="fixedValue" width="100" align="center">
+          <el-table-column :label="t('qms.iqc.fixedValue')" prop="fixedValue" width="80" align="center">
             <template #default="{ row }">{{ row.fixedValue || '-' }}</template>
           </el-table-column>
           <el-table-column
             v-for="sampleIndex in measurementIndexes"
             :key="sampleIndex"
-            :min-width="inspectForm.recordSerialNos ? 150 : 115"
+            :min-width="inspectForm.recordSerialNos ? 115 : 78"
           >
             <template #header>
               <div class="sample-col-header">
@@ -488,14 +498,14 @@
               />
             </template>
           </el-table-column>
-          <el-table-column :label="t('qms.iqc.checkResult')" width="95" align="center">
+          <el-table-column :label="t('qms.iqc.checkResult')" width="84" align="center" fixed="right">
             <template #default="{ row }">
               <el-tag :type="detailResult(row) === 'PASS' ? 'success' : detailResult(row) === 'FAIL' ? 'danger' : 'info'" size="small">
                 {{ detailResult(row) === 'PASS' ? t('qms.iqc.checkPass') : detailResult(row) === 'FAIL' ? t('qms.iqc.checkFail') : t('qms.iqc.checkPending') }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column v-if="!inspectReadonly" label="" width="60" align="center">
+          <el-table-column v-if="!inspectReadonly" label="" width="54" align="center" fixed="right">
             <template #default="{ $index }">
               <el-button link type="danger" @click="inspectForm.defectDetails.splice($index, 1)">{{ t('qms.common.delete') }}</el-button>
             </template>
@@ -573,6 +583,13 @@
         <el-button type="primary" :loading="submitting" @click="submitRule">{{ t('qms.iqc.saveRule') }}</el-button>
       </template>
     </el-dialog>
+
+    <PageTour
+      v-model="iqcTour.open.value"
+      :steps="iqcTour.resolvedSteps.value"
+      @finish="iqcTour.handleFinish"
+      @close="iqcTour.handleClose"
+    />
   </div>
 </template>
 
@@ -580,7 +597,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Guide } from '@element-plus/icons-vue'
 import { DictTag } from '@/kernel'
+import { FieldLabel, PageTour, usePageTour } from '@/erp-kit'
 import {
   calcAqlPlan,
   createIqcOrder,
@@ -605,6 +624,33 @@ import {
 } from '@/modules/qms/api'
 
 const { t } = useI18n()
+
+const iqcKpiRef = ref<HTMLElement | null>(null)
+const iqcToolbarRef = ref<HTMLElement | null>(null)
+
+const iqcTour = usePageTour({
+  key: 'erp.qms.iqc',
+  version: 1,
+  autoStart: false,
+  steps: () => [
+    {
+      target: () => iqcKpiRef.value,
+      title: t('qms.iqc.tourKpiTitle'),
+      description: t('qms.iqc.tourKpiDesc'),
+      placement: 'bottom',
+    },
+    {
+      target: () => iqcToolbarRef.value,
+      title: t('qms.iqc.tourToolbarTitle'),
+      description: t('qms.iqc.tourToolbarDesc'),
+      placement: 'bottom-start',
+    },
+    {
+      title: t('qms.iqc.tourFlowTitle'),
+      description: t('qms.iqc.tourFlowDesc'),
+    },
+  ],
+})
 
 const activeTab = ref('orders')
 const LEVEL_OPTS = ['S1', 'S2', 'S3', 'S4', 'GI', 'GII', 'GIII']
@@ -713,6 +759,26 @@ function formatQty(v: string | number | null | undefined) {
 
 function strictnessText(s: string) {
   return STRICTNESS_OPTS.value.find((i) => i.value === s)?.label || s || '-'
+}
+
+function strictnessTagType(s: string): 'info' | 'warning' | 'danger' | 'success' {
+  if (s === 'TIGHTENED') return 'danger'
+  if (s === 'REDUCED') return 'warning'
+  if (s === 'EXEMPT') return 'success'
+  return 'info'
+}
+
+function resultText(r: string) {
+  if (r === 'PASS') return t('qms.iqc.resultPass')
+  if (r === 'FAIL') return t('qms.iqc.resultFail')
+  if (r === 'PENDING') return t('qms.iqc.resultPending')
+  return r || '-'
+}
+
+function resultTagType(r: string): 'info' | 'success' | 'danger' {
+  if (r === 'PASS') return 'success'
+  if (r === 'FAIL') return 'danger'
+  return 'info'
 }
 
 async function loadBaseOptions() {

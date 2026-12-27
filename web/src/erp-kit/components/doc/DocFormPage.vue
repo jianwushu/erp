@@ -3,11 +3,12 @@
  * 单据专属页面壳（新建 / 编辑页复用）：顶部固定操作栏（返回、标题、单号、状态徽标、操作按钮）+ 可滚动内容区。
  * 页面内容由默认插槽提供，各单据在表单组件内自行渲染表头卡片、明细页签与合计栏。
  */
-import { computed, onActivated, watch } from 'vue'
+import { computed, onActivated, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { ArrowLeft, TopRight } from '@element-plus/icons-vue'
+import { ArrowLeft, Guide, TopRight } from '@element-plus/icons-vue'
 import { useTabActions } from '@/kernel'
+import { PageTour, usePageTour } from '@/kit'
 
 export type DocFormPageStatusType = 'primary' | 'success' | 'warning' | 'danger' | 'info' | 'teal'
 
@@ -49,6 +50,8 @@ const props = withDefaults(
     dirty?: boolean
     /** 源单跳转胶囊 */
     sourceRef?: DocFormPageSourceRef | null
+    /** 是否禁用默认单据范式引导 */
+    disableTour?: boolean
   }>(),
   {
     mode: 'create',
@@ -63,6 +66,7 @@ const props = withDefaults(
     badges: () => [],
     dirty: false,
     sourceRef: null,
+    disableTour: false,
   },
 )
 
@@ -119,6 +123,43 @@ const route = useRoute()
 const ownPath = route.path
 const setTabTitle = useTabActions()?.setTabTitle ?? null
 
+const pageRef = ref<HTMLElement | null>(null)
+const titleBarRef = ref<HTMLElement | null>(null)
+const actionsBarRef = ref<HTMLElement | null>(null)
+
+const docTour = usePageTour({
+  key: 'erp.doc.form',
+  version: 1,
+  autoStart: !props.disableTour,
+  delay: 650,
+  steps: () => [
+    {
+      target: () => titleBarRef.value,
+      title: t('erpKit.formPage.tourTitleBarTitle'),
+      description: t('erpKit.formPage.tourTitleBarDesc'),
+      placement: 'bottom-start',
+    },
+    {
+      target: () => pageRef.value?.querySelector<HTMLElement>('.erp-header-card') ?? null,
+      title: t('erpKit.formPage.tourHeaderTitle'),
+      description: t('erpKit.formPage.tourHeaderDesc'),
+      placement: 'bottom',
+    },
+    {
+      target: () => pageRef.value?.querySelector<HTMLElement>('.erp-detail-tabs-wrap') ?? null,
+      title: t('erpKit.formPage.tourBodyTitle'),
+      description: t('erpKit.formPage.tourBodyDesc'),
+      placement: 'top',
+    },
+    {
+      target: () => actionsBarRef.value,
+      title: t('erpKit.formPage.tourActionsTitle'),
+      description: t('erpKit.formPage.tourActionsDesc'),
+      placement: 'bottom-end',
+    },
+  ],
+})
+
 function syncTabTitle() {
   if (!setTabTitle || !props.title) return
   const prefix =
@@ -136,10 +177,10 @@ onActivated(syncTabTitle)
 </script>
 
 <template>
-  <div v-loading="loading" class="erp-doc-form-page flex h-full min-h-0 flex-col bg-[#f4f6f9]">
+  <div ref="pageRef" v-loading="loading" class="erp-doc-form-page flex h-full min-h-0 flex-col bg-[#f4f6f9]">
     <div class="shrink-0 border-b border-slate-200 bg-white/95 px-5 py-3 backdrop-blur-md">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex min-w-0 items-center gap-2.5">
+        <div ref="titleBarRef" class="flex min-w-0 items-center gap-2.5">
           <el-button text :icon="ArrowLeft" class="!h-8 !w-8 !p-0 text-slate-600 hover:!bg-slate-100" :title="t('erpKit.formPage.backToList')" @click="emit('back')" />
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-[17px] font-semibold tracking-tight text-slate-900">{{ title }}</span>
@@ -195,8 +236,17 @@ onActivated(syncTabTitle)
             </el-tag>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div ref="actionsBarRef" class="flex flex-wrap items-center gap-2">
           <slot name="actions" />
+          <el-tooltip v-if="!disableTour" :content="t('common.pageGuide')" placement="bottom">
+            <el-button
+              text
+              circle
+              :icon="Guide"
+              class="!h-8 !w-8 text-slate-500 hover:!bg-slate-100 hover:text-blue-600"
+              @click="docTour.start()"
+            />
+          </el-tooltip>
         </div>
       </div>
     </div>
@@ -206,5 +256,13 @@ onActivated(syncTabTitle)
         <slot />
       </div>
     </div>
+
+    <PageTour
+      v-if="!disableTour"
+      v-model="docTour.open.value"
+      :steps="docTour.resolvedSteps.value"
+      @finish="docTour.handleFinish"
+      @close="docTour.handleClose"
+    />
   </div>
 </template>

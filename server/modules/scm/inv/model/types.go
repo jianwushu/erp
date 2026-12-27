@@ -167,7 +167,7 @@ const (
 // 6 类库存预警类型常量（字典 inv_alert_type）。
 const (
 	AlertTypeBelowSafety = "below_safety"
-	AlertTypeBelowROP    = "below_rop"
+	AlertTypeBelowMin    = "below_min"
 	AlertTypeAboveMax    = "above_max"
 	AlertTypeNearExpiry  = "near_expiry"
 	AlertTypeExpired     = "expired"

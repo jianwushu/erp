@@ -3,15 +3,17 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
-import { toRfc3339Date } from '@/erp-kit'
+import { hasPerm } from '@/kernel/directives/perm'
+import { FieldLabel, ImageGallery, toRfc3339Date, type GalleryItem } from '@/erp-kit'
 import {
   BOM_TYPE_OPTIONS,
   createBom,
+  deleteBomMedia,
   getBom,
   getMdmOptions,
   updateBom,
+  uploadBomMedia,
   type MdmBom,
-  type MdmBomImage,
   type MdmBomItem,
   type MdmItem,
   type MdmUnit,
@@ -84,9 +86,10 @@ const form = reactive({
   remark: '',
 })
 
-// 透传保存：仅修改基本属性时完整保留已有子件与历史图纸
+// 透传保存：仅修改基本属性时完整保留已有子件；图纸通过「图片与图纸」页签维护
 const preservedItems = ref<MdmBomItem[]>([])
-const preservedImages = ref<MdmBomImage[]>([])
+const galleryItems = ref<GalleryItem[]>([])
+const activeTab = ref<'basic' | 'images'>('basic')
 
 const isReadonly = computed(
   () => isEdit.value && !!form.docStatus && form.docStatus !== 'draft' && form.docStatus !== 'rejected',
@@ -121,7 +124,8 @@ function resetForm() {
     remark: '',
   })
   preservedItems.value = []
-  preservedImages.value = []
+  galleryItems.value = []
+  activeTab.value = 'basic'
   customAttrEntries.value = []
 }
 
@@ -149,7 +153,13 @@ async function initDrawer() {
         remark: detail.remark || '',
       })
       preservedItems.value = detail.items || []
-      preservedImages.value = detail.images || []
+      galleryItems.value = (detail.images || []).map((img) => ({
+        fileId: img.fileId,
+        origName: img.caption || img.fileId,
+        mimeType: 'image/png',
+        tag: img.tag || 'assembly',
+        isCover: !!img.isCover,
+      }))
       customAttrEntries.value = Object.entries(detail.customAttrs || {}).map(([key, value]) => ({
         key,
         value: String(value ?? ''),
@@ -199,7 +209,7 @@ async function handleSave() {
       baseQty: form.baseQty || '1',
       effectiveFrom: toRfc3339Date(form.effectiveFrom),
       effectiveTo: toRfc3339Date(form.effectiveTo),
-      coverFileId: form.coverFileId,
+      coverFileId: galleryItems.value.find((g) => g.isCover)?.fileId ?? galleryItems.value[0]?.fileId ?? form.coverFileId,
       sourceBomId: form.sourceBomId,
       customAttrs,
       remark: form.remark.trim(),
@@ -227,11 +237,11 @@ async function handleSave() {
           remark: s.remark || '',
         })),
       })),
-      images: preservedImages.value.map((img, idx) => ({
+      images: galleryItems.value.map((img, idx) => ({
         fileId: img.fileId,
         tag: img.tag || 'assembly',
-        caption: img.caption || '',
-        version: img.version || form.version.trim() || 'V1.0',
+        caption: img.origName || '',
+        version: form.version.trim() || 'V1.0',
         isCover: !!img.isCover,
         sort: idx,
       })),
@@ -257,89 +267,124 @@ async function handleSave() {
   <el-drawer
     v-model="visible"
     :title="isReadonly ? t('mdm.bom.editor.viewTitle') : isEdit ? t('mdm.bom.editor.editTitle') : t('mdm.bom.editor.createTitle')"
-    size="620px"
+    size="780px"
     append-to-body
     destroy-on-close
   >
     <div v-loading="loadingDetail">
-      <el-form :disabled="isReadonly" label-width="108px">
-        <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-          <el-form-item :label="t('mdm.bom.bomCode')" required>
-            <el-input v-model="form.bomCode" :placeholder="t('mdm.bom.editor.bomCodePlaceholder')" />
-          </el-form-item>
-          <el-form-item :label="t('mdm.bom.editor.bomName')" required>
-            <el-input v-model="form.bomName" :placeholder="t('mdm.bom.editor.bomNamePlaceholder')" />
-          </el-form-item>
-          <el-form-item :label="t('mdm.bom.editor.parentItem')" required class="sm:col-span-2">
-            <el-select
-              v-model="form.parentItemId"
-              filterable
-              :disabled="lockParent || isEdit"
-              :placeholder="t('mdm.bom.editor.parentItemPlaceholder')"
-              class="w-full"
-            >
-              <el-option
-                v-for="it in allItems"
-                :key="it.id"
-                :label="`${it.itemCode} - ${it.itemName}`"
-                :value="it.id"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('mdm.bom.bomType')">
-            <el-select v-model="form.bomType" class="w-full">
-              <el-option v-for="o in BOM_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('mdm.bom.editor.version')">
-            <el-input v-model="form.version" placeholder="V1.0" />
-          </el-form-item>
-          <el-form-item :label="t('mdm.bom.editor.baseQty')">
-            <el-input v-model="form.baseQty" placeholder="1" />
-          </el-form-item>
-          <el-form-item :label="t('mdm.bom.editor.setDefault')">
-            <el-switch v-model="form.isDefault" />
-          </el-form-item>
-          <el-form-item :label="t('mdm.bom.editor.effectiveFrom')">
-            <el-date-picker
-              v-model="form.effectiveFrom"
-              type="datetime"
-              value-format="YYYY-MM-DDTHH:mm:ssZ"
-              class="w-full"
-            />
-          </el-form-item>
-          <el-form-item :label="t('mdm.bom.editor.effectiveTo')">
-            <el-date-picker
-              v-model="form.effectiveTo"
-              type="datetime"
-              value-format="YYYY-MM-DDTHH:mm:ssZ"
-              class="w-full"
-            />
-          </el-form-item>
-        </div>
-
-        <el-form-item :label="t('mdm.bom.editor.customAttrs')">
-          <div class="w-full space-y-2">
-            <div
-              v-for="(entry, idx) in customAttrEntries"
-              :key="idx"
-              class="grid grid-cols-[150px_auto_1fr_auto] items-center gap-2"
-            >
-              <el-input v-model="entry.key" :placeholder="t('mdm.bom.editor.attrKeyPlaceholder')" />
-              <span class="text-gray-400">:</span>
-              <el-input v-model="entry.value" :placeholder="t('mdm.bom.editor.attrValPlaceholder')" />
-              <el-button v-if="!isReadonly" link type="danger" @click="removeCustomAttr(idx)">{{ t('mdm.common.shortDelete') }}</el-button>
+      <el-tabs v-model="activeTab">
+        <el-tab-pane label="基本属性" name="basic">
+          <el-form :disabled="isReadonly" label-width="108px">
+            <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+              <el-form-item :label="t('mdm.bom.bomCode')" required class="min-w-0">
+                <el-input v-model="form.bomCode" :placeholder="t('mdm.bom.editor.bomCodePlaceholder')" />
+              </el-form-item>
+              <el-form-item :label="t('mdm.bom.editor.bomName')" required class="min-w-0">
+                <el-input v-model="form.bomName" :placeholder="t('mdm.bom.editor.bomNamePlaceholder')" />
+              </el-form-item>
+              <el-form-item :label="t('mdm.bom.editor.parentItem')" required class="min-w-0 sm:col-span-2">
+                <el-select
+                  v-model="form.parentItemId"
+                  filterable
+                  :disabled="lockParent || isEdit"
+                  :placeholder="t('mdm.bom.editor.parentItemPlaceholder')"
+                  class="w-full"
+                >
+                  <el-option
+                    v-for="it in allItems"
+                    :key="it.id"
+                    :label="`${it.itemCode} - ${it.itemName}`"
+                    :value="it.id"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item class="min-w-0">
+                <template #label>
+                  <FieldLabel :label="t('mdm.bom.bomType')" :hint="t('mdm.bom.bomTypeHint')" />
+                </template>
+                <el-select v-model="form.bomType" class="w-full">
+                  <el-option v-for="o in BOM_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+                </el-select>
+              </el-form-item>
+              <el-form-item :label="t('mdm.bom.editor.version')" class="min-w-0">
+                <el-input v-model="form.version" placeholder="V1.0" />
+              </el-form-item>
+              <el-form-item class="min-w-0">
+                <template #label>
+                  <FieldLabel :label="t('mdm.bom.editor.baseQty')" :hint="t('mdm.bom.baseQtyHint')" />
+                </template>
+                <el-input v-model="form.baseQty" placeholder="1" />
+              </el-form-item>
+              <el-form-item class="min-w-0">
+                <template #label>
+                  <FieldLabel :label="t('mdm.bom.editor.setDefault')" :hint="t('mdm.bom.setDefaultHint')" />
+                </template>
+                <el-switch v-model="form.isDefault" />
+              </el-form-item>
+              <el-form-item :label="t('mdm.bom.editor.effectiveFrom')" class="min-w-0">
+                <el-date-picker
+                  v-model="form.effectiveFrom"
+                  type="datetime"
+                  value-format="YYYY-MM-DDTHH:mm:ssZ"
+                  class="!w-full"
+                />
+              </el-form-item>
+              <el-form-item :label="t('mdm.bom.editor.effectiveTo')" class="min-w-0">
+                <el-date-picker
+                  v-model="form.effectiveTo"
+                  type="datetime"
+                  value-format="YYYY-MM-DDTHH:mm:ssZ"
+                  class="!w-full"
+                />
+              </el-form-item>
             </div>
-            <el-button v-if="!isReadonly" type="primary" link :icon="Plus" @click="addCustomAttr">
-              {{ t('mdm.bom.editor.addCustomAttr') }}
-            </el-button>
-          </div>
-        </el-form-item>
 
-        <el-form-item :label="t('mdm.common.remark')">
-          <el-input v-model="form.remark" type="textarea" :rows="3" />
-        </el-form-item>
-      </el-form>
+            <el-form-item :label="t('mdm.bom.editor.customAttrs')">
+              <div class="w-full space-y-2">
+                <div
+                  v-for="(entry, idx) in customAttrEntries"
+                  :key="idx"
+                  class="grid grid-cols-[150px_auto_1fr_auto] items-center gap-2"
+                >
+                  <el-input v-model="entry.key" :placeholder="t('mdm.bom.editor.attrKeyPlaceholder')" />
+                  <span class="text-gray-400">:</span>
+                  <el-input v-model="entry.value" :placeholder="t('mdm.bom.editor.attrValPlaceholder')" />
+                  <el-button v-if="!isReadonly" link type="danger" @click="removeCustomAttr(idx)">{{ t('mdm.common.shortDelete') }}</el-button>
+                </div>
+                <el-button v-if="!isReadonly" type="primary" link :icon="Plus" @click="addCustomAttr">
+                  {{ t('mdm.bom.editor.addCustomAttr') }}
+                </el-button>
+              </div>
+            </el-form-item>
+
+            <el-form-item :label="t('mdm.common.remark')">
+              <el-input v-model="form.remark" type="textarea" :rows="3" />
+            </el-form-item>
+          </el-form>
+        </el-tab-pane>
+
+        <el-tab-pane :label="t('mdm.item.tabImages', { count: galleryItems.length })" name="images">
+          <el-alert
+            v-if="isReadonly && hasPerm('mdm:bom:media_upload')"
+            type="info"
+            :closable="false"
+            show-icon
+            class="mb-3"
+            title="当前 BOM 已审核生效，如需上传或调整图纸请先反审核至草稿状态。"
+          />
+          <ImageGallery
+            v-model="galleryItems"
+            biz-type="mdm_bom"
+            :biz-id="form.id || undefined"
+            :can-upload="!isReadonly && hasPerm('mdm:bom:media_upload')"
+            :can-delete="!isReadonly && hasPerm('mdm:bom:media_delete')"
+            :upload-fn="(file, opts) => uploadBomMedia(file, { bizId: opts.bizId, tag: opts.tag })"
+            :delete-fn="deleteBomMedia"
+            :tags="['assembly', 'blueprint', 'process', 'attachment']"
+            allow-cover
+          />
+        </el-tab-pane>
+      </el-tabs>
     </div>
 
     <template #footer>

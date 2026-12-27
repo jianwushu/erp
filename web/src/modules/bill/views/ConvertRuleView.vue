@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Search, Refresh } from '@element-plus/icons-vue'
-import { ListPageLayout, useColumnConfig } from '@/erp-kit'
+import { FieldLabel, ListPageLayout, PageTour, useColumnConfig, usePageTour } from '@/erp-kit'
 import {
   listBillTypes,
   listConvertRules,
@@ -18,6 +18,25 @@ const loading = ref(false)
 const rows = ref<BillConvertRule[]>([])
 const billTypes = ref<BillTypeMeta[]>([])
 const filterSrc = ref('')
+const searchRef = ref<HTMLElement | null>(null)
+
+const convertRuleTour = usePageTour({
+  key: 'erp.bill.convertRule',
+  version: 1,
+  autoStart: false,
+  steps: () => [
+    {
+      target: () => searchRef.value,
+      title: t('bill.convertRule.tourSearchTitle'),
+      description: t('bill.convertRule.tourSearchDesc'),
+      placement: 'bottom',
+    },
+    {
+      title: t('bill.convertRule.tourRuleTitle'),
+      description: t('bill.convertRule.tourRuleDesc'),
+    },
+  ],
+})
 const filterTgt = ref('')
 
 const { columns, visibleKeys, isVisible, resetColumns } = useColumnConfig('bill.convert_rule.list', [
@@ -142,10 +161,13 @@ onMounted(async () => {
     :loading="loading"
     :columns="columns"
     v-model:visible-keys="visibleKeys"
+    show-tour
     @reset-columns="resetColumns"
     @refresh="load"
+    @start-tour="convertRuleTour.start()"
   >
     <template #search>
+      <div ref="searchRef">
       <el-form :inline="true" @submit.prevent="load">
         <el-form-item :label="t('bill.convertRule.srcType')">
           <el-select
@@ -176,6 +198,7 @@ onMounted(async () => {
           <el-button :icon="Refresh" @click="handleReset">{{ t('bill.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
+      </div>
     </template>
 
     <el-table v-loading="loading" :data="rows" border stripe height="100%">
@@ -252,7 +275,10 @@ onMounted(async () => {
               <el-option v-for="bt in billTypes" :key="bt.Code" :label="`${bt.Name} (${bt.Code})`" :value="bt.Code" />
             </el-select>
           </el-form-item>
-          <el-form-item :label="t('bill.convertRule.overTolerance')">
+          <el-form-item>
+            <template #label>
+              <FieldLabel :label="t('bill.convertRule.overTolerance')" :hint="t('bill.convertRule.overToleranceHint')" />
+            </template>
             <el-input-number
               v-model="form.overTolerance as number"
               :disabled="!currentCap.allowTolerance"
@@ -261,7 +287,10 @@ onMounted(async () => {
               :precision="2"
             />
           </el-form-item>
-          <el-form-item :label="t('bill.convertRule.enableRule')">
+          <el-form-item>
+            <template #label>
+              <FieldLabel :label="t('bill.convertRule.enableRule')" :hint="t('bill.convertRule.enableRuleHint')" />
+            </template>
             <el-switch v-model="form.enabled" :disabled="!currentCap.canDisable" />
           </el-form-item>
           <el-form-item :label="t('bill.common.remark')">
@@ -273,6 +302,13 @@ onMounted(async () => {
           <el-button type="primary" :loading="saving" @click="save">{{ t('bill.common.save') }}</el-button>
         </template>
       </el-dialog>
+
+      <PageTour
+        v-model="convertRuleTour.open.value"
+        :steps="convertRuleTour.resolvedSteps.value"
+        @finish="convertRuleTour.handleFinish"
+        @close="convertRuleTour.handleClose"
+      />
     </template>
   </ListPageLayout>
 </template>

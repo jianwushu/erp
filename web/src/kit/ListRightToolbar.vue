@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Grid, Refresh, Search } from '@element-plus/icons-vue'
+import { Grid, Guide, Refresh, Search } from '@element-plus/icons-vue'
 import type { ColumnDef, ColumnPreset } from './useColumnConfig'
 
 defineOptions({ name: 'ListRightToolbar' })
@@ -16,6 +16,8 @@ const props = withDefaults(
     enableSearchToggle?: boolean
     /** 是否显示「刷新」按钮 */
     showRefresh?: boolean
+    /** 是否显示「操作引导」按钮 */
+    showTour?: boolean
     /** 刷新加载态 */
     loading?: boolean
     /** 列定义（传了即显示列显隐按钮） */
@@ -31,6 +33,7 @@ const props = withDefaults(
     showSearch: true,
     enableSearchToggle: true,
     showRefresh: true,
+    showTour: false,
     loading: false,
     columns: () => [],
     visibleKeys: () => [],
@@ -45,6 +48,7 @@ const emit = defineEmits<{
   (e: 'applyPreset', key: string): void
   (e: 'resetColumns'): void
   (e: 'refresh'): void
+  (e: 'startTour'): void
 }>()
 
 const hasColumns = computed(() => props.columns.length > 0)
@@ -142,6 +146,10 @@ function handleToggleColumn(key: string, checked: boolean) {
 
     <el-tooltip v-if="showRefresh" :content="t('common.refresh')" placement="top">
       <el-button circle :icon="Refresh" :loading="loading" @click="handleRefresh" />
+    </el-tooltip>
+
+    <el-tooltip v-if="showTour" :content="t('common.pageGuide')" placement="top">
+      <el-button circle :icon="Guide" @click="emit('startTour')" />
     </el-tooltip>
 
     <el-popover v-if="hasColumns" trigger="click" placement="bottom-end" :width="260">

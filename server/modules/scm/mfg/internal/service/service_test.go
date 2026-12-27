@@ -8,7 +8,6 @@ import (
 
 	billapi "base-admin/modules/bill/api"
 	mdmapi "base-admin/modules/mdm/api"
-	msgapi "base-admin/modules/platform/api"
 	invapi "base-admin/modules/scm/inv/api"
 	mfgapi "base-admin/modules/scm/mfg/api"
 	"base-admin/modules/scm/mfg/model"
@@ -93,7 +92,7 @@ func TestReserveBomLinesPartialAndStrict(t *testing.T) {
 			{WarehouseID: whID, ItemID: rawB, AvailableQty: decimal.NewFromInt(3)},
 		},
 	}
-	svc := New(nil, nil, invStub, nil, nil)
+	svc := New(nil, nil, invStub, nil)
 	head := model.MfgOrder{BillNo: "MO202612120001", PlanTrackNo: "TRK-SO001"}
 	head.ID = uuid.New()
 	boms := []model.MfgOrderBom{
@@ -241,7 +240,7 @@ func TestReserveBomLinesSyncsExtraReserveShortages(t *testing.T) {
 			},
 		},
 	}
-	svc := New(nil, nil, invStub, nil, nil)
+	svc := New(nil, nil, invStub, nil)
 	head := model.MfgOrder{BillNo: "MO202612130099"}
 	head.ID = uuid.New()
 	boms := []model.MfgOrderBom{
@@ -269,7 +268,7 @@ func TestReserveBomLinesSyncsExtraReserveShortages(t *testing.T) {
 }
 
 func TestBuildPickLinesMultiBatchSplit(t *testing.T) {
-	svc := New(nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil)
 	order := model.MfgOrder{}
 	order.ID = uuid.New()
 	bomID := uuid.New()
@@ -322,7 +321,7 @@ func TestBuildPickLinesMultiBatchSplit(t *testing.T) {
 }
 
 func TestBuildReturnAndReceiptLines(t *testing.T) {
-	svc := New(nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil)
 	order := model.MfgOrder{ItemID: uuid.New(), UnitID: uuid.New()}
 	order.ID = uuid.New()
 	bomID := uuid.New()
@@ -487,7 +486,7 @@ func TestCalcOrderStockLinesStockReadiness(t *testing.T) {
 		{WarehouseID: whID, ItemID: itemA, AvailableQty: decimal.NewFromInt(4)},
 		{WarehouseID: whID, ItemID: itemB, AvailableQty: decimal.NewFromInt(10)},
 	}}
-	svc := New(nil, nil, invStub, nil, nil)
+	svc := New(nil, nil, invStub, nil)
 	order := model.MfgOrder{TargetWhID: &whID}
 	order.ID = orderID
 	rows := []model.MfgOrder{order}
@@ -509,50 +508,5 @@ func TestCalcOrderStockLinesStockReadiness(t *testing.T) {
 	}
 	if !lines[1].NeedQty.Equal(decimal.NewFromInt(9)) || !lines[1].AvailableQty.Equal(decimal.NewFromInt(10)) {
 		t.Fatalf("unexpected issued stock line: %+v", lines[1])
-	}
-}
-
-type stubMsgSender struct {
-	reqs []msgapi.SendReq
-}
-
-func (s *stubMsgSender) Send(_ context.Context, req msgapi.SendReq) error {
-	s.reqs = append(s.reqs, req)
-	return nil
-}
-
-func TestSendShortageNotifySkipsInbox(t *testing.T) {
-	sender := &stubMsgSender{}
-	svc := New(nil, nil, nil, nil, sender)
-	ownerID := uuid.New()
-	orderID := uuid.New()
-	head := model.MfgOrder{
-		BillNo:  "MO202612240001",
-		OwnerID: &ownerID,
-	}
-	head.ID = orderID
-
-	svc.sendShortageNotify(context.Background(), &shortageNotifyInfo{
-		Head:         head,
-		ItemCount:    2,
-		TotalEstExcl: decimal.NewFromInt(100),
-		TotalEstIncl: decimal.NewFromInt(113),
-	})
-
-	if len(sender.reqs) != 1 {
-		t.Fatalf("expected 1 send request, got %d", len(sender.reqs))
-	}
-	req := sender.reqs[0]
-	if !req.SkipInbox {
-		t.Fatalf("expected SkipInbox=true for shortage alert")
-	}
-	if req.Category != msgapi.CategoryShortage || req.Level != msgapi.LevelWarn {
-		t.Fatalf("unexpected category/level: %s/%s", req.Category, req.Level)
-	}
-	if len(req.UserIDs) != 1 || req.UserIDs[0] != ownerID {
-		t.Fatalf("unexpected userIDs: %+v", req.UserIDs)
-	}
-	if len(req.PermCodes) != 3 {
-		t.Fatalf("expected 3 perm codes, got %+v", req.PermCodes)
 	}
 }

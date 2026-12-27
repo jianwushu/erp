@@ -4,8 +4,9 @@ SELECT tenant_enable('job_definition');
 SELECT tenant_enable('job_run_log');
 
 -- 唯一约束改为租户内唯一（job_key 在同一租户内唯一）
+DROP INDEX IF EXISTS uk_job_definition_tenant_key;
 DROP INDEX IF EXISTS uk_job_definition_key;
-CREATE UNIQUE INDEX IF NOT EXISTS uk_job_definition_tenant_key
+CREATE UNIQUE INDEX IF NOT EXISTS uk_job_definition_key
     ON job_definition (tenant_id, job_key) WHERE deleted_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_job_run_log_tenant_key

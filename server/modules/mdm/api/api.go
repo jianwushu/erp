@@ -88,6 +88,13 @@ type ItemInfo struct {
 	Status            string          `json:"status"`
 }
 
+// ItemImageInfo 物料图片只读摘要（跨模块共享）。
+type ItemImageInfo struct {
+	FileID  uuid.UUID `json:"fileId"`
+	IsCover bool      `json:"isCover"`
+	Sort    int       `json:"sort"`
+}
+
 // PartnerInfo 供应商/客户只读摘要（跨模块共享）。
 type PartnerInfo struct {
 	PartnerType      string          `json:"partnerType"`
@@ -137,6 +144,15 @@ type PaymentTermOption struct {
 }
 
 // ItemOption 物料下拉精简只读选项（参考价字段按 L5 字段权限自动脱敏）。
+// ItemUomOption 物料辅助单位精简只读选项。
+type ItemUomOption struct {
+	UnitID         uuid.UUID       `json:"unitId"`
+	UnitName       string          `json:"unitName,omitempty"`
+	ConversionRate decimal.Decimal `json:"conversionRate"`
+	IsPurDefault   bool            `json:"isPurDefault"`
+	IsSalDefault   bool            `json:"isSalDefault"`
+}
+
 type ItemOption struct {
 	ID               uuid.UUID        `json:"id"`
 	ItemCode         string           `json:"itemCode"`
@@ -149,7 +165,10 @@ type ItemOption struct {
 	CategoryID       *uuid.UUID       `json:"categoryId,omitempty"`
 	BaseUnitID       uuid.UUID        `json:"baseUnitId"`
 	BaseUnitName     string           `json:"baseUnitName,omitempty"`
+	Uoms             []ItemUomOption  `json:"uoms,omitempty"`
 	TrackMode        string           `json:"trackMode"`
+	EnableExpiry     bool             `json:"enableExpiry"`
+	ShelfLifeDays    int              `json:"shelfLifeDays"`
 	NeedInspect      bool             `json:"needInspect"`
 	LeadTimeDays     int              `json:"leadTimeDays"`
 	DefaultTaxRateID *uuid.UUID       `json:"defaultTaxRateId,omitempty"`
@@ -361,6 +380,7 @@ type Service interface {
 	// RegisterRefChecker 注册下游业务模块的基础资料引用检查回调（用于删除/停用/关键属性变更保护）。
 	RegisterRefChecker(name string, fn RefChecker)
 	GetItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ItemInfo, error)
+	GetItemImages(ctx context.Context, itemIDs []uuid.UUID) (map[uuid.UUID][]ItemImageInfo, error)
 	GetItemByCode(ctx context.Context, code string) (*ItemInfo, error)
 	GetPartner(ctx context.Context, partnerType string, id uuid.UUID) (*PartnerInfo, error)
 	GetPartners(ctx context.Context, partnerType string, ids []uuid.UUID) (map[uuid.UUID]PartnerInfo, error)

@@ -1485,10 +1485,24 @@ func (s *Service) GetRFQCompareMatrix(ctx context.Context, rfqID uuid.UUID) (*RF
 			matched = append(matched, byItem[ri.ItemID]...)
 		}
 
-		// 查找当前通用/最低有效价目表参考价
+		// 查找当前通用/有效价目表参考价：优先通用价目表，无通用价目表时回退有效供应商价目表最低含税价
 		var refListPrice *decimal.Decimal
 		if bp, err := s.LookupBestPrice(ctx, uuid.Nil, ri.ItemID, ri.Qty, today); err == nil && bp != nil && bp.PriceWithTax.IsPositive() {
 			refListPrice = decPtr(bp.PriceWithTax)
+		} else {
+			var supHit struct {
+				PriceWithTax decimal.Decimal `gorm:"column:price_with_tax"`
+			}
+			if err := db.Table("pur_price_list_item AS i").
+				Select("i.price_with_tax").
+				Joins("JOIN pur_price_list AS h ON h.id = i.price_list_id").
+				Where("h.deleted_at IS NULL AND h.doc_status = ? AND h.closed = false AND i.closed = false AND h.price_type = ? AND i.item_id = ? AND i.min_qty <= ? AND h.effective_from <= ? AND (h.effective_to IS NULL OR h.effective_to >= ?)",
+					docstate.Approved, PriceTypePurchase, ri.ItemID, ri.Qty, today, today).
+				Order("i.price_with_tax ASC, h.is_default DESC, h.effective_from DESC").
+				Limit(1).
+				Take(&supHit).Error; err == nil && supHit.PriceWithTax.IsPositive() {
+				refListPrice = decPtr(supHit.PriceWithTax)
+			}
 		}
 
 		// 找出同一报价单对当前询价行的「最优命中阶梯」（满足 min_qty <= ri.Qty 中 min_qty 最大者）

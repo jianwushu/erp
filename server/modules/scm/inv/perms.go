@@ -54,6 +54,11 @@ var (
 
 	// 收发存汇总
 	PermSummaryList = authz.Perm{Code: "inv:summary:list", Name: "收发存汇总查询"}
+
+	// 预警中心
+	PermAlertList   = authz.Perm{Code: "inv:alert:list", Name: "库存预警查询"}
+	PermAlertManage = authz.Perm{Code: "inv:alert:manage", Name: "预警规则管理与解除"}
+	PermAlertScan   = authz.Perm{Code: "inv:alert:scan", Name: "立即巡检库存预警"}
 )
 
 func (m *Module) Perms() []authz.Perm {
@@ -102,5 +107,9 @@ func (m *Module) Perms() []authz.Perm {
 		PermCountAudit,
 
 		PermSummaryList,
+
+		PermAlertList,
+		PermAlertManage,
+		PermAlertScan,
 	}
 }

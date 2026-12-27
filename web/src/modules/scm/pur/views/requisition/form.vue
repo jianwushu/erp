@@ -330,6 +330,33 @@ function lineProgressTip(line: EditableReqLine): string {
   return t('pur.requisition.lineProgressTip', { linked, ordered, remain })
 }
 
+function getItemUnitOptions(itemId: string): Array<{ unitId: string; unitName: string; label: string }> {
+  const it = itemMap.value.get(itemId)
+  if (!it || !it.baseUnitId) return []
+  const baseName = it.baseUnitName || '—'
+  const opts: Array<{ unitId: string; unitName: string; label: string }> = [
+    { unitId: it.baseUnitId, unitName: baseName, label: baseName },
+  ]
+  for (const u of it.uoms || []) {
+    if (!u.unitId || u.unitId === it.baseUnitId) continue
+    const uName = u.unitName || u.unitCode || '—'
+    const rate = u.conversionRate ? Number(u.conversionRate) : 1
+    opts.push({
+      unitId: u.unitId,
+      unitName: uName,
+      label: rate !== 1 ? `${uName} (1=${rate}${baseName})` : uName,
+    })
+  }
+  return opts
+}
+
+function onUnitChange(row: EditableReqLine, unitId: string) {
+  const target = getRealLine(row)
+  target.unitId = unitId
+  const opt = getItemUnitOptions(target.itemId).find((o) => o.unitId === unitId)
+  if (opt) target.unitName = opt.unitName
+}
+
 function onItemChange(row: EditableReqLine) {
   const target = getRealLine(row)
   target.itemId = row.itemId
@@ -338,7 +365,14 @@ function onItemChange(row: EditableReqLine) {
   target.itemCode = it.itemCode
   target.itemName = it.itemName
   target.spec = it.spec
-  target.unitName = it.baseUnitName || ''
+  const purDef = (it.uoms || []).find((u) => u.isPurDefault)
+  if (purDef && purDef.unitId) {
+    target.unitId = purDef.unitId
+    target.unitName = purDef.unitName || purDef.unitCode || it.baseUnitName || ''
+  } else {
+    target.unitId = it.baseUnitId || ''
+    target.unitName = it.baseUnitName || ''
+  }
 }
 
 function addLine() {
@@ -810,9 +844,23 @@ defineExpose({
           </template>
         </el-table-column>
 
-        <el-table-column :label="t('pur.common.fields.unit')" width="56" align="center">
+        <el-table-column :label="t('pur.common.fields.unit')" width="110" align="center">
           <template #default="{ row }">
-            <span class="text-slate-500">{{ row.unitName || itemMap.get(row.itemId)?.baseUnitName || '—' }}</span>
+            <el-select
+              v-if="!readonly && getItemUnitOptions(row.itemId).length > 1"
+              :model-value="getRealLine(row).unitId || itemMap.get(row.itemId)?.baseUnitId"
+              size="small"
+              class="erp-cell-select w-full"
+              @change="(val: string) => onUnitChange(row, val)"
+            >
+              <el-option
+                v-for="u in getItemUnitOptions(row.itemId)"
+                :key="u.unitId"
+                :label="u.label"
+                :value="u.unitId"
+              />
+            </el-select>
+            <span v-else class="text-slate-500">{{ row.unitName || itemMap.get(row.itemId)?.baseUnitName || '—' }}</span>
           </template>
         </el-table-column>
 

@@ -225,3 +225,36 @@ func (h *handler) testChannel(c *gin.Context) {
 	}
 	httpx.OK(c, nil)
 }
+
+func (h *handler) listScenes(c *gin.Context) {
+	list, err := h.svc.ListScenes(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, list)
+}
+
+func (h *handler) upsertSceneRoute(c *gin.Context) {
+	code := strings.TrimSpace(c.Param("code"))
+	var req UpsertSceneRouteReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.Fail(c, httpx.BadRequestKey("message.invalid_request"))
+		return
+	}
+	res, err := h.svc.UpsertSceneRoute(c.Request.Context(), code, req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}
+
+func (h *handler) deleteSceneRoute(c *gin.Context) {
+	code := strings.TrimSpace(c.Param("code"))
+	if err := h.svc.DeleteSceneRoute(c.Request.Context(), code); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, nil)
+}

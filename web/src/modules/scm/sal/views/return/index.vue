@@ -314,6 +314,7 @@ onActivated(() => {
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('sal.common.more')"
             @action="(k) => triggerRowAction(row, k as RowActionKey)"
+            @detail="openDetail(row)"
           />
         </template>
       </el-table-column>

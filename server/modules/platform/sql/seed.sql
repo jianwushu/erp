@@ -13,12 +13,14 @@ UPDATE sys_menu
 SET module = 'platform'
 WHERE module IN ('file', 'message');
 
--- 2. 菜单（file，仅管理员可见，挂在「系统管理」下）
+-- 2. 菜单（file & watermark，仅管理员可见，挂在「系统管理」下）
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
 VALUES
   ('00000000-0000-7000-8000-000000000800', '01900000-0000-7000-8000-000000000100', 'platform', 'M', '附件管理', 'platform.file.menu', 'file/objects', 'file/objects', 'file:list', 'Folder', 10, true, 1),
   ('00000000-0000-7000-8000-000000000801', '00000000-0000-7000-8000-000000000800', 'platform', 'B', '上传附件', '', '', '', 'file:upload', '', 1, true, 1),
-  ('00000000-0000-7000-8000-000000000802', '00000000-0000-7000-8000-000000000800', 'platform', 'B', '删除附件', '', '', '', 'file:remove', '', 2, true, 1)
+  ('00000000-0000-7000-8000-000000000802', '00000000-0000-7000-8000-000000000800', 'platform', 'B', '删除附件', '', '', '', 'file:remove', '', 2, true, 1),
+  ('00000000-0000-7000-8000-000000000810', '01900000-0000-7000-8000-000000000100', 'platform', 'M', '水印配置', 'platform.watermark.menu', 'watermark/config', 'watermark/config', 'watermark:config:view', 'Stamp', 11, true, 1),
+  ('00000000-0000-7000-8000-000000000811', '00000000-0000-7000-8000-000000000810', 'platform', 'B', '修改水印配置', '', '', '', 'watermark:config:edit', '', 1, true, 1)
 ON CONFLICT (id) DO NOTHING;
 
 -- 3. 菜单（message）

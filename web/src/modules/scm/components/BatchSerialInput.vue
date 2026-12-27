@@ -44,6 +44,8 @@ const props = withDefaults(
     excludePoolIds?: Array<string | null | undefined>
     /** 同单其他明细行已占用的旧数组序列号（防止跨行重复录入） */
     excludeSerialNos?: string[]
+    /** 来源单据已发序列号候选列表（如销售退货单勾选原出库单已发序列号） */
+    sourceSerialNos?: string[]
     /** 仅手工输入批次号（不显示下拉选择，适用于采购/生产/其他入库等新建批次场景） */
     manualBatch?: boolean
     /** 同单批次号重复告警态 */
@@ -63,6 +65,7 @@ const props = withDefaults(
     serialPreview: () => [],
     excludePoolIds: () => [],
     excludeSerialNos: () => [],
+    sourceSerialNos: () => [],
     manualBatch: false,
     duplicateBatch: false,
   },
@@ -348,6 +351,7 @@ const serialPlaceholder = computed(() =>
         :direction="direction"
         :exclude-pool-ids="excludePoolIds"
         :exclude-serial-nos="excludeSerialNos"
+        :source-serial-nos="sourceSerialNos"
         @change="handlePoolDialogChange"
       />
     </template>

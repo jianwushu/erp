@@ -579,6 +579,26 @@ func (s *Service) ListCounts(ctx context.Context, whID *uuid.UUID, countType, st
 	if err := db.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
 		return nil, 0, httpx.Internal("查询盘点单失败", err)
 	}
+	if len(rows) > 0 {
+		planIDs := make([]uuid.UUID, 0, len(rows))
+		seen := make(map[uuid.UUID]struct{}, len(rows))
+		for _, r := range rows {
+			if _, ok := seen[r.PlanID]; !ok {
+				seen[r.PlanID] = struct{}{}
+				planIDs = append(planIDs, r.PlanID)
+			}
+		}
+		var plans []model.InvCountPlan
+		if err := pgdb.DB(ctx).Select("id, plan_no").Where("id IN ?", planIDs).Find(&plans).Error; err == nil {
+			planMap := make(map[uuid.UUID]string, len(plans))
+			for _, p := range plans {
+				planMap[p.ID] = p.PlanNo
+			}
+			for i := range rows {
+				rows[i].PlanNo = planMap[rows[i].PlanID]
+			}
+		}
+	}
 	return rows, total, nil
 }
 
@@ -994,6 +1014,27 @@ func (s *Service) ListCountDiffs(ctx context.Context, whID *uuid.UUID, docStatus
 	if err := db.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
 		return nil, 0, httpx.Internal("查询盘盈盘亏单失败", err)
 	}
+	if len(rows) > 0 {
+		countIDs := make([]uuid.UUID, 0, len(rows))
+		seen := make(map[uuid.UUID]struct{}, len(rows))
+		for _, r := range rows {
+			if _, ok := seen[r.CountID]; !ok {
+				seen[r.CountID] = struct{}{}
+				countIDs = append(countIDs, r.CountID)
+			}
+		}
+		var counts []model.InvCount
+		countMap := make(map[uuid.UUID]string, len(countIDs))
+		if err := pgdb.DB(ctx).Select("id, count_no").Where("id IN ?", countIDs).Find(&counts).Error; err == nil {
+			for _, c := range counts {
+				countMap[c.ID] = c.CountNo
+			}
+		}
+		for i := range rows {
+			rows[i].CountNo = countMap[rows[i].CountID]
+			rows[i].NetAmount = rows[i].ProfitAmount.Sub(rows[i].LossAmount)
+		}
+	}
 	mask.Apply(ctx, &rows)
 	return rows, total, nil
 }
@@ -1014,9 +1055,28 @@ func (s *Service) GetCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffDet
 		return nil, httpx.Internal("查询盘盈盘亏明细失败", err)
 	}
 	var poolIDs []uuid.UUID
+	itemIDs := make([]uuid.UUID, 0, len(items))
+	countItemIDs := make([]uuid.UUID, 0, len(items))
 	for _, it := range items {
+		itemIDs = append(itemIDs, it.ItemID)
+		if it.CountItemID != uuid.Nil {
+			countItemIDs = append(countItemIDs, it.CountItemID)
+		}
 		if it.SerialPoolID != nil && *it.SerialPoolID != uuid.Nil {
 			poolIDs = append(poolIDs, *it.SerialPoolID)
+		}
+	}
+	var itemMap map[uuid.UUID]mdmapi.ItemInfo
+	if s.mdm != nil && len(itemIDs) > 0 {
+		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
+	}
+	countItemMap := make(map[uuid.UUID]model.InvCountItem, len(countItemIDs))
+	if len(countItemIDs) > 0 {
+		var cItems []model.InvCountItem
+		if err := pgdb.DB(ctx).Select("id, book_qty, final_qty, diff_qty").Where("id IN ?", countItemIDs).Find(&cItems).Error; err == nil {
+			for _, ci := range cItems {
+				countItemMap[ci.ID] = ci
+			}
 		}
 	}
 	var poolSums map[uuid.UUID]invapi.SerialPoolSummary
@@ -1028,6 +1088,23 @@ func (s *Service) GetCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffDet
 		}
 	}
 	for i := range items {
+		if info, ok := itemMap[items[i].ItemID]; ok {
+			items[i].ItemCode = info.ItemCode
+			items[i].ItemName = info.ItemName
+		}
+		if ci, ok := countItemMap[items[i].CountItemID]; ok {
+			items[i].BookQty = ci.BookQty
+			if ci.FinalQty != nil {
+				items[i].ActualQty = *ci.FinalQty
+			} else {
+				items[i].ActualQty = ci.BookQty.Add(ci.DiffQty)
+			}
+			items[i].DiffQty = ci.DiffQty
+		} else if items[i].Direction == invapi.DirectionOut {
+			items[i].DiffQty = items[i].Qty.Neg()
+		} else {
+			items[i].DiffQty = items[i].Qty
+		}
 		if items[i].SerialPoolID != nil && *items[i].SerialPoolID != uuid.Nil {
 			if sum, ok := poolSums[*items[i].SerialPoolID]; ok {
 				items[i].SerialCount = sum.Count
@@ -1035,6 +1112,11 @@ func (s *Service) GetCountDiff(ctx context.Context, id uuid.UUID) (*CountDiffDet
 			}
 		}
 	}
+	var cnt model.InvCount
+	if err := pgdb.DB(ctx).Select("count_no").Where("id = ?", diff.CountID).First(&cnt).Error; err == nil {
+		diff.CountNo = cnt.CountNo
+	}
+	diff.NetAmount = diff.ProfitAmount.Sub(diff.LossAmount)
 	resp := &CountDiffDetailResp{
 		InvCountDiff: diff,
 		Names:        auditmeta.ResolveNames(ctx, nil, diff.CreatedBy, diff.UpdatedBy, diff.ApprovedBy),

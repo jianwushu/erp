@@ -1,0 +1,7 @@
+invalid_params: Invalid request parameters
+invalid_scope: Invalid scope (must be all / include / exclude)
+invalid_font_size: Font size must be between 10 and 40
+invalid_rotate: Rotation angle must be between -90 and 90
+invalid_gap: Watermark gap must be between 40 and 400
+invalid_z_index: Watermark z-index must be between 1 and 9999
+content_required: Content template is required when watermark is enabled

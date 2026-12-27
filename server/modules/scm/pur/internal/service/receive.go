@@ -577,8 +577,12 @@ func (s *Service) buildReceiveItems(
 		return nil, decimal.Zero, decimal.Zero, decimal.Zero, pricing.DocResult{}, httpx.BadRequest("采购收料单明细不能为空")
 	}
 	itemIDs := make([]uuid.UUID, 0, len(reqs))
+	poItemIDs := make([]uuid.UUID, 0)
 	for _, r := range reqs {
 		itemIDs = append(itemIDs, r.ItemID)
+		if r.PoItemID != nil && *r.PoItemID != uuid.Nil {
+			poItemIDs = append(poItemIDs, *r.PoItemID)
+		}
 	}
 	var itemMap map[uuid.UUID]mdmapi.ItemInfo
 	if s.mdm != nil {
@@ -586,6 +590,16 @@ func (s *Service) buildReceiveItems(
 		itemMap, err = s.mdm.GetItems(ctx, itemIDs)
 		if err != nil {
 			return nil, decimal.Zero, decimal.Zero, decimal.Zero, pricing.DocResult{}, err
+		}
+	}
+	canEditPrice := mask.HasFieldPerm(ctx, mask.PermPurPrice, "S2")
+	poPriceMap := make(map[uuid.UUID]model.PurOrderItem)
+	if !canEditPrice && len(poItemIDs) > 0 {
+		var poLines []model.PurOrderItem
+		if err := pgdb.DB(ctx).Select("id, price, tax_rate, price_with_tax").Where("id IN ?", poItemIDs).Find(&poLines).Error; err == nil {
+			for _, pl := range poLines {
+				poPriceMap[pl.ID] = pl
+			}
 		}
 	}
 
@@ -641,11 +655,18 @@ func (s *Service) buildReceiveItems(
 			receiverID = cleanOptUUID(headReceiverID)
 		}
 
+		price, priceWithTax, taxRate := r.Price, r.PriceWithTax, r.TaxRate
+		if !canEditPrice && r.PoItemID != nil {
+			if pl, ok := poPriceMap[*r.PoItemID]; ok {
+				price, priceWithTax, taxRate = pl.Price, pl.PriceWithTax, pl.TaxRate
+			}
+		}
+
 		pr, err := pricing.CalcLine(pricing.LineInput{
 			Qty:          r.Qty,
-			Price:        r.Price,
-			PriceWithTax: r.PriceWithTax,
-			TaxRate:      r.TaxRate,
+			Price:        price,
+			PriceWithTax: priceWithTax,
+			TaxRate:      taxRate,
 		}, taxIncluded, exchangeRate)
 		if err != nil {
 			return nil, decimal.Zero, decimal.Zero, decimal.Zero, pricing.DocResult{}, httpx.BadRequest(err.Error())
@@ -1433,7 +1454,7 @@ func (s *Service) PushOrderToReceive(ctx context.Context, poID uuid.UUID, req Pu
 		CurrencyCode:  po.CurrencyCode,
 		ExchangeRate:  po.ExchangeRate,
 		TaxIncluded:   &taxIncl,
-		SourceChannel: docstate.ChannelManual,
+		SourceChannel: docstate.ChannelPush,
 		Remark:        req.Remark,
 		Items:         saveItems,
 	})
@@ -1604,7 +1625,7 @@ func (s *Service) PushReceiveToReceipt(ctx context.Context, receiveID uuid.UUID,
 		CurrencyCode:  rec.CurrencyCode,
 		ExchangeRate:  rec.ExchangeRate,
 		TaxIncluded:   &taxIncl,
-		SourceChannel: docstate.ChannelManual,
+		SourceChannel: docstate.ChannelPush,
 		Remark:        req.Remark,
 		Items:         saveItems,
 	})

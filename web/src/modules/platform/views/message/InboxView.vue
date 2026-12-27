@@ -49,6 +49,15 @@ const detailRow = ref<InboxMessage | null>(null)
 const selectedRows = ref<InboxMessage[]>([])
 const batchDeleting = ref(false)
 
+function formatPlainContent(raw?: string | null): string {
+  if (!raw) return ''
+  return raw
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim()
+}
+
 function onSelectionChange(rows: InboxMessage[]) {
   selectedRows.value = rows
 }
@@ -211,7 +220,7 @@ onMounted(load)
         </template>
       </el-table-column>
       <el-table-column v-if="isColVisible('content')" :label="t('platform.message.inbox.content')" min-width="240" show-overflow-tooltip>
-        <template #default="{ row }">{{ row.content || '-' }}</template>
+        <template #default="{ row }">{{ formatPlainContent(row.content) || '-' }}</template>
       </el-table-column>
       <el-table-column v-if="isColVisible('createdAt')" :label="t('common.createdAt')" width="175">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
@@ -243,7 +252,7 @@ onMounted(load)
             <span class="text-xs text-slate-400">{{ formatDateTime(detailRow.createdAt) }}</span>
           </div>
           <div class="mt-3 text-sm text-slate-700 leading-6 whitespace-pre-wrap">
-            {{ detailRow.content || t('platform.message.inbox.noContent') }}
+            {{ formatPlainContent(detailRow.content) || t('platform.message.inbox.noContent') }}
           </div>
         </template>
         <template #footer>

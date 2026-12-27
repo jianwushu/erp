@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox, type TableInstance } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
@@ -13,13 +13,21 @@ import {
 } from '../../api/dict'
 
 const { t } = useI18n()
+const typeTableRef = ref<TableInstance>()
 const types = ref<SysDictType[]>([])
 const selectedCode = ref('')
 const items = ref<SysDictData[]>([])
 const loadingTypes = ref(false)
 const loadingData = ref(false)
+const typePage = ref(1)
+const typePageSize = ref(20)
 const dataPage = ref(1)
 const dataPageSize = ref(20)
+
+const pagedTypes = computed(() => {
+  const start = (typePage.value - 1) * typePageSize.value
+  return types.value.slice(start, start + typePageSize.value)
+})
 
 const pagedItems = computed(() => {
   const start = (dataPage.value - 1) * dataPageSize.value
@@ -48,10 +56,10 @@ const dataForm = reactive({
 const typeColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('system.dict.name'), locked: true },
   { key: 'code', label: t('system.dict.code') },
-  { key: 'createdBy', label: t('common.createdBy') },
-  { key: 'createdAt', label: t('common.createdAt') },
-  { key: 'updatedBy', label: t('common.updatedBy') },
-  { key: 'updatedAt', label: t('common.updatedAt') },
+  { key: 'createdBy', label: t('common.createdBy'), defaultVisible: false },
+  { key: 'createdAt', label: t('common.createdAt'), defaultVisible: false },
+  { key: 'updatedBy', label: t('common.updatedBy'), defaultVisible: false },
+  { key: 'updatedAt', label: t('common.updatedAt'), defaultVisible: false },
 ]))
 
 const {
@@ -66,10 +74,10 @@ const dataColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'tagType', label: t('system.dict.tagType') },
   { key: 'sort', label: t('common.sort') },
   { key: 'status', label: t('common.status') },
-  { key: 'createdBy', label: t('common.createdBy') },
-  { key: 'createdAt', label: t('common.createdAt') },
-  { key: 'updatedBy', label: t('common.updatedBy') },
-  { key: 'updatedAt', label: t('common.updatedAt') },
+  { key: 'createdBy', label: t('common.createdBy'), defaultVisible: false },
+  { key: 'createdAt', label: t('common.createdAt'), defaultVisible: false },
+  { key: 'updatedBy', label: t('common.updatedBy'), defaultVisible: false },
+  { key: 'updatedAt', label: t('common.updatedAt'), defaultVisible: false },
 ]))
 
 const {
@@ -78,13 +86,33 @@ const {
   resetColumns: resetDataColumns,
 } = useColumnConfig('system.dict_data.list', dataColumnDefs)
 
+async function syncCurrentTypeRow() {
+  await nextTick()
+  const current = pagedTypes.value.find((item) => item.code === selectedCode.value)
+  typeTableRef.value?.setCurrentRow(current)
+}
+
+function onTypeCurrentChange(row?: SysDictType) {
+  if (row && row.code !== selectedCode.value) {
+    selectType(row.code)
+  }
+}
+
+watch(pagedTypes, () => {
+  syncCurrentTypeRow()
+})
+
 async function loadTypes() {
   loadingTypes.value = true
   try {
     types.value = (await listDictTypes()) || []
+    const maxPage = Math.max(1, Math.ceil(types.value.length / typePageSize.value))
+    if (typePage.value > maxPage) typePage.value = maxPage
     if (!selectedCode.value && types.value.length > 0) {
-      await selectType(types.value[0].code)
+      const target = pagedTypes.value[0] || types.value[0]
+      await selectType(target.code)
     }
+    await syncCurrentTypeRow()
   } finally {
     loadingTypes.value = false
   }
@@ -217,8 +245,12 @@ onMounted(loadTypes)
     <div class="dict-split-pane">
       <ListPageLayout
         v-model:visible-keys="typeVisibleKeys"
+        v-model:page="typePage"
+        v-model:page-size="typePageSize"
         :loading="loadingTypes"
         :columns="typeColumnDefs"
+        :total="types.length"
+        pagination-layout="total, sizes, prev, pager, next"
         @refresh="loadTypes"
         @reset-columns="resetTypeColumns"
       >
@@ -233,12 +265,14 @@ onMounted(loadTypes)
         </template>
 
         <el-table
-          :data="types"
+          ref="typeTableRef"
+          :data="pagedTypes"
+          row-key="id"
           v-loading="loadingTypes"
           height="100%"
           highlight-current-row
           border
-          @current-change="(r: SysDictType) => r && selectType(r.code)"
+          @current-change="onTypeCurrentChange"
         >
           <el-table-column v-if="isTypeColVisible('name')" prop="name" :label="t('system.dict.name')" min-width="140" show-overflow-tooltip />
           <el-table-column v-if="isTypeColVisible('code')" prop="code" :label="t('system.dict.code')" min-width="160" show-overflow-tooltip />
@@ -359,6 +393,12 @@ onMounted(loadTypes)
   min-width: 0;
   min-height: 0;
   height: 100%;
+}
+
+.dict-split-pane :deep(.ba-list-pagination .el-pagination) {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  justify-content: flex-end;
 }
 
 @media (max-width: 1024px) {

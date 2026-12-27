@@ -73,10 +73,17 @@ async function ensureBizObjectsLoaded() {
   }
 }
 
+const LEGACY_BIZ_TYPE_LABELS: Record<string, string> = {
+  mdm_bom: 'BOM 物料清单',
+  inv_count_diff: '盘盈盘亏单',
+  pur_compare: '采购比价单',
+}
+
 function bizTypeLabel(code?: string): string {
   if (!code) return t('workflow.biz.general')
   const hit = bizObjectOptions.value.find((b) => b.code === code)
-  return hit ? hit.name : code
+  if (hit) return hit.name
+  return LEGACY_BIZ_TYPE_LABELS[code] || code
 }
 
 async function ensureDeptsLoaded() {

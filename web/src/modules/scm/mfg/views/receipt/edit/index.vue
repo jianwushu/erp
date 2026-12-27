@@ -82,15 +82,16 @@ const canEdit = computed(
   () => !!currentDoc.value && (currentDoc.value.docStatus === 'draft' || currentDoc.value.docStatus === 'rejected'),
 )
 const canAudit = computed(() => currentDoc.value?.docStatus === 'draft' && hasPerm('mfg:receipt:audit'))
-const canUnaudit = computed(
+const showUnaudit = computed(
   () =>
     !!currentDoc.value &&
     currentDoc.value.docStatus === 'approved' &&
-    currentDoc.value.canUnaudit !== false &&
     hasPerm('mfg:receipt:unaudit'),
 )
+const unauditDisabled = computed(() => currentDoc.value?.canUnaudit === false)
+const unauditTooltip = computed(() => (unauditDisabled.value ? currentDoc.value?.unauditBlockedReason || '存在下游单据，当前不可反审核' : undefined))
 const canDelete = computed(() => currentDoc.value?.docStatus === 'draft' && hasPerm('mfg:receipt:remove'))
-const hasMoreActions = computed(() => canUnaudit.value || canDelete.value)
+const hasMoreActions = computed(() => showUnaudit.value || canDelete.value)
 
 function leaveToList() {
   leavingAfterSave = true
@@ -207,7 +208,14 @@ const viewPrimaryAction = computed<DocActionItem | null>(() =>
 )
 const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
   const stateItems: DocActionItem[] = []
-  if (canUnaudit.value) stateItems.push({ key: 'unaudit', label: t('mfg.common.actions.unaudit') })
+  if (showUnaudit.value) {
+    stateItems.push({
+      key: 'unaudit',
+      label: t('mfg.common.actions.unaudit'),
+      disabled: unauditDisabled.value,
+      tooltip: unauditTooltip.value,
+    })
+  }
   const dangerItems: DocActionItem[] = []
   if (canDelete.value) dangerItems.push({ key: 'delete', label: t('mfg.common.actions.deleteDraft'), danger: true })
   return [{ items: stateItems }, { items: dangerItems }]

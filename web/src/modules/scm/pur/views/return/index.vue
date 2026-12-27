@@ -321,6 +321,7 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('pur.common.actions.more')"
             @action="(k) => triggerRowAction(row, k as RowActionKey)"
+            @detail="openDetail(row, 'view')"
           />
         </template>
       </el-table-column>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import {
@@ -54,28 +54,65 @@ const deptMap = computed(() => {
   return m
 })
 
-onMounted(async () => {
+let usersLoaded = false
+let deptsLoaded = false
+
+async function ensureRefsLoaded() {
   const tasks: Promise<void>[] = []
-  if (needsUsers.value && props.users.length === 0) {
+  if (needsUsers.value && props.users.length === 0 && !usersLoaded) {
+    usersLoaded = true
     tasks.push(
       listUserOptions()
         .then((res) => {
           internalUsers.value = res || []
         })
-        .catch(() => {}),
+        .catch(() => {
+          usersLoaded = false
+        }),
     )
   }
-  if (needsDepts.value && props.depts.length === 0) {
+  if (needsDepts.value && props.depts.length === 0 && !deptsLoaded) {
+    deptsLoaded = true
     tasks.push(
       listDeptOptions()
         .then((res) => {
           internalDepts.value = res || []
         })
-        .catch(() => {}),
+        .catch(() => {
+          deptsLoaded = false
+        }),
     )
   }
   if (tasks.length > 0) await Promise.all(tasks)
-})
+}
+
+watch(
+  () => [needsUsers.value, needsDepts.value],
+  () => {
+    void ensureRefsLoaded()
+  },
+  { immediate: true },
+)
+
+const COMMON_ENUM_LABELS: Record<string, Record<string, string>> = {
+  scope: {
+    supplier: '供应商专属',
+    general: '通用价目表',
+    customer: '客户专属',
+  },
+  priceType: {
+    purchase: '采购价',
+    outsource: '委外价',
+    vmi: 'VMI 价',
+  },
+  sourceChannel: {
+    manual: '手工创建',
+    push: '单据下推',
+    import: 'Excel 导入',
+    mcp: 'AI / MCP 创建',
+    api: '接口创建',
+  },
+}
 
 const groupedFields = computed(() => {
   const sorted = [...props.schema].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))
@@ -148,9 +185,13 @@ function formatValue(field: FormField): string {
     case 'datetime':
     case 'textarea':
     case 'text':
-    default:
+    default: {
       if (typeof raw === 'object') return JSON.stringify(raw)
-      return String(raw)
+      const str = String(raw)
+      const enumMap = COMMON_ENUM_LABELS[field.key]
+      if (enumMap && enumMap[str]) return enumMap[str]
+      return str
+    }
   }
 }
 

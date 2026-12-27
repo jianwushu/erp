@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { Plus, QuestionFilled, Refresh, Search } from '@element-plus/icons-vue'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
@@ -16,11 +16,18 @@ import {
   updateChannel,
   type ChannelConfig,
 } from '@/modules/platform/api'
+import SceneRoutePanel from './SceneRoutePanel.vue'
 
 const { t } = useI18n()
+const activeTab = ref<'channels' | 'routes'>('channels')
+const routePanelRef = ref<InstanceType<typeof SceneRoutePanel> | null>(null)
 const channelTypeDict = useDict('msg_channel_type')
-const levelDict = useDict('msg_level')
-const categoryDict = useDict('msg_category')
+
+const webhookTip = computed(() => {
+  if (form.channelType === 'feishu') return t('platform.message.channel.webhookTipFeishu')
+  if (form.channelType === 'dingtalk') return t('platform.message.channel.webhookTipDingtalk')
+  return t('platform.message.channel.webhookTipWecom')
+})
 
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable(
   listChannels,
@@ -30,13 +37,12 @@ const { loading, list, total, page, pageSize, query, load, search, reset } = use
 const listColumnDefs = computed<ColumnDef[]>(() => ([
   { key: 'name', label: t('platform.message.channel.name'), locked: true },
   { key: 'channelType', label: t('platform.message.channel.channelType') },
-  { key: 'minLevel', label: t('platform.message.channel.minLevel') },
-  { key: 'categories', label: t('platform.message.channel.categories') },
+  { key: 'remark', label: t('platform.message.channel.remark') },
   { key: 'status', label: t('common.status') },
-  { key: 'createdBy', label: t('common.createdBy') },
-  { key: 'createdAt', label: t('common.createdAt') },
-  { key: 'updatedBy', label: t('common.updatedBy') },
-  { key: 'updatedAt', label: t('common.updatedAt') },
+  { key: 'createdBy', label: t('common.createdBy'), defaultVisible: false },
+  { key: 'createdAt', label: t('common.createdAt'), defaultVisible: false },
+  { key: 'updatedBy', label: t('common.updatedBy'), defaultVisible: false },
+  { key: 'updatedAt', label: t('common.updatedAt'), defaultVisible: false },
 ]))
 
 const {
@@ -155,10 +161,27 @@ async function onDelete(row: ChannelConfig) {
 }
 
 onMounted(load)
+
+function onTabChange(name: string | number) {
+  if (name === 'routes') {
+    routePanelRef.value?.load()
+  }
+}
 </script>
 
 <template>
-  <ListPageLayout
+  <div class="flex flex-col h-full">
+    <el-tabs v-model="activeTab" class="px-1" @tab-change="onTabChange">
+      <el-tab-pane :label="t('platform.message.channel.tabChannels')" name="channels" />
+      <el-tab-pane :label="t('platform.message.channel.tabRoutes')" name="routes" />
+    </el-tabs>
+
+    <div v-if="activeTab === 'routes'" class="flex-1 min-h-0 p-1">
+      <SceneRoutePanel ref="routePanelRef" />
+    </div>
+
+    <div v-else class="flex-1 min-h-0">
+      <ListPageLayout
     v-model:visible-keys="listVisibleKeys"
     v-model:page="page"
     v-model:page-size="pageSize"
@@ -194,26 +217,12 @@ onMounted(load)
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
       <el-table-column v-if="isColVisible('name')" prop="name" :label="t('platform.message.channel.name')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('channelType')" :label="t('platform.message.channel.channelType')" width="120">
+      <el-table-column v-if="isColVisible('channelType')" :label="t('platform.message.channel.channelType')" width="150">
         <template #default="{ row }">
           <DictTag code="msg_channel_type" :value="row.channelType" />
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('minLevel')" :label="t('platform.message.channel.minLevel')" width="120">
-        <template #default="{ row }">
-          <DictTag code="msg_level" :value="row.minLevel" />
-        </template>
-      </el-table-column>
-      <el-table-column v-if="isColVisible('categories')" :label="t('platform.message.channel.categories')" min-width="200">
-        <template #default="{ row }">
-          <span v-if="!row.categories || row.categories.length === 0" class="text-xs text-slate-400">
-            {{ t('platform.message.channel.allCategories') }}
-          </span>
-          <div v-else class="flex flex-wrap gap-1">
-            <DictTag v-for="cat in row.categories" :key="cat" code="msg_category" :value="cat" />
-          </div>
-        </template>
-      </el-table-column>
+      <el-table-column v-if="isColVisible('remark')" prop="remark" :label="t('platform.message.channel.remark')" min-width="180" show-overflow-tooltip />
       <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="96">
         <template #default="{ row }">
           <el-tag size="small" :type="row.status === 1 ? 'success' : 'info'">
@@ -250,8 +259,9 @@ onMounted(load)
         v-model="dialogVisible"
         :title="editingId ? t('platform.message.channel.edit') : t('platform.message.channel.add')"
         width="580px"
+        append-to-body
       >
-        <el-form :model="form" label-width="110px">
+        <el-form :model="form" label-width="124px">
           <el-form-item :label="t('platform.message.channel.name')" required>
             <el-input v-model="form.name" />
           </el-form-item>
@@ -276,7 +286,15 @@ onMounted(load)
                 :placeholder="t('platform.message.channel.appSecretPlaceholder')"
               />
             </el-form-item>
-            <el-form-item :label="t('platform.message.channel.portalBaseUrl')">
+            <el-form-item>
+              <template #label>
+                <span class="inline-flex items-center gap-1">
+                  {{ t('platform.message.channel.portalBaseUrl') }}
+                  <el-tooltip :content="t('platform.message.channel.portalBaseUrlTip')" placement="top">
+                    <el-icon class="cursor-help text-slate-400"><QuestionFilled /></el-icon>
+                  </el-tooltip>
+                </span>
+              </template>
               <el-input v-model="form.portalBaseUrl" placeholder="https://portal.example.com" />
             </el-form-item>
           </template>
@@ -292,21 +310,48 @@ onMounted(load)
                 :placeholder="t('platform.message.channel.appSecretPlaceholder')"
               />
             </el-form-item>
-            <el-form-item :label="t('platform.message.channel.portalBaseUrl')">
+            <el-form-item>
+              <template #label>
+                <span class="inline-flex items-center gap-1">
+                  {{ t('platform.message.channel.portalBaseUrl') }}
+                  <el-tooltip :content="t('platform.message.channel.portalBaseUrlTip')" placement="top">
+                    <el-icon class="cursor-help text-slate-400"><QuestionFilled /></el-icon>
+                  </el-tooltip>
+                </span>
+              </template>
               <el-input v-model="form.portalBaseUrl" placeholder="https://portal.example.com" />
             </el-form-item>
           </template>
           <template v-else-if="form.channelType !== 'smtp'">
-            <el-form-item :label="t('platform.message.channel.webhookUrl')" required>
+            <el-form-item required>
+              <template #label>
+                <span class="inline-flex items-center gap-1">
+                  {{ t('platform.message.channel.webhookUrl') }}
+                  <el-tooltip :content="webhookTip" placement="top" :popper-style="{ maxWidth: '340px' }">
+                    <el-icon class="cursor-help text-slate-400"><QuestionFilled /></el-icon>
+                  </el-tooltip>
+                </span>
+              </template>
               <el-input v-model="form.webhookUrl" placeholder="https://..." />
             </el-form-item>
-            <el-form-item v-if="form.channelType === 'dingtalk'" :label="t('platform.message.channel.secret')">
+            <el-form-item v-if="form.channelType === 'dingtalk' || form.channelType === 'feishu'" :label="t('platform.message.channel.secret')">
               <el-input
                 v-model="form.secret"
                 type="password"
                 show-password
                 :placeholder="t('platform.message.channel.secretPlaceholder')"
               />
+            </el-form-item>
+            <el-form-item>
+              <template #label>
+                <span class="inline-flex items-center gap-1">
+                  {{ t('platform.message.channel.portalBaseUrl') }}
+                  <el-tooltip :content="t('platform.message.channel.portalBaseUrlTip')" placement="top">
+                    <el-icon class="cursor-help text-slate-400"><QuestionFilled /></el-icon>
+                  </el-tooltip>
+                </span>
+              </template>
+              <el-input v-model="form.portalBaseUrl" placeholder="https://portal.example.com" />
             </el-form-item>
           </template>
 
@@ -333,22 +378,6 @@ onMounted(load)
             </el-form-item>
           </template>
 
-          <el-form-item :label="t('platform.message.channel.minLevel')">
-            <el-select v-model="form.minLevel" class="w-full">
-              <el-option v-for="d in levelDict" :key="d.value" :label="resolveDictLabel(d)" :value="d.value" />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('platform.message.channel.categories')">
-            <el-select
-              v-model="form.categories"
-              multiple
-              clearable
-              class="w-full"
-              :placeholder="t('platform.message.channel.categoriesPlaceholder')"
-            >
-              <el-option v-for="d in categoryDict" :key="d.value" :label="resolveDictLabel(d)" :value="d.value" />
-            </el-select>
-          </el-form-item>
           <el-form-item :label="t('common.status')">
             <el-radio-group v-model="form.status">
               <el-radio :value="1">{{ t('platform.message.channel.enabled') }}</el-radio>
@@ -366,4 +395,6 @@ onMounted(load)
       </el-dialog>
     </template>
   </ListPageLayout>
+    </div>
+  </div>
 </template>

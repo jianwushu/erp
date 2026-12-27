@@ -31,6 +31,7 @@ export interface CompactableActionItem {
   label: string
   type?: 'primary' | 'success' | 'warning' | 'danger' | 'info'
   disabled?: boolean
+  tooltip?: string
   danger?: boolean
   divided?: boolean
 }

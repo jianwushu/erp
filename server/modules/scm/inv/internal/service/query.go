@@ -34,6 +34,8 @@ type StockView struct {
 	ItemName              string           `json:"itemName,omitempty"`
 	Spec                  string           `json:"spec,omitempty"`
 	UnitName              string           `json:"unitName,omitempty"`
+	CoverFileID           *uuid.UUID       `json:"coverFileId,omitempty"`
+	ImageFileIDs          []uuid.UUID      `json:"imageFileIds,omitempty"`
 	BatchID               uuid.UUID        `json:"batchId"`
 	BatchNo               string           `json:"batchNo,omitempty"`
 	ExpiryDate            *time.Time       `json:"expiryDate,omitempty"`
@@ -101,6 +103,8 @@ type StockDetailResp struct {
 	ItemName       string             `json:"itemName,omitempty"`
 	Spec           string             `json:"spec,omitempty"`
 	UnitName       string             `json:"unitName,omitempty"`
+	CoverFileID    *uuid.UUID         `json:"coverFileId,omitempty"`
+	ImageFileIDs   []uuid.UUID        `json:"imageFileIds,omitempty"`
 	WarehouseID    *uuid.UUID         `json:"warehouseId,omitempty"`
 	TotalOnHand    decimal.Decimal    `json:"totalOnHand"`
 	TotalReserved  decimal.Decimal    `json:"totalReserved"`
@@ -237,14 +241,21 @@ func (s *Service) GetStockDetail(ctx context.Context, itemID uuid.UUID, warehous
 		Ledgers:     ledgers,
 	}
 	if s.mdm != nil {
+		var coverFileID *uuid.UUID
 		if infoMap, err := s.mdm.GetItems(ctx, []uuid.UUID{itemID}); err == nil {
 			if info, ok := infoMap[itemID]; ok {
 				resp.ItemCode = info.ItemCode
 				resp.ItemName = info.ItemName
 				resp.Spec = info.Spec
 				resp.UnitName = info.BaseUnitName
+				coverFileID = info.CoverFileID
 			}
 		}
+		var imgs []mdmapi.ItemImageInfo
+		if imgMap, err := s.mdm.GetItemImages(ctx, []uuid.UUID{itemID}); err == nil {
+			imgs = imgMap[itemID]
+		}
+		resp.CoverFileID, resp.ImageFileIDs = resolveItemImages(coverFileID, imgs)
 	}
 	for _, st := range stocks {
 		resp.TotalOnHand = resp.TotalOnHand.Add(st.OnHandQty)
@@ -253,6 +264,31 @@ func (s *Service) GetStockDetail(ctx context.Context, itemID uuid.UUID, warehous
 		resp.TotalInTransit = resp.TotalInTransit.Add(st.InTransitQty)
 	}
 	return resp, nil
+}
+
+// resolveItemImages 合并主档封面图与图片表，保证封面图排在首位并去重。
+func resolveItemImages(coverFileID *uuid.UUID, imgs []mdmapi.ItemImageInfo) (*uuid.UUID, []uuid.UUID) {
+	seen := make(map[uuid.UUID]struct{}, len(imgs)+1)
+	fileIDs := make([]uuid.UUID, 0, len(imgs)+1)
+	if coverFileID != nil && *coverFileID != uuid.Nil {
+		seen[*coverFileID] = struct{}{}
+		fileIDs = append(fileIDs, *coverFileID)
+	}
+	for _, img := range imgs {
+		if img.FileID == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[img.FileID]; ok {
+			continue
+		}
+		seen[img.FileID] = struct{}{}
+		fileIDs = append(fileIDs, img.FileID)
+	}
+	if len(fileIDs) == 0 {
+		return nil, nil
+	}
+	cover := fileIDs[0]
+	return &cover, fileIDs
 }
 
 func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, int64, error) {
@@ -322,6 +358,7 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 
 	whMap := make(map[uuid.UUID]mdmapi.WarehouseInfo)
 	itemMap := make(map[uuid.UUID]mdmapi.ItemInfo)
+	itemImgMap := make(map[uuid.UUID][]mdmapi.ItemImageInfo)
 	locMap := make(map[uuid.UUID]mdmapi.LocationInfo)
 	if s.mdm != nil && len(rows) > 0 {
 		if m, err := s.mdm.GetWarehouses(ctx, whIDs); err == nil {
@@ -329,6 +366,9 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 		}
 		if m, err := s.mdm.GetItems(ctx, itemIDs); err == nil {
 			itemMap = m
+		}
+		if m, err := s.mdm.GetItemImages(ctx, itemIDs); err == nil {
+			itemImgMap = m
 		}
 		if len(locIDs) > 0 {
 			if m, err := s.mdm.GetLocations(ctx, locIDs); err == nil {
@@ -423,6 +463,8 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 			}
 		}
 
+		coverFileID, imageFileIDs := resolveItemImages(it.CoverFileID, itemImgMap[r.ItemID])
+
 		out = append(out, StockView{
 			ID:                    r.ID,
 			WarehouseID:           r.WarehouseID,
@@ -436,6 +478,8 @@ func (s *Service) ListStocks(ctx context.Context, q StockQuery) ([]StockView, in
 			ItemName:              it.ItemName,
 			Spec:                  it.Spec,
 			UnitName:              it.BaseUnitName,
+			CoverFileID:           coverFileID,
+			ImageFileIDs:          imageFileIDs,
 			BatchID:               r.BatchID,
 			BatchNo:               batchNo,
 			ExpiryDate:            expiryDate,
@@ -668,6 +712,21 @@ func (s *Service) ListReserves(ctx context.Context, q ReserveQuery) ([]model.Inv
 func (s *Service) ListBatches(ctx context.Context, q BatchQuery) ([]model.InvBatch, int64, error) {
 	page, pageSize := NormalizePage(q.Page, q.PageSize)
 	db := pgdb.DB(ctx).Model(&model.InvBatch{})
+	if s.mdm != nil {
+		scope, err := s.mdm.UserWarehouses(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !scope.All {
+			if len(scope.WarehouseIDs) == 0 {
+				return []model.InvBatch{}, 0, nil
+			}
+			db = db.Where(
+				"EXISTS (SELECT 1 FROM inv_stock st WHERE st.batch_id = inv_batch.id AND st.warehouse_id IN ?) OR EXISTS (SELECT 1 FROM inv_ledger lg WHERE lg.batch_id = inv_batch.id AND lg.warehouse_id IN ?)",
+				scope.WarehouseIDs, scope.WarehouseIDs,
+			)
+		}
+	}
 	if q.ItemID != nil {
 		db = db.Where("item_id = ?", *q.ItemID)
 	}

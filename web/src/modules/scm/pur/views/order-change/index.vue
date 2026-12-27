@@ -273,6 +273,7 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('pur.common.actions.more')"
             @action="(k) => triggerRowAction(row, k as RowActionKey)"
+            @detail="openDetail(row)"
           />
         </template>
       </el-table-column>

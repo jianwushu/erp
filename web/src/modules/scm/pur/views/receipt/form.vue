@@ -497,6 +497,10 @@ async function handleSave(): Promise<boolean> {
       ElMessage.warning(t('pur.receipt.lineBatchRequired', { row: i + 1 }))
       return false
     }
+    if (Boolean(itemMap.value.get(line.itemId)?.enableExpiry) && !String(line.expiryDate || '').trim()) {
+      ElMessage.warning(`第 ${i + 1} 行物料启用了效期管理，请填写有效期至`)
+      return false
+    }
     if (batchNo) {
       const bKey = `${line.itemId}::${batchNo}`
       const prevRow = seenBatch.get(bKey)
@@ -644,13 +648,6 @@ defineExpose({ handleSave, isDirty, reload, saving })
         locked
         :value="`${form.currencyCode} · ${Number(form.exchangeRate || 1).toFixed(4)}`"
       />
-      <DocKvField
-        v-else
-        :label="t('pur.receipt.sourceChannelLabel')"
-        :readonly="readonly"
-        locked
-        :value="sourceChannelLabel"
-      />
 
       <DocKvField :label="t('pur.receipt.sourceChannelLabel')" :readonly="readonly" locked :value="sourceChannelLabel" />
 
@@ -666,7 +663,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
 
       <div
         v-if="isSporadic"
-        class="span-4 mt-1 flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-amber-200/80 bg-amber-50/50 px-3 py-2 text-xs text-amber-900"
+        class="col-span-full mt-1 flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-amber-200/80 bg-amber-50/50 px-3 py-2 text-xs text-amber-900"
       >
         <span class="font-medium text-amber-800">{{ t('pur.receipt.sporadicBanner') }}</span>
         <span v-if="form.platformType">{{ t('pur.receipt.sporadicChannel') }}<strong>{{ platformTypeLabel(form.platformType) }}</strong></span>
@@ -809,7 +806,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="isColVisible('expiryDate')" :label="t('pur.receipt.colExpiryDate')" width="132">
+        <el-table-column v-if="isColVisible('expiryDate')" :label="t('pur.receipt.colExpiryDate')" width="142">
           <template #default="{ row }">
             <el-date-picker
               v-if="!readonly"
@@ -817,8 +814,10 @@ defineExpose({ handleSave, isDirty, reload, saving })
               type="date"
               value-format="YYYY-MM-DD"
               size="small"
+              :placeholder="itemMap.get(row.itemId)?.enableExpiry ? '必填' : '选填'"
               class="erp-cell-input"
-              style="width: 118px"
+              :class="{ 'ring-1 ring-red-400 rounded': itemMap.get(row.itemId)?.enableExpiry && !row.expiryDate }"
+              style="width: 126px"
             />
             <span v-else class="erp-num">{{ row.expiryDate || '—' }}</span>
           </template>

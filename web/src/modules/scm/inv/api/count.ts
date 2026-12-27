@@ -45,7 +45,8 @@ export interface InvCountItem {
 
 export interface InvCountDoc {
   id: string
-  billNo: string
+  countNo: string
+  billNo?: string
   planId: string
   planNo?: string
   warehouseId: string
@@ -67,10 +68,12 @@ export interface InvCountDiffItem {
   locationId?: string
   batchNo?: string
   direction?: string
+  qty?: string | number
   bookQty: string | number
   actualQty: string | number
   diffQty: string | number
   unitCost?: string | number | null
+  amount?: string | number | null
   diffAmount?: string | number | null
   serialNos?: string
   serialPoolId?: string | null
@@ -83,17 +86,22 @@ export interface InvCountDiffDoc {
   id: string
   billNo: string
   countId: string
+  countNo?: string
   countBillNo?: string
   planId?: string
   warehouseId: string
   whName?: string
   docStatus: string
+  profitQty?: string | number
   gainQty?: string | number
   lossQty?: string | number
+  profitAmount?: string | number | null
+  lossAmount?: string | number | null
   netAmount?: string | number | null
   remark?: string
   items?: InvCountDiffItem[]
   createdAt?: string
+  approvedAt?: string | null
   auditedAt?: string | null
 }
 

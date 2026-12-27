@@ -7,8 +7,10 @@ export default defineModule({
     'message/inbox': () => import('./views/message/InboxView.vue'),
     'message/channels': () => import('./views/message/ChannelView.vue'),
     'file/objects': () => import('./views/file/FileListView.vue'),
+    'watermark/config': () => import('./views/watermark/ConfigView.vue'),
   },
   slots: {
     'header:right': () => import('./components/MessageBell.vue'),
+    'layout:overlay': () => import('./components/WatermarkOverlay.vue'),
   },
 })

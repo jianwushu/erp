@@ -31,7 +31,7 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 	var rows []model.Item
 	if err := db.Select(
 		"id", "item_code", "item_name", "spec", "model", "item_type", "need_stock", "supply_type",
-		"category_id", "base_unit_id", "track_mode", "need_inspect", "lead_time_days",
+		"category_id", "base_unit_id", "track_mode", "enable_expiry", "shelf_life_days", "need_inspect", "lead_time_days",
 		"default_tax_rate_id", "default_wh_id", "cover_file_id", "ref_pur_price", "ref_sal_price",
 	).
 		Order("item_code ASC").
@@ -68,6 +68,26 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 			}
 		}
 	}
+	// 批量加载返回物料的辅助计量单位，支持业务单据多单位切换（不跨模块查 mdm:item:list）
+	uomMap := make(map[uuid.UUID][]mdmapi.ItemUomOption)
+	if len(rows) > 0 {
+		allIDs := make([]uuid.UUID, 0, len(rows))
+		for _, r := range rows {
+			allIDs = append(allIDs, r.ID)
+		}
+		var uomRows []model.ItemUom
+		if err := pgdb.DB(ctx).Where("item_id IN ?", allIDs).Order("is_pur_default DESC, conversion_rate ASC").Find(&uomRows).Error; err == nil {
+			for _, u := range uomRows {
+				uomMap[u.ItemID] = append(uomMap[u.ItemID], mdmapi.ItemUomOption{
+					UnitID:         u.UnitID,
+					UnitName:       unitMap[u.UnitID],
+					ConversionRate: u.ConversionRate,
+					IsPurDefault:   u.IsPurDefault,
+					IsSalDefault:   u.IsSalDefault,
+				})
+			}
+		}
+	}
 	out := make([]mdmapi.ItemOption, 0, len(rows))
 	for _, r := range rows {
 		purP := r.RefPurPrice
@@ -91,7 +111,10 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 			CategoryID:       r.CategoryID,
 			BaseUnitID:       r.BaseUnitID,
 			BaseUnitName:     unitMap[r.BaseUnitID],
+			Uoms:             uomMap[r.ID],
 			TrackMode:        r.TrackMode,
+			EnableExpiry:     r.EnableExpiry,
+			ShelfLifeDays:    r.ShelfLifeDays,
 			NeedInspect:      r.NeedInspect,
 			LeadTimeDays:     r.LeadTimeDays,
 			DefaultTaxRateID: r.DefaultTaxRateID,

@@ -75,5 +75,58 @@ export const updateChannel = (id: string, data: Record<string, any>) =>
 export const deleteChannel = (id: string) =>
   request({ url: `/message/channels/${id}`, method: 'DELETE' })
 
+export interface VarHint {
+  key: string
+  label: string
+}
+
+export interface RouteTarget {
+  channelId: string
+  deliverMode?: 'per_user' | 'batch'
+  batchAll?: boolean
+  mentionMode?: 'none' | 'all' | 'recipients' | 'custom'
+  mentionEmails?: string[]
+}
+
+export interface SceneRoute {
+  id: string
+  sceneCode: string
+  enabled: boolean
+  inboxEnabled: boolean
+  msgFormat: 'auto' | 'text' | 'markdown'
+  titleTpl: string
+  contentTpl: string
+  targets: RouteTarget[]
+  extraEmails: string[]
+  extraRoleCodes: string[]
+  remark: string
+  updatedAt?: string
+}
+
+export interface SceneView {
+  code: string
+  module: string
+  name: string
+  category: string
+  defaultLevel: string
+  description: string
+  defaultInbox: boolean
+  audienceHint: string
+  isBroadcast: boolean
+  varHints: VarHint[]
+  registered: boolean
+  configured: boolean
+  route?: SceneRoute
+}
+
 export const testChannel = (id: string, receiver?: string) =>
   request({ url: `/message/channels/${id}/test`, method: 'POST', data: receiver ? { receiver } : {} })
+
+export const listScenes = () =>
+  request<SceneView[]>({ url: '/message/scenes', method: 'GET' })
+
+export const upsertSceneRoute = (code: string, data: Record<string, any>) =>
+  request<SceneRoute>({ url: `/message/scenes/${encodeURIComponent(code)}/route`, method: 'PUT', data })
+
+export const deleteSceneRoute = (code: string) =>
+  request({ url: `/message/scenes/${encodeURIComponent(code)}/route`, method: 'DELETE' })

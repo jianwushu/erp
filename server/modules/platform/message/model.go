@@ -118,3 +118,69 @@ func (c *ChannelConfig) sanitizeForView() {
 		c.Categories = StringSlice{}
 	}
 }
+
+// RouteTarget 场景路由中的单个渠道绑定策略（一个场景可绑定 0~N 个渠道，支持切渠道与多渠道并发）。
+type RouteTarget struct {
+	ChannelID     uuid.UUID `json:"channelId"`
+	DeliverMode   string    `json:"deliverMode,omitempty"`   // per_user | batch（仅自建应用生效）
+	BatchAll      bool      `json:"batchAll,omitempty"`      // 仅 batch 模式生效：推送应用全员（如早报）
+	MentionMode   string    `json:"mentionMode,omitempty"`   // none | all | recipients | custom（仅群机器人生效）
+	MentionEmails []string  `json:"mentionEmails,omitempty"` // mentionMode=custom 时按邮箱指定被 @ 成员
+}
+
+// RouteTargetList 用于持久化 PostgreSQL jsonb 渠道绑定数组。
+type RouteTargetList []RouteTarget
+
+func (l RouteTargetList) Value() (driver.Value, error) {
+	if len(l) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal([]RouteTarget(l))
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
+}
+
+func (l *RouteTargetList) Scan(src any) error {
+	if src == nil {
+		*l = RouteTargetList{}
+		return nil
+	}
+	var raw []byte
+	switch v := src.(type) {
+	case []byte:
+		raw = v
+	case string:
+		raw = []byte(v)
+	default:
+		return fmt.Errorf("message.RouteTargetList: unsupported scan type %T", src)
+	}
+	if len(raw) == 0 {
+		*l = RouteTargetList{}
+		return nil
+	}
+	var out []RouteTarget
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return err
+	}
+	*l = RouteTargetList(out)
+	return nil
+}
+
+// SceneRoute 业务场景推送路由配置（不含 tenant_id，注册 tenant 模块时由 GORM 全局回调隔离）。
+type SceneRoute struct {
+	pgdb.BaseModel
+	SceneCode      string          `gorm:"size:64;not null" json:"sceneCode"`
+	Enabled        bool            `gorm:"not null;default:true" json:"enabled"`
+	InboxEnabled   bool            `gorm:"not null;default:true" json:"inboxEnabled"`
+	MsgFormat      string          `gorm:"size:16;not null;default:auto" json:"msgFormat"`
+	TitleTpl       string          `gorm:"size:300;not null;default:''" json:"titleTpl"`
+	ContentTpl     string          `gorm:"type:text;not null;default:''" json:"contentTpl"`
+	Targets        RouteTargetList `gorm:"type:jsonb;not null;default:'[]'" json:"targets"`
+	ExtraEmails    StringSlice     `gorm:"type:jsonb;not null;default:'[]'" json:"extraEmails"`
+	ExtraRoleCodes StringSlice     `gorm:"type:jsonb;not null;default:'[]'" json:"extraRoleCodes"`
+	Remark         string          `gorm:"size:500;not null;default:''" json:"remark"`
+}
+
+func (SceneRoute) TableName() string { return "msg_scene_route" }

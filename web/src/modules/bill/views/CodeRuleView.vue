@@ -3,7 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Search, Refresh } from '@element-plus/icons-vue'
-import { ListPageLayout, useColumnConfig } from '@/erp-kit'
+import { FieldLabel, ListPageLayout, PageTour, useColumnConfig, usePageTour } from '@/erp-kit'
 import {
   listCodeRules,
   previewCodeRule,
@@ -16,6 +16,25 @@ const { t } = useI18n()
 const loading = ref(false)
 const keyword = ref('')
 const rows = ref<BillCodeRule[]>([])
+const searchRef = ref<HTMLElement | null>(null)
+
+const codeRuleTour = usePageTour({
+  key: 'erp.bill.codeRule',
+  version: 1,
+  autoStart: false,
+  steps: () => [
+    {
+      target: () => searchRef.value,
+      title: t('bill.codeRule.tourSearchTitle'),
+      description: t('bill.codeRule.tourSearchDesc'),
+      placement: 'bottom',
+    },
+    {
+      title: t('bill.codeRule.tourEditTitle'),
+      description: t('bill.codeRule.tourEditDesc'),
+    },
+  ],
+})
 
 const { columns, visibleKeys, isVisible, resetColumns } = useColumnConfig('bill.code_rule.list', [
   { key: 'billType', get label() { return t('bill.codeRule.billType') }, locked: true },
@@ -105,10 +124,13 @@ onMounted(load)
     :loading="loading"
     :columns="columns"
     v-model:visible-keys="visibleKeys"
+    show-tour
     @reset-columns="resetColumns"
     @refresh="load"
+    @start-tour="codeRuleTour.start()"
   >
     <template #search>
+      <div ref="searchRef">
       <el-form :inline="true" @submit.prevent="load">
         <el-form-item :label="t('bill.common.keyword')">
           <el-input
@@ -124,6 +146,7 @@ onMounted(load)
           <el-button :icon="Refresh" @click="handleReset">{{ t('bill.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
+      </div>
     </template>
 
     <el-table v-loading="loading" :data="rows" border stripe height="100%">
@@ -179,10 +202,16 @@ onMounted(load)
           <el-form-item :label="t('bill.codeRule.billName')">
             <el-input v-model="form.name" />
           </el-form-item>
-          <el-form-item :label="t('bill.codeRule.codePrefix')">
+          <el-form-item>
+            <template #label>
+              <FieldLabel :label="t('bill.codeRule.codePrefix')" :hint="t('bill.codeRule.prefixHint')" />
+            </template>
             <el-input v-model="form.prefix" @input="refreshPreview" />
           </el-form-item>
-          <el-form-item :label="t('bill.codeRule.dateFormat')">
+          <el-form-item>
+            <template #label>
+              <FieldLabel :label="t('bill.codeRule.dateFormat')" :hint="t('bill.codeRule.dateFmtHint')" />
+            </template>
             <el-select v-model="form.dateFmt" style="width: 100%" @change="refreshPreview">
               <el-option :label="t('bill.codeRule.dateFmtDay')" value="yyyyMMdd" />
               <el-option :label="t('bill.codeRule.dateFmtMonth')" value="yyyyMM" />
@@ -190,10 +219,16 @@ onMounted(load)
               <el-option :label="t('bill.codeRule.dateFmtNone')" value="" />
             </el-select>
           </el-form-item>
-          <el-form-item :label="t('bill.codeRule.seqLen')">
+          <el-form-item>
+            <template #label>
+              <FieldLabel :label="t('bill.codeRule.seqLen')" :hint="t('bill.codeRule.seqLenHint')" />
+            </template>
             <el-input-number v-model="form.seqLen" :min="2" :max="10" @change="refreshPreview" />
           </el-form-item>
-          <el-form-item :label="t('bill.codeRule.resetPolicy')">
+          <el-form-item>
+            <template #label>
+              <FieldLabel :label="t('bill.codeRule.resetPolicy')" :hint="t('bill.codeRule.resetPolicyHint')" />
+            </template>
             <el-select v-model="form.resetPolicy" style="width: 100%">
               <el-option :label="t('bill.codeRule.resetDay')" value="day" />
               <el-option :label="t('bill.codeRule.resetMonth')" value="month" />
@@ -201,7 +236,10 @@ onMounted(load)
               <el-option :label="t('bill.codeRule.resetNever')" value="never" />
             </el-select>
           </el-form-item>
-          <el-form-item :label="t('bill.codeRule.allowGap')">
+          <el-form-item>
+            <template #label>
+              <FieldLabel :label="t('bill.codeRule.allowGap')" :hint="t('bill.codeRule.allowGapHint')" />
+            </template>
             <el-switch v-model="form.allowGap" />
           </el-form-item>
           <el-form-item :label="t('bill.codeRule.preview')">
@@ -216,6 +254,13 @@ onMounted(load)
           <el-button type="primary" :loading="saving" @click="save">{{ t('bill.common.save') }}</el-button>
         </template>
       </el-dialog>
+
+      <PageTour
+        v-model="codeRuleTour.open.value"
+        :steps="codeRuleTour.resolvedSteps.value"
+        @finish="codeRuleTour.handleFinish"
+        @close="codeRuleTour.handleClose"
+      />
     </template>
   </ListPageLayout>
 </template>

@@ -18,5 +18,6 @@ export default {
     'inv/transfer/edit/index': () => import('./views/transfer/edit/index.vue'),
     'inv/count/index': () => import('./views/count/index.vue'),
     'inv/summary/index': () => import('./views/summary/index.vue'),
+    'inv/alert/index': () => import('./views/alert/index.vue'),
   } satisfies Record<string, ViewLoader>,
 }

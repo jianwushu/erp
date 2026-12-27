@@ -34,6 +34,7 @@ const router = useRouter()
 const closeRouteTab = useTabActions()?.closeRouteTab ?? null
 
 const priceListId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
+const replaceFromId = computed(() => (typeof route.query.replaceFromId === 'string' ? route.query.replaceFromId : ''))
 const mode = computed<'create' | 'edit' | 'view'>(() => {
   if (!priceListId.value) return 'create'
   return route.query.mode === 'view' ? 'view' : 'edit'
@@ -112,6 +113,9 @@ const canChangeInView = computed(
     detail.value?.docStatus === 'approved' &&
     !detail.value?.closed &&
     hasPerm('sal:price_change:add'),
+)
+const canReplaceInView = computed(
+  () => mode.value === 'view' && detail.value?.docStatus === 'approved' && hasPerm('sal:price_list:add'),
 )
 const canCloseInView = computed(
   () =>
@@ -193,6 +197,11 @@ function goPriceChange() {
   router.push({ path: '/sal/price-change/edit', query: { priceListId: detail.value.id } })
 }
 
+function goReplace() {
+  if (!detail.value) return
+  router.push({ path: '/sal/price-list/edit', query: { replaceFromId: detail.value.id } })
+}
+
 async function handleMoreCommand(cmd: string) {
   if (!detail.value) return
   switch (cmd) {
@@ -249,6 +258,7 @@ const viewMoreGroups = computed<DocActionMoreGroup[]>(() => {
   if (detail.value?.docStatus === 'pending' && detail.value?.wfInstanceId && hasPerm('workflow:instance:withdraw')) {
     stateItems.push({ key: 'withdraw', label: '撤回审批' })
   }
+  if (canReplaceInView.value) stateItems.push({ key: 'replace', label: t('sal.priceList.actionReplace') })
   if (canCloseInView.value) stateItems.push({ key: 'close', label: t('sal.priceList.actionCloseEffective') })
   const dangerItems: DocActionItem[] = []
   if (canDeleteInView.value) dangerItems.push({ key: 'delete', label: t('sal.common.deleteDraft'), danger: true })
@@ -258,6 +268,7 @@ function handleViewBarAction(cmd: string) {
   if (cmd === 'edit') switchToEdit()
   else if (cmd === 'submit') void handleViewSubmit()
   else if (cmd === 'change') goPriceChange()
+  else if (cmd === 'replace') goReplace()
   else if (cmd === 'withdraw' && detail.value) {
     void confirmWithdrawWorkflow(detail.value.wfInstanceId, detail.value.billNo).then((ok) => {
       if (ok) void formRef.value?.reload()
@@ -300,6 +311,7 @@ function handleViewBarAction(cmd: string) {
     <PriceListForm
       ref="formRef"
       :order-id="priceListId"
+      :replace-from-id="replaceFromId"
       :readonly="mode === 'view'"
       @loaded="detail = $event"
       @loading="loading = $event"

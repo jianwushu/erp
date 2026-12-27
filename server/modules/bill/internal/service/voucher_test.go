@@ -69,7 +69,7 @@ func TestAllowedBillTypePrefixes(t *testing.T) {
 }
 
 func TestVoucherPermHierarchyAndDeleteRules(t *testing.T) {
-	svc := New(nil)
+	svc := New()
 	uidA := uuid.New()
 	uidB := uuid.New()
 

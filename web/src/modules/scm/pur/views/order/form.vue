@@ -1095,7 +1095,13 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
         </el-select>
       </DocKvField>
 
-      <DocKvField v-if="canViewPurPrice" :label="t('pur.order.currencyAndRateLabel')" :readonly="readonly" :value="currencyDisplay">
+      <DocKvField
+        v-if="canViewPurPrice"
+        :label="t('pur.order.currencyAndRateLabel')"
+        :hint="t('pur.order.currencyAndRateHint')"
+        :readonly="readonly"
+        :value="currencyDisplay"
+      >
         <template #view>
           <span>{{ currencyDisplay }}</span>
           <span class="erp-num ml-1.5 font-normal text-slate-500">· {{ Number(form.exchangeRate || 1).toFixed(4) }}</span>
