@@ -5,7 +5,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { countVouchers } from '@/modules/bill/api'
+import { countVouchers } from '@/modules/erp/bill/api'
 import DocAttachmentsPanel from './DocAttachmentsPanel.vue'
 import DocTraceGraph from '../trace/DocTraceGraph.vue'
 import DocLogsPanel from './DocLogsPanel.vue'

@@ -26,7 +26,7 @@ import {
   uploadVoucherFile,
   voidVoucher,
   type BillVoucher,
-} from '@/modules/bill/api'
+} from '@/modules/erp/bill/api'
 import {
   downloadFileBlob,
   fetchFileBlob,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { listDocLogs, type BillDocLog } from '@/modules/bill/api'
+import { listDocLogs, type BillDocLog } from '@/modules/erp/bill/api'
 import { formatDateTime } from '../../utils/date'
 
 const props = withDefaults(

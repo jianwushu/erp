@@ -153,7 +153,7 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003900')))
+    ((m.module = 'erp' AND (m.perms LIKE 'pur:%' OR m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003900')))
       AND m.perms NOT LIKE '%:audit' AND m.perms NOT LIKE '%:unaudit'
       AND m.perms NOT IN (
         'pur:rfq:award', 'pur:rfq:close', 'pur:rfq:reopen',
@@ -186,7 +186,7 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    ((m.module = 'scm' AND (m.perms LIKE 'pur:%' OR m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003900')))
+    ((m.module = 'erp' AND (m.perms LIKE 'pur:%' OR m.id IN ('00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000003900')))
       AND m.perms NOT IN ('pur:order:push', 'pur:receive:push', 'pur:receipt:add', 'pur:receipt:edit', 'pur:receipt:remove', 'pur:receipt:audit', 'pur:receipt:unaudit', 'pur:receipt:push', 'pur:return:add', 'pur:return:edit', 'pur:return:remove', 'pur:return:audit', 'pur:return:unaudit'))
     OR m.id IN (
       '00000000-0000-7000-8000-000000002000',
@@ -212,7 +212,7 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    ((m.module = 'scm' AND (m.perms LIKE 'sal:%' OR m.id IN ('00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900')))
+    ((m.module = 'erp' AND (m.perms LIKE 'sal:%' OR m.id IN ('00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900')))
       AND m.perms NOT LIKE '%:audit' AND m.perms NOT LIKE '%:unaudit'
       AND m.perms NOT IN (
         'sal:price_list:add', 'sal:price_list:edit', 'sal:price_list:remove', 'sal:price_list:submit', 'sal:price_list:close',
@@ -246,7 +246,7 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    ((m.module = 'scm' AND (m.perms LIKE 'sal:%' OR m.id IN ('00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900')))
+    ((m.module = 'erp' AND (m.perms LIKE 'sal:%' OR m.id IN ('00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900')))
       AND m.perms NOT IN (
         'sal:order:push',
         'sal:outbound:add', 'sal:outbound:edit', 'sal:outbound:remove', 'sal:outbound:audit', 'sal:outbound:unaudit', 'sal:outbound:push',
@@ -276,7 +276,7 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    ((m.module = 'scm' AND (m.perms LIKE 'inv:%' OR m.id = '00000000-0000-7000-8000-000000003000'))
+    ((m.module = 'erp' AND (m.perms LIKE 'inv:%' OR m.id = '00000000-0000-7000-8000-000000003000'))
       AND m.perms NOT LIKE 'inv:init:%' AND m.perms NOT LIKE '%:unaudit'
       AND m.perms NOT IN ('inv:requisition:close', 'inv:requisition:reopen'))
     OR m.id IN (
@@ -304,7 +304,7 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    (m.module = 'scm' AND (m.perms LIKE 'mfg:%' OR m.id = '00000000-0000-7000-8000-000000007000'))
+    (m.module = 'erp' AND (m.perms LIKE 'mfg:%' OR m.id = '00000000-0000-7000-8000-000000007000'))
     OR m.id IN (
       '00000000-0000-7000-8000-000000002000',
       '00000000-0000-7000-8000-000000003000',
@@ -331,8 +331,8 @@ SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-00010001
 FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
-    (m.module = 'scm' AND (m.perms LIKE 'inv:%' OR m.id IN ('00000000-0000-7000-8000-000000003000', '00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900')))
-    OR m.module = 'qms'
+    (m.module = 'erp' AND (m.perms LIKE 'inv:%' OR m.id IN ('00000000-0000-7000-8000-000000003000', '00000000-0000-7000-8000-000000004000', '00000000-0000-7000-8000-000000005000', '00000000-0000-7000-8000-000000003900')))
+    OR (m.module = 'erp' AND (m.perms LIKE 'qms:%' OR m.id = '00000000-0000-7000-8000-000000008000'))
     OR m.id IN ('00000000-0000-7000-8000-000000002000')
     OR m.perms IN (
       'pur:requisition:list', 'pur:order:list', 'pur:order:push',

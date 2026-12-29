@@ -1,4 +1,4 @@
-import type { TraceEdge, TraceGraph, TraceNode } from '@/modules/bill/api'
+import type { TraceEdge, TraceGraph, TraceNode } from '@/modules/erp/bill/api'
 
 export type TraceViewMode = 'focus' | 'full'
 

@@ -19,7 +19,7 @@ import {
   type TraceDetail,
   type TraceGraph,
   type TraceNode,
-} from '@/modules/bill/api'
+} from '@/modules/erp/bill/api'
 import {
   aggregateEdges,
   buildMindmapLayout,

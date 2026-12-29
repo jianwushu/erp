@@ -2,7 +2,7 @@
 
 基于 `base-admin` 前后端一体化底座构建的轻量供应链 ERP，采用「模块化 + 注册即启用 + 多租户无感 + 单据中台」架构。
 
-当前代码库已实现的业务范围为 **基础资料（`mdm`）+ 供应链（`scm`：`inv` 库存 / `pur` 采购 / `sal` 销售 / `mfg` 生产）+ 质量管理（`qms`：IQC 来料检验）**，配套单据中台、V2 DAG 审批流、导入导出、消息中心与场景路由、防泄密水印、定时任务、附件存储、AI/MCP 接入与供应链驾驶舱。**不包含**独立的计划（MRP）与财务（fin）模块。
+当前代码库已实现的业务域已统一收敛为 **`erp` 业务大模块**（包含 `bill` 单据中台、`mdm` 基础资料、`inv` 库存、`pur` 采购、`sal` 销售、`mfg` 生产、`qms` 质量管理 7 个扁平子域），配套 V2 DAG 审批流、导入导出、消息中心与场景路由、防泄密水印、定时任务、附件存储、AI/MCP 接入与供应链驾驶舱。**不包含**独立的计划（MRP）与财务（fin）模块。
 
 ## 1. 技术栈
 
@@ -30,10 +30,7 @@ erp/
 │   │   ├── workflow/             # V2 DAG 审批流
 │   │   ├── scheduler/            # Cron 定时任务调度中心
 │   │   ├── mcp/                  # AI Agent / MCP 协议端点与令牌管理
-│   │   ├── bill/                 # 单据中台与业务流程编排
-│   │   ├── mdm/                  # 基础资料、BOM 与 L4 仓库权限
-│   │   ├── scm/                  # 供应链聚合模块（inv / pur / sal / mfg，各子域独立 sql/）
-│   │   └── qms/                  # 质量管理（GB/T 2828.1 IQC 来料检验）
+│   │   └── erp/                  # ERP 业务大模块（bill / mdm / inv / pur / sal / mfg / qms，各子域独立 api/model/internal/types/sql）
 │   ├── pkg/
 │   │   ├── appkit/               # 底座内核与通用能力（boot/auth/authz/pgdb/tenant/ext/impexp 等）
 │   │   └── erpkit/               # ERP 纯函数库（billtype/docstate/money/pricing/uom/mask 等）
@@ -62,44 +59,19 @@ erp/
 | `scheduler` | [`scheduler/README.md`](server/modules/scheduler/README.md) | 5 段 Cron 定时任务、PG Advisory Lock 多实例防重、租户级与平台级任务、超时控制、手动触发与执行日志 |
 | `mcp` | [`mcp/README.md`](server/modules/mcp/README.md) | `POST /mcp` Streamable HTTP 端点、PAT 令牌、敏感级别上限（`S0/S1/S2`）、权限收窄、限流与审计；各业务模块注册只读查询与写草稿工具 |
 
-### 3.2 单据中台 `bill`
+### 3.2 ERP 业务大模块 `erp`
 
-详见 [`server/modules/bill/README.md`](server/modules/bill/README.md)（前端 `web/src/modules/bill`）
-
-- 单据编码规则、4 条受控采购转换规则、业务参数中心
-- 行级关系 `bill_link`（BOTP）：上下游反写 `linked_qty / executed_qty / exec_status`、批量下推、物料/单位一致性与容差校验、全链路追溯与速览（`/api/v1/bill/trace`、`/trace/detail`）
-- 统一单据生命周期：提交审批、直审、反审核、关闭/反关闭、审批流同事务同步回调、单据操作日志
-- 票据与合同台账（`bill_voucher` / `bill_voucher_ref`，支持占号待补传、一证多单、完结单据只读锁控与宽限期）
-- 供应链驾驶舱（默认首页，`/api/v1/bill/dashboard`）、每日对账（`/api/v1/bill/reconcile`，不变式 I1~I10）、AI 草稿箱（`/api/v1/bill/ai-drafts`，人工确认/作废）
-
-### 3.3 基础资料 `mdm`
-
-详见 [`server/modules/mdm/README.md`](server/modules/mdm/README.md)（前端 `web/src/modules/mdm`）
-
-- 物料分类、计量单位、税率、币种、结算条件
-- 物料主档（规格与型号独立列与检索、多单位换算、多图封面、入库开关 `need_stock`、质检开关 `need_inspect`、追踪/效期/参考价）
-- BOM：多版本与审批生命周期、按子件行挂接多候选替代料、图纸画廊、DFS 防环、单/多层展开、反查、脑图跨 BOM 移动子件与多 BOM 矩阵对比
-- 供应商/客户（多联系人与地址）、仓库/库位、L4 角色仓库数据权限、跨模块引用检查守卫与精简只读选项聚合
-- 导入导出 Provider（7 个）：`mdm.{item,category,unit,supplier,customer,warehouse,bom}`
-
-### 3.4 供应链 `scm`
-
-详见 [`server/modules/scm/README.md`](server/modules/scm/README.md)（后端聚合 `inv / pur / sal / mfg` 四子域，前端 `web/src/modules/scm/`，对外保持 `/api/v1/{inv,pur,sal,mfg}` 路由前缀、独立表前缀与权限码）
+详见 [`server/modules/erp/README.md`](server/modules/erp/README.md)（前端 `web/src/modules/erp/`，对外保持 `/api/v1/{bill,mdm,inv,pur,sal,mfg,qms}` 路由前缀、独立表前缀与权限码，支持 `WithoutMfg()` / `WithoutQMS()` 按需裁剪）
 
 | 子域 | 文档 | 主要能力 |
 |---|---|---|
-| `inv` 库存 | [`inv/README.md`](server/modules/scm/inv/README.md) | 唯一库存写核心（过账/冲销/预留/释放/可用量/移动加权平均成本/10w+ 序列号池 `inv_bill_serial`）、期初/其他出入库/一步与两步调拨、6 类盘点与冻结、6 类库存预警（每日巡检 + 实时增量队列 + 消息场景推送）、收发存汇总、全租户每日对账调度 |
-| `pur` 采购 | [`pur/README.md`](server/modules/scm/pur/README.md) | 采购价目表与价目变更单、采购申请、询价（发布后可增补/移出供应商）/报价/货比三家比价定标、采购订单与变更单、采购收料单（区分需入库/非入库物料并统一承接零散采购）、采购入库（超收容差/批次效期序列号池/IQC 质检守卫）/退料、采购发运（归并至物流管理）、批量拆合单下推、采购分析与导入导出 |
-| `sal` 销售 | [`sal/README.md`](server/modules/scm/sal/README.md) | 销售价目表与价目变更单（底价红线）、4 级取价、销售报价、销售订单（`DataScope` 隔离、毛利红线监控、审核固化预估成本/毛利快照与自动锁库）、订单变更单、单张/批量下推出库、销售发运（归并至物流管理）、销售退货、销售分析与导入导出 |
-| `mfg` 生产 | [`mfg/README.md`](server/modules/scm/mfg/README.md) | 生产订单（BOM 展开、审批生命周期、下达预扣 `partial/strict` 与反下达、齐套领料建议、替代料一键替换、工单结案成本核算）、订单变更单、用料缺料人工补料（支持单工单合并生成采购申请或下级生产订单）、生产领料/退料/完工入库（含领料匹配校验、反审核守卫与序列号池） |
-
-### 3.5 质量管理 `qms`
-
-详见 [`server/modules/qms/README.md`](server/modules/qms/README.md)（前端 `web/src/modules/qms`）
-
-- 基于 **GB/T 2828.1-2012（ISO 2859-1）** 的 IQC 来料检验单（支持关联采购入库单、逐样本实测录入、按需开启样本序列号 SN 校验、结果 Excel 模板下载与回填导入）
-- 采购入库质检闭环守卫：采购入库审核时强制校验所有待检物料（`need_inspect = true`）均已取得合格/免检/特采 IQC 检验结论
-- GB/T 2828.1 AQL 抽样计算器与标准表、免检/加严/放宽自动转移策略、按物料编码维护的 IQC 检验项模板与导入
+| `bill` 单据中台 | [`bill/README.md`](server/modules/erp/bill/README.md) | 编码规则、转换规则、业务参数、`bill_link` 行级追溯、统一生命周期与操作日志、票据与合同台账、供应链驾驶舱、每日对账（I1~I10）、AI 草稿箱 |
+| `mdm` 基础资料 | [`mdm/README.md`](server/modules/erp/mdm/README.md) | 物料分类/单位/税率/币种/结算条件、物料主档（规格型号/多单位/多图）、多版本 BOM 与脑图、供应商/客户、仓库/库位与 L4 仓权、导入导出与精简分页选项 |
+| `inv` 库存 | [`inv/README.md`](server/modules/erp/inv/README.md) | 唯一库存写核心（过账/冲销/预留/释放/可用量/移动加权平均成本/10w+ 序列号池 `inv_bill_serial`）、期初/其他出入库/领用申请/调拨、盘点与冻结、6 类库存预警、收发存汇总 |
+| `pur` 采购 | [`pur/README.md`](server/modules/erp/pur/README.md) | 采购价目与变更、采购申请、询比价定标、采购订单与变更、采购收料/入库（超收容差/序列号池/IQC 质检守卫）/退料、采购发运、批量拆合单下推、采购分析与导入导出 |
+| `sal` 销售 | [`sal/README.md`](server/modules/erp/sal/README.md) | 销售价目与变更、4 级取价、销售报价、销售订单（`DataScope` 隔离、毛利红线、预估成本快照与自动锁库）、订单变更、单张/批量下推出库、销售发运、销售退货、销售分析与导入导出 |
+| `mfg` 生产 | [`mfg/README.md`](server/modules/erp/mfg/README.md) | 生产订单（BOM 展开、下达预扣、替代料替换、工单结案成本核算）、订单变更、缺料补料、生产领料/退料/完工入库（含领料匹配校验与序列号池）、工单下推 MES |
+| `qms` 质量管理 | [`qms/README.md`](server/modules/erp/qms/README.md) | GB/T 2828.1 IQC 来料检验单（逐样本实测/SN 校验/Excel 回填）、采购入库质检守卫、AQL 计算器与转移策略、检验项模板与导入 |
 
 ### 3.6 数据一致性与安全红线
 

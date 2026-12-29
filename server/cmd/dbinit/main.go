@@ -30,13 +30,13 @@ var moduleOrder = []string{
 	"workflow",
 	"scheduler",
 	"platform",
-	"bill",
-	"mdm",
-	"scm/inv",
-	"scm/pur",
-	"scm/sal",
-	"scm/mfg",
-	"qms",
+	"erp/bill",
+	"erp/mdm",
+	"erp/inv",
+	"erp/pur",
+	"erp/sal",
+	"erp/mfg",
+	"erp/qms",
 }
 
 var demoSQLFiles = []string{

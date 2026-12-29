@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FullScreen } from '@element-plus/icons-vue'
-import type { TraceNode } from '@/modules/bill/api'
+import type { TraceNode } from '@/modules/erp/bill/api'
 import DocTraceGraph from './DocTraceGraph.vue'
 
 const props = withDefaults(
