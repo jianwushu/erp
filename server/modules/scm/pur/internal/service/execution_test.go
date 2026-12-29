@@ -86,11 +86,20 @@ func (m *stubMDM) ListActiveSuppliers(_ context.Context) ([]mdmapi.SupplierOptio
 func (m *stubMDM) ListActiveCustomers(_ context.Context) ([]mdmapi.CustomerOption, error) {
 	return nil, nil
 }
+func (m *stubMDM) PageActiveCustomers(_ context.Context, _ string, _, _ int) ([]mdmapi.CustomerOption, int64, error) {
+	return nil, 0, nil
+}
+func (m *stubMDM) GetPaymentTerm(_ context.Context, _ uuid.UUID) (*mdmapi.PaymentTermOption, error) {
+	return nil, nil
+}
 func (m *stubMDM) ListActivePaymentTerms(_ context.Context) ([]mdmapi.PaymentTermOption, error) {
 	return nil, nil
 }
 func (m *stubMDM) ListActiveItems(_ context.Context, _ string, _ int) ([]mdmapi.ItemOption, error) {
 	return nil, nil
+}
+func (m *stubMDM) PageActiveItems(_ context.Context, _ string, _, _ int) ([]mdmapi.ItemOption, int64, error) {
+	return nil, 0, nil
 }
 func (m *stubMDM) ListActiveCategories(_ context.Context) ([]mdmapi.CategoryOption, error) {
 	return nil, nil

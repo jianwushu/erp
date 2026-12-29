@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	billapi "base-admin/modules/bill/api"
 	invapi "base-admin/modules/scm/inv/api"
 	"base-admin/modules/scm/inv/model"
 	"base-admin/pkg/appkit/httpx"
@@ -68,9 +69,12 @@ type OtherOutItemReq struct {
 	BatchNo     string          `json:"batchNo"`
 	StockStatus string          `json:"stockStatus"`
 	Qty         decimal.Decimal `json:"qty"`
-	SerialNos   []string        `json:"serialNos"`
-	SerialPoolID *uuid.UUID     `json:"serialPoolId"`
-	Remark      string          `json:"remark"`
+	SerialNos    []string   `json:"serialNos"`
+	SerialPoolID *uuid.UUID `json:"serialPoolId"`
+	SrcType      string     `json:"srcType"`
+	SrcID        *uuid.UUID `json:"srcId"`
+	SrcLineID    *uuid.UUID `json:"srcLineId"`
+	Remark       string     `json:"remark"`
 }
 
 type SaveOtherOutReq struct {
@@ -693,6 +697,9 @@ func (s *Service) CreateOtherOut(ctx context.Context, req SaveOtherOutReq) (*Oth
 			Amount:       decimal.Zero,
 			SerialPoolID: linePoolID,
 			SerialCount:  lineSnCnt,
+			SrcType:      strings.TrimSpace(it.SrcType),
+			SrcID:        it.SrcID,
+			SrcLineID:    it.SrcLineID,
 			Remark:       strings.TrimSpace(it.Remark),
 		})
 	}
@@ -727,6 +734,27 @@ func (s *Service) CreateOtherOut(ctx context.Context, req SaveOtherOutReq) (*Oth
 		}
 		if err := db.Create(&items).Error; err != nil {
 			return httpx.Internal("创建其他出库明细失败", err)
+		}
+		if s.bill != nil {
+			links := make([]billapi.LinkInput, 0)
+			for _, it := range items {
+				if it.SrcType != "" && it.SrcID != nil && *it.SrcID != uuid.Nil && it.SrcLineID != nil && *it.SrcLineID != uuid.Nil {
+					links = append(links, billapi.LinkInput{
+						SrcType:   it.SrcType,
+						SrcID:     *it.SrcID,
+						SrcLineID: *it.SrcLineID,
+						TgtLineID: it.ID,
+						ItemID:    it.ItemID,
+						Qty:       it.Qty,
+						RuleCode:  "inv_req_to_other_out",
+					})
+				}
+			}
+			if len(links) > 0 {
+				if err := s.bill.Link(txCtx, billtype.InvOtherOut, doc.ID, doc.DocStatus, links); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	}); err != nil {
@@ -787,6 +815,9 @@ func (s *Service) UpdateOtherOut(ctx context.Context, id uuid.UUID, req SaveOthe
 				Amount:       decimal.Zero,
 				SerialPoolID: linePoolID,
 				SerialCount:  lineSnCnt,
+				SrcType:      strings.TrimSpace(it.SrcType),
+				SrcID:        it.SrcID,
+				SrcLineID:    it.SrcLineID,
 				Remark:       strings.TrimSpace(it.Remark),
 			})
 		}
@@ -799,6 +830,30 @@ func (s *Service) UpdateOtherOut(ctx context.Context, id uuid.UUID, req SaveOthe
 		nextStatus := doc.DocStatus
 		if strings.TrimSpace(req.DocStatus) != "" {
 			nextStatus = normalizeDocStatus(req.DocStatus)
+		}
+		if s.bill != nil {
+			if err := s.bill.UnlinkTarget(txCtx, billtype.InvOtherOut, id); err != nil {
+				return err
+			}
+			links := make([]billapi.LinkInput, 0)
+			for _, it := range items {
+				if it.SrcType != "" && it.SrcID != nil && *it.SrcID != uuid.Nil && it.SrcLineID != nil && *it.SrcLineID != uuid.Nil {
+					links = append(links, billapi.LinkInput{
+						SrcType:   it.SrcType,
+						SrcID:     *it.SrcID,
+						SrcLineID: *it.SrcLineID,
+						TgtLineID: it.ID,
+						ItemID:    it.ItemID,
+						Qty:       it.Qty,
+						RuleCode:  "inv_req_to_other_out",
+					})
+				}
+			}
+			if len(links) > 0 {
+				if err := s.bill.Link(txCtx, billtype.InvOtherOut, id, nextStatus, links); err != nil {
+					return err
+				}
+			}
 		}
 		return db.Model(&doc).Updates(map[string]any{
 			"bill_date":    billDate,
@@ -834,6 +889,11 @@ func (s *Service) DeleteOtherOut(ctx context.Context, id uuid.UUID) error {
 		}
 		if !docstate.CanDelete(doc.DocStatus) {
 			return httpx.Conflict("当前单据状态不允许删除")
+		}
+		if s.bill != nil {
+			if err := s.bill.UnlinkTarget(txCtx, billtype.InvOtherOut, id); err != nil {
+				return err
+			}
 		}
 		return db.Delete(&doc).Error
 	})
@@ -916,7 +976,7 @@ func (s *Service) AuditOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutDet
 		}
 		billNo = doc.BillNo
 		fromSt = doc.DocStatus
-		return db.Model(&doc).Updates(map[string]any{
+		if err := db.Model(&doc).Updates(map[string]any{
 			"doc_status":            docstate.Approved,
 			"post_seq":              nextSeq,
 			"total_amount":          money.RoundAmount(totalAmt),
@@ -927,7 +987,15 @@ func (s *Service) AuditOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutDet
 			"version":      gorm.Expr("version + 1"),
 			"updated_by":   uid,
 			"updated_at":   now,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			if err := s.bill.Execute(txCtx, billtype.InvOtherOut, doc.ID, docstate.Approved); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
@@ -959,14 +1027,22 @@ func (s *Service) UnauditOtherOut(ctx context.Context, id uuid.UUID) (*OtherOutD
 			return err
 		}
 		billNo = doc.BillNo
-		return db.Model(&doc).Updates(map[string]any{
+		if err := db.Model(&doc).Updates(map[string]any{
 			"doc_status":  docstate.Draft,
 			"approved_by": nil,
 			"approved_at": nil,
 			"version":     gorm.Expr("version + 1"),
 			"updated_by":  uid,
 			"updated_at":  now,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		if s.bill != nil {
+			if err := s.bill.Execute(txCtx, billtype.InvOtherOut, doc.ID, docstate.Draft); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}

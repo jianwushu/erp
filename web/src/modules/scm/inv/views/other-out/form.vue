@@ -18,6 +18,13 @@ import {
   normalizeLocationId,
   toPayloadLocationId,
 } from '../../../composables/useWarehouseLocations'
+import { useLineAvailableStock } from '../../../composables/useLineAvailableStock'
+import LineStockCell from '../../../components/LineStockCell.vue'
+import StockPickerDialog, {
+  type StockPickLine,
+  type StockPickQuery,
+} from '../../../components/StockPickerDialog.vue'
+import { Refresh } from '@element-plus/icons-vue'
 import {
   createOtherOutDoc,
   formatDate,
@@ -25,6 +32,7 @@ import {
   formatQty,
   getInvOptions,
   getOtherOutDoc,
+  listInvStockPickOptions,
   metaOf,
   OTHER_OUT_REASON_OPTIONS,
   toNumber,
@@ -146,6 +154,49 @@ const form = reactive({
   remark: '',
   items: [] as InvOtherOutLine[],
 })
+
+const { detailOf, loading: stockLoading, error: stockError, refresh: refreshStock } = useLineAvailableStock({
+  warehouseId: () => form.warehouseId,
+  itemIds: () => form.items.map((l) => l.itemId),
+})
+
+const stockPickerVisible = ref(false)
+const stockPickerItemId = ref('')
+const stockPickerItemLabel = ref('')
+
+function fetchStockOptions(params: StockPickQuery) {
+  return listInvStockPickOptions(params)
+}
+
+function openStockPicker(line?: InvOtherOutLine) {
+  stockPickerItemId.value = line?.itemId || ''
+  const info = line?.itemId ? items.value.find((it) => it.id === line.itemId) : undefined
+  stockPickerItemLabel.value = line?.itemId
+    ? `${line.itemCode || info?.itemCode || ''} ${line.itemName || info?.itemName || ''}`.trim()
+    : ''
+  stockPickerVisible.value = true
+}
+
+function handleStockPickConfirm(picked: StockPickLine[]) {
+  if (!picked.length || props.readonly) return
+  if (!form.warehouseId && picked[0]?.warehouseId) {
+    form.warehouseId = picked[0].warehouseId
+  }
+  if (form.items.length === 1 && !form.items[0].itemId) {
+    form.items.splice(0, 1)
+  }
+  for (const p of picked) {
+    const existing = form.items.find((l) => l.itemId === p.itemId)
+    if (existing) {
+      existing.qty = String(toNumber(existing.qty) + toNumber(p.qty))
+    } else {
+      const line = emptyLine()
+      line.itemId = p.itemId
+      line.qty = String(p.qty)
+      form.items.push(line)
+    }
+  }
+}
 
 const formLocEnabled = computed(() => isLocationEnabled(form.warehouseId))
 const formLocations = computed(() => getWarehouseLocations(form.warehouseId))
@@ -291,6 +342,9 @@ async function handleSave(): Promise<boolean> {
         serialPoolId: l.serialPoolId || null,
         serialNos: !l.serialPoolId ? toSerialList(l.serialNos) : undefined,
         qty: String(l.qty),
+        srcType: l.srcType || undefined,
+        srcId: l.srcId || undefined,
+        srcLineId: l.srcLineId || undefined,
         remark: l.remark || '',
       })),
     }
@@ -418,6 +472,12 @@ defineExpose({ handleSave, isDirty, reload, saving })
     >
       <template #toolbar>
         <div class="flex flex-wrap items-center gap-2">
+          <el-button size="small" plain @click="openStockPicker()">
+            {{ t('inv.common.stockLookup') }}
+          </el-button>
+          <el-button size="small" :icon="Refresh" :loading="stockLoading" @click="refreshStock">
+            {{ t('inv.common.refreshStock') }}
+          </el-button>
           <span v-if="!readonly" class="text-xs text-slate-400">{{ t('inv.otherOut.autoCostHint') }}</span>
         </div>
         <div class="ml-auto flex items-center gap-2">
@@ -504,6 +564,20 @@ defineExpose({ handleSave, isDirty, reload, saving })
             />
           </template>
         </el-table-column>
+        <el-table-column :label="t('inv.common.availableQty')" width="155" align="right">
+          <template #default="{ row }">
+            <LineStockCell
+              :item-id="row.itemId"
+              :detail="detailOf(row.itemId)"
+              :req-qty="row.qty"
+              :loading="stockLoading"
+              :error="stockError"
+              :show-detail-link="Boolean(row.itemId)"
+              mode="out"
+              @detail="openStockPicker(row)"
+            />
+          </template>
+        </el-table-column>
         <el-table-column :label="t('inv.otherOut.outQty')" width="110" align="right">
           <template #default="{ row }">
             <span v-if="readonly" class="tabular-nums font-semibold">{{ formatQty(row.qty) }}</span>
@@ -545,6 +619,17 @@ defineExpose({ handleSave, isDirty, reload, saving })
         </span>
       </template>
     </DocBodyCard>
+
+    <StockPickerDialog
+      v-model="stockPickerVisible"
+      :fetcher="fetchStockOptions"
+      :warehouse-id="form.warehouseId"
+      :warehouses="warehouses"
+      :item-id="stockPickerItemId"
+      :item-label="stockPickerItemLabel"
+      :selectable="!readonly"
+      @confirm="handleStockPickConfirm"
+    />
   </div>
 </template>
 

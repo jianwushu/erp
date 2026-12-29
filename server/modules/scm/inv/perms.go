@@ -59,6 +59,17 @@ var (
 	PermAlertList   = authz.Perm{Code: "inv:alert:list", Name: "库存预警查询"}
 	PermAlertManage = authz.Perm{Code: "inv:alert:manage", Name: "预警规则管理与解除"}
 	PermAlertScan   = authz.Perm{Code: "inv:alert:scan", Name: "立即巡检库存预警"}
+
+	// 领用申请单
+	PermRequisitionList    = authz.Perm{Code: "inv:requisition:list", Name: "领用申请查询"}
+	PermRequisitionAdd     = authz.Perm{Code: "inv:requisition:add", Name: "领用申请新增"}
+	PermRequisitionEdit    = authz.Perm{Code: "inv:requisition:edit", Name: "领用申请修改"}
+	PermRequisitionRemove  = authz.Perm{Code: "inv:requisition:remove", Name: "领用申请删除"}
+	PermRequisitionSubmit  = authz.Perm{Code: "inv:requisition:submit", Name: "领用申请提交审批"}
+	PermRequisitionUnaudit = authz.Perm{Code: "inv:requisition:unaudit", Name: "领用申请反审核"}
+	PermRequisitionClose   = authz.Perm{Code: "inv:requisition:close", Name: "领用申请关闭"}
+	PermRequisitionReopen  = authz.Perm{Code: "inv:requisition:reopen", Name: "领用申请重开"}
+	PermRequisitionPush    = authz.Perm{Code: "inv:requisition:push", Name: "领用申请下推发料"}
 )
 
 func (m *Module) Perms() []authz.Perm {
@@ -111,5 +122,15 @@ func (m *Module) Perms() []authz.Perm {
 		PermAlertList,
 		PermAlertManage,
 		PermAlertScan,
+
+		PermRequisitionList,
+		PermRequisitionAdd,
+		PermRequisitionEdit,
+		PermRequisitionRemove,
+		PermRequisitionSubmit,
+		PermRequisitionUnaudit,
+		PermRequisitionClose,
+		PermRequisitionReopen,
+		PermRequisitionPush,
 	}
 }

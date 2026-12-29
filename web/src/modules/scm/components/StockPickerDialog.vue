@@ -43,6 +43,10 @@ export interface StockPickLine {
   warehouseId: string
   itemId: string
   qty: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitName?: string
 }
 
 const props = withDefaults(
@@ -100,6 +104,8 @@ const itemOnly = ref('')
 
 /** 已选行：key = `${warehouseId}:${itemId}`，value = 本次数量 */
 const selected = reactive<Record<string, string>>({})
+/** 缓存已选行物料元信息，避免翻页或超出表单前500条下拉时丢失展示名 */
+const selectedMeta = reactive<Record<string, Pick<StockPickOption, 'itemCode' | 'itemName' | 'spec' | 'unitName'>>>({})
 
 function keyOf(row: { warehouseId: string; itemId: string }): string {
   return `${row.warehouseId}:${row.itemId}`
@@ -113,8 +119,15 @@ function toggleRow(row: StockPickOption) {
   const k = keyOf(row)
   if (k in selected) {
     delete selected[k]
+    delete selectedMeta[k]
   } else {
     selected[k] = '1'
+    selectedMeta[k] = {
+      itemCode: row.itemCode,
+      itemName: row.itemName,
+      spec: row.spec,
+      unitName: row.unitName,
+    }
   }
 }
 
@@ -131,10 +144,23 @@ const someChecked = computed(() => selectedRows.value.length > 0 && !allChecked.
 function toggleAll(checked: boolean) {
   if (checked) {
     for (const r of rows.value) {
-      if (!isSelected(r)) selected[keyOf(r)] = '1'
+      const k = keyOf(r)
+      if (!isSelected(r)) {
+        selected[k] = '1'
+        selectedMeta[k] = {
+          itemCode: r.itemCode,
+          itemName: r.itemName,
+          spec: r.spec,
+          unitName: r.unitName,
+        }
+      }
     }
   } else {
-    for (const r of rows.value) delete selected[keyOf(r)]
+    for (const r of rows.value) {
+      const k = keyOf(r)
+      delete selected[k]
+      delete selectedMeta[k]
+    }
   }
 }
 
@@ -193,6 +219,7 @@ function initAndLoad() {
   filter.page = 1
   itemOnly.value = props.itemId || ''
   for (const k of Object.keys(selected)) delete selected[k]
+  for (const k of Object.keys(selectedMeta)) delete selectedMeta[k]
   void load()
 }
 
@@ -212,7 +239,16 @@ function handleConfirm() {
       return
     }
     const [warehouseId, itemId] = k.split(':')
-    lines.push({ warehouseId, itemId, qty: String(qty).trim() })
+    const meta = selectedMeta[k]
+    lines.push({
+      warehouseId,
+      itemId,
+      qty: String(qty).trim(),
+      itemCode: meta?.itemCode,
+      itemName: meta?.itemName,
+      spec: meta?.spec,
+      unitName: meta?.unitName,
+    })
   }
   if (!lines.length) {
     ElMessage.warning(t('scm.stockPicker.msgSelectItemsFirst'))
@@ -234,7 +270,7 @@ function secondaryDiff(row: StockPickOption): boolean {
   <el-dialog
     v-model="visible"
     :title="t('scm.stockPicker.title')"
-    width="1020px"
+    width="min(1260px, 92vw)"
     top="6vh"
     :close-on-click-modal="false"
     append-to-body

@@ -25,6 +25,8 @@ SELECT tenant_enable('inv_count_diff');
 SELECT tenant_enable('inv_count_diff_item');
 SELECT tenant_enable('inv_alert_rule');
 SELECT tenant_enable('inv_alert_log');
+SELECT tenant_enable('inv_requisition');
+SELECT tenant_enable('inv_requisition_item');
 
 -- 唯一索引改造为租户内唯一
 DROP INDEX IF EXISTS uk_inv_stock_dim;
@@ -94,6 +96,10 @@ CREATE UNIQUE INDEX uk_inv_alert_log_active
     ON inv_alert_log (tenant_id, warehouse_id, item_id, batch_id, alert_type)
     WHERE status = 'active';
 
+DROP INDEX IF EXISTS uk_inv_requisition_bill_no;
+CREATE UNIQUE INDEX uk_inv_requisition_bill_no
+    ON inv_requisition (tenant_id, bill_no) WHERE deleted_at IS NULL;
+
 -- 已拥有对应单据列表菜单的角色自动获得隐藏编辑页路由（幂等；按租户复制授权）
 INSERT INTO sys_role_menu (role_id, menu_id, tenant_id)
 SELECT DISTINCT rm.role_id, v.edit_menu_id::uuid, rm.tenant_id
@@ -101,7 +107,8 @@ FROM (VALUES
   ('00000000-0000-7000-8000-000000003060'::uuid, '00000000-0000-7000-8000-0000000030e1'),
   ('00000000-0000-7000-8000-000000003070'::uuid, '00000000-0000-7000-8000-0000000030e2'),
   ('00000000-0000-7000-8000-000000003080'::uuid, '00000000-0000-7000-8000-0000000030e3'),
-  ('00000000-0000-7000-8000-000000003090'::uuid, '00000000-0000-7000-8000-0000000030e4')
+  ('00000000-0000-7000-8000-000000003090'::uuid, '00000000-0000-7000-8000-0000000030e4'),
+  ('00000000-0000-7000-8000-0000000030d0'::uuid, '00000000-0000-7000-8000-0000000030e5')
 ) AS v(list_menu_id, edit_menu_id)
 JOIN sys_role_menu rm ON rm.menu_id = v.list_menu_id
 ON CONFLICT (role_id, menu_id) DO NOTHING;

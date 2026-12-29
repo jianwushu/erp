@@ -82,13 +82,16 @@ func DiffDecimalMaps(expected, actual map[string]decimal.Decimal, label string) 
 
 // ReconcileChecks 执行 inv 模块不变式检查：I1 库存账实、I2 预留账实、I3 存货成本、I8 库内单据流水一致性。
 func (s *Service) ReconcileChecks(ctx context.Context) ([]billapi.ReconcileCheckResult, error) {
-	results := make([]billapi.ReconcileCheckResult, 0, 4)
+	results := make([]billapi.ReconcileCheckResult, 0, 5)
 	results = append(results,
 		s.checkI1StockLedger(ctx),
 		s.checkI2ReserveStock(ctx),
 		s.checkI3CostLedger(ctx),
 		s.checkI8InvDocs(ctx),
 	)
+	if reqChk, err := s.ReconcileRequisitionLinks(ctx); err == nil {
+		results = append(results, reqChk)
+	}
 	return results, nil
 }
 

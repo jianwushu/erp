@@ -92,6 +92,8 @@ func (m *Module) Routes(r *boot.Router) {
 
 	// 销售公用组织人员下拉与取价/历史售价（price-lookup 对齐采购 best-price，登录态可用且自动走 L5 脱敏）
 	g.GET("/org-options", m.h.ListOrgOptions)
+	g.GET("/options/customers", m.h.PageCustomerOptions)
+	g.GET("/options/items", m.h.PageItemOptions)
 	g.POST("/price-lookup", m.h.LookupPrice)
 	g.GET("/history-prices", r.Perm(PermOrderList), m.h.HistoryPrices)
 

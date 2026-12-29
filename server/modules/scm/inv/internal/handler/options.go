@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"strings"
+
+	invapi "base-admin/modules/scm/inv/api"
 	"base-admin/pkg/appkit/httpx"
 	"github.com/gin-gonic/gin"
 )
@@ -58,4 +61,35 @@ func (h *Handler) GetSerialOptions(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, res)
+}
+
+// GetStockPickOptions GET /api/v1/inv/options/stock-pick — 供库内出入库/调拨/领用申请弹窗查询库存分布与批量选料（仅数量，无成本敏感字段）。
+func (h *Handler) GetStockPickOptions(c *gin.Context) {
+	whID, err := parseOptionalUUID(c.Query("warehouseId"), "warehouseId")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	itemID, err := parseOptionalUUID(c.Query("itemId"), "itemId")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	page, pageSize := parsePageParams(c)
+	onlyNonZero := strings.EqualFold(strings.TrimSpace(c.Query("onlyNonZero")), "true") || strings.TrimSpace(c.Query("onlyNonZero")) == "1"
+	ignoreWhScope := strings.EqualFold(strings.TrimSpace(c.Query("ignoreWhScope")), "true") || strings.TrimSpace(c.Query("ignoreWhScope")) == "1"
+	rows, total, err := h.svc.QueryStockPick(c.Request.Context(), invapi.StockPickFilter{
+		Keyword:              strings.TrimSpace(c.Query("keyword")),
+		WarehouseID:          whID,
+		ItemID:               itemID,
+		OnlyNonZero:          onlyNonZero,
+		IgnoreWarehouseScope: ignoreWhScope,
+		Page:                 page,
+		PageSize:             pageSize,
+	})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	writePaged(c, rows, total, page, pageSize)
 }

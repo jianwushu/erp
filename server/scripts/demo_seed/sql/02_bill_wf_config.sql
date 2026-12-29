@@ -588,3 +588,43 @@ SET name = '销售订单审批（低毛利/低于底价特批）',
     updated_at = now()
 WHERE d.tenant_id = '00000000-0000-7000-8000-000000000099'
   AND d.code = 'sal_order';
+
+-- ============================================================================
+-- 10. 领用申请单审批流定义（inv_requisition：仓库主管复核 + 超 5,000 总经理追加审批）
+-- ============================================================================
+INSERT INTO wf_definition (id, tenant_id, code, biz_type, name, category, description, nodes, graph, settings, form_schema, status, version, created_by)
+VALUES (
+  '00000099-0000-7000-8000-000200060015',
+  '00000000-0000-7000-8000-000000000099',
+  'inv_requisition',
+  'inv_requisition',
+  '领用申请审批（仓库复核/高额追加审批）',
+  'business',
+  '个人领用、部门消耗、研发试制、设备维保等非生产领用申请先由仓库主管复核；预估金额 > 5,000 追加总经理审批；制单人自动跳过',
+  '[
+    {"key":"wh_mgr_approve","name":"仓库主管审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010008"],"dedupeInitiator":true},
+    {"key":"ceo_high_amt","name":"总经理审批","approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true}
+  ]'::jsonb,
+  '{
+    "nodes":[
+      {"id":"start","type":"start","name":"提交领用申请","x":80,"y":160},
+      {"id":"n_wh_mgr","type":"approval","name":"仓库主管审批","x":280,"y":160,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010008"],"dedupeInitiator":true},
+      {"id":"cond_amt","type":"exclusive_gateway","name":"预估金额 > 5000?","x":480,"y":160},
+      {"id":"n_ceo","type":"approval","name":"总经理审批","x":680,"y":80,"approveMode":"any","approverType":"role","approverIds":["00000099-0000-7000-8000-000100010001"],"dedupeInitiator":true},
+      {"id":"end","type":"end","name":"审批通过可发料","x":880,"y":160}
+    ],
+    "edges":[
+      {"id":"e1","from":"start","to":"n_wh_mgr","priority":1},
+      {"id":"e2","from":"n_wh_mgr","to":"cond_amt","priority":1},
+      {"id":"e3_high","from":"cond_amt","to":"n_ceo","label":"> 5000","priority":1,"conditions":[{"field":"estAmount","operator":"gt","value":5000}]},
+      {"id":"e4_norm","from":"cond_amt","to":"end","label":"<= 5000","priority":2,"isDefault":true},
+      {"id":"e5","from":"n_ceo","to":"end","priority":1}
+    ]
+  }'::jsonb,
+  '{"allowWithdrawAfterFirstApprove":true}'::jsonb,
+  '[]'::jsonb,
+  1,
+  1,
+  '00000099-0000-7000-8000-000100020001'
+)
+ON CONFLICT (id) DO NOTHING;

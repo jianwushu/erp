@@ -24,6 +24,7 @@ export type {
   DocFormPageStatusMeta,
   DocFormPageBadge,
   DocFormPageSourceRef,
+  DocFormPageTourCtx,
 } from './components/doc/DocFormPage.vue'
 export { default as DocHeaderCard } from './components/doc/DocHeaderCard.vue'
 export { default as DocKvField } from './components/doc/DocKvField.vue'
@@ -55,3 +56,9 @@ export { default as DocTraceDrawer } from './components/trace/DocTraceDrawer.vue
 export { default as ImpExpDialog } from './components/common/ImpExpDialog.vue'
 export { default as ImageGallery } from './components/common/ImageGallery.vue'
 export type { GalleryItem } from './components/common/ImageGallery.vue'
+export { default as RemoteSelect } from './components/common/RemoteSelect.vue'
+export type {
+  RemoteSelectFallback,
+  RemoteSelectFetcher,
+  RemoteSelectPageResult,
+} from './components/common/RemoteSelect.vue'

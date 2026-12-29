@@ -792,4 +792,53 @@ func (m *Module) registerMCPTools(k *boot.Kernel) {
 			return sanitizeInvMCP(ctx, resp), nil
 		},
 	))
+
+	// 22~23. 领用申请单（只读）
+	type requisitionListIn struct {
+		BillNo      string `json:"billNo,omitempty" desc:"申请单号模糊匹配（可选）"`
+		PurposeCode string `json:"purposeCode,omitempty" desc:"领用用途编码（personal/dept_consume/rd_trial/maint_spare/sample/other，可选）"`
+		Status      string `json:"status,omitempty" desc:"统一状态过滤（draft/pending/rejected/approved/in_progress/done/closed，可选）"`
+		Page        int    `json:"page,omitempty" desc:"页码，默认 1"`
+		PageSize    int    `json:"pageSize,omitempty" desc:"每页条数，最大 50"`
+	}
+	k.Ext.AgentTool.Add(m.Name(), ext.NewTool(
+		"erp.inv.requisition_list",
+		"分页查询库存领用申请单列表（支持按单号/用途/状态过滤，预估成本字段按权限脱敏）",
+		PermRequisitionList,
+		ext.RiskRead,
+		func(ctx context.Context, in requisitionListIn) (any, error) {
+			ctx = mask.WithMCP(ctx, mcpapi.MaxSensitivity(ctx))
+			page, ps := normalizeInvMCPPage(in.Page, in.PageSize)
+			items, total, err := m.svc.ListRequisitions(ctx, service.RequisitionQuery{
+				BillNo:      strings.TrimSpace(in.BillNo),
+				PurposeCode: strings.TrimSpace(in.PurposeCode),
+				Status:      strings.TrimSpace(in.Status),
+				Page:        page,
+				PageSize:    ps,
+			})
+			if err != nil {
+				return nil, err
+			}
+			out := map[string]any{"items": items, "total": total, "page": page, "pageSize": ps}
+			return sanitizeInvMCP(ctx, &out), nil
+		},
+	))
+	k.Ext.AgentTool.Add(m.Name(), ext.NewTool(
+		"erp.inv.requisition_get",
+		"获取库存领用申请单详情（含明细行与下游出库单摘要）",
+		PermRequisitionList,
+		ext.RiskRead,
+		func(ctx context.Context, in idIn) (any, error) {
+			ctx = mask.WithMCP(ctx, mcpapi.MaxSensitivity(ctx))
+			id, err := parseReqUUID(in.ID, "id")
+			if err != nil {
+				return nil, err
+			}
+			resp, err := m.svc.GetRequisition(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return sanitizeInvMCP(ctx, resp), nil
+		},
+	))
 }

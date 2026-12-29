@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	billapi "base-admin/modules/bill/api"
@@ -65,13 +66,25 @@ type RefOptionsResp struct {
 }
 
 // ListOrgOptions 返回当前租户启用中的部门/人员与客户/税率/币种/结算条件/物料/仓库（按 L4 权限过滤）/库位精简选项。
-func (s *Service) ListOrgOptions(ctx context.Context) (*RefOptionsResp, error) {
-	org, err := auditmeta.ListOrgOptions(ctx)
-	if err != nil {
-		return nil, err
+// 支持通过 includes 按需裁剪（可选值：users,depts,customers,taxRates,currencies,paymentTerms,items,warehouses,locations）；
+// 未传入 includes 时默认返回全量以保持兼容。
+func (s *Service) ListOrgOptions(ctx context.Context, includes ...string) (*RefOptionsResp, error) {
+	want := make(map[string]bool)
+	for _, raw := range includes {
+		for _, part := range strings.Split(raw, ",") {
+			if k := strings.TrimSpace(part); k != "" {
+				want[k] = true
+			}
+		}
 	}
+	all := len(want) == 0
+	need := func(key string) bool { return all || want[key] }
+
 	res := &RefOptionsResp{
-		OrgOptions:   org,
+		OrgOptions: auditmeta.OrgOptions{
+			Users: make([]auditmeta.UserOption, 0),
+			Depts: make([]auditmeta.DeptOption, 0),
+		},
 		Customers:    make([]mdmapi.CustomerOption, 0),
 		TaxRates:     make([]mdmapi.TaxRateInfo, 0),
 		Currencies:   make([]mdmapi.CurrencyInfo, 0),
@@ -80,48 +93,168 @@ func (s *Service) ListOrgOptions(ctx context.Context) (*RefOptionsResp, error) {
 		Warehouses:   make([]mdmapi.WarehouseInfo, 0),
 		Locations:    make([]mdmapi.LocationOption, 0),
 	}
+
+	var (
+		wg       sync.WaitGroup
+		errMu    sync.Mutex
+		firstErr error
+	)
+	recordErr := func(err error) {
+		if err == nil {
+			return
+		}
+		errMu.Lock()
+		if firstErr == nil {
+			firstErr = err
+		}
+		errMu.Unlock()
+	}
+
+	if need("users") || need("depts") {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			org, err := auditmeta.ListOrgOptions(ctx)
+			if err != nil {
+				recordErr(err)
+				return
+			}
+			if need("users") {
+				res.Users = org.Users
+			}
+			if need("depts") {
+				res.Depts = org.Depts
+			}
+		}()
+	}
+
 	if s.mdm != nil {
-		if res.Customers, err = s.mdm.ListActiveCustomers(ctx); err != nil {
-			return nil, err
-		}
-		if res.TaxRates, err = s.mdm.ListActiveTaxRates(ctx); err != nil {
-			return nil, err
-		}
-		if res.Currencies, err = s.mdm.ListActiveCurrencies(ctx); err != nil {
-			return nil, err
-		}
-		if res.PaymentTerms, err = s.mdm.ListActivePaymentTerms(ctx); err != nil {
-			return nil, err
-		}
-		if res.Items, err = s.mdm.ListActiveItems(ctx, "", 500); err != nil {
-			return nil, err
-		}
-		scope, err := s.mdm.UserWarehouses(ctx)
-		if err != nil {
-			return nil, err
-		}
-		whs, err := s.mdm.ListActiveWarehouses(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if !scope.All {
-			allowed := make(map[uuid.UUID]struct{}, len(scope.WarehouseIDs))
-			for _, id := range scope.WarehouseIDs {
-				allowed[id] = struct{}{}
-			}
-			for _, w := range whs {
-				if _, ok := allowed[w.ID]; ok {
-					res.Warehouses = append(res.Warehouses, w)
+		if need("customers") {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				v, err := s.mdm.ListActiveCustomers(ctx)
+				if err != nil {
+					recordErr(err)
+					return
 				}
-			}
-		} else {
-			res.Warehouses = whs
+				res.Customers = v
+			}()
 		}
-		if res.Locations, err = s.mdm.ListActiveLocations(ctx, nil); err != nil {
-			return nil, err
+		if need("taxRates") {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				v, err := s.mdm.ListActiveTaxRates(ctx)
+				if err != nil {
+					recordErr(err)
+					return
+				}
+				res.TaxRates = v
+			}()
+		}
+		if need("currencies") {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				v, err := s.mdm.ListActiveCurrencies(ctx)
+				if err != nil {
+					recordErr(err)
+					return
+				}
+				res.Currencies = v
+			}()
+		}
+		if need("paymentTerms") {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				v, err := s.mdm.ListActivePaymentTerms(ctx)
+				if err != nil {
+					recordErr(err)
+					return
+				}
+				res.PaymentTerms = v
+			}()
+		}
+		if need("items") {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				v, err := s.mdm.ListActiveItems(ctx, "", 500)
+				if err != nil {
+					recordErr(err)
+					return
+				}
+				res.Items = v
+			}()
+		}
+		if need("warehouses") {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				scope, err := s.mdm.UserWarehouses(ctx)
+				if err != nil {
+					recordErr(err)
+					return
+				}
+				whs, err := s.mdm.ListActiveWarehouses(ctx)
+				if err != nil {
+					recordErr(err)
+					return
+				}
+				if !scope.All {
+					allowed := make(map[uuid.UUID]struct{}, len(scope.WarehouseIDs))
+					for _, id := range scope.WarehouseIDs {
+						allowed[id] = struct{}{}
+					}
+					filtered := make([]mdmapi.WarehouseInfo, 0, len(whs))
+					for _, w := range whs {
+						if _, ok := allowed[w.ID]; ok {
+							filtered = append(filtered, w)
+						}
+					}
+					res.Warehouses = filtered
+				} else {
+					res.Warehouses = whs
+				}
+			}()
+		}
+		if need("locations") {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				v, err := s.mdm.ListActiveLocations(ctx, nil)
+				if err != nil {
+					recordErr(err)
+					return
+				}
+				res.Locations = v
+			}()
 		}
 	}
+
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
 	return res, nil
+}
+
+// PageCustomerOptions 分页检索启用中的客户精简选项（供前端增量下拉加载与远程搜索）。
+func (s *Service) PageCustomerOptions(ctx context.Context, keyword string, page, pageSize int) ([]mdmapi.CustomerOption, int64, error) {
+	if s.mdm == nil {
+		return make([]mdmapi.CustomerOption, 0), 0, nil
+	}
+	return s.mdm.PageActiveCustomers(ctx, keyword, page, pageSize)
+}
+
+// PageItemOptions 分页检索启用中的物料精简选项（供前端增量下拉加载与远程搜索）。
+func (s *Service) PageItemOptions(ctx context.Context, keyword string, page, pageSize int) ([]mdmapi.ItemOption, int64, error) {
+	if s.mdm == nil {
+		return make([]mdmapi.ItemOption, 0), 0, nil
+	}
+	return s.mdm.PageActiveItems(ctx, keyword, page, pageSize)
 }
 
 // MDM 返回 mdm 只读服务供同模块 impexp Provider 使用。

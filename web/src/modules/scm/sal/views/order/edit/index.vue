@@ -4,7 +4,7 @@
  * 风格 A+：顶栏源单胶囊、未保存指示、主/次/更多三段式操作。
  * 权限：新建需 sal:order:add，编辑需 sal:order:edit，查看需 sal:order:list。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -84,10 +84,12 @@ watch(
   { immediate: true },
 )
 
-onMounted(async () => {
-  const orgRes = await listSalOrgOptions().catch(() => ({ warehouses: [] as SalWarehouseOption[] }))
+async function ensureWarehouses(): Promise<SalWarehouseOption[]> {
+  if (warehouses.value.length > 0) return warehouses.value
+  const orgRes = await listSalOrgOptions(['warehouses']).catch(() => ({ warehouses: [] as SalWarehouseOption[] }))
   warehouses.value = orgRes?.warehouses || []
-})
+  return warehouses.value
+}
 
 const statusMeta = computed(() => {
   if (!doc.value) return { label: '', tagType: 'info' as DocFormPageStatusType }
@@ -217,7 +219,11 @@ async function handleViewSubmit() {
 
 async function handlePushOutbound() {
   if (!doc.value) return
-  const whId = doc.value.warehouseId || warehouses.value[0]?.id || undefined
+  let whId = doc.value.warehouseId || undefined
+  if (!whId) {
+    const whs = await ensureWarehouses()
+    whId = whs[0]?.id || undefined
+  }
   const out = await pushOrderToOutbound(doc.value.id, whId)
   ElMessage.success(t('sal.order.pushSuccessEdit', { billNo: out.billNo }))
   router.push({ path: '/sal/outbound/edit', query: { id: out.id } })
@@ -241,14 +247,15 @@ const wbWarehouseOptions = computed(() =>
   warehouses.value.map((w) => ({ id: w.id, label: w.whName })),
 )
 
-function openSalDetailWorkbench() {
+async function openSalDetailWorkbench() {
   if (!doc.value) return
-  const whMap = new Map(warehouses.value.map((w) => [w.id, w.whName]))
+  const whs = await ensureWarehouses()
+  const whMap = new Map(whs.map((w) => [w.id, w.whName]))
   const lines: WorkbenchSourceLine[] = []
   for (const it of doc.value.items || []) {
     const rem = Number(it.qty || 0) - Number(it.linkedQty || 0)
     if (!it.id || it.closed || rem <= 1e-9) continue
-    const whId = it.warehouseId || doc.value.warehouseId || warehouses.value[0]?.id || undefined
+    const whId = it.warehouseId || doc.value.warehouseId || whs[0]?.id || undefined
     lines.push({
       srcId: doc.value.id,
       srcBillNo: doc.value.billNo,
@@ -361,7 +368,7 @@ function handleSalViewBarAction(cmd: string) {
       void handlePushOutbound()
       break
     case 'workbenchOutbound':
-      openSalDetailWorkbench()
+      void openSalDetailWorkbench()
       break
     case 'reopen':
       void handleReopen()

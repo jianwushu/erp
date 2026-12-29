@@ -34,13 +34,14 @@ const (
 	SalReturn       = "sal_return"
 
 	// 库存管理 (inv)
-	InvInit      = "inv_init"
-	InvOtherIn   = "inv_other_in"
-	InvOtherOut  = "inv_other_out"
-	InvTransfer  = "inv_transfer"
-	InvCountPlan = "inv_count_plan"
-	InvCount     = "inv_count"
-	InvCountDiff = "inv_count_diff"
+	InvInit        = "inv_init"
+	InvOtherIn     = "inv_other_in"
+	InvOtherOut    = "inv_other_out"
+	InvTransfer    = "inv_transfer"
+	InvCountPlan   = "inv_count_plan"
+	InvCount       = "inv_count"
+	InvCountDiff   = "inv_count_diff"
+	InvRequisition = "inv_requisition"
 
 	// 生产管理 (mfg)
 	MfgOrder       = "mfg_order"
@@ -91,6 +92,7 @@ var registry = map[string]Meta{
 	InvCountPlan:   {Code: InvCountPlan, Name: "盘点方案", Prefix: "CNP", Module: "inv"},
 	InvCount:       {Code: InvCount, Name: "盘点单", Prefix: "CNT", Module: "inv"},
 	InvCountDiff:   {Code: InvCountDiff, Name: "盘盈盘亏单", Prefix: "CND", Module: "inv", HasInventory: true},
+	InvRequisition: {Code: InvRequisition, Name: "领用申请单", Prefix: "IRQ", Module: "inv"},
 	MfgOrder:       {Code: MfgOrder, Name: "生产订单", Prefix: "MO", Module: "mfg"},
 	MfgOrderChange: {Code: MfgOrderChange, Name: "生产订单变更单", Prefix: "MOC", Module: "mfg"},
 	MfgPick:        {Code: MfgPick, Name: "生产领料单", Prefix: "MPK", Module: "mfg", HasInventory: true},

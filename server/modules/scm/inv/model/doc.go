@@ -158,6 +158,9 @@ type InvOtherOutItem struct {
 	SerialPoolID    *uuid.UUID      `gorm:"column:serial_pool_id;type:uuid" json:"serialPoolId,omitempty"`
 	SerialCount     int             `gorm:"column:serial_count;not null;default:0" json:"serialCount"`
 	SerialPreview   []string        `gorm:"-" json:"serialPreview,omitempty"`
+	SrcType         string          `gorm:"column:src_type;size:40;not null;default:''" json:"srcType,omitempty"`
+	SrcID           *uuid.UUID      `gorm:"column:src_id;type:uuid" json:"srcId,omitempty"`
+	SrcLineID       *uuid.UUID      `gorm:"column:src_line_id;type:uuid" json:"srcLineId,omitempty"`
 	Remark      string          `gorm:"column:remark;size:255;not null" json:"remark"`
 }
 
@@ -217,3 +220,52 @@ type InvTransferItem struct {
 }
 
 func (InvTransferItem) TableName() string { return "inv_transfer_item" }
+
+// ============================================================================
+// 5. 领用申请单（inv_requisition / inv_requisition_item）
+// ============================================================================
+
+type InvRequisition struct {
+	pgdb.BaseModel
+	BillNo        string          `gorm:"column:bill_no;size:40;not null" json:"billNo"`
+	BillDate      time.Time       `gorm:"column:bill_date;type:date;not null" json:"billDate"`
+	DeptID        *uuid.UUID      `gorm:"column:dept_id;type:uuid" json:"deptId,omitempty"`
+	ApplicantID   *uuid.UUID      `gorm:"column:applicant_id;type:uuid" json:"applicantId,omitempty"`
+	WarehouseID   *uuid.UUID      `gorm:"column:warehouse_id;type:uuid" json:"warehouseId,omitempty"`
+	PurposeCode   string          `gorm:"column:purpose_code;size:32;not null" json:"purposeCode"`
+	RequiredDate  *time.Time      `gorm:"column:required_date;type:date" json:"requiredDate,omitempty"`
+	DocStatus     string          `gorm:"column:doc_status;size:16;not null" json:"docStatus"`
+	ExecStatus    string          `gorm:"column:exec_status;size:16;not null" json:"execStatus"`
+	Closed        bool            `gorm:"column:closed;not null;default:false" json:"closed"`
+	ClosedBy      *uuid.UUID      `gorm:"column:closed_by;type:uuid" json:"closedBy,omitempty"`
+	ClosedAt      *time.Time      `gorm:"column:closed_at" json:"closedAt,omitempty"`
+	CloseReason   string          `gorm:"column:close_reason;size:500;not null" json:"closeReason"`
+	SourceChannel string          `gorm:"column:source_channel;size:16;not null" json:"sourceChannel"`
+	TotalQty      decimal.Decimal `gorm:"column:total_qty;type:numeric(20,6);not null" json:"totalQty"`
+	EstAmount     decimal.Decimal `gorm:"column:est_amount;type:numeric(20,2);not null" json:"estAmount" mask:"erp:field:inv_cost" sens:"S2"`
+	Remark        string          `gorm:"column:remark;size:500;not null" json:"remark"`
+	Version       int             `gorm:"column:version;not null;default:1" json:"version"`
+	WfInstanceID  *uuid.UUID      `gorm:"column:wf_instance_id;type:uuid" json:"wfInstanceId,omitempty"`
+	ApprovedBy    *uuid.UUID      `gorm:"column:approved_by;type:uuid" json:"approvedBy,omitempty"`
+	ApprovedAt    *time.Time      `gorm:"column:approved_at" json:"approvedAt,omitempty"`
+}
+
+func (InvRequisition) TableName() string { return "inv_requisition" }
+
+type InvRequisitionItem struct {
+	ID            uuid.UUID       `gorm:"type:uuid;primaryKey" json:"id"`
+	RequisitionID uuid.UUID       `gorm:"column:requisition_id;type:uuid;not null" json:"requisitionId"`
+	LineNo        int             `gorm:"column:line_no;not null" json:"lineNo"`
+	ItemID        uuid.UUID       `gorm:"column:item_id;type:uuid;not null" json:"itemId"`
+	UnitID        uuid.UUID       `gorm:"column:unit_id;type:uuid;not null" json:"unitId"`
+	Qty           decimal.Decimal `gorm:"column:qty;type:numeric(20,6);not null" json:"qty"`
+	LinkedQty     decimal.Decimal `gorm:"column:linked_qty;type:numeric(20,6);not null" json:"linkedQty"`
+	ExecutedQty   decimal.Decimal `gorm:"column:executed_qty;type:numeric(20,6);not null" json:"executedQty"`
+	EstUnitCost   decimal.Decimal `gorm:"column:est_unit_cost;type:numeric(20,6);not null" json:"estUnitCost" mask:"erp:field:inv_cost" sens:"S2"`
+	EstAmount     decimal.Decimal `gorm:"column:est_amount;type:numeric(20,2);not null" json:"estAmount" mask:"erp:field:inv_cost" sens:"S2"`
+	RequiredDate  *time.Time      `gorm:"column:required_date;type:date" json:"requiredDate,omitempty"`
+	Closed        bool            `gorm:"column:closed;not null;default:false" json:"closed"`
+	Remark        string          `gorm:"column:remark;size:255;not null" json:"remark"`
+}
+
+func (InvRequisitionItem) TableName() string { return "inv_requisition_item" }

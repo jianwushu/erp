@@ -14,6 +14,8 @@ export default {
     'inv/other-in/edit/index': () => import('./views/other-in/edit/index.vue'),
     'inv/other-out/index': () => import('./views/other-out/index.vue'),
     'inv/other-out/edit/index': () => import('./views/other-out/edit/index.vue'),
+    'inv/requisition/index': () => import('./views/requisition/index.vue'),
+    'inv/requisition/edit/index': () => import('./views/requisition/edit/index.vue'),
     'inv/transfer/index': () => import('./views/transfer/index.vue'),
     'inv/transfer/edit/index': () => import('./views/transfer/edit/index.vue'),
     'inv/count/index': () => import('./views/count/index.vue'),

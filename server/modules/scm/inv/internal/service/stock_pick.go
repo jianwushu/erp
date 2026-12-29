@@ -38,7 +38,7 @@ func (s *Service) QueryStockPick(ctx context.Context, f invapi.StockPickFilter) 
 				COALESCE(SUM(in_transit_qty), 0) AS in_transit_qty,
 				COALESCE(SUM(CASE WHEN stock_status = ? THEN on_hand_qty - reserved_qty ELSE 0 END), 0) AS available_qty`, invapi.StockStatusNormal).
 			Group("warehouse_id, item_id")
-		if s.mdm != nil {
+		if s.mdm != nil && !f.IgnoreWarehouseScope {
 			var err error
 			db, err = s.mdm.ApplyWarehouseScope(ctx, db, "warehouse_id")
 			if err != nil {

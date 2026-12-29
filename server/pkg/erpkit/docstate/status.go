@@ -125,6 +125,7 @@ const (
 	famShipment
 	famPurRFQ
 	famPurQuote
+	famInvRequisition
 )
 
 func familyOf(billType string) family {
@@ -153,6 +154,8 @@ func familyOf(billType string) family {
 		return famInvPosting
 	case billtype.InvTransfer:
 		return famInvTransfer
+	case billtype.InvRequisition:
+		return famInvRequisition
 	case billtype.InvCountPlan:
 		return famCountPlan
 	case billtype.InvCount:
@@ -230,6 +233,8 @@ func Project(billType string, f Facts) Projection {
 		return projectExec(f.ExecStatus, "待转订单", "部分转单", "已转订单")
 	case famRequisition:
 		return projectRequisition(f)
+	case famInvRequisition:
+		return projectExec(f.ExecStatus, "待领用", "部分领用", "已领完")
 	case famPurRFQ:
 		return projectPurRFQ(f)
 	case famMfgOrder:
@@ -393,7 +398,7 @@ func AllowedActions(billType string, f Facts) []string {
 		case StatusClosed:
 			return []string{ActionReopen}
 		}
-	case famRequisition, famQuotation:
+	case famRequisition, famQuotation, famInvRequisition:
 		switch st {
 		case StatusDraft, StatusRejected:
 			return editableActions()
@@ -555,7 +560,7 @@ func FilterCond(billType string, s Status) (string, error) {
 		return "doc_status = 'rejected'", nil
 	case StatusClosed:
 		switch fam {
-		case famPurOrder, famSalOrder, famRequisition, famQuotation, famPurPriceList, famSalPriceList:
+		case famPurOrder, famSalOrder, famRequisition, famQuotation, famPurPriceList, famSalPriceList, famInvRequisition:
 			return "doc_status = 'approved' AND closed = true", nil
 		case famMfgOrder:
 			return "doc_status = 'approved' AND (closed = true OR mfg_status = 'closed')", nil
@@ -567,7 +572,7 @@ func FilterCond(billType string, s Status) (string, error) {
 	}
 
 	switch fam {
-	case famPurOrder, famSalOrder, famQuotation:
+	case famPurOrder, famSalOrder, famQuotation, famInvRequisition:
 		switch s {
 		case StatusApproved:
 			return "doc_status = 'approved' AND closed = false AND exec_status = 'none'", nil

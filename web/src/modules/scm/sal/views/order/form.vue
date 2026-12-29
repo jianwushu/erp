@@ -20,17 +20,19 @@ import {
   DocColumnSelector,
   DocProgressCell,
   ERP_FIELD_PERMS,
+  RemoteSelect,
   useColumnConfig,
   useFieldPerm,
   type DocBodyTabDef,
   type DocTotalItem,
+  type RemoteSelectFallback,
 } from '@/erp-kit'
 import LineChangeDrawer from '../../../components/LineChangeDrawer.vue'
 import StockPickerDialog, {
   type StockPickLine,
   type StockPickQuery,
 } from '../../../components/StockPickerDialog.vue'
-import { unwrapList, type MdmItem } from '@/modules/mdm/api'
+import LineStockCell from '../../../components/LineStockCell.vue'
 import {
   addDaysStr,
   createOrder,
@@ -49,6 +51,8 @@ import {
   lookupOrderStockBatch,
   lookupSalesPrice,
   metaOf,
+  pageSalCustomerOptions,
+  pageSalItemOptions,
   PRICE_SOURCE_OPTIONS,
   SOURCE_CHANNEL_OPTIONS,
   submitOrder,
@@ -57,6 +61,7 @@ import {
   type SalCurrencyOption,
   type SalCustomerOption,
   type SalHistoryPriceItem,
+  type SalItemOption,
   type SalOrder,
   type SalOrderChange,
   type SalOrderStock,
@@ -95,25 +100,51 @@ const { canViewSalPrice, canViewInvCost, canViewMargin } = useFieldPerm()
 const loading = ref(false)
 const saving = ref(false)
 
-const customers = ref<SalCustomerOption[]>([])
+interface ItemDisplayMeta {
+  id: string
+  itemCode: string
+  itemName: string
+  spec?: string
+  baseUnitId?: string
+  baseUnitName?: string
+  refSalPrice?: string | number | null
+}
+
 const warehouses = ref<SalWarehouseOption[]>([])
-const items = ref<MdmItem[]>([])
 const currencies = ref<SalCurrencyOption[]>([])
 const taxRates = ref<SalTaxRateOption[]>([])
 const orgUsers = ref<SalOrgUser[]>([])
 const orgDepts = ref<SalOrgDept[]>([])
 const paymentTerms = ref<SalPaymentTermOption[]>([])
+const selectedCustomerMeta = ref<SalCustomerOption | null>(null)
+const itemCacheMap = reactive<Record<string, ItemDisplayMeta>>({})
+const coreRefsLoaded = ref(false)
+const deptsLoaded = ref(false)
+const deptsLoading = ref(false)
+const usersLoaded = ref(false)
+const usersLoading = ref(false)
+const paymentTermsLoaded = ref(false)
+const paymentTermsLoading = ref(false)
+
 const sourceQuoteNo = ref('')
 const currentOrder = ref<SalOrder | null>(null)
 const orderChanges = ref<SalOrderChange[]>([])
 const activeTab = ref('items')
 const lineStatusFilter = ref<'all' | 'open' | 'done' | 'changed'>('all')
 
-const itemMap = computed(() => {
-  const m = new Map<string, MdmItem>()
-  for (const it of items.value) m.set(it.id, it)
-  return m
-})
+function cacheItemMeta(meta: Partial<ItemDisplayMeta> & { id?: string }) {
+  if (!meta?.id) return
+  const prev = itemCacheMap[meta.id]
+  itemCacheMap[meta.id] = {
+    id: meta.id,
+    itemCode: meta.itemCode || prev?.itemCode || '',
+    itemName: meta.itemName || prev?.itemName || '',
+    spec: meta.spec ?? prev?.spec,
+    baseUnitId: meta.baseUnitId || prev?.baseUnitId,
+    baseUnitName: meta.baseUnitName || prev?.baseUnitName,
+    refSalPrice: meta.refSalPrice ?? prev?.refSalPrice,
+  }
+}
 
 // 销售订单默认发货仓优先选成品仓，避免误取“原料仓”
 function pickSalesWarehouse(list: SalWarehouseOption[] | null | undefined): SalWarehouseOption | undefined {
@@ -281,6 +312,7 @@ function resetForCreate() {
     items: [emptyLine()],
   })
   currentOrder.value = null
+  selectedCustomerMeta.value = null
   orderChanges.value = []
   sourceQuoteNo.value = ''
   activeTab.value = 'items'
@@ -337,30 +369,47 @@ async function loadOrder(id: string) {
       expectedDate: detail.expectedDate ? formatDate(detail.expectedDate) : '',
       planTrackNo: detail.planTrackNo || '',
       remark: detail.remark || '',
-      items: (detail.items || []).map((it) => ({
-        id: it.id,
-        changeStatus: it.changeStatus || 'none',
-        changeBillNo: it.changeBillNo,
-        changeCount: it.changeCount || 0,
-        itemId: it.itemId,
-        unitId: it.unitId || '',
-        qty: String(it.qty || '1'),
-        price: String(it.price ?? '0'),
-        taxRate: String(it.taxRate ?? defaultTaxRate.value),
-        priceWithTax: String(it.priceWithTax ?? '0'),
-        discountRate: String(it.discountRate ?? '0'),
-        priceSource: it.priceSource || 'manual',
-        floorPrice: it.floorPrice,
-        belowFloor: it.belowFloor,
-        expectedDate: it.expectedDate ? formatDate(it.expectedDate) : '',
-        // 表头默认发货仓为本界面唯一仓库口径，行仓库跟随表头，避免历史行残留仓库导致查错库存
-        warehouseId: detail.warehouseId || it.warehouseId || '',
-        srcType: it.srcType || '',
-        srcId: it.srcId || null,
-        srcLineId: it.srcLineId || null,
-        remark: it.remark || '',
-      })),
+      items: (detail.items || []).map((it) => {
+        cacheItemMeta({
+          id: it.itemId,
+          itemCode: it.itemCode,
+          itemName: it.itemName,
+          spec: it.spec,
+          baseUnitId: it.unitId,
+          baseUnitName: it.unitName,
+        })
+        return {
+          id: it.id,
+          changeStatus: it.changeStatus || 'none',
+          changeBillNo: it.changeBillNo,
+          changeCount: it.changeCount || 0,
+          itemId: it.itemId,
+          unitId: it.unitId || '',
+          qty: String(it.qty || '1'),
+          price: String(it.price ?? '0'),
+          taxRate: String(it.taxRate ?? defaultTaxRate.value),
+          priceWithTax: String(it.priceWithTax ?? '0'),
+          discountRate: String(it.discountRate ?? '0'),
+          priceSource: it.priceSource || 'manual',
+          floorPrice: it.floorPrice,
+          belowFloor: it.belowFloor,
+          expectedDate: it.expectedDate ? formatDate(it.expectedDate) : '',
+          // 表头默认发货仓为本界面唯一仓库口径，行仓库跟随表头，避免历史行残留仓库导致查错库存
+          warehouseId: detail.warehouseId || it.warehouseId || '',
+          srcType: it.srcType || '',
+          srcId: it.srcId || null,
+          srcLineId: it.srcLineId || null,
+          remark: it.remark || '',
+        }
+      }),
     })
+    if (detail.customerId && (detail.customerName || detail.customerCode)) {
+      selectedCustomerMeta.value = {
+        id: detail.customerId,
+        customerCode: detail.customerCode || '',
+        customerName: detail.customerName || '',
+      }
+    }
     if (!form.items.length) form.items.push(emptyLine())
     resetStockMap()
     refreshAllStocks()
@@ -372,27 +421,62 @@ async function loadOrder(id: string) {
   }
 }
 
-async function loadRefs() {
-  const orgRes = await listSalOrgOptions().catch(() => ({
-    users: [],
-    depts: [],
-    customers: [],
-    taxRates: [],
-    currencies: [],
-    paymentTerms: [],
-    items: [],
-    warehouses: [],
-    locations: [],
+/** 仅加载新建/编辑首屏必需的极小字典（仓库/币种/税率），不拉客户/物料/库位/部门/人员。 */
+async function ensureCoreRefs() {
+  if (coreRefsLoaded.value) return
+  const orgRes = await listSalOrgOptions(['warehouses', 'currencies', 'taxRates']).catch(() => ({
+    warehouses: [] as SalWarehouseOption[],
+    currencies: [] as SalCurrencyOption[],
+    taxRates: [] as SalTaxRateOption[],
   }))
-  const itemRes = (orgRes?.items || []) as unknown as MdmItem[]
   warehouses.value = orgRes?.warehouses || []
-  items.value = unwrapList<MdmItem>(itemRes)
-  customers.value = orgRes?.customers || []
   currencies.value = orgRes?.currencies || []
   taxRates.value = orgRes?.taxRates || []
-  orgUsers.value = orgRes?.users || []
-  orgDepts.value = orgRes?.depts || []
-  paymentTerms.value = orgRes?.paymentTerms || []
+  coreRefsLoaded.value = true
+}
+
+async function ensureDeptsLoaded(visible: boolean) {
+  if (!visible || deptsLoaded.value || deptsLoading.value) return
+  deptsLoading.value = true
+  try {
+    const res = await listSalOrgOptions(['depts']).catch(() => ({ depts: [] as SalOrgDept[] }))
+    orgDepts.value = res?.depts || []
+    deptsLoaded.value = true
+  } finally {
+    deptsLoading.value = false
+  }
+}
+
+async function ensureUsersLoaded(visible: boolean) {
+  if (!visible || usersLoaded.value || usersLoading.value) return
+  usersLoading.value = true
+  try {
+    const res = await listSalOrgOptions(['users']).catch(() => ({ users: [] as SalOrgUser[] }))
+    orgUsers.value = res?.users || []
+    usersLoaded.value = true
+  } finally {
+    usersLoading.value = false
+  }
+}
+
+async function ensurePaymentTermsLoaded(visible: boolean) {
+  if (!visible || paymentTermsLoaded.value || paymentTermsLoading.value) return
+  paymentTermsLoading.value = true
+  try {
+    const res = await listSalOrgOptions(['paymentTerms']).catch(() => ({ paymentTerms: [] as SalPaymentTermOption[] }))
+    paymentTerms.value = res?.paymentTerms || []
+    paymentTermsLoaded.value = true
+  } finally {
+    paymentTermsLoading.value = false
+  }
+}
+
+function fetchCustomerPage(params: { keyword: string; page: number; pageSize: number }) {
+  return pageSalCustomerOptions(params)
+}
+
+function fetchItemPage(params: { keyword: string; page: number; pageSize: number }) {
+  return pageSalItemOptions(params)
 }
 
 async function loadCopyFrom(id: string) {
@@ -418,25 +502,42 @@ async function loadCopyFrom(id: string) {
       expectedDate: detail.expectedDate ? formatDate(detail.expectedDate) : '',
       planTrackNo: detail.planTrackNo || '',
       remark: detail.remark || '',
-      items: (detail.items || []).map((it) => ({
-        itemId: it.itemId,
-        unitId: it.unitId || '',
-        qty: String(it.qty || '1'),
-        price: String(it.price ?? '0'),
-        taxRate: String(it.taxRate ?? defaultTaxRate.value),
-        priceWithTax: String(it.priceWithTax ?? '0'),
-        discountRate: String(it.discountRate ?? '0'),
-        priceSource: it.priceSource || 'manual',
-        floorPrice: it.floorPrice,
-        belowFloor: it.belowFloor,
-        expectedDate: it.expectedDate ? formatDate(it.expectedDate) : '',
-        warehouseId: detail.warehouseId || it.warehouseId || '',
-        srcType: '',
-        srcId: null,
-        srcLineId: null,
-        remark: it.remark || '',
-      })),
+      items: (detail.items || []).map((it) => {
+        cacheItemMeta({
+          id: it.itemId,
+          itemCode: it.itemCode,
+          itemName: it.itemName,
+          spec: it.spec,
+          baseUnitId: it.unitId,
+          baseUnitName: it.unitName,
+        })
+        return {
+          itemId: it.itemId,
+          unitId: it.unitId || '',
+          qty: String(it.qty || '1'),
+          price: String(it.price ?? '0'),
+          taxRate: String(it.taxRate ?? defaultTaxRate.value),
+          priceWithTax: String(it.priceWithTax ?? '0'),
+          discountRate: String(it.discountRate ?? '0'),
+          priceSource: it.priceSource || 'manual',
+          floorPrice: it.floorPrice,
+          belowFloor: it.belowFloor,
+          expectedDate: it.expectedDate ? formatDate(it.expectedDate) : '',
+          warehouseId: detail.warehouseId || it.warehouseId || '',
+          srcType: '',
+          srcId: null,
+          srcLineId: null,
+          remark: it.remark || '',
+        }
+      }),
     })
+    if (detail.customerId && (detail.customerName || detail.customerCode)) {
+      selectedCustomerMeta.value = {
+        id: detail.customerId,
+        customerCode: detail.customerCode || '',
+        customerName: detail.customerName || '',
+      }
+    }
     if (!form.items.length) form.items.push(emptyLine())
     resetStockMap()
     refreshAllStocks()
@@ -449,28 +550,47 @@ async function loadCopyFrom(id: string) {
 }
 
 let firstActivation = true
-let refsLoaded = false
+let mountedReady = false
 onMounted(async () => {
-  await loadRefs()
-  refsLoaded = true
   if (props.orderId) {
-    await loadOrder(props.orderId)
+    // 只读查看态不请求任何 org-options；编辑态并行拉取核心小字典（仓库/币种/税率）与订单详情
+    if (props.readonly) {
+      await loadOrder(props.orderId)
+    } else {
+      await Promise.all([ensureCoreRefs(), loadOrder(props.orderId)])
+    }
   } else if (props.copyFromId) {
-    await loadCopyFrom(props.copyFromId)
+    await Promise.all([ensureCoreRefs(), loadCopyFrom(props.copyFromId)])
   } else {
+    await ensureCoreRefs()
     resetForCreate()
   }
+  mountedReady = true
 })
+
+watch(
+  () => props.readonly,
+  (isReadonly) => {
+    if (!isReadonly) {
+      void ensureCoreRefs()
+    }
+  },
+)
 
 watch(
   () => [props.orderId, props.copyFromId] as const,
   async ([id, copyId], [oldId, oldCopy]) => {
-    if (!refsLoaded || (id === oldId && copyId === oldCopy)) return
+    if (!mountedReady || (id === oldId && copyId === oldCopy)) return
     if (id) {
-      await loadOrder(id)
+      if (props.readonly) {
+        await loadOrder(id)
+      } else {
+        await Promise.all([ensureCoreRefs(), loadOrder(id)])
+      }
     } else if (copyId) {
-      await loadCopyFrom(copyId)
+      await Promise.all([ensureCoreRefs(), loadCopyFrom(copyId)])
     } else {
+      await ensureCoreRefs()
       resetForCreate()
     }
   },
@@ -510,7 +630,10 @@ async function fillOrderLinePrice(line: FormLine, force = false) {
   }
 }
 
-function onCustomerChange() {
+function onCustomerChange(_val?: string, item?: SalCustomerOption) {
+  if (item) {
+    selectedCustomerMeta.value = item
+  }
   for (const line of form.items) {
     if (!line.itemId) continue
     if (Number(line.price || 0) === 0 || line.priceSource !== 'manual') {
@@ -519,11 +642,22 @@ function onCustomerChange() {
   }
 }
 
-function onItemChange(line: FormLine) {
+function onItemChange(line: FormLine, selected?: SalItemOption) {
+  if (selected) {
+    cacheItemMeta({
+      id: selected.id,
+      itemCode: selected.itemCode,
+      itemName: selected.itemName,
+      spec: selected.spec,
+      baseUnitId: selected.baseUnitId,
+      baseUnitName: selected.baseUnitName,
+      refSalPrice: selected.refSalPrice,
+    })
+  }
   void refreshLineStock(line)
-  const info = itemMap.value.get(line.itemId)
+  const info = itemInfoOf(line.itemId)
   if (!info) return
-  line.unitId = info.baseUnitId || ''
+  if (info.baseUnitId) line.unitId = info.baseUnitId
   const blank = Number(line.price || 0) === 0 && Number(line.priceWithTax || 0) === 0
   if (blank || line.priceSource !== 'manual') {
     line.priceSource = 'manual'
@@ -624,11 +758,23 @@ function onWarehouseChange() {
 
 function warehouseNameOf(id?: string | null): string {
   if (!id) return '-'
+  if (currentOrder.value?.warehouseId === id && currentOrder.value?.warehouseName) {
+    return currentOrder.value.warehouseName
+  }
   return warehouses.value.find((w) => w.id === id)?.whName || '-'
 }
 
-function itemInfoOf(itemId?: string): MdmItem | undefined {
-  return itemId ? itemMap.value.get(itemId) : undefined
+function itemInfoOf(itemId?: string): ItemDisplayMeta | undefined {
+  return itemId ? itemCacheMap[itemId] : undefined
+}
+
+function itemFallbackOf(itemId?: string): RemoteSelectFallback | null {
+  const info = itemInfoOf(itemId)
+  if (!itemId || !info || (!info.itemCode && !info.itemName)) return null
+  return {
+    value: itemId,
+    label: [info.itemCode, info.itemName].filter(Boolean).join(' '),
+  }
 }
 
 function itemSubLabel(itemId?: string): string {
@@ -661,7 +807,7 @@ const lineChangeLabel = ref('')
 
 function openLineChange(line: FormLine) {
   if (!line.id) return
-  const info = itemMap.value.get(line.itemId)
+  const info = itemInfoOf(line.itemId)
   lineChangeLineId.value = line.id
   lineChangeLabel.value = info ? `${info.itemCode} ${info.itemName}` : ''
   lineChangeVisible.value = true
@@ -720,13 +866,8 @@ function lineStockSummary(line: FormLine) {
   const inTransit = Math.max(0, Number(stock?.inTransitQty || 0))
   const shortage = stock ? Math.max(0, needExtra - avail) : 0
   const isDone = Boolean(props.readonly && currentOrder.value && qty > 0 && unfulfilled <= 1e-9)
-  const isFullyReserved = Boolean(unfulfilled > 1e-9 && selfReserved >= unfulfilled - 1e-9)
-  const isPartiallyReserved = Boolean(unfulfilled > 1e-9 && selfReserved > 1e-9 && !isFullyReserved)
   return {
-    qty,
-    executed,
     selfReserved,
-    unfulfilled,
     needExtra,
     avail,
     onHand,
@@ -734,20 +875,7 @@ function lineStockSummary(line: FormLine) {
     inTransit,
     shortage,
     isDone,
-    isFullyReserved,
-    isPartiallyReserved,
   }
-}
-
-// 可用与现存仅在有差异（预留/在途/非正常状态库存）时展示副行，避免「可用 0 · 现存 0」重复
-function hasStockDiff(line: FormLine): boolean {
-  const d = lineStock(line)?.data
-  if (!d) return false
-  const onHand = Number(d.onHandQty || 0)
-  const reserved = Number(d.reservedQty || 0)
-  const avail = Number(d.availableQty || 0)
-  const inTransit = Number(d.inTransitQty || 0)
-  return reserved > 0 || inTransit > 0 || Math.abs(onHand - reserved - avail) > 1e-9
 }
 
 // ==================== 库存查询弹窗（快速查询 + 批量加入明细） ====================
@@ -760,10 +888,13 @@ function fetchStockOptions(params: StockPickQuery) {
   return listOrderStockOptions(params)
 }
 
-function openStockPicker(line?: FormLine) {
+async function openStockPicker(line?: FormLine) {
+  if (!warehouses.value.length) {
+    await ensureCoreRefs()
+  }
   stockPickerItemId.value = line?.itemId || ''
-  const info = line?.itemId ? itemMap.value.get(line.itemId) : undefined
-  stockPickerItemLabel.value = info ? `${info.itemCode} ${info.itemName}` : ''
+  const info = itemInfoOf(line?.itemId)
+  stockPickerItemLabel.value = info ? `${info.itemCode} ${info.itemName}`.trim() : ''
   stockPickerVisible.value = true
 }
 
@@ -781,7 +912,7 @@ function onStockPickConfirm(picked: StockPickLine[]) {
       merged += 1
       continue
     }
-    const info = itemMap.value.get(p.itemId)
+    const info = itemInfoOf(p.itemId)
     const line: FormLine = {
       itemId: p.itemId,
       unitId: info?.baseUnitId || '',
@@ -1128,27 +1259,79 @@ const extraTabs = computed<DocBodyTabDef[]>(() => [
   },
 ])
 
+const customerFallback = computed<RemoteSelectFallback | null>(() => {
+  if (!form.customerId) return null
+  if (selectedCustomerMeta.value && selectedCustomerMeta.value.id === form.customerId) {
+    const label = [selectedCustomerMeta.value.customerCode, selectedCustomerMeta.value.customerName].filter(Boolean).join(' ')
+    if (label) return { value: form.customerId, label }
+  }
+  if (currentOrder.value?.customerId === form.customerId && currentOrder.value?.customerName) {
+    const label = [currentOrder.value.customerCode, currentOrder.value.customerName].filter(Boolean).join(' ')
+    return { value: form.customerId, label }
+  }
+  return null
+})
+
 const customerViewLabel = computed(() => {
-  if (currentOrder.value?.customerName) return currentOrder.value.customerName
-  const c = customers.value.find((x) => x.id === form.customerId)
-  return c ? `${c.customerCode} ${c.customerName}` : ''
+  if (currentOrder.value?.customerId === form.customerId && currentOrder.value?.customerName) {
+    return currentOrder.value.customerName
+  }
+  if (selectedCustomerMeta.value?.id === form.customerId) {
+    return [selectedCustomerMeta.value.customerCode, selectedCustomerMeta.value.customerName].filter(Boolean).join(' ')
+  }
+  return ''
 })
 
 const warehouseViewLabel = computed(() => {
-  if (currentOrder.value?.warehouseName) return currentOrder.value.warehouseName
+  if (currentOrder.value?.warehouseId === form.warehouseId && currentOrder.value?.warehouseName) {
+    return currentOrder.value.warehouseName
+  }
   return warehouses.value.find((w) => w.id === form.warehouseId)?.whName || ''
 })
 
-const deptViewLabel = computed(() => orgDepts.value.find((d) => d.id === form.deptId)?.name || '')
+const deptViewLabel = computed(() => {
+  const found = orgDepts.value.find((d) => d.id === form.deptId)
+  if (found) return found.name
+  if (currentOrder.value?.deptId === form.deptId && currentOrder.value?.deptName) {
+    return currentOrder.value.deptName
+  }
+  return ''
+})
 
 const ownerViewLabel = computed(() => {
   const u = orgUsers.value.find((x) => x.id === form.ownerId)
-  return u ? `${u.nickname || u.username}${u.deptName ? `（${u.deptName}）` : ''}` : ''
+  if (u) return `${u.nickname || u.username}${u.deptName ? `（${u.deptName}）` : ''}`
+  if (currentOrder.value?.ownerId === form.ownerId && currentOrder.value?.ownerName) {
+    return `${currentOrder.value.ownerName}${currentOrder.value.ownerDeptName ? `（${currentOrder.value.ownerDeptName}）` : ''}`
+  }
+  if (!props.orderId && form.ownerId && authStore.user?.id === form.ownerId) {
+    return authStore.user.nickname || authStore.user.username || ''
+  }
+  return ''
 })
 
 const paymentTermViewLabel = computed(() => {
   const pt = paymentTerms.value.find((x) => x.id === form.paymentTermId)
-  return pt ? `${pt.termCode} ${pt.termName}` : ''
+  if (pt) return `${pt.termCode} ${pt.termName}`
+  if (currentOrder.value?.paymentTermId === form.paymentTermId && currentOrder.value?.paymentTermName) {
+    return [currentOrder.value.paymentTermCode, currentOrder.value.paymentTermName].filter(Boolean).join(' ')
+  }
+  return ''
+})
+
+const deptFallbackOption = computed(() => {
+  if (!form.deptId || orgDepts.value.some((d) => d.id === form.deptId)) return null
+  return deptViewLabel.value ? { id: form.deptId, name: deptViewLabel.value } : null
+})
+
+const ownerFallbackOption = computed(() => {
+  if (!form.ownerId || orgUsers.value.some((u) => u.id === form.ownerId)) return null
+  return ownerViewLabel.value ? { id: form.ownerId, label: ownerViewLabel.value } : null
+})
+
+const paymentTermFallbackOption = computed(() => {
+  if (!form.paymentTermId || paymentTerms.value.some((pt) => pt.id === form.paymentTermId)) return null
+  return paymentTermViewLabel.value ? { id: form.paymentTermId, label: paymentTermViewLabel.value } : null
 })
 
 const sourceChannelLabel = computed(() => {
@@ -1206,16 +1389,16 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
         :locked="!readonly && Boolean(currentOrder?.sourceQuoteId)"
         :value="customerViewLabel"
       >
-        <el-select
+        <RemoteSelect
           v-model="form.customerId"
-          filterable
+          :fetcher="fetchCustomerPage"
+          :page-size="10"
+          :fallback-option="customerFallback"
+          :label-formatter="(c: SalCustomerOption) => `${c.customerCode} ${c.customerName}`"
           :disabled="Boolean(currentOrder?.sourceQuoteId)"
           :placeholder="t('sal.common.selectCustomer')"
-          style="width: 100%"
           @change="onCustomerChange"
-        >
-          <el-option v-for="c in customers" :key="c.id" :label="`${c.customerCode} ${c.customerName}`" :value="c.id" />
-        </el-select>
+        />
       </DocKvField>
       <DocKvField :label="t('sal.order.colBillDate')" :readonly="readonly" mono :value="form.billDate">
         <el-date-picker v-model="form.billDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
@@ -1237,12 +1420,30 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
       </DocKvField>
 
       <DocKvField :label="t('sal.common.salesDept')" :readonly="readonly" :value="deptViewLabel">
-        <el-select v-model="form.deptId" filterable clearable :placeholder="t('sal.common.selectSalesDept')" style="width: 100%">
+        <el-select
+          v-model="form.deptId"
+          filterable
+          clearable
+          :loading="deptsLoading"
+          :placeholder="t('sal.common.selectSalesDept')"
+          style="width: 100%"
+          @visible-change="ensureDeptsLoaded"
+        >
+          <el-option v-if="deptFallbackOption" :key="`__fb_${deptFallbackOption.id}`" :label="deptFallbackOption.name" :value="deptFallbackOption.id" />
           <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
         </el-select>
       </DocKvField>
       <DocKvField :label="t('sal.common.salesOwner')" :readonly="readonly" :value="ownerViewLabel">
-        <el-select v-model="form.ownerId" filterable clearable :placeholder="t('sal.common.defaultCurrentUser')" style="width: 100%">
+        <el-select
+          v-model="form.ownerId"
+          filterable
+          clearable
+          :loading="usersLoading"
+          :placeholder="t('sal.common.defaultCurrentUser')"
+          style="width: 100%"
+          @visible-change="ensureUsersLoaded"
+        >
+          <el-option v-if="ownerFallbackOption" :key="`__fb_${ownerFallbackOption.id}`" :label="ownerFallbackOption.label" :value="ownerFallbackOption.id" />
           <el-option
             v-for="u in orgUsers"
             :key="u.id"
@@ -1255,7 +1456,21 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
         <el-input v-model="form.planTrackNo" :placeholder="t('sal.order.planTrackNoPlaceholder')" />
       </DocKvField>
       <DocKvField :label="t('sal.order.paymentTerm')" :readonly="readonly" :value="paymentTermViewLabel">
-        <el-select v-model="form.paymentTermId" clearable filterable :placeholder="t('sal.order.selectPaymentTerm')" style="width: 100%">
+        <el-select
+          v-model="form.paymentTermId"
+          clearable
+          filterable
+          :loading="paymentTermsLoading"
+          :placeholder="t('sal.order.selectPaymentTerm')"
+          style="width: 100%"
+          @visible-change="ensurePaymentTermsLoaded"
+        >
+          <el-option
+            v-if="paymentTermFallbackOption"
+            :key="`__fb_${paymentTermFallbackOption.id}`"
+            :label="paymentTermFallbackOption.label"
+            :value="paymentTermFallbackOption.id"
+          />
           <el-option
             v-for="pt in paymentTerms"
             :key="pt.id"
@@ -1377,17 +1592,18 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
                 <span v-if="itemInfoOf(row.itemId)?.spec"> · {{ itemInfoOf(row.itemId)?.spec }}</span>
               </div>
             </div>
-            <el-select
+            <RemoteSelect
               v-else
               v-model="row.itemId"
-              filterable
+              :fetcher="fetchItemPage"
+              :page-size="10"
+              :fallback-option="itemFallbackOf(row.itemId)"
+              :label-formatter="(it: SalItemOption) => `${it.itemCode} ${it.itemName}`"
               size="small"
               :placeholder="t('sal.common.selectItem')"
               class="erp-cell-select w-full"
-              @change="onItemChange(row)"
-            >
-              <el-option v-for="it in items" :key="it.id" :label="`${it.itemCode} ${it.itemName}`" :value="it.id" />
-            </el-select>
+              @change="(_val, item) => onItemChange(row, item)"
+            />
           </template>
         </el-table-column>
         <el-table-column :label="t('sal.common.unit')" width="56" align="center">
@@ -1410,97 +1626,34 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
             <span v-else class="text-xs text-slate-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('sal.order.stockCol')" width="186" align="right">
+        <el-table-column :label="t('sal.order.stockCol')" width="160" align="right">
           <template #default="{ row }">
-            <span v-if="!row.itemId" class="text-xs text-slate-400">—</span>
-            <span v-else-if="!lineWarehouseId(row)" class="text-xs text-slate-400">{{ t('sal.order.selectWhFirst') }}</span>
-            <span v-else-if="lineStock(row)?.loading" class="text-xs text-slate-400">{{ t('sal.order.stockQuerying') }}</span>
-            <div v-else-if="lineStock(row)?.data" class="flex flex-col items-end gap-0.5">
-              <!-- 已全部出库：弱化展示，不报缺料 -->
-              <template v-if="lineStockSummary(row).isDone">
-                <div class="flex items-center justify-end gap-1.5">
-                  <span class="text-xs text-slate-400">{{ t('sal.order.stockDone') }}</span>
-                  <el-button link type="primary" size="small" @click="openStockPicker(row)">{{ t('sal.order.stockDetailBtn') }}</el-button>
-                </div>
-                <div class="text-[11px] leading-none text-slate-400">
-                  {{ t('sal.order.whAvailable', { qty: formatQty(lineStockSummary(row).avail) }) }}
-                </div>
-              </template>
-              <!-- 本单已足额锁库：主态蓝色“已锁库”，绝不标红缺料 -->
-              <template v-else-if="lineStockSummary(row).isFullyReserved">
-                <div class="flex items-center justify-end gap-1.5">
-                  <el-tooltip
-                    placement="top"
-                    :content="t('sal.order.reservedTooltip', { selfReserved: formatQty(lineStockSummary(row).selfReserved), onHand: formatQty(lineStockSummary(row).onHand), totalReserved: formatQty(lineStockSummary(row).totalReserved), avail: formatQty(lineStockSummary(row).avail) })"
-                  >
-                    <span class="erp-status-badge is-primary !py-0 !text-[11px]">
-                      <i class="dot" />
-                      {{ t('sal.order.reservedLabel', { qty: formatQty(lineStockSummary(row).selfReserved) }) }}
-                    </span>
-                  </el-tooltip>
-                  <el-button link type="primary" size="small" @click="openStockPicker(row)">{{ t('sal.order.stockDetailBtn') }}</el-button>
-                </div>
-                <div class="text-[11px] leading-none text-slate-400">
-                  {{ t('sal.order.availAndOnHand', { avail: formatQty(lineStockSummary(row).avail), onHand: formatQty(lineStockSummary(row).onHand) }) }}
-                </div>
-              </template>
-              <!-- 本单部分锁库：展示已锁 + 净缺口/可用 -->
-              <template v-else-if="lineStockSummary(row).isPartiallyReserved">
-                <div class="flex items-center justify-end gap-1">
-                  <el-tooltip
-                    placement="top"
-                    :content="t('sal.order.partialReservedTooltip', { selfReserved: formatQty(lineStockSummary(row).selfReserved), needExtra: formatQty(lineStockSummary(row).needExtra), onHand: formatQty(lineStockSummary(row).onHand), avail: formatQty(lineStockSummary(row).avail) })"
-                  >
-                    <span class="erp-num text-xs font-medium text-blue-700">
-                      {{ t('sal.order.reservedShort', { qty: formatQty(lineStockSummary(row).selfReserved) }) }}
-                    </span>
-                  </el-tooltip>
-                  <el-tag
-                    v-if="lineStockSummary(row).shortage > 0"
-                    type="danger"
-                    size="small"
-                    effect="plain"
-                  >
-                    {{ t('sal.order.shortageTag', { qty: formatQty(lineStockSummary(row).shortage) }) }}
-                  </el-tag>
-                  <span v-else class="erp-num text-xs font-medium text-emerald-700">
-                    {{ t('sal.order.availLabel', { qty: formatQty(lineStockSummary(row).avail) }) }}
-                  </span>
-                  <el-button link type="primary" size="small" @click="openStockPicker(row)">{{ t('sal.order.stockDetailBtn') }}</el-button>
-                </div>
-                <div class="text-[11px] leading-none text-slate-400">
-                  {{ t('sal.order.onHandAndAvail', { onHand: formatQty(lineStockSummary(row).onHand), avail: formatQty(lineStockSummary(row).avail) }) }}
-                </div>
-              </template>
-              <!-- 未锁库（新建/草稿等）：按可用库存对比需求 -->
-              <template v-else>
-                <div class="flex items-center justify-end gap-1">
-                  <el-tooltip
-                    placement="top"
-                    :content="t('sal.order.unreservedTooltip', { onHand: formatQty(lineStockSummary(row).onHand), totalReserved: formatQty(lineStockSummary(row).totalReserved), avail: formatQty(lineStockSummary(row).avail), inTransit: formatQty(lineStockSummary(row).inTransit) })"
-                  >
-                    <span
-                      class="erp-num font-medium"
-                      :class="lineStockSummary(row).shortage > 0 ? 'text-red-600' : 'text-emerald-700'"
-                    >
-                      {{ t('sal.order.availLabel', { qty: formatQty(lineStockSummary(row).avail) }) }}
-                    </span>
-                  </el-tooltip>
-                  <el-tag v-if="lineStockSummary(row).shortage > 0" type="danger" size="small" effect="plain">
-                    {{ t('sal.order.shortageTag', { qty: formatQty(lineStockSummary(row).shortage) }) }}
-                  </el-tag>
-                  <el-button link type="primary" size="small" @click="openStockPicker(row)">{{ t('sal.order.stockDetailBtn') }}</el-button>
-                </div>
-                <div v-if="hasStockDiff(row)" class="text-[11px] leading-none text-slate-400">
-                  {{ t('sal.order.onHandLabel', { qty: formatQty(lineStockSummary(row).onHand) }) }}
-                  <span v-if="lineStockSummary(row).totalReserved > 0">{{ t('sal.order.totalReservedSuffix', { qty: formatQty(lineStockSummary(row).totalReserved) }) }}</span>
-                  <span v-if="lineStockSummary(row).inTransit > 0">{{ t('sal.order.inTransitSuffix', { qty: formatQty(lineStockSummary(row).inTransit) }) }}</span>
-                </div>
-              </template>
-            </div>
-            <el-tooltip v-else :content="lineStock(row)?.error || t('sal.order.stockQueryFailed')">
-              <span class="text-xs text-slate-400">-</span>
-            </el-tooltip>
+            <LineStockCell
+              :item-id="row.itemId"
+              :placeholder="row.itemId && !lineWarehouseId(row) ? t('sal.order.selectWhFirst') : ''"
+              :loading="Boolean(lineStock(row)?.loading)"
+              :error="lineStock(row)?.error"
+              :detail="
+                lineStock(row)?.data
+                  ? {
+                      availableQty: lineStockSummary(row).avail,
+                      onHandQty: lineStockSummary(row).onHand,
+                      reservedQty: lineStockSummary(row).totalReserved,
+                      inTransitQty: lineStockSummary(row).inTransit,
+                      expectedInQty: Number((lineStock(row)?.data as any)?.expectedInQty || 0),
+                    }
+                  : null
+              "
+              :req-qty="lineStockSummary(row).needExtra"
+              :done="lineStockSummary(row).isDone"
+              :done-text="t('sal.order.stockDone')"
+              :self-reserved="lineStockSummary(row).selfReserved"
+              :shortage="lineStockSummary(row).shortage"
+              :show-detail-link="Boolean(row.itemId && lineWarehouseId(row))"
+              :detail-label="t('sal.order.stockDetailBtn')"
+              mode="out"
+              @detail="openStockPicker(row)"
+            />
           </template>
         </el-table-column>
         <el-table-column v-if="isColVisible('warehouse')" :label="t('sal.order.colWarehouse')" width="124" show-overflow-tooltip>

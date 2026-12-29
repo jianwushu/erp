@@ -15,6 +15,9 @@ export interface InvOtherOutLine {
   qty: string | number
   unitCost?: string | number | null
   amount?: string | number | null
+  srcType?: string
+  srcId?: string | null
+  srcLineId?: string | null
   remark?: string
 }
 

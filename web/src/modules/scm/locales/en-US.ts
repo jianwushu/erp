@@ -150,4 +150,18 @@ export default {
     msgQtyMustGtZero: 'Quantity must be greater than 0',
     msgSelectItemsFirst: 'Please select at least one item to add',
   },
+  lineStock: {
+    loading: 'Checking…',
+    done: 'Issued',
+    detailBtn: 'Detail',
+    selfReserved: 'Reserved (This Doc)',
+    available: 'Available',
+    onHand: 'On Hand',
+    reserved: 'Reserved',
+    inTransit: 'Transfer In-Transit',
+    expectedIn: 'Expected In (PO/MO)',
+    reservedBadge: 'Res {qty}',
+    shortageBadge: 'Short {qty}',
+    incomingBadge: '+{qty} in',
+  },
 }

@@ -23,6 +23,43 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 	} else if limit > maxItemOptionLimit {
 		limit = maxItemOptionLimit
 	}
+	rows, err := s.queryActiveItems(ctx, keyword, 0, limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.hydrateItemOptions(ctx, rows), nil
+}
+
+// PageActiveItems 分页检索启用中的物料精简只读选项（支持关键词搜索 + 增量下拉加载，参考价按 L5 自动脱敏）。
+func (s *Service) PageActiveItems(ctx context.Context, keyword string, page, pageSize int) ([]mdmapi.ItemOption, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 10
+	} else if pageSize > 100 {
+		pageSize = 100
+	}
+	db := pgdb.DB(ctx).Model(&model.Item{}).Where("status = ?", "active")
+	if kw := strings.TrimSpace(keyword); kw != "" {
+		like := "%" + kw + "%"
+		db = db.Where("item_code ILIKE ? OR item_name ILIKE ? OR spec ILIKE ? OR model ILIKE ?", like, like, like, like)
+	}
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return make([]mdmapi.ItemOption, 0), 0, nil
+	}
+	rows, err := s.queryActiveItems(ctx, keyword, (page-1)*pageSize, pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	return s.hydrateItemOptions(ctx, rows), total, nil
+}
+
+func (s *Service) queryActiveItems(ctx context.Context, keyword string, offset, limit int) ([]model.Item, error) {
 	db := pgdb.DB(ctx).Model(&model.Item{}).Where("status = ?", "active")
 	if kw := strings.TrimSpace(keyword); kw != "" {
 		like := "%" + kw + "%"
@@ -35,9 +72,17 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 		"default_tax_rate_id", "default_wh_id", "cover_file_id", "ref_pur_price", "ref_sal_price",
 	).
 		Order("item_code ASC").
+		Offset(offset).
 		Limit(limit).
 		Find(&rows).Error; err != nil {
 		return nil, err
+	}
+	return rows, nil
+}
+
+func (s *Service) hydrateItemOptions(ctx context.Context, rows []model.Item) []mdmapi.ItemOption {
+	if len(rows) == 0 {
+		return make([]mdmapi.ItemOption, 0)
 	}
 	unitMap := make(map[uuid.UUID]string)
 	var units []model.Unit
@@ -70,22 +115,20 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 	}
 	// 批量加载返回物料的辅助计量单位，支持业务单据多单位切换（不跨模块查 mdm:item:list）
 	uomMap := make(map[uuid.UUID][]mdmapi.ItemUomOption)
-	if len(rows) > 0 {
-		allIDs := make([]uuid.UUID, 0, len(rows))
-		for _, r := range rows {
-			allIDs = append(allIDs, r.ID)
-		}
-		var uomRows []model.ItemUom
-		if err := pgdb.DB(ctx).Where("item_id IN ?", allIDs).Order("is_pur_default DESC, conversion_rate ASC").Find(&uomRows).Error; err == nil {
-			for _, u := range uomRows {
-				uomMap[u.ItemID] = append(uomMap[u.ItemID], mdmapi.ItemUomOption{
-					UnitID:         u.UnitID,
-					UnitName:       unitMap[u.UnitID],
-					ConversionRate: u.ConversionRate,
-					IsPurDefault:   u.IsPurDefault,
-					IsSalDefault:   u.IsSalDefault,
-				})
-			}
+	allIDs := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		allIDs = append(allIDs, r.ID)
+	}
+	var uomRows []model.ItemUom
+	if err := pgdb.DB(ctx).Where("item_id IN ?", allIDs).Order("is_pur_default DESC, conversion_rate ASC").Find(&uomRows).Error; err == nil {
+		for _, u := range uomRows {
+			uomMap[u.ItemID] = append(uomMap[u.ItemID], mdmapi.ItemUomOption{
+				UnitID:         u.UnitID,
+				UnitName:       unitMap[u.UnitID],
+				ConversionRate: u.ConversionRate,
+				IsPurDefault:   u.IsPurDefault,
+				IsSalDefault:   u.IsSalDefault,
+			})
 		}
 	}
 	out := make([]mdmapi.ItemOption, 0, len(rows))
@@ -125,7 +168,7 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 		})
 	}
 	mask.Apply(ctx, &out)
-	return out, nil
+	return out
 }
 
 // ListActiveCategories 返回启用中的物料分类精简只读选项。

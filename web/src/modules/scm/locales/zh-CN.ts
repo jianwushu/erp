@@ -150,4 +150,18 @@ export default {
     msgQtyMustGtZero: '本次数量必须大于 0',
     msgSelectItemsFirst: '请先勾选要加入的物料',
   },
+  lineStock: {
+    loading: '查询中…',
+    done: '已出库',
+    detailBtn: '明细',
+    selfReserved: '本单已锁库',
+    available: '当前可用',
+    onHand: '现存总量',
+    reserved: '已预留锁定',
+    inTransit: '调拨在途',
+    expectedIn: '预计入库(采/产)',
+    reservedBadge: '已锁库 {qty}',
+    shortageBadge: '缺{qty}',
+    incomingBadge: '+{qty}途',
+  },
 }

@@ -90,6 +90,7 @@ export const BILL_TYPE_OPTIONS: readonly OptionMeta[] = [
   opt('inv_init', 'inv.options.billType.inv_init'),
   opt('inv_other_in', 'inv.options.billType.inv_other_in'),
   opt('inv_other_out', 'inv.options.billType.inv_other_out'),
+  opt('inv_requisition', 'inv.options.billType.inv_requisition'),
   opt('inv_transfer', 'inv.options.billType.inv_transfer'),
   opt('inv_count_diff', 'inv.options.billType.inv_count_diff'),
   opt('pur_order', 'inv.options.billType.pur_order'),
@@ -117,6 +118,11 @@ export const OTHER_OUT_REASON_OPTIONS: readonly OptionMeta[] = [
   opt('rd_sample', 'inv.options.otherOutReason.rd_sample'),
   opt('scrap', 'inv.options.otherOutReason.scrap'),
   opt('loss', 'inv.options.otherOutReason.loss'),
+  opt('personal', 'inv.options.otherOutReason.personal'),
+  opt('dept_consume', 'inv.options.otherOutReason.dept_consume'),
+  opt('rd_trial', 'inv.options.otherOutReason.rd_trial'),
+  opt('maint_spare', 'inv.options.otherOutReason.maint_spare'),
+  opt('sample', 'inv.options.otherOutReason.sample'),
   opt('other', 'inv.options.otherOutReason.other'),
 ]
 
@@ -214,3 +220,33 @@ export function toNumber(val?: string | number | null): number {
   const n = Number(val)
   return Number.isNaN(n) ? 0 : n
 }
+
+export interface InvStockPickOption {
+  warehouseId: string
+  whCode?: string
+  whName?: string
+  itemId: string
+  itemCode?: string
+  itemName?: string
+  spec?: string
+  unitName?: string
+  onHandQty: string
+  reservedQty: string
+  availableQty: string
+  inTransitQty: string
+}
+
+export const listInvStockPickOptions = (params?: {
+  keyword?: string
+  warehouseId?: string
+  itemId?: string
+  onlyNonZero?: boolean
+  ignoreWhScope?: boolean
+  page?: number
+  pageSize?: number
+}) =>
+  request<{ list: InvStockPickOption[]; total: number }>({
+    url: '/inv/options/stock-pick',
+    method: 'GET',
+    params,
+  })

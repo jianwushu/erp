@@ -21,6 +21,9 @@ import {
   normalizeLocationId,
   toPayloadLocationId,
 } from '../../../composables/useWarehouseLocations'
+import { useLineAvailableStock } from '../../../composables/useLineAvailableStock'
+import LineStockCell from '../../../components/LineStockCell.vue'
+import { Refresh } from '@element-plus/icons-vue'
 import {
   createOtherInDoc,
   formatDate,
@@ -165,6 +168,11 @@ const form = reactive({
   taxIncluded: false,
   remark: '',
   items: [] as InvOtherInLine[],
+})
+
+const { detailOf, loading: stockLoading, error: stockError, refresh: refreshStock } = useLineAvailableStock({
+  warehouseId: () => form.warehouseId,
+  itemIds: () => form.items.map((l) => l.itemId),
 })
 
 const formLocEnabled = computed(() => isLocationEnabled(form.warehouseId))
@@ -483,6 +491,9 @@ defineExpose({ handleSave, isDirty, reload, saving })
       <template #toolbar>
         <div class="flex flex-wrap items-center gap-2.5">
           <TaxModeSwitch v-model="form.taxIncluded" :disabled="readonly" @change="onTaxModeChange" />
+          <el-button size="small" :icon="Refresh" :loading="stockLoading" @click="refreshStock">
+            {{ t('inv.common.refreshStock') }}
+          </el-button>
         </div>
         <div class="ml-auto flex items-center gap-2">
           <el-button v-if="!readonly" size="small" class="!border-dashed" @click="form.items.push(emptyLine())">
@@ -567,6 +578,18 @@ defineExpose({ handleSave, isDirty, reload, saving })
               :exclude-pool-ids="form.items.filter((_, i) => i !== $index).map((l) => l.serialPoolId)"
               :exclude-serial-nos="form.items.filter((_, i) => i !== $index).flatMap((l) => l.serialNos || [])"
               :disabled="readonly"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('inv.common.availableQty')" width="130" align="right">
+          <template #default="{ row }">
+            <LineStockCell
+              :item-id="row.itemId"
+              :detail="detailOf(row.itemId)"
+              :req-qty="row.qty"
+              :loading="stockLoading"
+              :error="stockError"
+              mode="in"
             />
           </template>
         </el-table-column>

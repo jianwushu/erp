@@ -10,6 +10,7 @@ import {
   DocTraceDrawer,
   ImpExpDialog,
   ListPageLayout,
+  RemoteSelect,
   SplitMergeWorkbench,
   TableRowActions,
   UNIFIED_STATUS_OPTIONS,
@@ -33,6 +34,7 @@ import {
   getOrder,
   listOrders,
   listSalOrgOptions,
+  pageSalCustomerOptions,
   pushOrderToOutbound,
   reopenOrder,
   submitOrder,
@@ -49,10 +51,13 @@ const { t } = useI18n()
 const router = useRouter()
 const { canViewSalPrice, canViewMargin } = useFieldPerm()
 
-const customers = ref<SalCustomerOption[]>([])
 const warehouses = ref<SalWarehouseOption[]>([])
 const orgUsers = ref<SalOrgUser[]>([])
 const orgDepts = ref<SalOrgDept[]>([])
+const deptsLoaded = ref(false)
+const deptsLoading = ref(false)
+const usersLoaded = ref(false)
+const usersLoading = ref(false)
 
 // 销售订单默认发货仓优先选成品仓，避免误取“原料仓”
 function pickSalesWarehouse(list: SalWarehouseOption[] | null | undefined): SalWarehouseOption | undefined {
@@ -87,29 +92,45 @@ const {
   status: '',
 })
 
-async function loadRefs() {
-  const orgRes = await listSalOrgOptions().catch(() => ({
-    users: [],
-    depts: [],
-    customers: [],
-    taxRates: [],
-    currencies: [],
-    paymentTerms: [],
-    items: [],
-    warehouses: [],
-    locations: [],
-  }))
-  warehouses.value = orgRes?.warehouses || []
-  customers.value = orgRes?.customers || []
-  orgUsers.value = orgRes?.users || []
-  orgDepts.value = orgRes?.depts || []
+async function ensureWarehouses(): Promise<SalWarehouseOption[]> {
+  if (warehouses.value.length > 0) return warehouses.value
+  const res = await listSalOrgOptions(['warehouses']).catch(() => ({ warehouses: [] as SalWarehouseOption[] }))
+  warehouses.value = res?.warehouses || []
+  return warehouses.value
+}
+
+async function ensureDeptsLoaded(visible: boolean) {
+  if (!visible || deptsLoaded.value || deptsLoading.value) return
+  deptsLoading.value = true
+  try {
+    const res = await listSalOrgOptions(['depts']).catch(() => ({ depts: [] as SalOrgDept[] }))
+    orgDepts.value = res?.depts || []
+    deptsLoaded.value = true
+  } finally {
+    deptsLoading.value = false
+  }
+}
+
+async function ensureUsersLoaded(visible: boolean) {
+  if (!visible || usersLoaded.value || usersLoading.value) return
+  usersLoading.value = true
+  try {
+    const res = await listSalOrgOptions(['users']).catch(() => ({ users: [] as SalOrgUser[] }))
+    orgUsers.value = res?.users || []
+    usersLoaded.value = true
+  } finally {
+    usersLoading.value = false
+  }
+}
+
+function fetchCustomerPage(params: { keyword: string; page: number; pageSize: number }) {
+  return pageSalCustomerOptions(params)
 }
 
 useBillNoQuery(query, search)
 
 let firstActivation = true
 onMounted(() => {
-  loadRefs()
   refresh()
 })
 
@@ -213,7 +234,7 @@ function triggerRowAction(row: SalOrder, key: RowActionKey) {
       void handleSubmit(row)
       break
     case 'push':
-      openPushOutbound(row)
+      void openPushOutbound(row)
       break
     case 'change':
       goOrderChange(row)
@@ -290,9 +311,10 @@ const pushOrderRow = ref<SalOrder | null>(null)
 const pushForm = reactive({ warehouseId: '', billDate: todayStr(), remark: '' })
 const pushing = ref(false)
 
-function openPushOutbound(row: SalOrder) {
+async function openPushOutbound(row: SalOrder) {
+  const whs = await ensureWarehouses()
   pushOrderRow.value = row
-  pushForm.warehouseId = row.warehouseId || pickSalesWarehouse(warehouses.value)?.id || ''
+  pushForm.warehouseId = row.warehouseId || pickSalesWarehouse(whs)?.id || ''
   pushForm.billDate = todayStr()
   pushForm.remark = t('sal.order.pushRemarkTemplate', { billNo: row.billNo })
   pushDialogVisible.value = true
@@ -356,14 +378,17 @@ function clearSalSelection() {
 
 async function openSalWorkbench(sourceOrders: SalOrder[]) {
   if (!sourceOrders.length) return
-  const details = await Promise.all(sourceOrders.map((o) => getOrder(o.id)))
-  const whMap = new Map(warehouses.value.map((w) => [w.id, w.whName]))
+  const [whs, details] = await Promise.all([
+    ensureWarehouses(),
+    Promise.all(sourceOrders.map((o) => getOrder(o.id))),
+  ])
+  const whMap = new Map(whs.map((w) => [w.id, w.whName]))
   const lines: WorkbenchSourceLine[] = []
   for (const d of details) {
     for (const it of d.items || []) {
       const rem = Number(it.qty || 0) - Number(it.linkedQty || 0)
       if (!it.id || it.closed || rem <= 1e-9) continue
-      const whId = it.warehouseId || d.warehouseId || pickSalesWarehouse(warehouses.value)?.id || undefined
+      const whId = it.warehouseId || d.warehouseId || pickSalesWarehouse(whs)?.id || undefined
       lines.push({
         srcId: d.id,
         srcBillNo: d.billNo,
@@ -546,17 +571,40 @@ const {
           <el-input v-model="query.billNo" placeholder="SO..." clearable style="width: 170px" @keyup.enter="search" />
         </el-form-item>
         <el-form-item :label="t('sal.common.customer')">
-          <el-select v-model="query.customerId" :placeholder="t('sal.common.allCustomers')" clearable filterable style="width: 180px">
-            <el-option v-for="c in customers" :key="c.id" :label="c.customerName" :value="c.id" />
-          </el-select>
+          <div style="width: 180px">
+            <RemoteSelect
+              v-model="query.customerId"
+              :fetcher="fetchCustomerPage"
+              :page-size="10"
+              :label-formatter="(c: SalCustomerOption) => c.customerName"
+              :placeholder="t('sal.common.allCustomers')"
+              clearable
+            />
+          </div>
         </el-form-item>
         <el-form-item :label="t('sal.common.salesDept')">
-          <el-select v-model="query.deptId" :placeholder="t('sal.common.allDepts')" clearable filterable style="width: 145px">
+          <el-select
+            v-model="query.deptId"
+            :placeholder="t('sal.common.allDepts')"
+            clearable
+            filterable
+            :loading="deptsLoading"
+            style="width: 145px"
+            @visible-change="ensureDeptsLoaded"
+          >
             <el-option v-for="d in orgDepts" :key="d.id" :label="d.name" :value="d.id" />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('sal.common.salesOwner')">
-          <el-select v-model="query.ownerId" :placeholder="t('sal.common.allOwners')" clearable filterable style="width: 145px">
+          <el-select
+            v-model="query.ownerId"
+            :placeholder="t('sal.common.allOwners')"
+            clearable
+            filterable
+            :loading="usersLoading"
+            style="width: 145px"
+            @visible-change="ensureUsersLoaded"
+          >
             <el-option v-for="u in orgUsers" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
           </el-select>
         </el-form-item>

@@ -47,7 +47,11 @@ psql "$DB_DSN" -f server/modules/scm/sal/sql/seed.sql
 | `sal.order.reserve_partial` | `true` | 现货不足时是否允许部分锁库 |
 
 - 销售价标注 `erp:field:sal_price`、成本标注 `erp:field:inv_cost`、毛利标注 `erp:field:margin`（均 S2）统一脱敏。
-- 前端统一从聚合只读接口 `GET /api/v1/sal/org-options` 获取用户/部门/客户/税率/币种/结算条件选项。
+- 前端只读选项采用按需聚合 + 分页增量加载：
+  - `GET /api/v1/sal/org-options` 支持 `?include=warehouses,currencies,taxRates,depts,users,paymentTerms,...` 按需裁剪（并发查库，不传参数时保持全量兼容）；
+  - `GET /api/v1/sal/options/customers` 与 `GET /api/v1/sal/options/items` 提供关键词检索与分页增量加载（默认每页 10 条），配合前端通用组件 `RemoteSelect` 实现懒加载与触底翻页；
+  - 销售订单列表接口（`GET /api/v1/sal/orders`）仅返回轻量 `OrderListItemDTO`（表格展示与行操作所需字段，批量解析客户/仓库/部门名称，消除 N+1），列表页首屏零 `org-options` 请求，筛选下拉按需/分页加载；
+  - 销售订单查看详情（`mode=view`）由 `GetOrder` 直接回填展示名称（`customerName`/`warehouseName`/`deptName`/`ownerName`/`paymentTermName`），进入详情页零 `org-options` 请求。
 
 ## 权限码、导入导出、MCP 与前端
 

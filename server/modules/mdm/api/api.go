@@ -397,15 +397,18 @@ type Service interface {
 	GetLocations(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]LocationInfo, error)
 	GetTaxRate(ctx context.Context, id uuid.UUID) (*TaxRateInfo, error)
 	GetCurrency(ctx context.Context, code string) (*CurrencyInfo, error)
+	GetPaymentTerm(ctx context.Context, id uuid.UUID) (*PaymentTermOption, error)
 
 	// 业务下拉精简只读选项（仅启用状态，字段最小化，不含联系人/银行等敏感信息）：
 	// 供业务模块聚合到本模块 options 接口，避免前端为下拉选项直接调用受权限码保护的基础资料列表接口。
 	ListActiveSuppliers(ctx context.Context) ([]SupplierOption, error)
 	ListActiveCustomers(ctx context.Context) ([]CustomerOption, error)
+	PageActiveCustomers(ctx context.Context, keyword string, page, pageSize int) ([]CustomerOption, int64, error)
 	ListActivePaymentTerms(ctx context.Context) ([]PaymentTermOption, error)
 	ListActiveTaxRates(ctx context.Context) ([]TaxRateInfo, error)
 	ListActiveCurrencies(ctx context.Context) ([]CurrencyInfo, error)
 	ListActiveItems(ctx context.Context, keyword string, limit int) ([]ItemOption, error)
+	PageActiveItems(ctx context.Context, keyword string, page, pageSize int) ([]ItemOption, int64, error)
 	ListActiveCategories(ctx context.Context) ([]CategoryOption, error)
 	ListActiveLocations(ctx context.Context, warehouseID *uuid.UUID) ([]LocationOption, error)
 

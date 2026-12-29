@@ -212,8 +212,10 @@ export interface SalItemOption {
   supplyType: string
   categoryId?: string | null
   baseUnitId: string
+  baseUnitName?: string
   trackMode: string
   defaultWhId?: string | null
+  refSalPrice?: string | number | null
 }
 
 export interface SalWarehouseOption {
@@ -246,5 +248,76 @@ export interface SalOrgOptions {
   locations: SalLocationOption[]
 }
 
-export const listSalOrgOptions = () =>
-  request<SalOrgOptions>({ url: '/sal/org-options', method: 'GET' })
+export type SalOrgOptionKey =
+  | 'users'
+  | 'depts'
+  | 'customers'
+  | 'taxRates'
+  | 'currencies'
+  | 'paymentTerms'
+  | 'items'
+  | 'warehouses'
+  | 'locations'
+
+export interface SalOptionPageResult<T> {
+  list: T[]
+  total: number
+  page: number
+  pageSize: number
+  hasMore: boolean
+}
+
+const SAL_ORG_OPTIONS_TTL_MS = 30_000
+const salOrgOptionsCache = new Map<string, { data: SalOrgOptions; expiresAt: number }>()
+const salOrgOptionsInflight = new Map<string, Promise<SalOrgOptions>>()
+
+export function clearSalOrgOptionsCache() {
+  salOrgOptionsCache.clear()
+  salOrgOptionsInflight.clear()
+}
+
+/**
+ * 获取销售公用下拉选项；支持传 include 按需裁剪（如 ['warehouses', 'currencies', 'taxRates']）。
+ * 内置并发去重与 30s 短时内存缓存，避免父子组件或短时切换重复触发相同请求。
+ */
+export const listSalOrgOptions = (include?: SalOrgOptionKey[]): Promise<SalOrgOptions> => {
+  const normalized = include && include.length > 0 ? Array.from(new Set(include)).sort() : []
+  const cacheKey = normalized.length > 0 ? normalized.join(',') : '__all__'
+  const now = Date.now()
+  const cached = salOrgOptionsCache.get(cacheKey)
+  if (cached && cached.expiresAt > now) {
+    return Promise.resolve(cached.data)
+  }
+  const inflight = salOrgOptionsInflight.get(cacheKey)
+  if (inflight) return inflight
+
+  const req = request<SalOrgOptions>({
+    url: '/sal/org-options',
+    method: 'GET',
+    params: normalized.length > 0 ? { include: cacheKey } : undefined,
+  })
+    .then((data) => {
+      salOrgOptionsCache.set(cacheKey, { data, expiresAt: Date.now() + SAL_ORG_OPTIONS_TTL_MS })
+      return data
+    })
+    .finally(() => {
+      salOrgOptionsInflight.delete(cacheKey)
+    })
+
+  salOrgOptionsInflight.set(cacheKey, req)
+  return req
+}
+
+export const pageSalCustomerOptions = (params: { keyword?: string; page?: number; pageSize?: number }) =>
+  request<SalOptionPageResult<SalCustomerOption>>({
+    url: '/sal/options/customers',
+    method: 'GET',
+    params,
+  })
+
+export const pageSalItemOptions = (params: { keyword?: string; page?: number; pageSize?: number }) =>
+  request<SalOptionPageResult<SalItemOption>>({
+    url: '/sal/options/items',
+    method: 'GET',
+    params,
+  })

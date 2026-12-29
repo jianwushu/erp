@@ -408,6 +408,74 @@ func (s *Service) ListActiveCustomers(ctx context.Context) ([]mdmapi.CustomerOpt
 	return out, nil
 }
 
+// PageActiveCustomers 分页检索启用中的客户精简选项（支持关键词搜索 + 增量下拉加载）。
+func (s *Service) PageActiveCustomers(ctx context.Context, keyword string, page, pageSize int) ([]mdmapi.CustomerOption, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 10
+	} else if pageSize > 100 {
+		pageSize = 100
+	}
+	db := pgdb.DB(ctx).Model(&model.Customer{}).Where("status = ?", mdmapi.PartnerStatusActive)
+	if kw := strings.TrimSpace(keyword); kw != "" {
+		like := "%" + kw + "%"
+		db = db.Where("customer_code ILIKE ? OR customer_name ILIKE ? OR short_name ILIKE ?", like, like, like)
+	}
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return make([]mdmapi.CustomerOption, 0), 0, nil
+	}
+	var rows []model.Customer
+	if err := db.Select("id, customer_code, customer_name, short_name, currency_code, price_level, payment_term_id").
+		Order("customer_code ASC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]mdmapi.CustomerOption, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mdmapi.CustomerOption{
+			ID:            r.ID,
+			CustomerCode:  r.CustomerCode,
+			CustomerName:  r.CustomerName,
+			ShortName:     r.ShortName,
+			CurrencyCode:  r.CurrencyCode,
+			PriceLevel:    r.PriceLevel,
+			PaymentTermID: r.PaymentTermID,
+		})
+	}
+	return out, total, nil
+}
+
+// GetPaymentTerm 按 ID 查询单个结算条件精简信息（供业务单据详情回填名称，避免全量查询）。
+func (s *Service) GetPaymentTerm(ctx context.Context, id uuid.UUID) (*mdmapi.PaymentTermOption, error) {
+	if id == uuid.Nil {
+		return nil, nil
+	}
+	var r model.PaymentTerm
+	if err := pgdb.DB(ctx).Model(&model.PaymentTerm{}).
+		Select("id, term_code, term_name, credit_days").
+		Where("id = ?", id).
+		Take(&r).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &mdmapi.PaymentTermOption{
+		ID:         r.ID,
+		TermCode:   r.TermCode,
+		TermName:   r.TermName,
+		CreditDays: r.CreditDays,
+	}, nil
+}
+
 // ListActivePaymentTerms 返回启用中的结算条件精简选项（供业务模块聚合下拉选项）。
 func (s *Service) ListActivePaymentTerms(ctx context.Context) ([]mdmapi.PaymentTermOption, error) {
 	var rows []model.PaymentTerm

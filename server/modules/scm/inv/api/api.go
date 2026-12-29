@@ -247,12 +247,13 @@ type AvailableSummary struct {
 
 // StockPickFilter 库存选择器查询条件（仓库+物料汇总粒度，供上游单据录单快速选库存）。
 type StockPickFilter struct {
-	Keyword     string
-	WarehouseID *uuid.UUID
-	ItemID      *uuid.UUID
-	OnlyNonZero bool
-	Page        int
-	PageSize    int
+	Keyword              string
+	WarehouseID          *uuid.UUID
+	ItemID               *uuid.UUID
+	OnlyNonZero          bool
+	IgnoreWarehouseScope bool
+	Page                 int
+	PageSize             int
 }
 
 // StockPickRow 库存选择器行：仓库+物料维度汇总的现存/预留/可用/在途（不含成本字段）。

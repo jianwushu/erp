@@ -45,9 +45,13 @@ export interface SalOrder extends SalAuditFields {
   billNo: string
   billDate: string
   customerId: string
+  customerCode?: string
   customerName?: string
   ownerId?: string | null
+  ownerName?: string
+  ownerDeptName?: string
   deptId?: string | null
+  deptName?: string
   warehouseId?: string | null
   warehouseName?: string
   sourceQuoteId?: string | null
@@ -58,6 +62,8 @@ export interface SalOrder extends SalAuditFields {
   exchangeRate: string
   taxIncluded: boolean
   paymentTermId?: string | null
+  paymentTermCode?: string
+  paymentTermName?: string
   expectedDate?: string | null
   belowFloorPrice: boolean
   lowMargin: boolean

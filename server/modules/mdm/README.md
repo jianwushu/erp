@@ -24,12 +24,12 @@ mdmMod := mdm.New(platformMod.Registry()).WithFileService(platformMod.FileAPI())
 | 方法 | 返回 | 字段口径 |
 |---|---|---|
 | `ListActiveSuppliers(ctx)` | `[]SupplierOption` | `id / supplierCode / supplierName / shortName / currencyCode`（不含联系人/银行/税号） |
-| `ListActiveCustomers(ctx)` | `[]CustomerOption` | `id / customerCode / customerName / shortName / currencyCode / priceLevel / paymentTermId`（不含联系人/银行/税号） |
-| `ListActivePaymentTerms(ctx)` | `[]PaymentTermOption` | `id / termCode / termName / creditDays` |
+| `ListActiveCustomers(ctx)` / `PageActiveCustomers(ctx, keyword, page, pageSize)` | `[]CustomerOption` | `id / customerCode / customerName / shortName / currencyCode / priceLevel / paymentTermId`（不含联系人/银行/税号；支持分页增量加载） |
+| `ListActivePaymentTerms(ctx)` / `GetPaymentTerm(ctx, id)` | `[]PaymentTermOption` / `*PaymentTermOption` | `id / termCode / termName / creditDays` |
 | `ListActiveWarehouses(ctx)` | `[]WarehouseInfo` | 启用仓库精简信息 |
 | `ListActiveTaxRates(ctx)` | `[]TaxRateInfo` | `id / taxCode / taxName / rate / isDefault` |
 | `ListActiveCurrencies(ctx)` | `[]CurrencyInfo` | `id / currencyCode / currencyName / symbol / exchangeRate / isBase` |
-| `ListActiveItems(ctx, keyword, limit)` | `[]ItemOption` | 启用物料精简信息（含 `model / uoms / needStock / needInspect / enableExpiry / shelfLifeDays / leadTimeDays / defaultTaxRateId / defaultWhId / coverFileId`；`refPurPrice` / `refSalPrice` 按 `erp:field:pur_price` / `erp:field:sal_price` 脱敏返回） |
+| `ListActiveItems(ctx, keyword, limit)` / `PageActiveItems(ctx, keyword, page, pageSize)` | `[]ItemOption` | 启用物料精简信息（含 `model / uoms / needStock / needInspect / enableExpiry / shelfLifeDays / leadTimeDays / defaultTaxRateId / defaultWhId / coverFileId`；`refPurPrice` / `refSalPrice` 按 `erp:field:pur_price` / `erp:field:sal_price` 脱敏返回；支持分页增量加载） |
 | `ListActiveCategories(ctx)` | `[]CategoryOption` | 启用物料分类精简信息（含 `dateFmt / seqLen / resetPolicy / allowGap` 编码规则字段） |
 | `ListActiveLocations(ctx, warehouseID)` | `[]LocationOption` | 启用库位精简信息（强制应用 L4 仓库数据权限） |
 | `ListActiveBomsByParent(ctx, parentItemID)` | `[]BomOption` | 指定父物料的启用 BOM 列表 |

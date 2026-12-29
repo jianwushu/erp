@@ -131,6 +131,7 @@ func (m *Module) Setup(k *boot.Kernel) error {
 
 	// WP-21 注册不变式对账检查器、驾驶舱指标提供者与每日凌晨对账任务 inv.reconcile.daily
 	if m.billSvc != nil {
+		m.svc.RegisterRequisitionLifecycle()
 		m.billSvc.RegisterReconcileChecker(m.Name(), m.svc)
 		m.billSvc.RegisterDashboardProvider(m.Name(), m.svc.DashboardMetrics)
 		k.Ext.JobRegistry.Add(m.Name(), ext.Job{
@@ -278,6 +279,16 @@ func (m *Module) Schema() schema.Requirement {
 				Columns: []string{"id", "rule_id", "warehouse_id", "item_id", "batch_id", "alert_type", "level", "status", "current_qty", "threshold_qty", "suggest_qty", "message", "first_raised_at", "last_checked_at"},
 				Tenant:  true,
 			},
+			{
+				Name:    "inv_requisition",
+				Columns: []string{"id", "bill_no", "bill_date", "dept_id", "applicant_id", "warehouse_id", "purpose_code", "required_date", "doc_status", "exec_status", "closed", "source_channel", "total_qty", "est_amount", "wf_instance_id"},
+				Tenant:  true,
+			},
+			{
+				Name:    "inv_requisition_item",
+				Columns: []string{"id", "requisition_id", "line_no", "item_id", "unit_id", "qty", "linked_qty", "executed_qty", "est_unit_cost", "est_amount", "closed"},
+				Tenant:  true,
+			},
 		},
 	}
 }
@@ -289,6 +300,21 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/options", m.h.GetInvOptions)
 	g.GET("/options/batches", m.h.GetBatchOptions)
 	g.GET("/options/serials", m.h.GetSerialOptions)
+	g.GET("/options/available", m.h.QueryRequisitionAvailable)
+	g.GET("/options/stock-pick", m.h.GetStockPickOptions)
+	g.GET("/requisition-options", m.h.GetRequisitionOptions)
+
+	// 领用申请单
+	g.GET("/requisitions", r.Perm(PermRequisitionList), m.h.ListRequisitions)
+	g.GET("/requisitions/:id", r.Perm(PermRequisitionList), m.h.GetRequisition)
+	g.POST("/requisitions", r.Perm(PermRequisitionAdd), m.h.CreateRequisition)
+	g.PUT("/requisitions/:id", r.Perm(PermRequisitionEdit), m.h.UpdateRequisition)
+	g.DELETE("/requisitions/:id", r.Perm(PermRequisitionRemove), m.h.DeleteRequisition)
+	g.POST("/requisitions/:id/submit", r.Perm(PermRequisitionSubmit), m.h.SubmitRequisition)
+	g.POST("/requisitions/:id/unaudit", r.Perm(PermRequisitionUnaudit), m.h.UnauditRequisition)
+	g.POST("/requisitions/:id/close", r.Perm(PermRequisitionClose), m.h.CloseRequisition)
+	g.POST("/requisitions/:id/reopen", r.Perm(PermRequisitionReopen), m.h.ReopenRequisition)
+	g.POST("/requisitions/:id/push-other-out", r.Perm(PermRequisitionPush), m.h.PushRequisitionToOtherOut)
 
 	// 实时库存、流水、预留、批次与序列号
 	g.GET("/stocks", r.Perm(PermStockList), m.h.ListStocks)

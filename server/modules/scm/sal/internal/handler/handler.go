@@ -59,14 +59,62 @@ func bindJSON(c *gin.Context, dst any) bool {
 	return true
 }
 
-// ListOrgOptions GET /api/v1/sal/org-options — 部门与人员下拉。
+// ListOrgOptions GET /api/v1/sal/org-options — 支持 ?include=warehouses,currencies,taxRates 按需裁剪。
 func (h *Handler) ListOrgOptions(c *gin.Context) {
-	res, err := h.svc.ListOrgOptions(c.Request.Context())
+	res, err := h.svc.ListOrgOptions(c.Request.Context(), c.Query("include"))
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	httpx.OK(c, res)
+}
+
+func parseOptionPage(c *gin.Context) (int, int) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	size, _ := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
+	if page < 1 {
+		page = 1
+	}
+	if size <= 0 {
+		size = 10
+	} else if size > 100 {
+		size = 100
+	}
+	return page, size
+}
+
+// PageCustomerOptions GET /api/v1/sal/options/customers — 客户增量分页只读选项。
+func (h *Handler) PageCustomerOptions(c *gin.Context) {
+	page, size := parseOptionPage(c)
+	list, total, err := h.svc.PageCustomerOptions(c.Request.Context(), c.Query("keyword"), page, size)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{
+		"list":     list,
+		"total":    total,
+		"page":     page,
+		"pageSize": size,
+		"hasMore":  int64(page*size) < total,
+	})
+}
+
+// PageItemOptions GET /api/v1/sal/options/items — 物料增量分页只读选项。
+func (h *Handler) PageItemOptions(c *gin.Context) {
+	page, size := parseOptionPage(c)
+	list, total, err := h.svc.PageItemOptions(c.Request.Context(), c.Query("keyword"), page, size)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{
+		"list":     list,
+		"total":    total,
+		"page":     page,
+		"pageSize": size,
+		"hasMore":  int64(page*size) < total,
+	})
 }
 
 // LookupPrice POST /api/v1/sal/price-lookup — 4 级销售取价与底价查询。

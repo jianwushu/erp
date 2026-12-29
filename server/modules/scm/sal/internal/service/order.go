@@ -122,6 +122,38 @@ type OrderItemDTO struct {
 	Remark       string     `json:"remark"`
 }
 
+// OrderListItemDTO 销售订单列表轻量行模型：仅返回列表表格展示与行操作必需字段，详情字段由 GetOrder 按需加载。
+type OrderListItemDTO struct {
+	ID                 uuid.UUID        `json:"id"`
+	BillNo             string           `json:"billNo"`
+	BillDate           time.Time        `json:"billDate"`
+	CustomerID         uuid.UUID        `json:"customerId"`
+	CustomerName       string           `json:"customerName,omitempty"`
+	DeptID             *uuid.UUID       `json:"deptId,omitempty"`
+	DeptName           string           `json:"deptName,omitempty"`
+	WarehouseID        *uuid.UUID       `json:"warehouseId,omitempty"`
+	WarehouseName      string           `json:"warehouseName,omitempty"`
+	CurrencyCode       string           `json:"currencyCode"`
+	TotalQty           decimal.Decimal  `json:"totalQty"`
+	TotalAmountWithTax *decimal.Decimal `json:"totalAmountWithTax,omitempty" mask:"erp:field:sal_price" sens:"S2"`
+	EstProfit          *decimal.Decimal `json:"estProfit,omitempty" mask:"erp:field:margin" sens:"S2"`
+	EstMarginRate      *decimal.Decimal `json:"estMarginRate,omitempty" mask:"erp:field:margin" sens:"S2"`
+	ActualNetProfit    *decimal.Decimal `json:"actualNetProfit,omitempty" mask:"erp:field:margin" sens:"S2"`
+	BelowFloorPrice    bool             `json:"belowFloorPrice"`
+	LowMargin          bool             `json:"lowMargin"`
+	DocStatus          string           `json:"docStatus"`
+	ExecStatus         string           `json:"execStatus"`
+	Closed             bool             `json:"closed"`
+	Status             string           `json:"status"`
+	StatusLabel        string           `json:"statusLabel"`
+	StatusTag          string           `json:"statusTag"`
+	Changed            bool             `json:"changed"`
+	LastChangeBillNo   string           `json:"lastChangeBillNo,omitempty"`
+	LastChangeType     string           `json:"lastChangeType,omitempty"`
+	RemainQty          decimal.Decimal  `json:"remainQty"`
+	CreatedAt          time.Time        `json:"createdAt"`
+}
+
 type OrderDTO struct {
 	ID              uuid.UUID       `json:"id"`
 	BillNo          string          `json:"billNo"`
@@ -130,6 +162,8 @@ type OrderDTO struct {
 	CustomerCode    string          `json:"customerCode,omitempty"`
 	CustomerName    string          `json:"customerName,omitempty"`
 	OwnerID         *uuid.UUID      `json:"ownerId,omitempty"`
+	OwnerName       string          `json:"ownerName,omitempty"`
+	OwnerDeptName   string          `json:"ownerDeptName,omitempty"`
 	DeptID          *uuid.UUID      `json:"deptId,omitempty"`
 	WarehouseID     *uuid.UUID      `json:"warehouseId,omitempty"`
 	WarehouseName   string          `json:"warehouseName,omitempty"`
@@ -137,6 +171,8 @@ type OrderDTO struct {
 	ExchangeRate    decimal.Decimal `json:"exchangeRate"`
 	TaxIncluded     bool            `json:"taxIncluded"`
 	PaymentTermID   *uuid.UUID      `json:"paymentTermId,omitempty"`
+	PaymentTermCode string          `json:"paymentTermCode,omitempty"`
+	PaymentTermName string          `json:"paymentTermName,omitempty"`
 	ExpectedDate    *time.Time      `json:"expectedDate,omitempty"`
 	SourceQuoteID   *uuid.UUID      `json:"sourceQuoteId,omitempty"`
 	SourceQuoteNo   string          `json:"sourceQuoteNo,omitempty"`
@@ -318,7 +354,7 @@ func (s *Service) LookupOrderStockBatch(ctx context.Context, items []OrderStockQ
 	return out, nil
 }
 
-func (s *Service) ListOrders(ctx context.Context, f OrderFilter) ([]OrderDTO, int64, error) {
+func (s *Service) ListOrders(ctx context.Context, f OrderFilter) ([]OrderListItemDTO, int64, error) {
 	page, size := NormalizePage(f.Page, f.PageSize)
 	q := applyDataScope(ctx, pgdb.DB(ctx).Model(&model.SalOrder{}), "dept_id", "owner_id")
 	if kw := strings.TrimSpace(f.BillNo); kw != "" {
@@ -353,24 +389,109 @@ func (s *Service) ListOrders(ctx context.Context, f OrderFilter) ([]OrderDTO, in
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
+	if total == 0 {
+		return make([]OrderListItemDTO, 0), 0, nil
+	}
 	var rows []model.SalOrder
-	if err := q.Order("created_at DESC").Offset((page - 1) * size).Limit(size).Find(&rows).Error; err != nil {
+	if err := q.Select(
+		"id", "bill_no", "bill_date", "customer_id", "dept_id", "warehouse_id", "currency_code",
+		"total_qty", "total_amount_with_tax", "est_profit", "est_margin_rate",
+		"actual_out_revenue", "actual_return_revenue", "actual_out_cost", "actual_return_cost",
+		"below_floor_price", "low_margin", "doc_status", "exec_status", "closed", "created_at",
+	).Order("created_at DESC").Offset((page - 1) * size).Limit(size).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
-	out := make([]OrderDTO, 0, len(rows))
+
 	ids := make([]uuid.UUID, 0, len(rows))
+	custIDs := make([]uuid.UUID, 0, len(rows))
+	whIDs := make([]uuid.UUID, 0, len(rows))
+	deptIDs := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		ids = append(ids, r.ID)
+		if r.CustomerID != uuid.Nil {
+			custIDs = append(custIDs, r.CustomerID)
+		}
+		if r.WarehouseID != nil && *r.WarehouseID != uuid.Nil {
+			whIDs = append(whIDs, *r.WarehouseID)
+		}
+		if r.DeptID != nil && *r.DeptID != uuid.Nil {
+			deptIDs = append(deptIDs, *r.DeptID)
+		}
 	}
+
 	flags, _ := loadSalOrderChangeFlags(ctx, ids)
 	remainMap, err := loadSalRemainQty(ctx, &model.SalOrderItem{}, "order_id", ids, true)
 	if err != nil {
 		return nil, 0, err
 	}
+	var custMap map[uuid.UUID]mdmapi.PartnerInfo
+	var whMap map[uuid.UUID]mdmapi.WarehouseInfo
+	if s.mdm != nil {
+		if len(custIDs) > 0 {
+			custMap, _ = s.mdm.GetPartners(ctx, mdmapi.PartnerTypeCustomer, custIDs)
+		}
+		if len(whIDs) > 0 {
+			whMap, _ = s.mdm.GetWarehouses(ctx, whIDs)
+		}
+	}
+	deptMap := make(map[uuid.UUID]string, len(deptIDs))
+	if len(deptIDs) > 0 {
+		var depts []struct {
+			ID   uuid.UUID `gorm:"column:id"`
+			Name string    `gorm:"column:name"`
+		}
+		if err := pgdb.DB(ctx).Table("sys_dept").Select("id, name").Where("id IN ?", deptIDs).Scan(&depts).Error; err == nil {
+			for _, d := range depts {
+				deptMap[d.ID] = d.Name
+			}
+		}
+	}
+
+	out := make([]OrderListItemDTO, 0, len(rows))
 	for _, r := range rows {
-		dto := s.toOrderDTO(ctx, &r, false)
-		dto.RemainQty = remainMap[r.ID]
-		dto.Names = auditmeta.ResolveNames(ctx, r.DeptID, r.CreatedBy, r.UpdatedBy, r.ApprovedBy)
+		netRev := money.RoundAmount(r.ActualOutRevenue.Sub(r.ActualReturnRevenue))
+		netCost := money.RoundAmount(r.ActualOutCost.Sub(r.ActualReturnCost))
+		netProfit := money.RoundAmount(netRev.Sub(netCost))
+		statusProj := docstate.Project(billtype.SalOrder, docstate.Facts{
+			DocStatus:  r.DocStatus,
+			ExecStatus: r.ExecStatus,
+			Closed:     r.Closed,
+		})
+		dto := OrderListItemDTO{
+			ID:                 r.ID,
+			BillNo:             r.BillNo,
+			BillDate:           r.BillDate,
+			CustomerID:         r.CustomerID,
+			DeptID:             r.DeptID,
+			WarehouseID:        r.WarehouseID,
+			CurrencyCode:       r.CurrencyCode,
+			TotalQty:           r.TotalQty,
+			TotalAmountWithTax: decPtr(r.TotalAmountWithTax),
+			EstProfit:          decPtr(r.EstProfit),
+			EstMarginRate:      decPtr(r.EstMarginRate),
+			ActualNetProfit:    decPtr(netProfit),
+			BelowFloorPrice:    r.BelowFloorPrice,
+			LowMargin:          r.LowMargin,
+			DocStatus:          r.DocStatus,
+			ExecStatus:         r.ExecStatus,
+			Closed:             r.Closed,
+			Status:             string(statusProj.Status),
+			StatusLabel:        statusProj.Label,
+			StatusTag:          statusProj.Tag,
+			RemainQty:          remainMap[r.ID],
+			CreatedAt:          r.CreatedAt,
+		}
+		if c, ok := custMap[r.CustomerID]; ok {
+			dto.CustomerName = c.Name
+		}
+		if r.WarehouseID != nil {
+			if w, ok := whMap[*r.WarehouseID]; ok {
+				dto.WarehouseName = w.WhName
+			}
+		}
+		if r.DeptID != nil {
+			dto.DeptName = deptMap[*r.DeptID]
+		}
 		if fl, ok := flags[r.ID]; ok {
 			dto.Changed = true
 			dto.LastChangeBillNo = fl.BillNo
@@ -1391,6 +1512,38 @@ func (s *Service) toOrderDTO(ctx context.Context, hdr *model.SalOrder, withItems
 		if hdr.WarehouseID != nil && *hdr.WarehouseID != uuid.Nil {
 			if w, err := s.mdm.GetWarehouse(ctx, *hdr.WarehouseID); err == nil && w != nil {
 				dto.WarehouseName = w.WhName
+			}
+		}
+		if hdr.PaymentTermID != nil && *hdr.PaymentTermID != uuid.Nil {
+			if pt, err := s.mdm.GetPaymentTerm(ctx, *hdr.PaymentTermID); err == nil && pt != nil {
+				dto.PaymentTermCode = pt.TermCode
+				dto.PaymentTermName = pt.TermName
+			}
+		}
+	}
+	if hdr.OwnerID != nil && *hdr.OwnerID != uuid.Nil {
+		var u struct {
+			Nickname string     `gorm:"column:nickname"`
+			Username string     `gorm:"column:username"`
+			DeptID   *uuid.UUID `gorm:"column:dept_id"`
+		}
+		if err := pgdb.DB(ctx).Table("sys_user").
+			Select("nickname, username, dept_id").
+			Where("id = ?", *hdr.OwnerID).
+			Take(&u).Error; err == nil {
+			if u.Nickname != "" {
+				dto.OwnerName = u.Nickname
+			} else {
+				dto.OwnerName = u.Username
+			}
+			if u.DeptID != nil && *u.DeptID != uuid.Nil {
+				var d struct{ Name string }
+				if err := pgdb.DB(ctx).Table("sys_dept").
+					Select("name").
+					Where("id = ?", *u.DeptID).
+					Take(&d).Error; err == nil {
+					dto.OwnerDeptName = d.Name
+				}
 			}
 		}
 	}

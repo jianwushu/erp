@@ -8,9 +8,15 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ArrowLeft, Guide, TopRight } from '@element-plus/icons-vue'
 import { useTabActions } from '@/kernel'
-import { PageTour, usePageTour } from '@/kit'
+import { PageTour, usePageTour, type TourStepConfig } from '@/kit'
 
 export type DocFormPageStatusType = 'primary' | 'success' | 'warning' | 'danger' | 'info' | 'teal'
+
+export interface DocFormPageTourCtx {
+  pageEl: HTMLElement | null
+  titleBarEl: HTMLElement | null
+  actionsBarEl: HTMLElement | null
+}
 
 export interface DocFormPageStatusMeta {
   label: string
@@ -52,6 +58,12 @@ const props = withDefaults(
     sourceRef?: DocFormPageSourceRef | null
     /** 是否禁用默认单据范式引导 */
     disableTour?: boolean
+    /** 业务自定义漫游引导唯一键（不传时复用全局默认 erp.doc.form） */
+    tourKey?: string
+    /** 业务自定义漫游引导版本号 */
+    tourVersion?: number
+    /** 业务自定义漫游引导步骤工厂（随业务页面 tour.ts 就近定义） */
+    tourSteps?: (ctx: DocFormPageTourCtx) => TourStepConfig[]
   }>(),
   {
     mode: 'create',
@@ -67,6 +79,9 @@ const props = withDefaults(
     dirty: false,
     sourceRef: null,
     disableTour: false,
+    tourKey: '',
+    tourVersion: 1,
+    tourSteps: undefined,
   },
 )
 
@@ -128,36 +143,45 @@ const titleBarRef = ref<HTMLElement | null>(null)
 const actionsBarRef = ref<HTMLElement | null>(null)
 
 const docTour = usePageTour({
-  key: 'erp.doc.form',
-  version: 1,
+  key: props.tourKey || 'erp.doc.form',
+  version: props.tourVersion ?? 1,
   autoStart: !props.disableTour,
   delay: 650,
-  steps: () => [
-    {
-      target: () => titleBarRef.value,
-      title: t('erpKit.formPage.tourTitleBarTitle'),
-      description: t('erpKit.formPage.tourTitleBarDesc'),
-      placement: 'bottom-start',
-    },
-    {
-      target: () => pageRef.value?.querySelector<HTMLElement>('.erp-header-card') ?? null,
-      title: t('erpKit.formPage.tourHeaderTitle'),
-      description: t('erpKit.formPage.tourHeaderDesc'),
-      placement: 'bottom',
-    },
-    {
-      target: () => pageRef.value?.querySelector<HTMLElement>('.erp-detail-tabs-wrap') ?? null,
-      title: t('erpKit.formPage.tourBodyTitle'),
-      description: t('erpKit.formPage.tourBodyDesc'),
-      placement: 'top',
-    },
-    {
-      target: () => actionsBarRef.value,
-      title: t('erpKit.formPage.tourActionsTitle'),
-      description: t('erpKit.formPage.tourActionsDesc'),
-      placement: 'bottom-end',
-    },
-  ],
+  steps: () => {
+    if (props.tourSteps) {
+      return props.tourSteps({
+        pageEl: pageRef.value,
+        titleBarEl: titleBarRef.value,
+        actionsBarEl: actionsBarRef.value,
+      })
+    }
+    return [
+      {
+        target: () => titleBarRef.value,
+        title: t('erpKit.formPage.tourTitleBarTitle'),
+        description: t('erpKit.formPage.tourTitleBarDesc'),
+        placement: 'bottom-start',
+      },
+      {
+        target: () => pageRef.value?.querySelector<HTMLElement>('.erp-header-card') ?? null,
+        title: t('erpKit.formPage.tourHeaderTitle'),
+        description: t('erpKit.formPage.tourHeaderDesc'),
+        placement: 'bottom',
+      },
+      {
+        target: () => pageRef.value?.querySelector<HTMLElement>('.erp-detail-tabs-wrap') ?? null,
+        title: t('erpKit.formPage.tourBodyTitle'),
+        description: t('erpKit.formPage.tourBodyDesc'),
+        placement: 'top',
+      },
+      {
+        target: () => actionsBarRef.value,
+        title: t('erpKit.formPage.tourActionsTitle'),
+        description: t('erpKit.formPage.tourActionsDesc'),
+        placement: 'bottom-end',
+      },
+    ]
+  },
 })
 
 function syncTabTitle() {

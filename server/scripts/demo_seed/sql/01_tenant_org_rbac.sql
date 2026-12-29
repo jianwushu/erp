@@ -123,7 +123,7 @@ DELETE FROM sys_role_menu
 WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
   AND role_id = '00000099-0000-7000-8000-000100010001';
 
--- 6.2 基础用户（user）：工作流个人审批 8 项 + 站内消息 + 工作台驾驶舱/追溯/操作日志（无仓权、无敏感价格、无附件管理）
+-- 6.2 基础用户（user）：工作流个人审批 8 项 + 站内消息 + 工作台驾驶舱/追溯/操作日志 + 个人/部门领用申请提报（无仓权、无敏感价格、无附件管理）
 INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010009', m.id
 FROM sys_menu m
@@ -134,13 +134,15 @@ WHERE m.deleted_at IS NULL
       '00000000-0000-7000-8000-000000000700', -- 消息中心目录
       '00000000-0000-7000-8000-000000001080', -- 工作台目录
       '00000000-0000-7000-8000-000000001000', -- 单据与配置目录（挂载通用能力）
-      '00000000-0000-7000-8000-000000001088'  -- 单据通用能力分组
+      '00000000-0000-7000-8000-000000001088', -- 单据通用能力分组
+      '00000000-0000-7000-8000-000000003000'  -- 库存管理目录（挂载领用申请）
     )
     OR m.perms IN (
       'workflow:todo:list', 'workflow:task:handle', 'workflow:done:list', 'workflow:cc:list',
       'workflow:instance:mine', 'workflow:instance:start', 'workflow:instance:withdraw', 'workflow:delegate:manage',
       'message:inbox:list',
-      'bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list'
+      'bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list',
+      'inv:requisition:list', 'inv:requisition:add', 'inv:requisition:edit', 'inv:requisition:remove', 'inv:requisition:submit'
     )
   )
 ON CONFLICT (role_id, menu_id) DO NOTHING;
@@ -275,7 +277,8 @@ FROM sys_menu m
 WHERE m.deleted_at IS NULL
   AND (
     ((m.module = 'scm' AND (m.perms LIKE 'inv:%' OR m.id = '00000000-0000-7000-8000-000000003000'))
-      AND m.perms NOT LIKE 'inv:init:%' AND m.perms NOT LIKE '%:unaudit')
+      AND m.perms NOT LIKE 'inv:init:%' AND m.perms NOT LIKE '%:unaudit'
+      AND m.perms NOT IN ('inv:requisition:close', 'inv:requisition:reopen'))
     OR m.id IN (
       '00000000-0000-7000-8000-000000002000',
       '00000000-0000-7000-8000-000000004000',
@@ -356,6 +359,7 @@ FROM (VALUES
   ('00000000-0000-7000-8000-000000003070'::uuid, '00000000-0000-7000-8000-0000000030e2'),
   ('00000000-0000-7000-8000-000000003080'::uuid, '00000000-0000-7000-8000-0000000030e3'),
   ('00000000-0000-7000-8000-000000003090'::uuid, '00000000-0000-7000-8000-0000000030e4'),
+  ('00000000-0000-7000-8000-0000000030d0'::uuid, '00000000-0000-7000-8000-0000000030e5'),
   ('00000000-0000-7000-8000-000000004010'::uuid, '00000000-0000-7000-8000-000000004201'),
   ('00000000-0000-7000-8000-0000000040b0'::uuid, '00000000-0000-7000-8000-000000004202'),
   ('00000000-0000-7000-8000-000000004020'::uuid, '00000000-0000-7000-8000-000000004203'),

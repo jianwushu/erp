@@ -606,6 +606,9 @@ CREATE TABLE IF NOT EXISTS inv_other_out_item (
     amount_with_tax    numeric(20,2)  NOT NULL DEFAULT 0,
     serial_pool_id     uuid,
     serial_count       int            NOT NULL DEFAULT 0,
+    src_type           varchar(40)    NOT NULL DEFAULT '',
+    src_id             uuid,
+    src_line_id        uuid,
     remark       varchar(255)   NOT NULL DEFAULT ''
 );
 
@@ -1106,3 +1109,112 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_alert_log_active
     ON inv_alert_log (warehouse_id, item_id, batch_id, alert_type) WHERE status = 'active';
 CREATE INDEX IF NOT EXISTS idx_inv_alert_log_status_time
     ON inv_alert_log (status, first_raised_at DESC);
+
+-- ============================================================================
+-- 16. 领用申请单（inv_requisition / inv_requisition_item，非生产通用/个人领用）
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS inv_requisition (
+    id             uuid           PRIMARY KEY,
+    bill_no        varchar(40)    NOT NULL,
+    bill_date      date           NOT NULL,
+    dept_id        uuid,
+    applicant_id   uuid,
+    warehouse_id   uuid,
+    purpose_code   varchar(32)    NOT NULL DEFAULT 'dept_consume',
+    required_date  date,
+    doc_status     varchar(16)    NOT NULL DEFAULT 'draft',
+    exec_status    varchar(16)    NOT NULL DEFAULT 'none',
+    closed         boolean        NOT NULL DEFAULT false,
+    closed_by      uuid,
+    closed_at      timestamptz,
+    close_reason   varchar(500)   NOT NULL DEFAULT '',
+    source_channel varchar(16)    NOT NULL DEFAULT 'manual',
+    total_qty      numeric(20,6)  NOT NULL DEFAULT 0,
+    est_amount     numeric(20,2)  NOT NULL DEFAULT 0,
+    remark         varchar(500)   NOT NULL DEFAULT '',
+    version        int            NOT NULL DEFAULT 1,
+    wf_instance_id uuid,
+    approved_by    uuid,
+    approved_at    timestamptz,
+    created_by     uuid,
+    updated_by     uuid,
+    created_at     timestamptz    NOT NULL DEFAULT now(),
+    updated_at     timestamptz    NOT NULL DEFAULT now(),
+    deleted_at     timestamptz
+);
+
+COMMENT ON COLUMN inv_requisition.id             IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_requisition.bill_no        IS '领用申请单号（IRQ）';
+COMMENT ON COLUMN inv_requisition.bill_date      IS '申请日期';
+COMMENT ON COLUMN inv_requisition.dept_id        IS '领用部门ID';
+COMMENT ON COLUMN inv_requisition.applicant_id   IS '申请人/领用人用户ID';
+COMMENT ON COLUMN inv_requisition.warehouse_id   IS '期望出库仓库ID（可空，发料时指定）';
+COMMENT ON COLUMN inv_requisition.purpose_code   IS '领用用途编码（字典 inv_requisition_purpose：personal个人领用 / dept_consume部门消耗 / rd_trial研发试制 / maint_spare设备维保 / sample样品领用 / other其他）';
+COMMENT ON COLUMN inv_requisition.required_date  IS '期望领用日期';
+COMMENT ON COLUMN inv_requisition.doc_status     IS '单据审批状态：draft草稿 / pending审批中 / rejected已驳回 / approved已审核 / voided已作废';
+COMMENT ON COLUMN inv_requisition.exec_status    IS '执行状态（由 bill_link 反写）：none未领用 / partial部分领用 / done已领完';
+COMMENT ON COLUMN inv_requisition.closed         IS '是否已手工关闭';
+COMMENT ON COLUMN inv_requisition.closed_by      IS '关闭人用户ID';
+COMMENT ON COLUMN inv_requisition.closed_at      IS '关闭时间';
+COMMENT ON COLUMN inv_requisition.close_reason   IS '关闭原因';
+COMMENT ON COLUMN inv_requisition.source_channel IS '来源渠道：manual手工 / push推送 / import导入 / mcp MCP / system系统';
+COMMENT ON COLUMN inv_requisition.total_qty      IS '申请总数量';
+COMMENT ON COLUMN inv_requisition.est_amount     IS '预估总金额（按当前库存均价估算，脱敏字段 erp:field:inv_cost）';
+COMMENT ON COLUMN inv_requisition.remark         IS '备注';
+COMMENT ON COLUMN inv_requisition.version        IS '乐观锁版本号';
+COMMENT ON COLUMN inv_requisition.wf_instance_id IS '关联工作流审批实例ID';
+COMMENT ON COLUMN inv_requisition.approved_by    IS '审核人用户ID';
+COMMENT ON COLUMN inv_requisition.approved_at    IS '审核时间';
+COMMENT ON COLUMN inv_requisition.created_by     IS '创建人用户ID';
+COMMENT ON COLUMN inv_requisition.updated_by     IS '更新人用户ID';
+COMMENT ON COLUMN inv_requisition.created_at     IS '创建时间';
+COMMENT ON COLUMN inv_requisition.updated_at     IS '更新时间';
+COMMENT ON COLUMN inv_requisition.deleted_at     IS '软删除时间，为空表示未删除';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_inv_requisition_bill_no
+    ON inv_requisition (bill_no) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_inv_requisition_status
+    ON inv_requisition (doc_status, exec_status) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_inv_requisition_dept_app
+    ON inv_requisition (dept_id, applicant_id) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS inv_requisition_item (
+    id             uuid           PRIMARY KEY,
+    requisition_id uuid           NOT NULL,
+    line_no        int            NOT NULL,
+    item_id        uuid           NOT NULL,
+    unit_id        uuid           NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+    qty            numeric(20,6)  NOT NULL,
+    linked_qty     numeric(20,6)  NOT NULL DEFAULT 0,
+    executed_qty   numeric(20,6)  NOT NULL DEFAULT 0,
+    est_unit_cost  numeric(20,6)  NOT NULL DEFAULT 0,
+    est_amount     numeric(20,2)  NOT NULL DEFAULT 0,
+    required_date  date,
+    closed         boolean        NOT NULL DEFAULT false,
+    remark         varchar(255)   NOT NULL DEFAULT ''
+);
+
+COMMENT ON COLUMN inv_requisition_item.id             IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN inv_requisition_item.requisition_id IS '领用申请单主表ID';
+COMMENT ON COLUMN inv_requisition_item.line_no        IS '行号';
+COMMENT ON COLUMN inv_requisition_item.item_id        IS '物料ID';
+COMMENT ON COLUMN inv_requisition_item.unit_id        IS '计量单位ID';
+COMMENT ON COLUMN inv_requisition_item.qty            IS '申请数量';
+COMMENT ON COLUMN inv_requisition_item.linked_qty     IS '已下推关联数量（由 bill_link 反写）';
+COMMENT ON COLUMN inv_requisition_item.executed_qty   IS '已审核实发数量（由 bill_link 反写）';
+COMMENT ON COLUMN inv_requisition_item.est_unit_cost  IS '预估单位成本（按当前库存均价估算）';
+COMMENT ON COLUMN inv_requisition_item.est_amount     IS '预估行金额（脱敏字段 erp:field:inv_cost）';
+COMMENT ON COLUMN inv_requisition_item.required_date  IS '行级期望领用日期';
+COMMENT ON COLUMN inv_requisition_item.closed         IS '是否行级关闭';
+COMMENT ON COLUMN inv_requisition_item.remark         IS '行备注';
+
+CREATE INDEX IF NOT EXISTS idx_inv_requisition_item_req
+    ON inv_requisition_item (requisition_id, line_no);
+
+-- 存量库增量升级：inv_other_out_item 补充来源单据追溯字段（支持领用申请下推）
+ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS src_type    varchar(40) NOT NULL DEFAULT '';
+ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS src_id      uuid;
+ALTER TABLE inv_other_out_item ADD COLUMN IF NOT EXISTS src_line_id uuid;
+COMMENT ON COLUMN inv_other_out_item.src_type    IS '来源单据类型（如 inv_requisition）';
+COMMENT ON COLUMN inv_other_out_item.src_id      IS '来源单据主表ID';
+COMMENT ON COLUMN inv_other_out_item.src_line_id IS '来源单据明细行ID';
