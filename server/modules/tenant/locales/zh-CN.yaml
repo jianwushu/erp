@@ -1,7 +1,7 @@
 code_required: 请输入租户编码
 not_found: 租户不存在
-disabled: 该租户已被停用
-expired: 该租户已过有效期
+disabled: 该租户已被停用，请联系平台管理员
+expired: 该租户已过有效期，请联系平台管理员续费
 context_missing: 缺少有效的租户上下文
 platform_only: 仅平台管理员可执行此操作
 platform_immutable: 平台内置租户不允许停用或删除

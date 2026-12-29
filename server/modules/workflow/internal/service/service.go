@@ -6,187 +6,308 @@ import (
 	"strings"
 	"sync"
 
-	msgapi "base-admin/modules/platform/api"
+	coreapi "base-admin/modules/core/api"
+	platapi "base-admin/modules/platform/api"
 	wfapi "base-admin/modules/workflow/api"
-	"base-admin/modules/workflow/model"
-	"base-admin/pkg/appkit/boot"
+	"base-admin/modules/workflow/internal/engine"
+	"base-admin/pkg/appkit/event"
 	"base-admin/pkg/appkit/ext"
+	"base-admin/pkg/appkit/pgdb"
 )
 
-// Service 聚合工作流全部领域服务。
+// Service 工作流核心服务，同时实现 ext.ApprovalGateway 与全部 workflow/api 注册契约。
 type Service struct {
-	k   *boot.Kernel
-	org OrgResolver
-	msg msgapi.Sender
+	tx     *pgdb.TxManager
+	bus    *event.Bus
+	org    coreapi.OrgDirectory
+	sender platapi.Sender
+	files  platapi.Service
 
-	mu                sync.RWMutex
-	bizHandlers       map[string]wfapi.BizHandler
-	defaultBizHandler wfapi.BizHandler
-	approverResolvers map[string]wfapi.ApproverResolverFunc
-	bizObjects        map[string]wfapi.BizObjectOption
+	mu               sync.RWMutex
+	bizObjects       map[string]wfapi.BizObjectOption
+	bizHandlers      map[string]wfapi.BizHandler
+	defaultHandler   wfapi.BizHandler
+	nodePresets      map[string]wfapi.NodePresetOption
+	approverResolver map[string]wfapi.ApproverResolverOption
+	dataLoaders      map[string]wfapi.DataLoaderOption
+	bizDataLoaders   map[string]wfapi.BizDataLoaderFunc
+	purgeHooks       []wfapi.PurgeHookFunc
 }
 
-func New(k *boot.Kernel, senders ...msgapi.Sender) *Service {
-	var sender msgapi.Sender
-	if len(senders) > 0 {
-		sender = senders[0]
-	}
-	return &Service{
-		k:                 k,
-		org:               newDBOrgResolver(),
-		msg:               sender,
-		bizHandlers:       make(map[string]wfapi.BizHandler),
-		approverResolvers: make(map[string]wfapi.ApproverResolverFunc),
-		bizObjects:        make(map[string]wfapi.BizObjectOption),
-	}
-}
-
-// 编译期断言 Service 满足内核审批网关与 V2 扩展注册契约。
 var (
 	_ ext.ApprovalGateway            = (*Service)(nil)
-	_ wfapi.BizHandlerRegistry       = (*Service)(nil)
-	_ wfapi.ApproverResolverRegistry = (*Service)(nil)
 	_ wfapi.BizObjectRegistry        = (*Service)(nil)
+	_ wfapi.BizHandlerRegistry       = (*Service)(nil)
+	_ wfapi.NodePresetRegistry       = (*Service)(nil)
+	_ wfapi.ApproverResolverRegistry = (*Service)(nil)
+	_ wfapi.DataLoaderRegistry       = (*Service)(nil)
+	_ wfapi.BizDataLoaderRegistry    = (*Service)(nil)
+	_ wfapi.PurgeHookRegistry        = (*Service)(nil)
 )
 
-// RegisterBizHandler 注册指定业务类型的同步事务回调。
-func (s *Service) RegisterBizHandler(bizType string, h wfapi.BizHandler) {
-	key := strings.TrimSpace(bizType)
-	if key == "" || h == nil {
-		return
+// New 创建工作流服务实例。
+func New(tx *pgdb.TxManager, bus *event.Bus, org coreapi.OrgDirectory, sender platapi.Sender, files platapi.Service) *Service {
+	return &Service{
+		tx:               tx,
+		bus:              bus,
+		org:              org,
+		sender:           sender,
+		files:            files,
+		bizObjects:       make(map[string]wfapi.BizObjectOption),
+		bizHandlers:      make(map[string]wfapi.BizHandler),
+		nodePresets:      make(map[string]wfapi.NodePresetOption),
+		approverResolver: make(map[string]wfapi.ApproverResolverOption),
+		dataLoaders:      make(map[string]wfapi.DataLoaderOption),
+		bizDataLoaders:   make(map[string]wfapi.BizDataLoaderFunc),
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.bizHandlers == nil {
-		s.bizHandlers = make(map[string]wfapi.BizHandler)
-	}
-	s.bizHandlers[key] = h
 }
 
-// RegisterDefaultBizHandler 注册兜底业务回调。
-func (s *Service) RegisterDefaultBizHandler(h wfapi.BizHandler) {
-	if h == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.defaultBizHandler = h
-}
+// ==================== 注册中心实现 ====================
 
-// RegisterApproverResolver 注册自定义审批人解析器。
-func (s *Service) RegisterApproverResolver(key string, fn wfapi.ApproverResolverFunc) {
-	k := strings.TrimSpace(key)
-	if k == "" || fn == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.approverResolvers == nil {
-		s.approverResolvers = make(map[string]wfapi.ApproverResolverFunc)
-	}
-	s.approverResolvers[k] = fn
-}
-
-func (s *Service) getApproverResolver(key string) (wfapi.ApproverResolverFunc, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	fn, ok := s.approverResolvers[strings.TrimSpace(key)]
-	return fn, ok
-}
-
-// RegisterBizObject 注册业务对象及其默认表单展示字段（由宿主/业务模块主动调用）。
 func (s *Service) RegisterBizObject(opt wfapi.BizObjectOption) {
 	code := strings.TrimSpace(opt.Code)
 	if code == "" {
 		return
 	}
 	opt.Code = code
-	if strings.TrimSpace(opt.Name) == "" {
-		opt.Name = code
-	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.bizObjects == nil {
-		s.bizObjects = make(map[string]wfapi.BizObjectOption)
-	}
 	s.bizObjects[code] = opt
+	s.mu.Unlock()
 }
 
-// ListBizObjects 返回已注册的业务对象列表（按 module、code 排序）。
-func (s *Service) ListBizObjects() []wfapi.BizObjectOption {
+func (s *Service) RegisterBizHandler(bizType string, h wfapi.BizHandler) {
+	bt := strings.TrimSpace(bizType)
+	if bt == "" || h == nil {
+		return
+	}
+	s.mu.Lock()
+	s.bizHandlers[bt] = h
+	s.mu.Unlock()
+}
+
+func (s *Service) RegisterDefaultBizHandler(h wfapi.BizHandler) {
+	if h == nil {
+		return
+	}
+	s.mu.Lock()
+	s.defaultHandler = h
+	s.mu.Unlock()
+}
+
+func (s *Service) RegisterNodePreset(opt wfapi.NodePresetOption) {
+	key := strings.TrimSpace(opt.Key)
+	if key == "" {
+		return
+	}
+	opt.Key = key
+	if opt.NodeType == "" {
+		opt.NodeType = wfapi.NodeApprove
+	}
+	if opt.Name == "" {
+		opt.Name = key
+	}
+	s.mu.Lock()
+	s.nodePresets[key] = opt
+	s.mu.Unlock()
+}
+
+func (s *Service) RegisterApproverResolver(opt wfapi.ApproverResolverOption) {
+	key := strings.TrimSpace(opt.Key)
+	if key == "" || opt.Resolve == nil {
+		return
+	}
+	opt.Key = key
+	if opt.Name == "" {
+		opt.Name = key
+	}
+	s.mu.Lock()
+	s.approverResolver[key] = opt
+	s.mu.Unlock()
+}
+
+func (s *Service) RegisterDataLoader(opt wfapi.DataLoaderOption) {
+	key := strings.TrimSpace(opt.Key)
+	if key == "" || opt.Load == nil {
+		return
+	}
+	opt.Key = key
+	if opt.Name == "" {
+		opt.Name = key
+	}
+	s.mu.Lock()
+	s.dataLoaders[key] = opt
+	s.mu.Unlock()
+}
+
+func (s *Service) RegisterBizDataLoader(bizType string, fn wfapi.BizDataLoaderFunc) {
+	bt := strings.TrimSpace(bizType)
+	if bt == "" || fn == nil {
+		return
+	}
+	s.mu.Lock()
+	s.bizDataLoaders[bt] = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) RegisterPurgeHook(fn wfapi.PurgeHookFunc) {
+	if fn == nil {
+		return
+	}
+	s.mu.Lock()
+	s.purgeHooks = append(s.purgeHooks, fn)
+	s.mu.Unlock()
+}
+
+// ==================== 元数据清单查询（供前端设计器 & AI 规范动态拉取） ====================
+
+// ExtensionCatalog 当前系统已注册的全部业务扩展元数据清单。
+type ExtensionCatalog struct {
+	BizObjects        []wfapi.BizObjectOption      `json:"bizObjects"`
+	NodePresets       []wfapi.NodePresetMeta       `json:"nodePresets"`
+	ApproverResolvers []wfapi.ApproverResolverMeta `json:"approverResolvers"`
+	DataLoaders       []wfapi.DataLoaderMeta       `json:"dataLoaders"`
+}
+
+// ListExtensions 返回按 bizType 过滤（空则返回全部）的已注册扩展元数据清单。
+func (s *Service) ListExtensions(bizType string) ExtensionCatalog {
+	bt := strings.TrimSpace(bizType)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]wfapi.BizObjectOption, 0, len(s.bizObjects))
-	for _, opt := range s.bizObjects {
-		out = append(out, opt)
+
+	out := ExtensionCatalog{
+		BizObjects:        make([]wfapi.BizObjectOption, 0, len(s.bizObjects)),
+		NodePresets:       make([]wfapi.NodePresetMeta, 0, len(s.nodePresets)),
+		ApproverResolvers: make([]wfapi.ApproverResolverMeta, 0, len(s.approverResolver)),
+		DataLoaders:       make([]wfapi.DataLoaderMeta, 0, len(s.dataLoaders)),
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Module != out[j].Module {
-			return out[i].Module < out[j].Module
+	for _, o := range s.bizObjects {
+		out.BizObjects = append(out.BizObjects, o)
+	}
+	sort.Slice(out.BizObjects, func(i, j int) bool { return out.BizObjects[i].Code < out.BizObjects[j].Code })
+
+	for _, p := range s.nodePresets {
+		if matchBizTypes(p.BizTypes, bt) {
+			out.NodePresets = append(out.NodePresets, p.NodePresetMeta)
 		}
-		return out[i].Code < out[j].Code
-	})
+	}
+	sort.Slice(out.NodePresets, func(i, j int) bool { return out.NodePresets[i].Key < out.NodePresets[j].Key })
+
+	for _, r := range s.approverResolver {
+		if matchBizTypes(r.BizTypes, bt) {
+			out.ApproverResolvers = append(out.ApproverResolvers, r.ApproverResolverMeta)
+		}
+	}
+	sort.Slice(out.ApproverResolvers, func(i, j int) bool { return out.ApproverResolvers[i].Key < out.ApproverResolvers[j].Key })
+
+	for _, d := range s.dataLoaders {
+		if matchBizTypes(d.BizTypes, bt) {
+			out.DataLoaders = append(out.DataLoaders, d.DataLoaderMeta)
+		}
+	}
+	sort.Slice(out.DataLoaders, func(i, j int) bool { return out.DataLoaders[i].Key < out.DataLoaders[j].Key })
+
 	return out
 }
 
-func (s *Service) getBizObject(code string) (wfapi.BizObjectOption, bool) {
+func (s *Service) validationCatalog() *engine.ValidationCatalog {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	opt, ok := s.bizObjects[strings.TrimSpace(code)]
-	return opt, ok
-}
-
-func (s *Service) bizObjectName(code string) string {
-	if opt, ok := s.getBizObject(code); ok && strings.TrimSpace(opt.Name) != "" {
-		return opt.Name
+	cat := &engine.ValidationCatalog{
+		Presets:     make(map[string]bool, len(s.nodePresets)),
+		Resolvers:   make(map[string]bool, len(s.approverResolver)),
+		DataLoaders: make(map[string]bool, len(s.dataLoaders)),
 	}
-	return code
+	for k := range s.nodePresets {
+		cat.Presets[k] = true
+	}
+	for k := range s.approverResolver {
+		cat.Resolvers[k] = true
+	}
+	for k := range s.dataLoaders {
+		cat.DataLoaders[k] = true
+	}
+	return cat
 }
 
-func (s *Service) validateBizType(code string) bool {
-	trimmed := strings.TrimSpace(code)
-	if trimmed == "" {
+func (s *Service) getNodePreset(key string) (wfapi.NodePresetOption, bool) {
+	if key == "" {
+		return wfapi.NodePresetOption{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p, ok := s.nodePresets[key]
+	return p, ok
+}
+
+func (s *Service) getApproverResolver(key string) (wfapi.ApproverResolverOption, bool) {
+	if key == "" {
+		return wfapi.ApproverResolverOption{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	r, ok := s.approverResolver[key]
+	return r, ok
+}
+
+func (s *Service) getDataLoader(key string) (wfapi.DataLoaderOption, bool) {
+	if key == "" {
+		return wfapi.DataLoaderOption{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	d, ok := s.dataLoaders[key]
+	return d, ok
+}
+
+func (s *Service) getBizHandler(bizType string) wfapi.BizHandler {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if h, ok := s.bizHandlers[bizType]; ok {
+		return h
+	}
+	return s.defaultHandler
+}
+
+func (s *Service) getBizDataLoader(bizType string) wfapi.BizDataLoaderFunc {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.bizDataLoaders[bizType]
+}
+
+// ListOrgOptions 聚合组织架构下拉选项（跨模块精简只读选项，避免前端直接调 core 列表接口触发 403）。
+type OrgOptionsDTO struct {
+	Users []coreapi.UserBrief  `json:"users"`
+	Roles []coreapi.RoleOption `json:"roles"`
+	Depts []coreapi.DeptBrief  `json:"depts"`
+}
+
+func (s *Service) ListOrgOptions(ctx context.Context, userKeyword string) (*OrgOptionsDTO, error) {
+	if s.org == nil {
+		return &OrgOptionsDTO{}, nil
+	}
+	users, err := s.org.ListUserOptions(ctx, userKeyword)
+	if err != nil {
+		return nil, err
+	}
+	roles, err := s.org.ListRoleOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	depts, err := s.org.ListDeptOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &OrgOptionsDTO{Users: users, Roles: roles, Depts: depts}, nil
+}
+
+func matchBizTypes(allowed []string, bt string) bool {
+	if bt == "" || len(allowed) == 0 {
 		return true
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if len(s.bizObjects) == 0 {
-		return false
+	for _, a := range allowed {
+		if a == bt {
+			return true
+		}
 	}
-	_, ok := s.bizObjects[trimmed]
-	return ok
-}
-
-// invokeBizHandler 在审批终结的同一数据库事务内同步调用业务回调。
-// 若回调返回错误，调用方应直接返回该错误以回滚整个审批事务。
-func (s *Service) invokeBizHandler(txCtx context.Context, inst *model.WfInstance, status, comment string) error {
-	s.mu.RLock()
-	h := s.bizHandlers[inst.BizType]
-	if h == nil {
-		h = s.defaultBizHandler
-	}
-	s.mu.RUnlock()
-	if h == nil {
-		return nil
-	}
-
-	ev := wfapi.CompletedEvent{
-		InstanceID: inst.ID,
-		BizType:    inst.BizType,
-		BizID:      inst.BizID,
-		Status:     status,
-		Comment:    comment,
-		FormData:   map[string]any(inst.FormData),
-	}
-
-	switch status {
-	case wfapi.StatusApproved:
-		return h.OnApproved(txCtx, ev)
-	case wfapi.StatusRejected:
-		return h.OnRejected(txCtx, ev)
-	case wfapi.StatusWithdrawn:
-		return h.OnWithdrawn(txCtx, ev)
-	default:
-		return nil
-	}
+	return false
 }

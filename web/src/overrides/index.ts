@@ -1,8 +1,15 @@
 import type { ViewLoader } from '@/kernel/module'
 
+export type SidebarTheme = 'dark' | 'obsidian' | 'light'
+export type ColorMode = 'light' | 'dark' | 'system'
+
 export interface AppOverrides {
   title: string
   subtitle?: string
+  logo?: string
+  primaryColor?: string
+  sidebarTheme?: SidebarTheme
+  colorMode?: ColorMode
   layout?: ViewLoader
   loginView?: ViewLoader
   dashboardView?: ViewLoader

@@ -4,232 +4,158 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
-	"strconv"
-	"strings"
 
 	wfapi "base-admin/modules/workflow/api"
 )
 
-// ConditionRule 条件规则（兼容 JSON 字段 operator 与 op）。
+// ConditionRule 条件规则（叶子节点）。
 type ConditionRule struct {
-	Field    string `json:"field"`    // 表单字段名，如 days / amount / type
-	Operator string `json:"operator"` // eq | ne | gt | gte | lt | lte | in | contains
-	Value    any    `json:"value"`    // 比较目标值
+	Field    string `json:"field"`
+	Operator string `json:"operator"` // eq | ne | gt | gte | lt | lte | in | not_in | contains | exists
+	Value    any    `json:"value"`
 }
 
-// UnmarshalJSON 兼容 JSON 中的 "operator" 和 "op" 两种写法，统一归一化到 Operator。
-func (r *ConditionRule) UnmarshalJSON(data []byte) error {
-	var raw struct {
-		Field    string `json:"field"`
-		Operator string `json:"operator"`
-		Op       string `json:"op"`
-		Value    any    `json:"value"`
-	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	op := strings.TrimSpace(raw.Operator)
-	if op == "" {
-		op = strings.TrimSpace(raw.Op)
-	}
-	r.Field = raw.Field
-	r.Operator = op
-	r.Value = raw.Value
-	return nil
-}
-
-// ConditionGroup 嵌套条件组（支持 AND / OR 任意层级组合）。
+// ConditionGroup 嵌套条件组（logic: and(默认) | or）。
 type ConditionGroup struct {
-	Logic  string           `json:"logic,omitempty"`  // and(默认) | or
-	Rules  []ConditionRule  `json:"rules,omitempty"`  // 叶子规则
-	Groups []ConditionGroup `json:"groups,omitempty"` // 嵌套子条件组
+	Logic  string           `json:"logic,omitempty"`
+	Rules  []ConditionRule  `json:"rules,omitempty"`
+	Groups []ConditionGroup `json:"groups,omitempty"`
 }
 
-// NodeConfig V1 线性审批节点配置（向下兼容）。
-type NodeConfig struct {
-	Key           string          `json:"key"`                     // 节点唯一标识，如 node_1
-	Name          string          `json:"name"`                    // 节点名称，如 部门主管审批
-	ApproverType  string          `json:"approverType"`            // user | role | dept_leader
-	ApproverIDs   []string        `json:"approverIds,omitempty"`   // user: userId[]; role: roleId[]; dept_leader: 可选指定 deptId（空则取发起人部门）
-	ApproveMode   string          `json:"approveMode"`             // any(或签) | all(会签)
-	EmptyStrategy string          `json:"emptyStrategy,omitempty"` // auto_pass(默认) | reject
-	Conditions    []ConditionRule `json:"conditions,omitempty"`    // 条件列表（全部满足时才进入本节点，否则自动跳过）
+// ApproverConfig 节点审批人 / 抄送人配置。
+type ApproverConfig struct {
+	Type           string         `json:"type"`                     // user | role | dept_leader | multi_dept_leader | form_field | custom_resolver | initiator_self
+	UserIDs        []string       `json:"userIds,omitempty"`        // 指定用户 ID
+	RoleIDs        []string       `json:"roleIds,omitempty"`        // 指定角色 ID
+	RoleCodes      []string       `json:"roleCodes,omitempty"`      // 供 AI 导入使用的角色编码（导入时解析为 RoleIDs）
+	DeptIDs        []string       `json:"deptIds,omitempty"`        // 指定部门 ID
+	FormField      string         `json:"formField,omitempty"`      // form_field 时的表单字段 key
+	LeaderLevel    int            `json:"leaderLevel,omitempty"`    // dept_leader / multi_dept_leader 层级（默认 1）
+	ResolverKey    string         `json:"resolverKey,omitempty"`    // custom_resolver 时已注册的解析器 key
+	ResolverParams map[string]any `json:"resolverParams,omitempty"` // 传递给自定义解析器的参数
 }
 
-// UnmarshalJSON 兼容旧种子中的 assigneeType / assigneeIds 字段。
-func (n *NodeConfig) UnmarshalJSON(data []byte) error {
-	type alias NodeConfig
-	var aux struct {
-		alias
-		AssigneeType string   `json:"assigneeType"`
-		AssigneeIDs  []string `json:"assigneeIds"`
+// FlowBranch 条件分支或并行分支中的一个子分支。
+type FlowBranch struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Priority  int             `json:"priority,omitempty"`  // 条件分支求值优先级（升序）
+	IsDefault bool            `json:"isDefault,omitempty"` // 是否为默认兜底分支（仅 condition 有效）
+	Condition *ConditionGroup `json:"condition,omitempty"` // 分支条件（仅 condition 非默认分支有效）
+	Next      *FlowNode       `json:"next,omitempty"`      // 该分支内的节点链（可为 nil 表示空分支）
+}
+
+// FlowNode 飞书式结构化审批流树节点。
+type FlowNode struct {
+	ID       string         `json:"id"`
+	Type     string         `json:"type"` // start | approve | cc | service | condition | parallel
+	Name     string         `json:"name"`
+	Next     *FlowNode      `json:"next,omitempty"`
+	Branches []FlowBranch   `json:"branches,omitempty"` // 仅 condition / parallel 节点有效
+	// approve / cc / service 配置
+	PresetKey       string            `json:"presetKey,omitempty"`       // 已注册业务节点模板 key
+	BizConfig       map[string]any    `json:"bizConfig,omitempty"`       // 业务节点自定义配置项
+	Approver        *ApproverConfig   `json:"approver,omitempty"`        // 审批人 / 抄送人配置
+	MultiMode       string            `json:"multiMode,omitempty"`       // any | all | percent | sequential
+	PassThreshold   int               `json:"passThreshold,omitempty"`   // percent 模式通过百分比 1~100
+	EmptyAction     string            `json:"emptyAction,omitempty"`     // auto_pass | reject | assign_admin
+	RejectStrategy  string            `json:"rejectStrategy,omitempty"`  // to_start | to_prev | to_any | end_reject
+	TimeoutHours    int               `json:"timeoutHours,omitempty"`    // 超时小时数（0 不限）
+	TimeoutAction   string            `json:"timeoutAction,omitempty"`   // remind | auto_pass | auto_reject
+	DedupeInitiator bool              `json:"dedupeInitiator,omitempty"` // 审批人与发起人相同时自动跳过
+	DedupeAdjacent  bool              `json:"dedupeAdjacent,omitempty"`  // 与上一节点审批人相同时自动跳过
+	FieldPerms      map[string]string `json:"fieldPerms,omitempty"`      // 审批时字段权限：edit | read | hide
+}
+
+// FlowTree 包装顶层 *FlowNode，实现 PostgreSQL jsonb 扫描与序列化。
+type FlowTree struct {
+	Root *FlowNode
+}
+
+func (f FlowTree) MarshalJSON() ([]byte, error) {
+	if f.Root == nil {
+		return []byte("{}"), nil
 	}
-	if err := json.Unmarshal(data, &aux); err != nil {
+	return json.Marshal(f.Root)
+}
+
+func (f *FlowTree) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 || string(data) == "null" || string(data) == "{}" {
+		f.Root = nil
+		return nil
+	}
+	var n FlowNode
+	if err := json.Unmarshal(data, &n); err != nil {
 		return err
 	}
-	*n = NodeConfig(aux.alias)
-	if strings.TrimSpace(n.ApproverType) == "" && strings.TrimSpace(aux.AssigneeType) != "" {
-		n.ApproverType = strings.TrimSpace(aux.AssigneeType)
+	if n.ID == "" && n.Type == "" {
+		f.Root = nil
+		return nil
 	}
-	if len(n.ApproverIDs) == 0 && len(aux.AssigneeIDs) > 0 {
-		n.ApproverIDs = aux.AssigneeIDs
-	}
+	f.Root = &n
 	return nil
 }
 
-func normalizeGraphNodeType(t string) string {
-	switch strings.TrimSpace(t) {
-	case "approve":
-		return "approval"
-	case "condition", "exclusive":
-		return "exclusive_gateway"
-	case "parallel":
-		return "parallel_gateway"
-	default:
-		return strings.TrimSpace(t)
-	}
-}
-
-// GraphNode V2 DAG 流程图节点定义。
-type GraphNode struct {
-	ID              string   `json:"id"`
-	Type            string   `json:"type"` // start | approval | exclusive_gateway | parallel_gateway | cc | end
-	Name            string   `json:"name"`
-	X               float64  `json:"x,omitempty"`
-	Y               float64  `json:"y,omitempty"`
-	ApproverType    string   `json:"approverType,omitempty"`    // user | role | dept_leader | multi_dept_leader | form_field | custom_resolver
-	ApproverIDs     []string `json:"approverIds,omitempty"`     // userId[] / roleId[] / deptId[]
-	ApproverField   string   `json:"approverField,omitempty"`   // form_field 时的表单字段名
-	LeaderLevel     int      `json:"leaderLevel,omitempty"`     // multi_dept_leader 时的向上级数（1=直属部门，2=上级部门...）
-	ResolverKey     string   `json:"resolverKey,omitempty"`     // custom_resolver 时的解析器 key
-	ApproveMode     string   `json:"approveMode,omitempty"`     // any | all | percent | sequential
-	ApprovePercent  int      `json:"approvePercent,omitempty"`  // percent 模式通过百分比（1~100）
-	EmptyStrategy   string   `json:"emptyStrategy,omitempty"`   // auto_pass | reject | assign_admin
-	AllowRejectTo   []string `json:"allowRejectTo,omitempty"`   // 允许退回的目标节点 ID 列表（空表示允许退回任意已走过的审批节点）
-	TimeoutHours    int      `json:"timeoutHours,omitempty"`    // 超时小时数（0 表示不限）
-	TimeoutAction   string   `json:"timeoutAction,omitempty"`   // remind | auto_pass | auto_reject
-	DedupeInitiator bool     `json:"dedupeInitiator,omitempty"` // 审批人与发起人相同时自动跳过
-	DedupeAdjacent  bool     `json:"dedupeAdjacent,omitempty"`  // 与上一审批节点审批人相同时自动跳过
-}
-
-// UnmarshalJSON 兼容 approve/condition 节点别名以及 assigneeType/assigneeIds 字段。
-func (n *GraphNode) UnmarshalJSON(data []byte) error {
-	type alias GraphNode
-	var aux struct {
-		alias
-		AssigneeType string   `json:"assigneeType"`
-		AssigneeIDs  []string `json:"assigneeIds"`
-	}
-	if err := json.Unmarshal(data, &aux); err != nil {
-		return err
-	}
-	*n = GraphNode(aux.alias)
-	n.Type = normalizeGraphNodeType(n.Type)
-	if strings.TrimSpace(n.ApproverType) == "" && strings.TrimSpace(aux.AssigneeType) != "" {
-		n.ApproverType = strings.TrimSpace(aux.AssigneeType)
-	}
-	if len(n.ApproverIDs) == 0 && len(aux.AssigneeIDs) > 0 {
-		n.ApproverIDs = aux.AssigneeIDs
-	}
-	return nil
-}
-
-// GraphEdge V2 DAG 流程图有向边。
-type GraphEdge struct {
-	ID             string          `json:"id"`
-	From           string          `json:"from"`
-	To             string          `json:"to"`
-	Label          string          `json:"label,omitempty"`
-	Priority       int             `json:"priority,omitempty"`
-	IsDefault      bool            `json:"isDefault,omitempty"`
-	Conditions     []ConditionRule `json:"conditions,omitempty"`
-	ConditionGroup *ConditionGroup `json:"conditionGroup,omitempty"`
-}
-
-// UnmarshalJSON 兼容 source/target 以及单数 condition 字段。
-func (e *GraphEdge) UnmarshalJSON(data []byte) error {
-	type alias GraphEdge
-	var aux struct {
-		alias
-		Source    string         `json:"source"`
-		Target    string         `json:"target"`
-		Condition *ConditionRule `json:"condition"`
-	}
-	if err := json.Unmarshal(data, &aux); err != nil {
-		return err
-	}
-	*e = GraphEdge(aux.alias)
-	if strings.TrimSpace(e.From) == "" && strings.TrimSpace(aux.Source) != "" {
-		e.From = strings.TrimSpace(aux.Source)
-	}
-	if strings.TrimSpace(e.To) == "" && strings.TrimSpace(aux.Target) != "" {
-		e.To = strings.TrimSpace(aux.Target)
-	}
-	if len(e.Conditions) == 0 && aux.Condition != nil && strings.TrimSpace(aux.Condition.Field) != "" {
-		e.Conditions = []ConditionRule{*aux.Condition}
-	}
-	return nil
-}
-
-// WorkflowGraph V2 DAG 图结构（映射 PostgreSQL jsonb 列）。
-type WorkflowGraph struct {
-	Nodes []GraphNode `json:"nodes"`
-	Edges []GraphEdge `json:"edges"`
-}
-
-func (g WorkflowGraph) IsEmpty() bool {
-	return len(g.Nodes) == 0
-}
-
-func (g WorkflowGraph) Value() (driver.Value, error) {
-	if len(g.Nodes) == 0 && len(g.Edges) == 0 {
-		return "{}", nil
-	}
-	b, err := json.Marshal(g)
+func (f FlowTree) Value() (driver.Value, error) {
+	b, err := f.MarshalJSON()
 	return string(b), err
 }
 
-func (g *WorkflowGraph) Scan(src any) error {
+func (f *FlowTree) Scan(src any) error {
 	if src == nil {
-		*g = WorkflowGraph{}
+		f.Root = nil
 		return nil
 	}
-	b, err := asBytes(src, "WorkflowGraph")
+	b, err := asBytes(src, "FlowTree")
+	if err != nil {
+		return err
+	}
+	return f.UnmarshalJSON(b)
+}
+
+// StartScope 流程发起范围配置（轻量 JSON，替代独立 scope 表）。
+type StartScope struct {
+	Mode    string   `json:"mode"`              // all | custom
+	RoleIDs []string `json:"roleIds,omitempty"` // 允许的角色 ID
+	DeptIDs []string `json:"deptIds,omitempty"` // 允许的部门 ID
+	UserIDs []string `json:"userIds,omitempty"` // 允许的用户 ID
+}
+
+func (s StartScope) Value() (driver.Value, error) {
+	if s.Mode == "" {
+		s.Mode = "all"
+	}
+	b, err := json.Marshal(s)
+	return string(b), err
+}
+
+func (s *StartScope) Scan(src any) error {
+	if src == nil {
+		*s = StartScope{Mode: "all"}
+		return nil
+	}
+	b, err := asBytes(src, "StartScope")
 	if err != nil {
 		return err
 	}
 	if len(b) == 0 || string(b) == "null" || string(b) == "{}" {
-		*g = WorkflowGraph{}
+		*s = StartScope{Mode: "all"}
 		return nil
 	}
-	var out WorkflowGraph
+	var out StartScope
 	if err := json.Unmarshal(b, &out); err != nil {
 		return err
 	}
-	*g = out
+	if out.Mode == "" {
+		out.Mode = "all"
+	}
+	*s = out
 	return nil
 }
 
-// WorkflowSettings 流程定义高级配置（映射 PostgreSQL jsonb 列）。
+// WorkflowSettings 流程定义高级配置。
 type WorkflowSettings struct {
-	AllowWithdrawAfterFirstApprove bool `json:"allowWithdrawAfterFirstApprove,omitempty"` // 首个节点审批后是否仍允许发起人撤回
-}
-
-// UnmarshalJSON 兼容旧配置中的 allowWithdraw 字段。
-func (s *WorkflowSettings) UnmarshalJSON(data []byte) error {
-	type alias WorkflowSettings
-	var aux struct {
-		alias
-		AllowWithdraw *bool `json:"allowWithdraw"`
-	}
-	if err := json.Unmarshal(data, &aux); err != nil {
-		return err
-	}
-	*s = WorkflowSettings(aux.alias)
-	if !s.AllowWithdrawAfterFirstApprove && aux.AllowWithdraw != nil && *aux.AllowWithdraw {
-		s.AllowWithdrawAfterFirstApprove = true
-	}
-	return nil
+	AllowWithdrawAfterFirstApprove bool `json:"allowWithdrawAfterFirstApprove,omitempty"`
 }
 
 func (s WorkflowSettings) Value() (driver.Value, error) {
@@ -258,160 +184,49 @@ func (s *WorkflowSettings) Scan(src any) error {
 	return nil
 }
 
-// StringList 映射 PostgreSQL jsonb 字符串数组列。
-type StringList []string
+// ActiveBranch 实例当前活跃分支记录（替代 wf_execution 表）。
+type ActiveBranch struct {
+	Path   string `json:"path"`   // 如 "root"、"root/p1:b1"
+	NodeID string `json:"nodeId"` // 当前停留的节点 ID（waiting_join 时为所属 parallel 节点 ID）
+	Status string `json:"status"` // active | waiting_join
+}
 
-func (s StringList) Value() (driver.Value, error) {
-	if len(s) == 0 {
+// ActiveBranches 活跃分支列表 JSONB 映射。
+type ActiveBranches []ActiveBranch
+
+func (a ActiveBranches) Value() (driver.Value, error) {
+	if len(a) == 0 {
 		return "[]", nil
 	}
-	b, err := json.Marshal(s)
+	b, err := json.Marshal(a)
 	return string(b), err
 }
 
-func (s *StringList) Scan(src any) error {
+func (a *ActiveBranches) Scan(src any) error {
 	if src == nil {
-		*s = StringList{}
+		*a = nil
 		return nil
 	}
-	b, err := asBytes(src, "StringList")
+	b, err := asBytes(src, "ActiveBranches")
 	if err != nil {
 		return err
 	}
-	var out []string
-	if err := json.Unmarshal(b, &out); err != nil {
-		return err
-	}
-	if out == nil {
-		out = []string{}
-	}
-	*s = out
-	return nil
-}
-
-// FormFieldOption 与 FormField 直接复用 api 契约类型，避免双份结构。
-type FormFieldOption = wfapi.FormFieldOption
-type FormField = wfapi.FormField
-
-var validFormFieldTypes = map[string]bool{
-	"text":     true,
-	"textarea": true,
-	"number":   true,
-	"money":    true,
-	"date":     true,
-	"datetime": true,
-	"select":   true,
-	"dict":     true,
-	"user":     true,
-	"dept":     true,
-	"switch":   true,
-}
-
-// ValidateFormSchema 校验表单字段配置合法性。
-func ValidateFormSchema(fields []FormField) error {
-	seen := make(map[string]bool, len(fields))
-	for i, f := range fields {
-		key := strings.TrimSpace(f.Key)
-		if key == "" {
-			return fmt.Errorf("第 %d 个字段的键名不能为空", i+1)
-		}
-		if seen[key] {
-			return fmt.Errorf("字段键名重复：%s", key)
-		}
-		seen[key] = true
-		if strings.TrimSpace(f.Label) == "" {
-			return fmt.Errorf("字段「%s」的标签不能为空", key)
-		}
-		t := strings.TrimSpace(f.Type)
-		if t == "" {
-			t = "text"
-		}
-		if !validFormFieldTypes[t] {
-			return fmt.Errorf("字段「%s」的类型无效：%s", key, f.Type)
-		}
-	}
-	return nil
-}
-
-// ValidateFormData 按表单 schema 校验手工发起时的必填与基础类型。
-func ValidateFormData(fields []FormField, data map[string]any) error {
-	for _, f := range fields {
-		key := strings.TrimSpace(f.Key)
-		if key == "" {
-			continue
-		}
-		val, exists := data[key]
-		isEmpty := !exists || val == nil
-		if s, ok := val.(string); ok && strings.TrimSpace(s) == "" {
-			isEmpty = true
-		}
-		if f.Required && isEmpty {
-			return fmt.Errorf("字段「%s」为必填项", f.Label)
-		}
-		if isEmpty {
-			continue
-		}
-		switch strings.TrimSpace(f.Type) {
-		case "number", "money":
-			if !isNumericValue(val) {
-				return fmt.Errorf("字段「%s」必须为数字", f.Label)
-			}
-		case "switch":
-			if _, ok := val.(bool); !ok {
-				return fmt.Errorf("字段「%s」必须为布尔值", f.Label)
-			}
-		}
-	}
-	return nil
-}
-
-func isNumericValue(v any) bool {
-	switch x := v.(type) {
-	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, json.Number:
-		return true
-	case string:
-		_, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
-		return err == nil
-	default:
-		return false
-	}
-}
-
-// NodeList 映射 PostgreSQL jsonb 列（NodeConfig 数组）。
-type NodeList []NodeConfig
-
-func (n NodeList) Value() (driver.Value, error) {
-	if len(n) == 0 {
-		return "[]", nil
-	}
-	b, err := json.Marshal(n)
-	return string(b), err
-}
-
-func (n *NodeList) Scan(src any) error {
-	if src == nil {
-		*n = NodeList{}
+	if len(b) == 0 || string(b) == "null" {
+		*a = nil
 		return nil
 	}
-	b, err := asBytes(src, "NodeList")
-	if err != nil {
-		return err
-	}
-	var out []NodeConfig
+	var out ActiveBranches
 	if err := json.Unmarshal(b, &out); err != nil {
 		return err
 	}
-	if out == nil {
-		out = []NodeConfig{}
-	}
-	*n = out
+	*a = out
 	return nil
 }
 
-// FormFieldList 映射 PostgreSQL jsonb 列（FormField 数组）。
-type FormFieldList []FormField
+// FormSchema 表单字段列表 JSONB 映射。
+type FormSchema []wfapi.FormField
 
-func (f FormFieldList) Value() (driver.Value, error) {
+func (f FormSchema) Value() (driver.Value, error) {
 	if len(f) == 0 {
 		return "[]", nil
 	}
@@ -419,54 +234,126 @@ func (f FormFieldList) Value() (driver.Value, error) {
 	return string(b), err
 }
 
-func (f *FormFieldList) Scan(src any) error {
+func (f *FormSchema) Scan(src any) error {
 	if src == nil {
-		*f = FormFieldList{}
+		*f = nil
 		return nil
 	}
-	b, err := asBytes(src, "FormFieldList")
+	b, err := asBytes(src, "FormSchema")
 	if err != nil {
 		return err
 	}
-	var out []FormField
+	if len(b) == 0 || string(b) == "null" {
+		*f = nil
+		return nil
+	}
+	var out FormSchema
 	if err := json.Unmarshal(b, &out); err != nil {
 		return err
-	}
-	if out == nil {
-		out = []FormField{}
 	}
 	*f = out
 	return nil
 }
 
-// JSONMap 映射 PostgreSQL jsonb 对象列。
+// JSONMap 通用 JSON 对象映射。
 type JSONMap map[string]any
 
-func (j JSONMap) Value() (driver.Value, error) {
-	if len(j) == 0 {
+func (m JSONMap) Value() (driver.Value, error) {
+	if len(m) == 0 {
 		return "{}", nil
 	}
-	b, err := json.Marshal(j)
+	b, err := json.Marshal(m)
 	return string(b), err
 }
 
-func (j *JSONMap) Scan(src any) error {
+func (m *JSONMap) Scan(src any) error {
 	if src == nil {
-		*j = JSONMap{}
+		*m = JSONMap{}
 		return nil
 	}
 	b, err := asBytes(src, "JSONMap")
 	if err != nil {
 		return err
 	}
-	var out map[string]any
+	if len(b) == 0 || string(b) == "null" {
+		*m = JSONMap{}
+		return nil
+	}
+	var out JSONMap
 	if err := json.Unmarshal(b, &out); err != nil {
 		return err
 	}
 	if out == nil {
-		out = map[string]any{}
+		out = JSONMap{}
 	}
-	*j = out
+	*m = out
+	return nil
+}
+
+// SelfAssignees 运行期发起人自选审批人映射：nodeId -> []userId。
+type SelfAssignees map[string][]string
+
+func (m SelfAssignees) Value() (driver.Value, error) {
+	if len(m) == 0 {
+		return "{}", nil
+	}
+	b, err := json.Marshal(m)
+	return string(b), err
+}
+
+func (m *SelfAssignees) Scan(src any) error {
+	if src == nil {
+		*m = SelfAssignees{}
+		return nil
+	}
+	b, err := asBytes(src, "SelfAssignees")
+	if err != nil {
+		return err
+	}
+	if len(b) == 0 || string(b) == "null" {
+		*m = SelfAssignees{}
+		return nil
+	}
+	var out SelfAssignees
+	if err := json.Unmarshal(b, &out); err != nil {
+		return err
+	}
+	if out == nil {
+		out = SelfAssignees{}
+	}
+	*m = out
+	return nil
+}
+
+// AttachmentsJSON 审批附件引用数组 JSONB 映射。
+type AttachmentsJSON []wfapi.AttachmentRef
+
+func (a AttachmentsJSON) Value() (driver.Value, error) {
+	if len(a) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal(a)
+	return string(b), err
+}
+
+func (a *AttachmentsJSON) Scan(src any) error {
+	if src == nil {
+		*a = nil
+		return nil
+	}
+	b, err := asBytes(src, "AttachmentsJSON")
+	if err != nil {
+		return err
+	}
+	if len(b) == 0 || string(b) == "null" {
+		*a = nil
+		return nil
+	}
+	var out AttachmentsJSON
+	if err := json.Unmarshal(b, &out); err != nil {
+		return err
+	}
+	*a = out
 	return nil
 }
 
@@ -477,6 +364,6 @@ func asBytes(src any, name string) ([]byte, error) {
 	case string:
 		return []byte(v), nil
 	default:
-		return nil, fmt.Errorf("unsupported %s type: %T", name, src)
+		return nil, fmt.Errorf("workflow: unsupported %s scan type %T", name, src)
 	}
 }

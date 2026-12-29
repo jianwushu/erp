@@ -1,11 +1,14 @@
 @import "tailwindcss";
 
-/* 主题 CSS 变量（二开项目可在 src/overrides/theme.css 中覆盖） */
+/* 主题 CSS 变量（二开项目可在 src/overrides/index.ts 或后台 sys.site.* 中覆盖） */
 :root {
+  --ba-primary-color: #409eff;
   --ba-sidebar-width: 224px;
   --ba-sidebar-bg: #1e293b;
   --ba-sidebar-text: #cbd5e1;
   --ba-sidebar-active-text: #ffffff;
+  --ba-sidebar-border: rgba(51, 65, 85, 0.7);
+  --ba-sidebar-hover-bg: rgba(255, 255, 255, 0.08);
   --ba-header-height: 56px;
   --ba-header-bg: #ffffff;
   --ba-page-bg: #f1f5f9;
@@ -17,4 +20,84 @@ html, body, #app {
   height: 100%;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
   background-color: var(--ba-page-bg);
+}
+
+/* 顶栏右侧操作区：消除 Element Plus 相邻按钮默认 12px 左外边距，保持图标紧凑统一 */
+.ba-header-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+/* 侧边栏菜单悬浮与激活态（兼容深色 / 浅色侧边栏风格） */
+.ba-sidebar .el-menu-item:hover,
+.ba-sidebar .el-sub-menu__title:hover {
+  background-color: var(--ba-sidebar-hover-bg) !important;
+}
+
+html[data-sidebar-theme="light"] .ba-sidebar .el-menu-item.is-active {
+  background-color: var(--el-color-primary-light-9) !important;
+  font-weight: 600;
+}
+
+/* ---------- 暗黑模式适配（配合 Element Plus dark/css-vars.css） ---------- */
+html.dark body {
+  color: #e2e8f0;
+}
+
+html.dark header,
+html.dark [data-tour="layout-tabs"] > div {
+  background-color: #1d1e1f !important;
+  border-color: #303133 !important;
+}
+
+html.dark .bg-white {
+  background-color: #1d1e1f !important;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-100 {
+  background-color: #262727 !important;
+}
+
+html.dark .border-slate-100,
+html.dark .border-slate-200 {
+  border-color: #303133 !important;
+}
+
+html.dark .text-slate-800,
+html.dark .text-slate-700 {
+  color: #e2e8f0 !important;
+}
+
+html.dark .text-slate-600,
+html.dark .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+html.dark .ba-list-table-wrap .el-table {
+  color: #e2e8f0 !important;
+}
+
+html.dark .ba-list-table-wrap .el-table th.el-table__cell {
+  background-color: #262727 !important;
+  color: #cbd5e1 !important;
+}
+
+html.dark .ba-list-search .el-form-item__label {
+  color: #cbd5e1 !important;
+}
+
+/* 小屏弹窗与确认框统一防溢出兜底 */
+.el-dialog {
+  max-width: calc(100vw - 24px) !important;
+}
+
+.el-message-box {
+  max-width: min(var(--el-messagebox-width, 420px), calc(100vw - 24px)) !important;
+}
+
+@media (max-width: 767px) {
+  .el-dialog__body {
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+  }
 }

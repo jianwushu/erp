@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	wfapi "base-admin/modules/workflow/api"
 	"base-admin/modules/workflow/internal/engine"
 	"base-admin/modules/workflow/model"
 	"base-admin/pkg/appkit/auth"
@@ -17,14 +18,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const (
-	// GeneralBizTypeFilter 用于列表筛选“通用审批”（biz_type = ''）的哨兵值。
-	GeneralBizTypeFilter = "__general__"
-
-	ExportSchemaVersion = 1
-	ExportKind          = "workflow.definition"
-)
-
+// DefinitionQuery 流程定义列表查询参数。
 type DefinitionQuery struct {
 	httpx.PageQuery
 	Keyword  string
@@ -33,70 +27,63 @@ type DefinitionQuery struct {
 	Status   *int16
 }
 
-type SaveDefinitionReq struct {
-	Code        string                  `json:"code" binding:"required,max=64"`
-	Name        string                  `json:"name" binding:"required,max=128"`
+// CreateDefinitionInput 新建流程定义入参。
+type CreateDefinitionInput struct {
+	Code        string                 `json:"code"`
+	Name        string                 `json:"name"`
+	BizType     string                 `json:"bizType"`
+	Category    string                 `json:"category"`
+	Description string                 `json:"description"`
+	Icon        string                 `json:"icon"`
+	Sort        int                    `json:"sort"`
+	StartScope  *model.StartScope      `json:"startScope"`
+	Settings    model.WorkflowSettings `json:"settings"`
+	DraftFlow   *model.FlowNode        `json:"draftFlow"`
+	DraftForm   []wfapi.FormField      `json:"draftForm"`
+}
+
+// UpdateDefinitionInput 更新流程基础信息入参。
+type UpdateDefinitionInput struct {
+	Name        string                  `json:"name"`
 	BizType     string                  `json:"bizType"`
 	Category    string                  `json:"category"`
 	Description string                  `json:"description"`
-	Nodes       []model.NodeConfig      `json:"nodes"`
-	Graph       *model.WorkflowGraph    `json:"graph"`
+	Icon        string                  `json:"icon"`
+	Sort        int                     `json:"sort"`
+	StartScope  *model.StartScope       `json:"startScope"`
 	Settings    *model.WorkflowSettings `json:"settings"`
-	FormSchema  []model.FormField       `json:"formSchema"`
-	Status      int16                   `json:"status"`
-	Version     int                     `json:"version"`
 }
 
-// DefinitionExportBody 导出的流程定义内容（不含 id/status/version/审计字段）。
-type DefinitionExportBody struct {
-	Code        string                 `json:"code"`
-	Name        string                 `json:"name"`
-	Category    string                 `json:"category"`
-	Description string                 `json:"description"`
-	BizType     string                 `json:"bizType"`
-	Settings    model.WorkflowSettings `json:"settings"`
-	Nodes       []model.NodeConfig     `json:"nodes"`
-	Graph       model.WorkflowGraph    `json:"graph"`
-	FormSchema  []model.FormField      `json:"formSchema"`
+// SaveDesignInput 保存流程草稿（流程树 + 动态表单）。
+type SaveDesignInput struct {
+	Flow *model.FlowNode   `json:"flow"`
+	Form []wfapi.FormField `json:"form"`
 }
 
-// DefinitionExportPayload 流程定义导出 JSON 信封。
-type DefinitionExportPayload struct {
-	SchemaVersion int                  `json:"schemaVersion"`
-	Kind          string               `json:"kind"`
-	ExportedAt    string               `json:"exportedAt"`
-	Definition    DefinitionExportBody `json:"definition"`
+// DefinitionPackage 统一导入导出 JSON 包格式（schemaVersion: 2，面向 AI 生成与跨环境迁移）。
+type DefinitionPackage struct {
+	SchemaVersion int                    `json:"schemaVersion"`
+	Kind          string                 `json:"kind"`
+	Code          string                 `json:"code"`
+	Name          string                 `json:"name"`
+	BizType       string                 `json:"bizType,omitempty"`
+	Category      string                 `json:"category,omitempty"`
+	Description   string                 `json:"description,omitempty"`
+	Icon          string                 `json:"icon,omitempty"`
+	StartScope    *model.StartScope      `json:"startScope,omitempty"`
+	Settings      model.WorkflowSettings `json:"settings,omitempty"`
+	FormSchema    []wfapi.FormField      `json:"formSchema"`
+	Flow          *model.FlowNode        `json:"flow"`
 }
 
-// SimulateReq 流程模拟试跑请求。
-type SimulateReq struct {
-	DefinitionID    *uuid.UUID           `json:"definitionId"`
-	Graph           *model.WorkflowGraph `json:"graph"`
-	FormData        map[string]any       `json:"formData"`
-	InitiatorID     *uuid.UUID           `json:"initiatorId"`
-	InitiatorDeptID *uuid.UUID           `json:"initiatorDeptId"`
+// ImportPreviewResult 导入前校验与解析预览结果。
+type ImportPreviewResult struct {
+	Valid   bool                     `json:"valid"`
+	Issues  []engine.ValidationIssue `json:"issues"`
+	Package DefinitionPackage        `json:"package"`
 }
 
-// SimulateStep 模拟试跑命中的单个节点。
-type SimulateStep struct {
-	NodeID      string     `json:"nodeId"`
-	NodeName    string     `json:"nodeName"`
-	NodeType    string     `json:"nodeType"`
-	ApproveMode string     `json:"approveMode,omitempty"`
-	Assignees   []Assignee `json:"assignees,omitempty"`
-	Skipped     bool       `json:"skipped,omitempty"`
-	SkipReason  string     `json:"skipReason,omitempty"`
-}
-
-// SimulateResult 流程模拟试跑结果。
-type SimulateResult struct {
-	Steps        []SimulateStep `json:"steps"`
-	MatchedEdges []string       `json:"matchedEdges"`
-	Warnings     []string       `json:"warnings"`
-}
-
-func (s *Service) ListDefinitions(ctx context.Context, q DefinitionQuery) (httpx.PageResult[model.WfDefinition], error) {
-	offset, limit := q.Normalize()
+func (s *Service) ListDefinitions(ctx context.Context, q DefinitionQuery) (*httpx.PageResult[model.WfDefinition], error) {
 	db := pgdb.DB(ctx).Model(&model.WfDefinition{})
 	if kw := strings.TrimSpace(q.Keyword); kw != "" {
 		like := "%" + kw + "%"
@@ -106,269 +93,195 @@ func (s *Service) ListDefinitions(ctx context.Context, q DefinitionQuery) (httpx
 		db = db.Where("category = ?", cat)
 	}
 	if bt := strings.TrimSpace(q.BizType); bt != "" {
-		if bt == GeneralBizTypeFilter {
-			db = db.Where("biz_type = ''")
-		} else {
-			db = db.Where("biz_type = ?", bt)
-		}
+		db = db.Where("biz_type = ?", bt)
 	}
 	if q.Status != nil {
 		db = db.Where("status = ?", *q.Status)
 	}
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
-		return httpx.PageResult[model.WfDefinition]{}, err
-	}
-	var list []model.WfDefinition
-	if err := db.Order("created_at DESC").Offset(offset).Limit(limit).Find(&list).Error; err != nil {
-		return httpx.PageResult[model.WfDefinition]{}, err
-	}
-	return httpx.PageResult[model.WfDefinition]{List: list, Total: total}, nil
-}
-
-// EnabledDefinitionOption 发起审批/审批代理页面可选的启用流程定义最小字段集。
-// 仅暴露 id/code/name/category/formSchema，不返回节点、流转图、条件配置、版本等完整定义结构，
-// 避免普通登录用户通过该接口获取流程编排细节。
-type EnabledDefinitionOption struct {
-	ID         uuid.UUID           `json:"id"`
-	Code       string              `json:"code"`
-	Name       string              `json:"name"`
-	Category   string              `json:"category"`
-	FormSchema model.FormFieldList `json:"formSchema"`
-}
-
-// ListEnabledDefinitions 返回所有启用中的通用流程定义（biz_type = ''，供手工发起审批页面选择，仅最小字段集）。
-func (s *Service) ListEnabledDefinitions(ctx context.Context) ([]EnabledDefinitionOption, error) {
-	var list []model.WfDefinition
-	err := pgdb.DB(ctx).
-		Select("id", "code", "name", "category", "form_schema").
-		Where("status = 1 AND biz_type = ''").Order("category ASC, name ASC").Find(&list).Error
-	if err != nil {
 		return nil, err
 	}
-	out := make([]EnabledDefinitionOption, 0, len(list))
-	for _, d := range list {
-		out = append(out, EnabledDefinitionOption{
-			ID:         d.ID,
-			Code:       d.Code,
-			Name:       d.Name,
-			Category:   d.Category,
-			FormSchema: d.FormSchema,
-		})
+	offset, limit := q.Normalize()
+	var list []model.WfDefinition
+	if err := db.Order("sort ASC, created_at DESC").Offset(offset).Limit(limit).Find(&list).Error; err != nil {
+		return nil, err
 	}
-	return out, nil
+	return &httpx.PageResult[model.WfDefinition]{List: list, Total: total}, nil
 }
 
 func (s *Service) GetDefinition(ctx context.Context, id uuid.UUID) (*model.WfDefinition, error) {
 	var def model.WfDefinition
-	if err := pgdb.DB(ctx).Where("id = ?", id).First(&def).Error; err != nil {
+	if err := pgdb.DB(ctx).First(&def, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, httpx.NotFoundKey("workflow.definition_not_found")
+			return nil, httpx.NotFound("流程定义不存在")
 		}
 		return nil, err
 	}
 	return &def, nil
 }
 
-func normalizeDefinitionGraphAndNodes(req SaveDefinitionReq) ([]model.NodeConfig, model.WorkflowGraph, error) {
-	if req.Graph != nil && !req.Graph.IsEmpty() {
-		g, err := engine.ValidateAndNormalizeGraph(*req.Graph)
-		if err != nil {
-			return nil, model.WorkflowGraph{}, err
-		}
-		nodes := req.Nodes
-		if nodes == nil {
-			nodes = []model.NodeConfig{}
-		}
-		return nodes, g, nil
+func (s *Service) CreateDefinition(ctx context.Context, in CreateDefinitionInput) (*model.WfDefinition, error) {
+	code := strings.TrimSpace(in.Code)
+	name := strings.TrimSpace(in.Name)
+	if code == "" || name == "" {
+		return nil, httpx.BadRequest("流程编码和名称不能为空")
 	}
-	if len(req.Nodes) > 0 {
-		nodes, err := engine.ValidateAndNormalizeNodes(req.Nodes)
-		if err != nil {
-			return nil, model.WorkflowGraph{}, err
-		}
-		g, err := engine.ValidateAndNormalizeGraph(engine.LinearNodesToGraph(nodes))
-		if err != nil {
-			return nil, model.WorkflowGraph{}, err
-		}
-		return nodes, g, nil
-	}
-	return nil, model.WorkflowGraph{}, httpx.BadRequestKey("workflow.nodes_required")
-}
-
-func (s *Service) CreateDefinition(ctx context.Context, req SaveDefinitionReq) (*model.WfDefinition, error) {
-	nodes, graph, err := normalizeDefinitionGraphAndNodes(req)
-	if err != nil {
-		return nil, err
-	}
-	code := strings.TrimSpace(req.Code)
-	name := strings.TrimSpace(req.Name)
-	bizType := strings.TrimSpace(req.BizType)
-	if bizType != "" && !s.validateBizType(bizType) {
-		return nil, httpx.BadRequestKey("workflow.invalid_biz_type", bizType)
-	}
-	if err := model.ValidateFormSchema(req.FormSchema); err != nil {
-		return nil, httpx.BadRequestKey("workflow.invalid_form_schema", err.Error())
-	}
-	var dupCount int64
-	if err := pgdb.DB(ctx).Model(&model.WfDefinition{}).Where("code = ?", code).Count(&dupCount).Error; err != nil {
-		return nil, err
-	}
-	if dupCount > 0 {
-		return nil, httpx.ConflictKey("workflow.definition_code_exists", code)
-	}
-	cat := strings.TrimSpace(req.Category)
+	cat := strings.TrimSpace(in.Category)
 	if cat == "" {
 		cat = "general"
 	}
-	status := req.Status
-	if status != 0 && status != 1 {
-		status = 0
+	scope := model.StartScope{Mode: "all"}
+	if in.StartScope != nil && in.StartScope.Mode != "" {
+		scope = *in.StartScope
 	}
-	// 若同业务对象已有启用流程，新建强制为停用状态，避免绕过启停切换事务。
-	if status == 1 && bizType != "" {
-		var activeCount int64
-		if err := pgdb.DB(ctx).Model(&model.WfDefinition{}).
-			Where("biz_type = ? AND status = 1", bizType).Count(&activeCount).Error; err != nil {
-			return nil, err
-		}
-		if activeCount > 0 {
-			status = 0
-		}
+	flowRoot := in.DraftFlow
+	if flowRoot == nil {
+		flowRoot = engine.DefaultFlow()
 	}
-	var settings model.WorkflowSettings
-	if req.Settings != nil {
-		settings = *req.Settings
+	form := in.DraftForm
+	if len(form) == 0 && strings.TrimSpace(in.BizType) != "" {
+		s.mu.RLock()
+		if bo, ok := s.bizObjects[strings.TrimSpace(in.BizType)]; ok && len(bo.FormSchema) > 0 {
+			form = bo.FormSchema
+		}
+		s.mu.RUnlock()
 	}
 
 	def := &model.WfDefinition{
 		Code:        code,
 		Name:        name,
-		BizType:     bizType,
+		BizType:     strings.TrimSpace(in.BizType),
 		Category:    cat,
-		Description: strings.TrimSpace(req.Description),
-		Nodes:       model.NodeList(nodes),
-		Graph:       graph,
-		Settings:    settings,
-		FormSchema:  model.FormFieldList(req.FormSchema),
-		Status:      status,
-		Version:     1,
+		Description: strings.TrimSpace(in.Description),
+		Icon:        strings.TrimSpace(in.Icon),
+		Sort:        in.Sort,
+		Status:      0, // 新建默认停用，发布后可启用
+		StartScope:  scope,
+		Settings:    in.Settings,
+		DraftFlow:   model.FlowTree{Root: flowRoot},
+		DraftForm:   model.FormSchema(form),
 	}
 	if err := pgdb.DB(ctx).Create(def).Error; err != nil {
-		if isUniqueViolation(err) {
-			return nil, mapDefUniqueConflict(err, code)
+		if strings.Contains(err.Error(), "uk_wf_definition_code") {
+			return nil, httpx.BadRequest("流程编码已存在: " + code)
 		}
 		return nil, err
 	}
 	return def, nil
 }
 
-func (s *Service) UpdateDefinition(ctx context.Context, id uuid.UUID, req SaveDefinitionReq) (*model.WfDefinition, error) {
-	nodes, graph, err := normalizeDefinitionGraphAndNodes(req)
+func (s *Service) UpdateDefinition(ctx context.Context, id uuid.UUID, in UpdateDefinitionInput) (*model.WfDefinition, error) {
+	def, err := s.GetDefinition(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	code := strings.TrimSpace(req.Code)
-	bizType := strings.TrimSpace(req.BizType)
-	if bizType != "" && !s.validateBizType(bizType) {
-		return nil, httpx.BadRequestKey("workflow.invalid_biz_type", bizType)
+	if name := strings.TrimSpace(in.Name); name != "" {
+		def.Name = name
 	}
-	if err := model.ValidateFormSchema(req.FormSchema); err != nil {
-		return nil, httpx.BadRequestKey("workflow.invalid_form_schema", err.Error())
+	def.BizType = strings.TrimSpace(in.BizType)
+	if cat := strings.TrimSpace(in.Category); cat != "" {
+		def.Category = cat
 	}
-	var existing model.WfDefinition
-	if err := pgdb.DB(ctx).Where("id = ?", id).First(&existing).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, httpx.NotFoundKey("workflow.definition_not_found")
-		}
+	def.Description = strings.TrimSpace(in.Description)
+	def.Icon = strings.TrimSpace(in.Icon)
+	def.Sort = in.Sort
+	if in.StartScope != nil {
+		def.StartScope = *in.StartScope
+	}
+	if in.Settings != nil {
+		def.Settings = *in.Settings
+	}
+	def.Version++
+	if err := pgdb.DB(ctx).Save(def).Error; err != nil {
 		return nil, err
 	}
-	if code != existing.Code {
-		var dupCount int64
-		if err := pgdb.DB(ctx).Model(&model.WfDefinition{}).Where("code = ? AND id <> ?", code, id).Count(&dupCount).Error; err != nil {
-			return nil, err
-		}
-		if dupCount > 0 {
-			return nil, httpx.ConflictKey("workflow.definition_code_exists", code)
-		}
-	}
-	// 编辑保存不改动启停状态；若当前为启用且变更了 bizType，校验目标业务对象无其他启用定义。
-	if existing.Status == 1 && bizType != "" && bizType != existing.BizType {
-		var activeCount int64
-		if err := pgdb.DB(ctx).Model(&model.WfDefinition{}).
-			Where("biz_type = ? AND status = 1 AND id <> ?", bizType, id).Count(&activeCount).Error; err != nil {
-			return nil, err
-		}
-		if activeCount > 0 {
-			return nil, httpx.ConflictKey("workflow.definition_biz_active_conflict")
-		}
-	}
-	cat := strings.TrimSpace(req.Category)
-	if cat == "" {
-		cat = "general"
-	}
-	var settings model.WorkflowSettings
-	if req.Settings != nil {
-		settings = *req.Settings
-	}
-
-	tx := pgdb.DB(ctx).Model(&model.WfDefinition{}).
-		Where("id = ? AND version = ?", id, req.Version).
-		Updates(map[string]any{
-			"code":        code,
-			"name":        strings.TrimSpace(req.Name),
-			"biz_type":    bizType,
-			"category":    cat,
-			"description": strings.TrimSpace(req.Description),
-			"nodes":       model.NodeList(nodes),
-			"graph":       graph,
-			"settings":    settings,
-			"form_schema": model.FormFieldList(req.FormSchema),
-			"version":     req.Version + 1,
-		})
-	if tx.Error != nil {
-		if isUniqueViolation(tx.Error) {
-			return nil, mapDefUniqueConflict(tx.Error, code)
-		}
-		return nil, tx.Error
-	}
-	if tx.RowsAffected == 0 {
-		return nil, httpx.ConflictKey("workflow.conflict")
-	}
-	return s.GetDefinition(ctx, id)
+	return def, nil
 }
 
-// SetDefinitionStatus 独立切换流程定义启用/停用状态（不递增内容版本号 version）。
-// 启用时若绑定业务对象（biz_type != ''），在单事务内自动停用同业务对象下其他启用定义。
-func (s *Service) SetDefinitionStatus(ctx context.Context, id uuid.UUID, status int16) (*model.WfDefinition, error) {
-	if status != 0 && status != 1 {
-		return nil, httpx.BadRequest("status 仅支持 0 或 1")
+// SaveDesign 保存草稿流程树与动态表单，并返回实时校验问题列表（不阻断保存草稿，发布时阻断）。
+func (s *Service) SaveDesign(ctx context.Context, id uuid.UUID, in SaveDesignInput) (*model.WfDefinition, []engine.ValidationIssue, error) {
+	def, err := s.GetDefinition(ctx, id)
+	if err != nil {
+		return nil, nil, err
 	}
+	def.DraftFlow = model.FlowTree{Root: in.Flow}
+	def.DraftForm = model.FormSchema(in.Form)
+	def.Version++
+	if err := pgdb.DB(ctx).Save(def).Error; err != nil {
+		return nil, nil, err
+	}
+	issues := engine.ValidateDefinition(def.DraftFlow.Root, def.DraftForm, s.validationCatalog())
+	return def, issues, nil
+}
+
+// ValidateDesign 对当前草稿或传入设计做联合校验。
+func (s *Service) ValidateDesign(ctx context.Context, id uuid.UUID, in *SaveDesignInput) ([]engine.ValidationIssue, error) {
+	var flow *model.FlowNode
+	var form []wfapi.FormField
+	if in != nil && in.Flow != nil {
+		flow = in.Flow
+		form = in.Form
+	} else {
+		def, err := s.GetDefinition(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		flow = def.DraftFlow.Root
+		form = def.DraftForm
+	}
+	return engine.ValidateDefinition(flow, form, s.validationCatalog()), nil
+}
+
+// PublishDefinition 将草稿发布为当前生效版（published_version + 1）；若未启用可自动启用（同 bizType 互斥）。
+func (s *Service) PublishDefinition(ctx context.Context, id uuid.UUID, autoEnable bool) (*model.WfDefinition, error) {
 	var out *model.WfDefinition
-	err := s.k.Tx.InTx(ctx, func(txCtx context.Context) error {
-		var def model.WfDefinition
-		if err := pgdb.DB(txCtx).Where("id = ?", id).First(&def).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return httpx.NotFoundKey("workflow.definition_not_found")
-			}
+	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
+		def, err := s.GetDefinition(txCtx, id)
+		if err != nil {
 			return err
 		}
-		if def.Status == status {
-			out = &def
-			return nil
+		issues := engine.ValidateDefinition(def.DraftFlow.Root, def.DraftForm, s.validationCatalog())
+		if engine.HasErrors(issues) {
+			return httpx.BadRequest("发布前校验未通过: " + issues[0].Message)
 		}
-		if status == 1 {
-			graph := def.Graph
-			if graph.IsEmpty() && len(def.Nodes) > 0 {
-				graph = engine.LinearNodesToGraph(def.Nodes)
-			}
-			if _, err := engine.ValidateAndNormalizeGraph(graph); err != nil {
-				return err
-			}
+		now := time.Now()
+		def.PublishedFlow = def.DraftFlow
+		def.PublishedForm = def.DraftForm
+		def.PublishedVersion++
+		def.PublishedAt = &now
+		if autoEnable && def.Status == 0 {
 			if def.BizType != "" {
-				if err := pgdb.DB(txCtx).Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "wf_def_biz:"+def.BizType).Error; err != nil {
+				if err := pgdb.DB(txCtx).Model(&model.WfDefinition{}).
+					Where("biz_type = ? AND status = 1 AND id <> ?", def.BizType, def.ID).
+					Update("status", 0).Error; err != nil {
 					return err
 				}
+			}
+			def.Status = 1
+		}
+		def.Version++
+		if err := pgdb.DB(txCtx).Save(def).Error; err != nil {
+			return err
+		}
+		out = def
+		return nil
+	})
+	return out, err
+}
+
+// SetDefinitionStatus 切换启停状态（启用要求已发布，且同 bizType 自动互斥停用旧启用定义）。
+func (s *Service) SetDefinitionStatus(ctx context.Context, id uuid.UUID, status int16) error {
+	return s.tx.InTx(ctx, func(txCtx context.Context) error {
+		def, err := s.GetDefinition(txCtx, id)
+		if err != nil {
+			return err
+		}
+		if status == 1 {
+			if def.PublishedVersion <= 0 || def.PublishedFlow.Root == nil {
+				return httpx.BadRequest("请先发布流程后再启用")
+			}
+			if def.BizType != "" {
 				if err := pgdb.DB(txCtx).Model(&model.WfDefinition{}).
 					Where("biz_type = ? AND status = 1 AND id <> ?", def.BizType, def.ID).
 					Update("status", 0).Error; err != nil {
@@ -376,326 +289,333 @@ func (s *Service) SetDefinitionStatus(ctx context.Context, id uuid.UUID, status 
 				}
 			}
 		}
-		if err := pgdb.DB(txCtx).Model(&model.WfDefinition{}).
-			Where("id = ?", def.ID).
-			Update("status", status).Error; err != nil {
-			if isUniqueViolation(err) {
-				return mapDefUniqueConflict(err, def.Code)
-			}
-			return err
-		}
-		def.Status = status
-		out = &def
-		return nil
+		return pgdb.DB(txCtx).Model(&model.WfDefinition{}).Where("id = ?", id).Update("status", status).Error
 	})
+}
+
+// DeleteDefinition 仅允许删除停用状态且无审批中实例的流程定义。
+func (s *Service) DeleteDefinition(ctx context.Context, id uuid.UUID) error {
+	def, err := s.GetDefinition(ctx, id)
 	if err != nil {
+		return err
+	}
+	if def.Status == 1 {
+		return httpx.BadRequest("请先停用流程后再删除")
+	}
+	var running int64
+	if err := pgdb.DB(ctx).Model(&model.WfInstance{}).
+		Where("def_id = ? AND status = ?", id, wfapi.StatusRunning).
+		Count(&running).Error; err != nil {
+		return err
+	}
+	if running > 0 {
+		return httpx.BadRequest(fmt.Sprintf("该流程尚有 %d 条审批中实例，不可删除", running))
+	}
+	return pgdb.DB(ctx).Delete(&model.WfDefinition{}, "id = ?", id).Error
+}
+
+// ListApplyCatalog 返回当前用户有权发起的已发布且启用流程目录（仅通用流程，业务单据流程从业务页面发起）。
+func (s *Service) ListApplyCatalog(ctx context.Context, ident *auth.Identity) ([]model.WfDefinition, error) {
+	var defs []model.WfDefinition
+	if err := pgdb.DB(ctx).
+		Where("status = 1 AND published_version > 0 AND biz_type = ''").
+		Order("category ASC, sort ASC, created_at ASC").
+		Find(&defs).Error; err != nil {
 		return nil, err
+	}
+	if ident == nil || ident.IsAdmin {
+		return defs, nil
+	}
+	var userRoleSet map[string]bool
+	var userDeptID string
+	if s.org != nil {
+		if roles, err := s.org.UserRoleIDs(ctx, ident.UserID); err == nil {
+			userRoleSet = make(map[string]bool, len(roles))
+			for _, r := range roles {
+				userRoleSet[r.String()] = true
+			}
+		}
+		if u, err := s.org.UserBriefByID(ctx, ident.UserID); err == nil && u != nil && u.DeptID != nil {
+			userDeptID = u.DeptID.String()
+		}
+	}
+	uid := ident.UserID.String()
+	out := make([]model.WfDefinition, 0, len(defs))
+	for _, d := range defs {
+		if canUserStart(d.StartScope, uid, userDeptID, userRoleSet) {
+			out = append(out, d)
+		}
 	}
 	return out, nil
 }
 
-func (s *Service) DeleteDefinition(ctx context.Context, id uuid.UUID) error {
-	var def model.WfDefinition
-	if err := pgdb.DB(ctx).Where("id = ?", id).First(&def).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return httpx.NotFoundKey("workflow.definition_not_found")
+func canUserStart(scope model.StartScope, uid, deptID string, roles map[string]bool) bool {
+	if scope.Mode == "" || scope.Mode == "all" {
+		return true
+	}
+	for _, u := range scope.UserIDs {
+		if u == uid {
+			return true
 		}
-		return err
 	}
-	if def.Status == 1 {
-		return httpx.BadRequestKey("workflow.definition_enabled_cannot_delete")
+	if deptID != "" {
+		for _, d := range scope.DeptIDs {
+			if d == deptID {
+				return true
+			}
+		}
 	}
-	var pendingCount int64
-	if err := pgdb.DB(ctx).Model(&model.WfInstance{}).
-		Where("definition_id = ? AND status = 'pending'", id).
-		Count(&pendingCount).Error; err != nil {
-		return err
+	for _, r := range scope.RoleIDs {
+		if roles[r] {
+			return true
+		}
 	}
-	if pendingCount > 0 {
-		return httpx.BadRequestKey("workflow.definition_in_use")
-	}
-	return pgdb.DB(ctx).Where("id = ?", id).Delete(&model.WfDefinition{}).Error
+	return false
 }
 
-// ExportDefinition 导出单条流程定义为通用 JSON 信封（不含 id/status/version/审计字段）。
-func (s *Service) ExportDefinition(ctx context.Context, id uuid.UUID) (*DefinitionExportPayload, error) {
+// ==================== 统一 JSON 导入导出（AI 友好） ====================
+
+// ExportDefinition 导出流程定义（优先已发布版，未发布则导出草稿版）。
+func (s *Service) ExportDefinition(ctx context.Context, id uuid.UUID) (*DefinitionPackage, error) {
 	def, err := s.GetDefinition(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	nodes := []model.NodeConfig(def.Nodes)
-	if nodes == nil {
-		nodes = []model.NodeConfig{}
+	flow := def.PublishedFlow.Root
+	form := def.PublishedForm
+	if flow == nil {
+		flow = def.DraftFlow.Root
+		form = def.DraftForm
 	}
-	formSchema := []model.FormField(def.FormSchema)
-	if formSchema == nil {
-		formSchema = []model.FormField{}
-	}
-	return &DefinitionExportPayload{
-		SchemaVersion: ExportSchemaVersion,
-		Kind:          ExportKind,
-		ExportedAt:    time.Now().Format(time.RFC3339),
-		Definition: DefinitionExportBody{
-			Code:        def.Code,
-			Name:        def.Name,
-			Category:    def.Category,
-			Description: def.Description,
-			BizType:     def.BizType,
-			Settings:    def.Settings,
-			Nodes:       nodes,
-			Graph:       def.Graph,
-			FormSchema:  formSchema,
-		},
+	sc := def.StartScope
+	return &DefinitionPackage{
+		SchemaVersion: 2,
+		Kind:          "workflow.definition",
+		Code:          def.Code,
+		Name:          def.Name,
+		BizType:       def.BizType,
+		Category:      def.Category,
+		Description:   def.Description,
+		Icon:          def.Icon,
+		StartScope:    &sc,
+		Settings:      def.Settings,
+		FormSchema:    form,
+		Flow:          flow,
 	}, nil
 }
 
-// ImportDefinition 从通用 JSON 信封导入新建流程定义（强制停用状态、version=1）。
-func (s *Service) ImportDefinition(ctx context.Context, payload DefinitionExportPayload) (*model.WfDefinition, error) {
-	if payload.SchemaVersion != ExportSchemaVersion {
-		return nil, httpx.BadRequestKey("workflow.invalid_import_payload", fmt.Sprintf("unsupported schemaVersion: %d", payload.SchemaVersion))
+// PreviewImport 校验并规范化待导入的 JSON 包（自动解析 roleCodes 为 roleIds，不落库）。
+func (s *Service) PreviewImport(ctx context.Context, pkg DefinitionPackage) (*ImportPreviewResult, error) {
+	var issues []engine.ValidationIssue
+	if pkg.SchemaVersion != 2 || pkg.Kind != "workflow.definition" {
+		issues = append(issues, engine.ValidationIssue{
+			Level: "error", Scope: "flow",
+			Message: "导入格式不匹配，要求 schemaVersion = 2 且 kind = \"workflow.definition\"",
+		})
 	}
-	if strings.TrimSpace(payload.Kind) != ExportKind {
-		return nil, httpx.BadRequestKey("workflow.invalid_import_payload", fmt.Sprintf("invalid kind: %s", payload.Kind))
+	if strings.TrimSpace(pkg.Code) == "" {
+		issues = append(issues, engine.ValidationIssue{Level: "error", Scope: "flow", Message: "缺少流程编码 code"})
 	}
-	d := payload.Definition
-	code := strings.TrimSpace(d.Code)
-	name := strings.TrimSpace(d.Name)
-	if code == "" || len(code) > 64 {
-		return nil, httpx.BadRequestKey("workflow.invalid_import_payload", "code 必填且长度不能超过 64")
+	if strings.TrimSpace(pkg.Name) == "" {
+		issues = append(issues, engine.ValidationIssue{Level: "error", Scope: "flow", Message: "缺少流程名称 name"})
 	}
-	if name == "" || len(name) > 128 {
-		return nil, httpx.BadRequestKey("workflow.invalid_import_payload", "name 必填且长度不能超过 128")
+	if pkg.Category == "" {
+		pkg.Category = "general"
 	}
-	bizType := strings.TrimSpace(d.BizType)
-	if bizType != "" && !s.validateBizType(bizType) {
-		return nil, httpx.BadRequestKey("workflow.invalid_biz_type", bizType)
-	}
-	if err := model.ValidateFormSchema(d.FormSchema); err != nil {
-		return nil, httpx.BadRequestKey("workflow.invalid_form_schema", err.Error())
-	}
-	var graphPtr *model.WorkflowGraph
-	if !d.Graph.IsEmpty() {
-		g := d.Graph
-		graphPtr = &g
-	}
-	settings := d.Settings
-	return s.CreateDefinition(ctx, SaveDefinitionReq{
-		Code:        code,
-		Name:        name,
-		BizType:     bizType,
-		Category:    d.Category,
-		Description: d.Description,
-		Nodes:       d.Nodes,
-		Graph:       graphPtr,
-		Settings:    &settings,
-		FormSchema:  d.FormSchema,
-		Status:      0, // 强制停用
-	})
-}
 
-func isUniqueViolation(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "23505") || strings.Contains(strings.ToLower(msg), "duplicate key")
-}
-
-func mapDefUniqueConflict(err error, code string) error {
-	if strings.Contains(err.Error(), "uk_wf_definition_code") {
-		return httpx.ConflictKey("workflow.definition_code_exists", code)
-	}
-	return httpx.ConflictKey("workflow.definition_biz_active_conflict")
-}
-
-// SimulateDefinition 模拟试跑流程定义，返回命中路径、命中边、解析出的审批人与告警信息（不写数据库）。
-func (s *Service) SimulateDefinition(ctx context.Context, req SimulateReq) (*SimulateResult, error) {
-	var graph model.WorkflowGraph
-	if req.Graph != nil && !req.Graph.IsEmpty() {
-		var err error
-		graph, err = engine.ValidateAndNormalizeGraph(*req.Graph)
-		if err != nil {
-			return nil, err
+	// 自动按 roleCodes 解析当前系统的 roleIds（方便 AI 直接写角色编码）
+	if pkg.Flow != nil && s.org != nil {
+		if roleOpts, err := s.org.ListRoleOptions(ctx); err == nil {
+			codeToID := make(map[string]string, len(roleOpts))
+			for _, r := range roleOpts {
+				codeToID[r.Code] = r.ID.String()
+			}
+			engine.Walk(pkg.Flow, func(n *model.FlowNode) {
+				if n.Approver == nil || n.Approver.Type != wfapi.ApproverRole || len(n.Approver.RoleCodes) == 0 {
+					return
+				}
+				seen := make(map[string]bool)
+				for _, rid := range n.Approver.RoleIDs {
+					seen[rid] = true
+				}
+				for _, rc := range n.Approver.RoleCodes {
+					if id, ok := codeToID[rc]; ok {
+						if !seen[id] {
+							seen[id] = true
+							n.Approver.RoleIDs = append(n.Approver.RoleIDs, id)
+						}
+					} else {
+						issues = append(issues, engine.ValidationIssue{
+							Level: "warning", Scope: "flow", TargetID: n.ID,
+							Message: fmt.Sprintf("节点「%s」引用的角色编码 %q 在当前系统中未找到，导入后请在界面手动绑定", n.Name, rc),
+						})
+					}
+				}
+			})
 		}
-	} else if req.DefinitionID != nil && *req.DefinitionID != uuid.Nil {
-		def, err := s.GetDefinition(ctx, *req.DefinitionID)
-		if err != nil {
-			return nil, err
-		}
-		if !def.Graph.IsEmpty() {
-			graph = def.Graph
+	}
+
+	issues = append(issues, engine.ValidateDefinition(pkg.Flow, pkg.FormSchema, s.validationCatalog())...)
+	return &ImportPreviewResult{
+		Valid:   !engine.HasErrors(issues),
+		Issues:  issues,
+		Package: pkg,
+	}, nil
+}
+
+// SimulateInput 流程试跑入参（不落库，支持直接传入设计器当前未保存的 flow/form）。
+type SimulateInput struct {
+	InitiatorID   *uuid.UUID          `json:"initiatorId,omitempty"`
+	FormData      map[string]any      `json:"formData"`
+	SelfAssignees map[string][]string `json:"selfAssignees,omitempty"`
+	Flow          *model.FlowNode     `json:"flow,omitempty"`
+	FormSchema    []wfapi.FormField   `json:"formSchema,omitempty"`
+	UseDraft      bool                `json:"useDraft"`
+}
+
+// SimulateStep 试跑推演出的单个节点与真实解析出的审批人。
+type SimulateStep struct {
+	engine.PredictedStep
+	Assignees   []string `json:"assignees,omitempty"`
+	EmptyAction string   `json:"emptyAction,omitempty"`
+	Warning     string   `json:"warning,omitempty"`
+}
+
+// SimulateResult 试跑结果。
+type SimulateResult struct {
+	Steps      []SimulateStep `json:"steps"`
+	FormData   map[string]any `json:"formData"`
+	MatchedIDs []string       `json:"matchedIds"`
+}
+
+// SimulateDefinition 纯内存模拟试跑流程（不写库）：复算表单公式 -> 推演路径 -> 真实解析各节点审批人。
+func (s *Service) SimulateDefinition(ctx context.Context, ident *auth.Identity, id uuid.UUID, in SimulateInput) (*SimulateResult, error) {
+	def, err := s.GetDefinition(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	root := in.Flow
+	schema := in.FormSchema
+	if root == nil {
+		if in.UseDraft || def.PublishedFlow.Root == nil {
+			root = def.DraftFlow.Root
+			schema = def.DraftForm
 		} else {
-			graph = engine.LinearNodesToGraph(def.Nodes)
+			root = def.PublishedFlow.Root
+			schema = def.PublishedForm
 		}
-	} else {
-		return nil, httpx.BadRequestKey("workflow.definition_not_found")
+	}
+	if root == nil {
+		return nil, httpx.BadRequest("流程树为空，无法试跑")
 	}
 
-	initiatorID := uuid.Nil
-	var initiatorDeptID *uuid.UUID
-	if ident, ok := auth.FromCtx(ctx); ok {
-		initiatorID = ident.UserID
-		initiatorDeptID = ident.DeptID
-	}
-	if req.InitiatorID != nil && *req.InitiatorID != uuid.Nil {
-		initiatorID = *req.InitiatorID
-	}
-	if req.InitiatorDeptID != nil && *req.InitiatorDeptID != uuid.Nil {
-		initiatorDeptID = req.InitiatorDeptID
-	}
-	formData := req.FormData
+	formData := in.FormData
 	if formData == nil {
 		formData = map[string]any{}
 	}
-
-	startNode, ok := engine.FindStartNode(graph)
-	if !ok {
-		return nil, httpx.BadRequestKey("workflow.graph_start_invalid")
+	if len(schema) > 0 {
+		if recomputed, rerr := engine.RecomputeFormData(schema, formData); rerr == nil {
+			formData = recomputed
+		}
 	}
 
-	res := &SimulateResult{
-		Steps:        []SimulateStep{},
-		MatchedEdges: []string{},
-		Warnings:     []string{},
+	initID := uuid.Nil
+	if in.InitiatorID != nil && *in.InitiatorID != uuid.Nil {
+		initID = *in.InitiatorID
+	} else if ident != nil {
+		initID = ident.UserID
+	}
+	var deptID *uuid.UUID
+	if initID != uuid.Nil && s.org != nil {
+		if u, err := s.org.UserBriefByID(ctx, initID); err == nil && u != nil {
+			deptID = u.DeptID
+		}
 	}
 
-	visited := make(map[string]bool)
-	queue := []string{startNode.ID}
-	stepsGuard := 0
+	fakeInst := &model.WfInstance{
+		DefCode:         def.Code,
+		BizType:         def.BizType,
+		FormData:        formData,
+		SelfAssignees:   in.SelfAssignees,
+		InitiatorID:     initID,
+		InitiatorDeptID: deptID,
+	}
 
-	for len(queue) > 0 && stepsGuard < 200 {
-		stepsGuard++
-		nodeID := queue[0]
-		queue = queue[1:]
-		if visited[nodeID] {
-			continue
-		}
-		visited[nodeID] = true
+	rawSteps := engine.PredictPath(root, formData)
+	idx := engine.BuildIndex(root)
+	steps := make([]SimulateStep, 0, len(rawSteps))
+	matched := make([]string, 0, len(rawSteps))
 
-		node, found := engine.FindNode(graph, nodeID)
-		if !found {
-			continue
-		}
-
-		switch node.Type {
-		case engine.NodeStart:
-			res.Steps = append(res.Steps, SimulateStep{
-				NodeID:   node.ID,
-				NodeName: node.Name,
-				NodeType: node.Type,
-			})
-			for _, e := range engine.OutgoingEdges(graph, node.ID) {
-				res.MatchedEdges = append(res.MatchedEdges, e.ID)
-				queue = append(queue, e.To)
-			}
-
-		case engine.NodeExclusiveGateway:
-			res.Steps = append(res.Steps, SimulateStep{
-				NodeID:   node.ID,
-				NodeName: node.Name,
-				NodeType: node.Type,
-			})
-			edge, err := engine.MatchExclusiveEdge(graph, node.ID, formData)
-			if err != nil {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("条件网关「%s」未命中任何分支", node.Name))
-				continue
-			}
-			res.MatchedEdges = append(res.MatchedEdges, edge.ID)
-			queue = append(queue, edge.To)
-
-		case engine.NodeParallelGateway:
-			res.Steps = append(res.Steps, SimulateStep{
-				NodeID:   node.ID,
-				NodeName: node.Name,
-				NodeType: node.Type,
-			})
-			for _, e := range engine.OutgoingEdges(graph, node.ID) {
-				res.MatchedEdges = append(res.MatchedEdges, e.ID)
-				queue = append(queue, e.To)
-			}
-
-		case engine.NodeCC:
-			var customFn func(context.Context, map[string]any, uuid.UUID) ([]uuid.UUID, error)
-			if node.ApproverType == engine.ApproverCustomResolver {
-				customFn, _ = s.getApproverResolver(node.ResolverKey)
-			}
-			recipients, err := s.org.ResolveGraphNodeAssignees(ctx, *node, formData, initiatorID, initiatorDeptID, customFn)
-			if err != nil {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("抄送节点「%s」解析接收人失败: %v", node.Name, err))
-			}
-			if len(recipients) == 0 {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("抄送节点「%s」未解析到接收人", node.Name))
-			}
-			res.Steps = append(res.Steps, SimulateStep{
-				NodeID:    node.ID,
-				NodeName:  node.Name,
-				NodeType:  node.Type,
-				Assignees: recipients,
-			})
-			for _, e := range engine.OutgoingEdges(graph, node.ID) {
-				res.MatchedEdges = append(res.MatchedEdges, e.ID)
-				queue = append(queue, e.To)
-			}
-
-		case engine.NodeApproval:
-			var customFn func(context.Context, map[string]any, uuid.UUID) ([]uuid.UUID, error)
-			if node.ApproverType == engine.ApproverCustomResolver {
-				var exists bool
-				customFn, exists = s.getApproverResolver(node.ResolverKey)
-				if !exists {
-					res.Warnings = append(res.Warnings, fmt.Sprintf("审批节点「%s」未注册自定义解析器 %q", node.Name, node.ResolverKey))
-				}
-			}
-			assignees, err := s.org.ResolveGraphNodeAssignees(ctx, *node, formData, initiatorID, initiatorDeptID, customFn)
-			if err != nil {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("审批节点「%s」解析审批人失败: %v", node.Name, err))
-			}
-			step := SimulateStep{
-				NodeID:      node.ID,
-				NodeName:    node.Name,
-				NodeType:    node.Type,
-				ApproveMode: node.ApproveMode,
-				Assignees:   assignees,
-			}
-			if node.DedupeInitiator && initiatorID != uuid.Nil {
-				filtered := filterOutAssignee(assignees, initiatorID)
-				if len(assignees) > 0 && len(filtered) == 0 {
-					step.Assignees = nil
-					step.Skipped = true
-					step.SkipReason = "dedupe_initiator"
-				} else {
-					step.Assignees = filtered
-				}
-			}
-			if !step.Skipped && len(step.Assignees) == 0 {
-				switch node.EmptyStrategy {
-				case engine.EmptyReject:
-					res.Warnings = append(res.Warnings, fmt.Sprintf("审批节点「%s」无审批人且策略为拒绝发起", node.Name))
-				case engine.EmptyAssignAdmin:
-					admins, _ := s.org.FindAdminUsers(ctx)
-					step.Assignees = admins
-					if len(admins) == 0 {
-						res.Warnings = append(res.Warnings, fmt.Sprintf("审批节点「%s」无审批人且未找到系统管理员", node.Name))
+	for _, st := range rawSteps {
+		matched = append(matched, st.NodeID)
+		item := SimulateStep{PredictedStep: st}
+		n := idx.Nodes[st.NodeID]
+		if n != nil && (n.Type == wfapi.NodeApprove || n.Type == wfapi.NodeCC) {
+			item.EmptyAction = n.EmptyAction
+			users, uerr := s.resolveUsers(ctx, fakeInst, n)
+			if uerr != nil {
+				item.Warning = uerr.Error()
+			} else if len(users) == 0 {
+				switch n.EmptyAction {
+				case wfapi.EmptyReject:
+					item.Warning = "未解析到审批人，将按策略自动驳回"
+				case wfapi.EmptyAssignAdmin:
+					if admins, _ := s.resolveAdmins(ctx); len(admins) > 0 {
+						for _, a := range admins {
+							item.Assignees = append(item.Assignees, a.name+"（管理员兜底）")
+						}
+					} else {
+						item.Warning = "未解析到审批人，且未找到管理员"
 					}
 				default:
-					step.Skipped = true
-					step.SkipReason = "empty_approver"
+					item.Warning = "未解析到审批人，将按策略自动通过"
+				}
+			} else {
+				for _, u := range users {
+					_, actualName, origID, origName := s.applyDelegate(ctx, u.id, u.name, def.Code)
+					if origID != nil {
+						item.Assignees = append(item.Assignees, fmt.Sprintf("%s（代理自 %s）", actualName, origName))
+					} else {
+						item.Assignees = append(item.Assignees, actualName)
+					}
 				}
 			}
-			res.Steps = append(res.Steps, step)
-			for _, e := range engine.OutgoingEdges(graph, node.ID) {
-				res.MatchedEdges = append(res.MatchedEdges, e.ID)
-				queue = append(queue, e.To)
-			}
-
-		case engine.NodeEnd:
-			res.Steps = append(res.Steps, SimulateStep{
-				NodeID:   node.ID,
-				NodeName: node.Name,
-				NodeType: node.Type,
-			})
 		}
+		steps = append(steps, item)
 	}
 
-	return res, nil
+	return &SimulateResult{
+		Steps:      steps,
+		FormData:   formData,
+		MatchedIDs: matched,
+	}, nil
+}
+
+// ImportDefinition 导入 JSON 包：targetID 非空时覆盖该流程的草稿；为空时新建停用状态的流程。
+func (s *Service) ImportDefinition(ctx context.Context, pkg DefinitionPackage, targetID *uuid.UUID) (*model.WfDefinition, []engine.ValidationIssue, error) {
+	preview, err := s.PreviewImport(ctx, pkg)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !preview.Valid {
+		return nil, preview.Issues, httpx.BadRequest("导入校验未通过: " + preview.Issues[0].Message)
+	}
+	p := preview.Package
+	if targetID != nil && *targetID != uuid.Nil {
+		def, _, err := s.SaveDesign(ctx, *targetID, SaveDesignInput{Flow: p.Flow, Form: p.FormSchema})
+		return def, preview.Issues, err
+	}
+	def, err := s.CreateDefinition(ctx, CreateDefinitionInput{
+		Code:        p.Code,
+		Name:        p.Name,
+		BizType:     p.BizType,
+		Category:    p.Category,
+		Description: p.Description,
+		Icon:        p.Icon,
+		StartScope:  p.StartScope,
+		Settings:    p.Settings,
+		DraftFlow:   p.Flow,
+		DraftForm:   p.FormSchema,
+	})
+	return def, preview.Issues, err
 }

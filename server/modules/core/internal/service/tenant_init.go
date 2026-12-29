@@ -66,14 +66,14 @@ func (s *Service) InitTenant(ctx context.Context, _ uuid.UUID, adminPassword str
 	var baseMenuIDs []uuid.UUID
 	baseMenuUUIDs := []string{
 		"00000000-0000-7000-8000-000000000500", // 审批中心目录
-		"00000000-0000-7000-8000-000000000510", // 我的待办
-		"00000000-0000-7000-8000-000000000511", // 审批处理
-		"00000000-0000-7000-8000-000000000520", // 我的已办
-		"00000000-0000-7000-8000-000000000525", // 抄送我的
-		"00000000-0000-7000-8000-000000000530", // 我发起的
-		"00000000-0000-7000-8000-000000000531", // 发起审批
-		"00000000-0000-7000-8000-000000000532", // 撤回审批
-		"00000000-0000-7000-8000-000000000535", // 审批代理
+		"00000000-0000-7000-8000-000000000501", // 发起申请
+		"00000000-0000-7000-8000-000000000502", // 我的审批
+		"00000000-0000-7000-8000-000000000509", // 填写申请（隐藏路由）
+		"00000000-0000-7000-8000-00000000050a", // 审批单详情（隐藏路由）
+		"00000000-0000-7000-8000-000000000510", // 审批处理
+		"00000000-0000-7000-8000-000000000511", // 撤回申请
+		"00000000-0000-7000-8000-000000000512", // 催办申请
+		"00000000-0000-7000-8000-000000000513", // 审批代理
 		"00000000-0000-7000-8000-000000000700", // 消息中心目录
 		"00000000-0000-7000-8000-000000000701", // 站内消息
 		"00000000-0000-7000-8000-000000001080", // 工作台目录
@@ -116,6 +116,11 @@ func (s *Service) InitTenant(ctx context.Context, _ uuid.UUID, adminPassword str
 		{Name: "新用户初始密码", Key: "sys.user.initPassword", Value: "Admin@123", IsBuiltin: true, Remark: "新增用户或重置密码未填写时使用"},
 		{Name: "登录最大失败次数", Key: "sys.login.maxRetry", Value: "5", IsBuiltin: true, Remark: "连续失败达到此次数将锁定账号"},
 		{Name: "账号锁定时长(分)", Key: "sys.login.lockMinutes", Value: "15", IsBuiltin: true, Remark: "登录失败锁定分钟数"},
+		{Name: "系统标题", Key: "sys.site.title", Value: "", IsBuiltin: true, Remark: "留空时使用前端默认标题"},
+		{Name: "系统副标题", Key: "sys.site.subtitle", Value: "", IsBuiltin: true, Remark: "登录页副标题，留空使用默认值"},
+		{Name: "系统Logo地址", Key: "sys.site.logo", Value: "", IsBuiltin: true, Remark: "支持 http(s) 或站内路径，留空显示默认图标"},
+		{Name: "默认主题主色", Key: "sys.site.primaryColor", Value: "#409eff", IsBuiltin: true, Remark: "HEX 颜色值，如 #409eff / #2563eb / #10b981"},
+		{Name: "默认侧边栏风格", Key: "sys.site.sidebarTheme", Value: "dark", IsBuiltin: true, Remark: "dark(深色) / obsidian(暗夜) / light(浅色)"},
 	}
 	for i := range configs {
 		if err := db.Create(&configs[i]).Error; err != nil {

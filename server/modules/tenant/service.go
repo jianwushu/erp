@@ -179,7 +179,11 @@ func (s *Service) AuthTenantMiddleware() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		if err := checkTenantUsable(meta.Status, meta.ExpireAt); err != nil {
+		expireAt := meta.ExpireAt
+		if tid == PlatformTenantID {
+			expireAt = nil
+		}
+		if err := checkTenantUsable(meta.Status, expireAt); err != nil {
 			httpx.Fail(c, err)
 			c.Abort()
 			return
@@ -261,25 +265,82 @@ func filterMenuItems(items []ext.MenuItem, isPlatform bool, allowedSet map[uuid.
 	return out
 }
 
-// ExtendMe 实现 ext.MeExtender：向 /system/auth/me 追加当前租户信息。
-func (s *Service) ExtendMe(ctx context.Context, resp map[string]any) error {
+// CurrentTenantPackage 当前租户绑定的套餐摘要（面向租户侧只读展示）。
+type CurrentTenantPackage struct {
+	ID     uuid.UUID `json:"id"`
+	Name   string    `json:"name"`
+	Remark string    `json:"remark,omitempty"`
+	Status int16     `json:"status"`
+}
+
+// CurrentTenantInfo 当前已登录租户的只读摘要信息（含套餐与有效期）。
+type CurrentTenantInfo struct {
+	ID         uuid.UUID             `json:"id"`
+	Code       string                `json:"code"`
+	Name       string                `json:"name"`
+	IsPlatform bool                  `json:"isPlatform"`
+	ExpireAt   *time.Time            `json:"expireAt"`
+	Package    *CurrentTenantPackage `json:"package,omitempty"`
+}
+
+// GetCurrentTenant 返回当前登录会话所属租户及其绑定套餐信息（供租户侧展示）。
+func (s *Service) GetCurrentTenant(ctx context.Context) (*CurrentTenantInfo, error) {
 	tid, ok := resolveTenantID(ctx)
 	if !ok {
-		return nil
+		return nil, httpx.UnauthorizedKey("tenant.context_missing")
 	}
 	meta, err := s.getTenantMeta(ctx, tid)
 	if err != nil {
+		return nil, err
+	}
+	info := &CurrentTenantInfo{
+		ID:         meta.ID,
+		Code:       meta.Code,
+		Name:       meta.Name,
+		IsPlatform: meta.ID == PlatformTenantID,
+		ExpireAt:   meta.ExpireAt,
+	}
+	if !info.IsPlatform && meta.PackageID != nil && *meta.PackageID != uuid.Nil {
+		var pkg SysTenantPackage
+		err := pgdb.DB(s.runner.AsPlatform(ctx)).
+			Select("id, name, remark, status").
+			Where("id = ?", *meta.PackageID).
+			First(&pkg).Error
+		if err == nil {
+			info.Package = &CurrentTenantPackage{
+				ID:     pkg.ID,
+				Name:   pkg.Name,
+				Remark: pkg.Remark,
+				Status: pkg.Status,
+			}
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+	}
+	return info, nil
+}
+
+// ExtendMe 实现 ext.MeExtender：向 /system/auth/me 追加当前租户信息。
+func (s *Service) ExtendMe(ctx context.Context, resp map[string]any) error {
+	info, err := s.GetCurrentTenant(ctx)
+	if err != nil || info == nil {
 		return nil
 	}
-	isPlatform := meta.ID == PlatformTenantID
-	resp["tenant"] = map[string]any{
-		"id":         meta.ID,
-		"code":       meta.Code,
-		"name":       meta.Name,
-		"isPlatform": isPlatform,
+	tenantInfo := map[string]any{
+		"id":         info.ID,
+		"code":       info.Code,
+		"name":       info.Name,
+		"isPlatform": info.IsPlatform,
+		"expireAt":   info.ExpireAt,
 	}
+	if info.Package != nil {
+		tenantInfo["packageId"] = info.Package.ID
+		tenantInfo["packageName"] = info.Package.Name
+		tenantInfo["package"] = info.Package
+	}
+	resp["tenant"] = tenantInfo
 	// 前端据此决定默认登录页与登录入口（platform 入口仅由 tenant 模块注册）
-	if isPlatform {
+	if info.IsPlatform {
 		resp["loginEntry"] = "platform"
 	} else {
 		resp["loginEntry"] = "default"
@@ -346,6 +407,9 @@ func checkTenantEntryAccess(entry coreapi.LoginEntry, tenantID uuid.UUID, status
 	if entry != coreapi.LoginEntryPlatform && tenantID == PlatformTenantID {
 		return httpx.UnauthorizedKey("tenant.platform_login_forbidden")
 	}
+	if tenantID == PlatformTenantID {
+		expireAt = nil
+	}
 	return checkTenantUsable(status, expireAt)
 }
 
@@ -375,20 +439,40 @@ func extractHost(rawHost string) string {
 // =============================================================================
 
 type PublicTenantOption struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
+	Code     string     `json:"code"`
+	Name     string     `json:"name"`
+	Expired  bool       `json:"expired"`
+	ExpireAt *time.Time `json:"expireAt,omitempty"`
 }
 
-// ListPublicTenants 返回登录页下拉框所需的启用中、未过期普通租户列表（排除平台租户，仅暴露 code 与 name）。
+// ListPublicTenants 返回登录页下拉框所需的启用中普通租户列表（排除平台租户，保留已过期租户并标注状态，未过期优先排序）。
 func (s *Service) ListPublicTenants(ctx context.Context) ([]PublicTenantOption, error) {
-	var list []PublicTenantOption
+	var rows []struct {
+		Code     string
+		Name     string
+		ExpireAt *time.Time
+	}
 	err := pgdb.DB(s.runner.AsPlatform(ctx)).
 		Model(&SysTenant{}).
-		Select("code, name").
-		Where("id <> ? AND status = 1 AND (expire_at IS NULL OR expire_at > now())", PlatformTenantID).
-		Order("created_at ASC").
-		Scan(&list).Error
-	return list, err
+		Select("code, name, expire_at").
+		Where("id <> ? AND status = 1", PlatformTenantID).
+		Order("CASE WHEN expire_at IS NULL OR expire_at > now() THEN 0 ELSE 1 END ASC, created_at ASC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	list := make([]PublicTenantOption, 0, len(rows))
+	for _, r := range rows {
+		expired := r.ExpireAt != nil && r.ExpireAt.Before(now)
+		list = append(list, PublicTenantOption{
+			Code:     r.Code,
+			Name:     r.Name,
+			Expired:  expired,
+			ExpireAt: r.ExpireAt,
+		})
+	}
+	return list, nil
 }
 
 type SaveTenantReq struct {
@@ -406,7 +490,7 @@ type SaveTenantReq struct {
 
 func (s *Service) ListTenants(ctx context.Context, q httpx.PageQuery, keyword string, status *int16) (httpx.PageResult[SysTenant], error) {
 	offset, limit := q.Normalize()
-	db := pgdb.DB(s.runner.AsPlatform(ctx)).Model(&SysTenant{})
+	db := pgdb.DB(s.runner.AsPlatform(ctx)).Model(&SysTenant{}).Where("id <> ?", PlatformTenantID)
 	if kw := strings.TrimSpace(keyword); kw != "" {
 		like := "%" + kw + "%"
 		db = db.Where("(code ILIKE ? OR name ILIKE ? OR domain ILIKE ?)", like, like, like)
@@ -529,7 +613,7 @@ func (s *Service) UpdateTenant(ctx context.Context, id uuid.UUID, req SaveTenant
 	if req.Status != nil {
 		status = *req.Status
 	}
-	if id == PlatformTenantID && status != 1 {
+	if id == PlatformTenantID && (status != 1 || req.ExpireAt != nil || (req.PackageID != nil && *req.PackageID != uuid.Nil)) {
 		return httpx.BadRequestKey("tenant.platform_immutable")
 	}
 	if req.PackageID != nil && *req.PackageID != uuid.Nil {
@@ -552,8 +636,11 @@ func (s *Service) UpdateTenant(ctx context.Context, id uuid.UUID, req SaveTenant
 		"status":        status,
 		"remark":        req.Remark,
 	}
-	// 平台内置租户不允许修改编码
-	if id != PlatformTenantID && strings.TrimSpace(req.Code) != "" {
+	// 平台内置租户不允许修改编码、套餐和有效期
+	if id == PlatformTenantID {
+		delete(updates, "package_id")
+		delete(updates, "expire_at")
+	} else if strings.TrimSpace(req.Code) != "" {
 		updates["code"] = strings.TrimSpace(req.Code)
 	}
 	if err := pgdb.DB(pCtx).Model(&SysTenant{}).Where("id = ?", id).Updates(updates).Error; err != nil {

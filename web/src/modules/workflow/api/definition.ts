@@ -1,178 +1,179 @@
 import { request } from '@/kernel/http'
-import type { PageResult } from '@/kernel/composables/useTable'
-import type { FormField } from './options'
+import type {
+  DefinitionPackage,
+  FlowNode,
+  FormField,
+  PageResult,
+  PredictedStep,
+  StartScope,
+  ValidationIssue,
+  WfDefinition,
+  WorkflowSettings,
+} from './types'
 
-export interface ConditionRule {
-  field: string
-  operator: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'not_in' | 'contains' | 'exists'
-  value: any
+export function listDefinitions(params: {
+  page?: number
+  pageSize?: number
+  keyword?: string
+  category?: string
+  bizType?: string
+  status?: number
+}) {
+  return request<PageResult<WfDefinition>>({
+    url: '/workflow/definitions',
+    method: 'GET',
+    params,
+  })
 }
 
-export interface ConditionGroup {
-  logic: 'and' | 'or'
-  rules?: ConditionRule[]
-  groups?: ConditionGroup[]
+export function getDefinition(id: string) {
+  return request<WfDefinition>({
+    url: `/workflow/definitions/${id}`,
+    method: 'GET',
+  })
 }
 
-export type GraphNodeType =
-  | 'start'
-  | 'approval'
-  | 'exclusive_gateway'
-  | 'parallel_gateway'
-  | 'cc'
-  | 'end'
-
-export type ApproverType =
-  | 'user'
-  | 'role'
-  | 'dept_leader'
-  | 'multi_dept_leader'
-  | 'form_field'
-  | 'custom_resolver'
-
-export type ApproveMode = 'any' | 'all' | 'percent' | 'sequential'
-export type EmptyStrategy = 'auto_pass' | 'reject' | 'assign_admin'
-export type TimeoutAction = 'remind' | 'escalate' | 'auto_pass'
-
-export interface GraphNode {
-  id: string
-  type: GraphNodeType
-  name: string
-  x?: number
-  y?: number
-  approverType?: ApproverType
-  approverIds?: string[]
-  approverField?: string
-  leaderLevel?: number
-  resolverKey?: string
-  approveMode?: ApproveMode
-  approvePercent?: number
-  emptyStrategy?: EmptyStrategy
-  allowRejectTo?: string[]
-  timeoutHours?: number
-  timeoutAction?: TimeoutAction
-  dedupeInitiator?: boolean
-  dedupeAdjacent?: boolean
-}
-
-export interface GraphEdge {
-  id: string
-  from: string
-  to: string
-  label?: string
-  priority?: number
-  isDefault?: boolean
-  conditions?: ConditionRule[]
-  conditionGroup?: ConditionGroup
-}
-
-export interface WorkflowGraph {
-  nodes: GraphNode[]
-  edges: GraphEdge[]
-}
-
-export interface NodeConfig {
-  key: string
-  name: string
-  approverType: 'user' | 'role' | 'dept_leader'
-  approverIds?: string[]
-  approveMode: 'any' | 'all'
-  emptyStrategy?: 'auto_pass' | 'reject'
-  conditions?: ConditionRule[]
-}
-
-export interface WfDefinitionSettings {
-  allowWithdrawAfterFirstApprove?: boolean
-  allowWithdraw?: boolean
-}
-
-export interface DefinitionExportPayload {
-  schemaVersion: number
-  kind: string
-  exportedAt?: string
-  definition: {
-    code: string
-    name: string
-    category?: string
-    description?: string
-    bizType?: string
-    settings?: WfDefinitionSettings
-    nodes?: NodeConfig[]
-    graph?: WorkflowGraph
-    formSchema?: FormField[]
-  }
-}
-
-export interface WfDefinition {
-  id: string
+export function createDefinition(data: {
   code: string
   name: string
-  bizType: string
-  category: string
-  description: string
-  nodes: NodeConfig[]
-  graph?: WorkflowGraph
-  settings?: WfDefinitionSettings
-  formSchema: FormField[]
-  status: number
-  version: number
-  createdAt: string
-  updatedAt: string
+  bizType?: string
+  category?: string
+  description?: string
+  icon?: string
+  sort?: number
+  startScope?: StartScope
+  settings?: WorkflowSettings
+}) {
+  return request<WfDefinition>({
+    url: '/workflow/definitions',
+    method: 'POST',
+    data,
+  })
 }
 
-export interface SimulateStep {
-  nodeId: string
-  nodeName: string
-  nodeType: GraphNodeType | string
-  approvers?: Array<{ id?: string; name?: string; nickname?: string; username?: string }>
-  assignees?: Array<{ id?: string; name?: string; nickname?: string; username?: string }>
-  approverNames?: string[]
-  approveMode?: string
-  skipped?: boolean
-  reason?: string
-  skipReason?: string
-  warnings?: string[]
+export function updateDefinition(
+  id: string,
+  data: {
+    name?: string
+    bizType?: string
+    category?: string
+    description?: string
+    icon?: string
+    sort?: number
+    startScope?: StartScope
+    settings?: WorkflowSettings
+  },
+) {
+  return request<WfDefinition>({
+    url: `/workflow/definitions/${id}`,
+    method: 'PUT',
+    data,
+  })
+}
+
+export function saveDesign(id: string, data: { flow: FlowNode | null; form: FormField[] }) {
+  return request<{ definition: WfDefinition; issues: ValidationIssue[] }>({
+    url: `/workflow/definitions/${id}/design`,
+    method: 'PUT',
+    data,
+  })
+}
+
+export function validateDesign(id: string, data?: { flow: FlowNode | null; form: FormField[] }) {
+  return request<{ valid: boolean; issues: ValidationIssue[] }>({
+    url: `/workflow/definitions/${id}/validate`,
+    method: 'POST',
+    data: data || {},
+  })
+}
+
+export function publishDefinition(id: string, autoEnable = true) {
+  return request<WfDefinition>({
+    url: `/workflow/definitions/${id}/publish`,
+    method: 'POST',
+    data: { autoEnable },
+  })
+}
+
+export function setDefinitionStatus(id: string, status: number) {
+  return request<{ status: number }>({
+    url: `/workflow/definitions/${id}/status`,
+    method: 'PUT',
+    data: { status },
+  })
+}
+
+export function deleteDefinition(id: string) {
+  return request<void>({
+    url: `/workflow/definitions/${id}`,
+    method: 'DELETE',
+  })
+}
+
+export function exportDefinition(id: string) {
+  return request<DefinitionPackage>({
+    url: `/workflow/definitions/${id}/export`,
+    method: 'GET',
+  })
+}
+
+export function previewImport(pkg: DefinitionPackage) {
+  return request<{ valid: boolean; issues: ValidationIssue[]; package: DefinitionPackage }>({
+    url: '/workflow/definitions/import/preview',
+    method: 'POST',
+    data: pkg,
+  })
+}
+
+export function importDefinition(pkg: DefinitionPackage, targetId?: string) {
+  return request<{ definition: WfDefinition; issues: ValidationIssue[] }>({
+    url: '/workflow/definitions/import',
+    method: 'POST',
+    data: { targetId: targetId || undefined, package: pkg },
+  })
+}
+
+export function predictPath(id: string, formData: Record<string, any>, useDraft = false) {
+  return request<PredictedStep[]>({
+    url: `/workflow/definitions/${id}/predict`,
+    method: 'POST',
+    data: { formData, useDraft },
+  })
+}
+
+export interface SimulateStep extends PredictedStep {
+  assignees?: string[]
+  emptyAction?: string
+  warning?: string
 }
 
 export interface SimulateResult {
-  steps?: SimulateStep[]
-  path?: SimulateStep[]
-  matchedEdges?: string[]
-  visitedNodeIds?: string[]
-  takenEdgeIds?: string[]
-  warnings?: string[]
+  steps: SimulateStep[]
+  formData: Record<string, any>
+  matchedIds: string[]
 }
 
-export const listDefinitions = (params: Record<string, any>) =>
-  request<PageResult<WfDefinition>>({ url: '/workflow/definitions', method: 'GET', params })
+export function simulateDefinition(
+  id: string,
+  data: {
+    initiatorId?: string
+    formData: Record<string, any>
+    selfAssignees?: Record<string, string[]>
+    flow?: FlowNode | null
+    formSchema?: FormField[]
+    useDraft?: boolean
+  },
+) {
+  return request<SimulateResult>({
+    url: `/workflow/definitions/${id}/simulate`,
+    method: 'POST',
+    data,
+  })
+}
 
-export const listEnabledDefinitions = () =>
-  request<WfDefinition[]>({ url: '/workflow/definitions/enabled', method: 'GET' })
-
-export const getDefinition = (id: string) =>
-  request<WfDefinition>({ url: `/workflow/definitions/${id}`, method: 'GET' })
-
-export const createDefinition = (data: Record<string, any>) =>
-  request<WfDefinition>({ url: '/workflow/definitions', method: 'POST', data })
-
-export const updateDefinition = (id: string, data: Record<string, any>) =>
-  request<WfDefinition>({ url: `/workflow/definitions/${id}`, method: 'PUT', data })
-
-export const setDefinitionStatus = (id: string, status: 0 | 1) =>
-  request<WfDefinition>({ url: `/workflow/definitions/${id}/status`, method: 'PUT', data: { status } })
-
-export const deleteDefinition = (id: string) =>
-  request({ url: `/workflow/definitions/${id}`, method: 'DELETE' })
-
-export const exportDefinition = (id: string) =>
-  request<DefinitionExportPayload>({ url: `/workflow/definitions/${id}/export`, method: 'GET' })
-
-export const importDefinition = (payload: DefinitionExportPayload) =>
-  request<WfDefinition>({ url: '/workflow/definitions/import', method: 'POST', data: payload })
-
-export const simulateDefinition = (data: {
-  graph?: WorkflowGraph
-  nodes?: NodeConfig[]
-  formData: Record<string, any>
-  initiatorDeptId?: string
-}) => request<SimulateResult>({ url: '/workflow/definitions/simulate', method: 'POST', data })
+export function listApplyCatalog() {
+  return request<WfDefinition[]>({
+    url: '/workflow/apply/catalog',
+    method: 'GET',
+  })
+}

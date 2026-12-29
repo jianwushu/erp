@@ -124,6 +124,8 @@ func (m *Module) Routes(r *boot.Router) {
 	r.Public.GET("/tenant/public/options", m.h.listPublicTenants)
 	// 平台管理专属登录入口（与普通租户 /system/auth/login 完全隔离）
 	r.Public.POST("/tenant/platform/auth/login", m.h.platformLogin)
+	// 当前已登录租户只读摘要（含绑定套餐名称与有效期，所有已登录租户可访问）
+	r.Authed.GET("/tenant/current", m.h.getCurrentTenant)
 
 	g := r.Authed.Group("/tenant", m.svc.PlatformOnlyMiddleware())
 

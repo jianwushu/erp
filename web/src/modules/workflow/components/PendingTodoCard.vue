@@ -1,80 +1,52 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useI18n } from 'vue-i18n'
-import { hasPerm } from '@/kernel/directives/perm'
-import { formatDate } from '@/utils/time'
+import { Bell } from '@element-plus/icons-vue'
 import { listTodoTasks, type TaskItem } from '@/modules/workflow/api'
-import InstanceDetailDrawer from './InstanceDetailDrawer.vue'
 
-defineProps<{
-  payload?: Record<string, any>
-}>()
-
-const { t } = useI18n()
 const router = useRouter()
-const canViewTodo = computed(() => hasPerm('workflow:todo:list'))
 const items = ref<TaskItem[]>([])
 const total = ref(0)
-const drawerVisible = ref(false)
-const activeInstanceId = ref('')
-const activeTaskId = ref('')
 
-async function load() {
-  if (!canViewTodo.value) return
-  const res = await listTodoTasks({ page: 1, pageSize: 5 }).catch(() => null)
-  items.value = res?.list || []
-  total.value = res?.total || 0
-}
-
-function openTask(it: TaskItem) {
-  activeInstanceId.value = it.instanceId
-  activeTaskId.value = it.id
-  drawerVisible.value = true
-}
-
-function goTodo() {
-  router.push('/workflow/todo')
-}
-
-onMounted(load)
+onMounted(async () => {
+  try {
+    const res = await listTodoTasks({ page: 1, pageSize: 5 })
+    items.value = res.list || []
+    total.value = res.total || 0
+  } catch {
+    // 无权限时静默跳过
+  }
+})
 </script>
 
 <template>
-  <el-card v-if="canViewTodo" shadow="never">
+  <el-card shadow="never" class="rounded-xl">
     <template #header>
       <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <span>{{ t('workflow.card.title') }}</span>
-          <el-tag v-if="total > 0" size="small" type="warning">{{ total }}</el-tag>
+        <div class="flex items-center gap-2 font-semibold text-slate-800">
+          <el-icon class="text-blue-600"><Bell /></el-icon>
+          <span>待我审批</span>
+          <el-tag v-if="total > 0" size="small" type="warning" round>{{ total }}</el-tag>
         </div>
-        <el-link type="primary" underline="never" @click="goTodo">{{ t('workflow.card.goTodo') }}</el-link>
+        <el-button size="small" text type="primary" @click="router.push('/workflow/center')">查看全部</el-button>
       </div>
     </template>
-
-    <div v-if="items.length === 0" class="text-sm text-slate-400 py-4 text-center">
-      {{ t('workflow.card.empty') }}
-    </div>
-    <ul v-else class="divide-y divide-slate-100">
-      <li
+    <div v-if="items.length === 0" class="py-6 text-center text-xs text-slate-400">暂无待办审批</div>
+    <div v-else class="space-y-2">
+      <div
         v-for="it in items"
-        :key="it.id"
-        class="py-2.5 -mx-2 px-2 rounded flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-50"
-        @click="openTask(it)"
+        :key="it.task.id"
+        class="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 transition hover:bg-slate-50"
+        @click="router.push('/workflow/center')"
       >
-        <div class="flex items-center gap-2 min-w-0">
-          <el-tag size="small" type="warning">{{ it.nodeName }}</el-tag>
-          <span class="text-sm text-slate-700 truncate">{{ it.title }}</span>
+        <div class="min-w-0 flex-1">
+          <div class="truncate text-sm font-medium text-slate-800">{{ it.instance.title }}</div>
+          <div class="mt-0.5 text-xs text-slate-400">
+            {{ it.instance.initiatorName }} · {{ it.task.nodeName }}
+          </div>
         </div>
-        <span class="text-xs text-slate-400 shrink-0">{{ it.initiatorName }} · {{ formatDate(it.createdAt) }}</span>
-      </li>
-    </ul>
+        <el-tag size="small" effect="plain">去处理</el-tag>
+      </div>
+    </div>
   </el-card>
-
-  <InstanceDetailDrawer
-    v-model="drawerVisible"
-    :instance-id="activeInstanceId"
-    :task-id="activeTaskId"
-    @handled="load"
-  />
 </template>

@@ -59,10 +59,31 @@ export interface SavePackagePayload {
 export interface PublicTenantOption {
   code: string
   name: string
+  expired?: boolean
+  expireAt?: string | null
+}
+
+export interface CurrentTenantPackage {
+  id: string
+  name: string
+  remark?: string
+  status: number
+}
+
+export interface CurrentTenantInfo {
+  id: string
+  code: string
+  name: string
+  isPlatform: boolean
+  expireAt?: string | null
+  package?: CurrentTenantPackage | null
 }
 
 export const listPublicTenants = () =>
   request<PublicTenantOption[]>({ url: '/tenant/public/options', method: 'GET' })
+
+export const getCurrentTenant = () =>
+  request<CurrentTenantInfo>({ url: '/tenant/current', method: 'GET' })
 
 export const listTenants = (params: { page: number; pageSize: number; keyword?: string; status?: number | '' }) =>
   request<PageResult<SysTenant>>({ url: '/tenant/tenants', method: 'GET', params })

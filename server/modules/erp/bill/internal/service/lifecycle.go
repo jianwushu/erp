@@ -126,6 +126,16 @@ func (s *Service) newWorkflowHandler() wfapi.BizHandler {
 			// 撤回审批回到草稿状态（而非已驳回），避免与审批人驳回混淆
 			return s.handleWorkflowTerminal(txCtx, ev.BizType, *ev.BizID, docstate.Draft, docstate.ActionWithdraw, ev.Comment)
 		},
+		Terminated: func(txCtx context.Context, ev wfapi.CompletedEvent) error {
+			if ev.BizID == nil || *ev.BizID == uuid.Nil {
+				return nil
+			}
+			comment := strings.TrimSpace(ev.Comment)
+			if comment == "" {
+				comment = "审批流程已由管理员强制终止"
+			}
+			return s.handleWorkflowTerminal(txCtx, ev.BizType, *ev.BizID, docstate.Rejected, docstate.ActionReject, comment)
+		},
 	}
 }
 

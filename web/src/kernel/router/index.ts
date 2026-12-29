@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { getAccessToken, resolveLoginPath } from '../http'
+import { DEFAULT_LOGIN_ENTRY, getAccessToken, resolveLoginPath } from '../http'
 import { resolveView } from '../module'
 import { useAuthStore, type MenuNode } from '../stores/auth'
 import { overrides } from '@/overrides'
@@ -14,7 +14,7 @@ const staticRoutes: RouteRecordRaw[] = [
     path: '/login',
     name: 'Login',
     component: LoginComponent,
-    meta: { public: true, title: '登录', i18nKey: 'login.title' },
+    meta: { public: true, loginEntry: DEFAULT_LOGIN_ENTRY, title: '登录', i18nKey: 'login.title' },
   },
   {
     path: '/',
@@ -91,8 +91,7 @@ export function resetDynamicRoutes() {
 router.beforeEach(async (to) => {
   const token = getAccessToken()
   if (to.meta.public) {
-    if (token && to.path === '/login') return '/dashboard'
-    // 模块注册的独立登录入口（meta.loginEntry）：已登录且入口一致时直接进首页
+    // 登录入口（默认 /login 及模块注册的 meta.loginEntry）：已登录且入口一致时直接进首页；跨入口访问放行以允许切换登录
     const entry = to.meta.loginEntry as string | undefined
     if (token && entry) {
       const auth = useAuthStore()

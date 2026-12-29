@@ -5,15 +5,17 @@ import { useI18n } from 'vue-i18n'
 import { request } from '@/kernel/http'
 import { resetDynamicRoutes } from '@/kernel/router'
 import { useAuthStore } from '@/kernel/stores/auth'
+import { useAppearanceStore } from '@/kernel/stores/appearance'
 import { currentLocale, LOCALE_LABELS, setLocale, supportedLocales } from '@/kernel/i18n'
+import AppLogo from '@/kernel/components/AppLogo.vue'
 import SlotMount from '@/kernel/components/SlotMount.vue'
-import { overrides } from '@/overrides'
 import { stripAppBase } from '@/utils/base'
 
 const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+const appearance = useAppearanceStore()
 
 const loading = ref(false)
 const captchaEnabled = ref(false)
@@ -48,11 +50,15 @@ async function loadCaptcha() {
   }
 }
 
-// 租户选择变化后按租户配置刷新验证码开关
+// 租户选择变化后按租户配置刷新验证码开关与站点品牌配置
 watch(
   () => form.extra?.tenantCode,
-  () => {
+  (code) => {
     void loadCaptcha()
+    const tenantCode = String(code || '').trim()
+    if (tenantCode) {
+      void appearance.fetchSiteConfig({ tenantCode })
+    }
   },
 )
 
@@ -103,8 +109,11 @@ onMounted(() => {
       </div>
 
       <div class="text-center mb-6">
-        <h1 class="text-2xl font-bold text-slate-800">{{ overrides.title }}</h1>
-        <p v-if="overrides.subtitle" class="text-sm text-slate-500 mt-1">{{ overrides.subtitle }}</p>
+        <div class="flex justify-center mb-3">
+          <AppLogo :size="44" />
+        </div>
+        <h1 class="text-2xl font-bold text-slate-800">{{ appearance.title }}</h1>
+        <p v-if="appearance.subtitle" class="text-sm text-slate-500 mt-1">{{ appearance.subtitle }}</p>
       </div>
 
       <el-form :model="form" label-position="top" @submit.prevent="onSubmit">

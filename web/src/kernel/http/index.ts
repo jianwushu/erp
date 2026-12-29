@@ -13,6 +13,7 @@ export interface ApiResponse<T = any> {
 const ACCESS_KEY = 'ba_access_token'
 const REFRESH_KEY = 'ba_refresh_token'
 const LOGIN_ENTRY_KEY = 'ba_login_entry'
+const AUTH_NOTICE_KEY = 'ba_auth_notice'
 
 export const DEFAULT_LOGIN_ENTRY = 'default'
 export const DEFAULT_LOGIN_PATH = '/login'
@@ -70,6 +71,19 @@ export function setTokens(accessToken: string, refreshToken: string) {
 export function clearTokens() {
   localStorage.removeItem(ACCESS_KEY)
   localStorage.removeItem(REFRESH_KEY)
+}
+
+/** 记录强制跳回登录页的原因提示（供登录页一次性展示，如租户已过期/停用）。 */
+export function setAuthNotice(msg: string) {
+  const text = msg.trim()
+  if (text) sessionStorage.setItem(AUTH_NOTICE_KEY, text)
+}
+
+/** 读取并清空登录页原因提示。 */
+export function consumeAuthNotice(): string {
+  const text = sessionStorage.getItem(AUTH_NOTICE_KEY) || ''
+  if (text) sessionStorage.removeItem(AUTH_NOTICE_KEY)
+  return text
 }
 
 export const http = axios.create({
@@ -158,6 +172,8 @@ http.interceptors.response.use(
         return http(original)
       }
       clearTokens()
+      const reasonMsg = String(error.response?.data?.msg || '').trim()
+      if (reasonMsg) setAuthNotice(reasonMsg)
       const loginPath = appPath(resolveLoginPath())
       if (window.location.pathname !== loginPath && !redirectingToLogin) {
         redirectingToLogin = true

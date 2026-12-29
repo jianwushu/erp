@@ -549,6 +549,7 @@ func (s *Service) GetMe(ctx context.Context) (map[string]any, error) {
 		"isAdmin":     sc != nil && sc.IsAdmin,
 		"permissions": perms,
 		"menus":       menus,
+		"siteConfig":  s.GetSiteConfig(ctx),
 	}
 	for _, item := range s.k.Ext.MeExtender.Items() {
 		if err := item.Value(ctx, resp); err != nil {

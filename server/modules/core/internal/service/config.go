@@ -11,6 +11,48 @@ import (
 	"github.com/google/uuid"
 )
 
+// SiteConfig 系统外观与品牌配置（来源于 sys_config 的 sys.site.* 键，空值由前端回退默认配置）。
+type SiteConfig struct {
+	Title        string `json:"title"`
+	Subtitle     string `json:"subtitle"`
+	Logo         string `json:"logo"`
+	PrimaryColor string `json:"primaryColor"`
+	SidebarTheme string `json:"sidebarTheme"`
+}
+
+var siteConfigKeys = []string{
+	"sys.site.title",
+	"sys.site.subtitle",
+	"sys.site.logo",
+	"sys.site.primaryColor",
+	"sys.site.sidebarTheme",
+}
+
+// GetSiteConfig 批量读取当前租户（或单体）的站点品牌与默认主题配置；无租户上下文或查询失败时静默返回空值。
+func (s *Service) GetSiteConfig(ctx context.Context) SiteConfig {
+	var rows []model.SysConfig
+	if err := pgdb.DB(ctx).Select("key, value").Where("key IN ?", siteConfigKeys).Find(&rows).Error; err != nil {
+		return SiteConfig{}
+	}
+	var cfg SiteConfig
+	for _, r := range rows {
+		val := strings.TrimSpace(r.Value)
+		switch r.Key {
+		case "sys.site.title":
+			cfg.Title = val
+		case "sys.site.subtitle":
+			cfg.Subtitle = val
+		case "sys.site.logo":
+			cfg.Logo = val
+		case "sys.site.primaryColor":
+			cfg.PrimaryColor = val
+		case "sys.site.sidebarTheme":
+			cfg.SidebarTheme = val
+		}
+	}
+	return cfg
+}
+
 func (s *Service) GetConfigValue(ctx context.Context, key, fallback string) string {
 	var c model.SysConfig
 	if err := pgdb.DB(ctx).Select("value").Where("key = ?", key).First(&c).Error; err != nil {

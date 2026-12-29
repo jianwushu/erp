@@ -9,6 +9,9 @@ export default {
     codePlaceholder: 'Enter tenant code (e.g. platform)',
     selectLabel: 'Tenant',
     selectPlaceholder: 'Select a tenant',
+    expiredTag: 'Expired',
+    expiredAlert: 'Tenant "{name}" has expired. Please contact the platform administrator to renew.',
+    expiredAlertWithDate: 'Tenant "{name}" expired on {date}. Please contact the platform administrator to renew.',
   },
   platformLogin: {
     title: 'Platform Sign In',
@@ -51,5 +54,14 @@ export default {
     created: 'Package created',
     updated: 'Package updated',
     deleteConfirm: 'Delete package "{name}"?',
+  },
+  currentPackage: {
+    title: 'Current Package',
+    tenant: 'Tenant',
+    expireAt: 'Valid Until',
+    remaining: 'Remaining',
+    daysLeft: '{days} days left',
+    expiresToday: 'Expires today',
+    expired: 'Expired',
   },
 }

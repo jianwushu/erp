@@ -13,6 +13,8 @@ import (
 	"base-admin/pkg/appkit/ext"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/schema"
+
+	"github.com/google/uuid"
 )
 
 type Module struct {
@@ -31,6 +33,47 @@ func (m *Module) API() coreapi.Service { return m.svc }
 
 // AuthAPI 暴露 core 认证委托契约，供租户模块等独立登录入口复用核心登录流程。
 func (m *Module) AuthAPI() coreapi.AuthService { return m.svc }
+
+// OrgAPI 暴露组织目录只读契约（用户/角色/部门/主管链），供 workflow 等模块解析审批人与选项。
+func (m *Module) OrgAPI() coreapi.OrgDirectory { return orgDirectory{} }
+
+type orgDirectory struct{}
+
+func (orgDirectory) ActiveUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]coreapi.UserBrief, error) {
+	return service.ActiveUsersByIDs(ctx, ids)
+}
+
+func (orgDirectory) UserBriefByID(ctx context.Context, id uuid.UUID) (*coreapi.UserBrief, error) {
+	return service.UserBriefByID(ctx, id)
+}
+
+func (orgDirectory) ListUserOptions(ctx context.Context, keyword string) ([]coreapi.UserBrief, error) {
+	return service.ListUserOptions(ctx, keyword)
+}
+
+func (orgDirectory) ListRoleOptions(ctx context.Context) ([]coreapi.RoleOption, error) {
+	return service.ListRoleOptions(ctx)
+}
+
+func (orgDirectory) UserIDsByRoleIDs(ctx context.Context, roleIDs []uuid.UUID) ([]uuid.UUID, error) {
+	return service.UserIDsByRoleIDs(ctx, roleIDs)
+}
+
+func (orgDirectory) ListDeptOptions(ctx context.Context) ([]coreapi.DeptBrief, error) {
+	return service.ListDeptOptions(ctx)
+}
+
+func (orgDirectory) DeptChain(ctx context.Context, deptID uuid.UUID) ([]coreapi.DeptBrief, error) {
+	return service.DeptChain(ctx, deptID)
+}
+
+func (orgDirectory) AdminUserIDs(ctx context.Context) ([]uuid.UUID, error) {
+	return service.AdminUserIDs(ctx)
+}
+
+func (orgDirectory) UserRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	return service.UserRoleIDs(ctx, userID)
+}
 
 func (m *Module) Name() string { return "core" }
 
@@ -143,6 +186,7 @@ func (m *Module) Routes(r *boot.Router) {
 	pub.GET("/captcha", m.h.Captcha)
 	pub.POST("/login", m.h.Login)
 	pub.POST("/refresh", m.h.Refresh)
+	r.Public.GET("/system/site/config", m.h.SiteConfig)
 
 	sys := r.Authed.Group("/system")
 	sys.POST("/auth/logout", m.h.Logout)

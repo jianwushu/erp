@@ -5,32 +5,28 @@ export default defineModule({
   name: 'workflow',
   locales: import.meta.glob('./locales/*.ts') as any,
   views: {
-    'workflow/todo': () => import('./views/TodoView.vue'),
-    'workflow/done': () => import('./views/DoneView.vue'),
-    'workflow/mine': () => import('./views/MineView.vue'),
-    'workflow/cc': () => import('./views/CCView.vue'),
-    'workflow/delegates': () => import('./views/DelegateView.vue'),
-    'workflow/instances': () => import('./views/InstanceListView.vue'),
-    'workflow/definitions': () => import('./views/DefinitionView.vue'),
-    'workflow/definition-design': () => import('./views/DefinitionEditView.vue'),
+    'workflow/apply': () => import('./views/ApplyCatalogView.vue'),
+    'workflow/apply-create': () => import('./views/ApplyCreateView.vue'),
+    'workflow/center': () => import('./views/ApprovalCenterView.vue'),
+    'workflow/instance-detail': () => import('./views/InstanceDetailView.vue'),
+    'workflow/definitions': () => import('./views/DefinitionListView.vue'),
+    'workflow/definition-design': () => import('./views/DefinitionDesignView.vue'),
+    'workflow/monitor': () => import('./views/MonitorView.vue'),
   },
   slots: {
     'dashboard:cards': () => import('./components/PendingTodoCard.vue'),
   },
   setup() {
-    if (!router.hasRoute('WorkflowDefinitionDesign')) {
+    // 兜底挂载审批详情子页面路由，即使旧库未补跑隐藏菜单 SQL 也可直接打开
+    if (!router.hasRoute('WorkflowInstanceDetail')) {
       router.addRoute('Root', {
-        path: 'workflow/definitions/design',
-        name: 'WorkflowDefinitionDesign',
-        component: () => import('./views/DefinitionEditView.vue'),
+        path: 'workflow/instances/detail',
+        name: 'WorkflowInstanceDetail',
+        component: () => import('./views/InstanceDetailView.vue'),
         meta: {
-          title: '流程设计',
-          i18nKey: 'workflow.menu.definitionDesign',
-          icon: 'EditPen',
-          componentKey: 'workflow/definition-design',
-          parentPath: '/workflow/definitions',
-          activeMenu: '/workflow/definitions',
-          hidden: true,
+          title: '审批单详情',
+          activeMenu: '/workflow/center',
+          parentPath: '/workflow/center',
         },
       })
     }

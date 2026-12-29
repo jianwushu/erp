@@ -9,6 +9,9 @@ export default {
     codePlaceholder: '请输入租户编码（如 platform）',
     selectLabel: '选择租户',
     selectPlaceholder: '请选择租户',
+    expiredTag: '已到期',
+    expiredAlert: '租户「{name}」已过有效期，请联系平台管理员续费',
+    expiredAlertWithDate: '租户「{name}」已于 {date} 到期，请联系平台管理员续费',
   },
   platformLogin: {
     title: '平台管理登录',
@@ -51,5 +54,14 @@ export default {
     created: '套餐已创建',
     updated: '套餐已更新',
     deleteConfirm: '确定删除套餐「{name}」吗？',
+  },
+  currentPackage: {
+    title: '当前套餐',
+    tenant: '所属租户',
+    expireAt: '有效期至',
+    remaining: '剩余时间',
+    daysLeft: '剩余 {days} 天',
+    expiresToday: '今日到期',
+    expired: '已到期',
   },
 }

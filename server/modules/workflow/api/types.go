@@ -1,120 +1,251 @@
 package api
 
-import (
-	"encoding/json"
-	"strings"
+import "github.com/google/uuid"
 
-	"github.com/google/uuid"
-)
-
-// 流程实例状态常量。
+// 流程实例状态。
 const (
-	StatusPending   = "pending"
-	StatusApproved  = "approved"
-	StatusRejected  = "rejected"
-	StatusWithdrawn = "withdrawn"
+	StatusDraft      = "draft"      // 草稿（仅发起人可见）
+	StatusRunning    = "running"    // 审批中
+	StatusApproved   = "approved"   // 已通过（终态）
+	StatusRejected   = "rejected"   // 已驳回（终态）
+	StatusWithdrawn  = "withdrawn"  // 已撤回（终态）
+	StatusTerminated = "terminated" // 已终止（终态）
 )
 
-// 任务状态常量。
+// 任务状态。
 const (
-	TaskPending     = "pending"
-	TaskApproved    = "approved"
-	TaskRejected    = "rejected"
-	TaskCancelled   = "cancelled"
-	TaskTransferred = "transferred"
-	TaskReturned    = "returned"
-	TaskWaiting     = "waiting" // 前加签等待
+	TaskPending     = "pending"     // 待处理
+	TaskApproved    = "approved"    // 已同意
+	TaskRejected    = "rejected"    // 已驳回
+	TaskCancelled   = "cancelled"   // 已取消
+	TaskTransferred = "transferred" // 已转办
+	TaskWaiting     = "waiting"     // 等待激活（依次审批 / 后加签）
 )
 
-// 流转动作常量。
+// 任务类型。
 const (
-	ActionSubmit   = "submit"
-	ActionApprove  = "approve"
-	ActionReject   = "reject"
-	ActionWithdraw = "withdraw"
-	ActionTransfer = "transfer"
-	ActionAutoPass = "auto_pass"
-	ActionReturn   = "return_to"
-	ActionAddSign  = "add_sign"
-	ActionCC       = "cc"
-	ActionDelegate = "delegate"
-	ActionTimeout  = "timeout"
+	TaskTypeApprove = "approve"
+	TaskTypeAddSign = "add_sign"
 )
 
-// 加签模式常量。
+// 节点类型（飞书式结构化流程树）。
 const (
-	AddSignBefore = "before" // 前加签：加签人先审批，全部同意后恢复原审批人待办
-	AddSignAfter  = "after"  // 后加签：当前任务审批后，由加签人继续审批
+	NodeStart     = "start"     // 发起节点
+	NodeApprove   = "approve"   // 审批节点（支持挂载业务节点模板 presetKey）
+	NodeCC        = "cc"        // 抄送节点
+	NodeService   = "service"   // 自动业务节点（执行已注册业务节点逻辑并自动流转）
+	NodeCondition = "condition" // 条件分支容器
+	NodeParallel  = "parallel"  // 并行分支容器
 )
 
-// TopicCompleted 审批实例到达终态（approved / rejected / withdrawn）时在事务提交后发布的事件主题。
-// 业务模块可通过 k.Events.Subscribe(api.TopicCompleted, ...) 接收审批结果回传。
-const TopicCompleted = "workflow.instance.completed"
+// 审批流转动作（写入 wf_history）。
+const (
+	ActionSubmit    = "submit"
+	ActionResubmit  = "resubmit"
+	ActionApprove   = "approve"
+	ActionReject    = "reject"
+	ActionWithdraw  = "withdraw"
+	ActionTerminate = "terminate"
+	ActionTransfer  = "transfer"
+	ActionAddSign   = "add_sign"
+	ActionCC        = "cc"
+	ActionService   = "service"
+	ActionAutoPass  = "auto_pass"
+	ActionDelegate  = "delegate"
+	ActionRemind    = "remind"
+)
 
-// CompletedEvent 审批完成事件载荷。
-type CompletedEvent struct {
-	InstanceID uuid.UUID      `json:"instanceId"`
-	BizType    string         `json:"bizType"`
-	BizID      *uuid.UUID     `json:"bizId,omitempty"`
-	Status     string         `json:"status"` // approved | rejected | withdrawn
-	Comment    string         `json:"comment,omitempty"`
-	FormData   map[string]any `json:"formData,omitempty"`
+// 加签模式。
+const (
+	AddSignBefore = "before" // 前加签：加签人先审批，全部通过后恢复原审批人待办
+	AddSignAfter  = "after"  // 后加签：原审批人通过后由加签人继续审批
+)
+
+// 审批人类型。
+const (
+	ApproverUser            = "user"
+	ApproverRole            = "role"
+	ApproverDeptLeader      = "dept_leader"
+	ApproverMultiDeptLeader = "multi_dept_leader"
+	ApproverFormField       = "form_field"
+	ApproverCustomResolver  = "custom_resolver"
+	ApproverInitiatorSelf   = "initiator_self"
+)
+
+// 审批模式。
+const (
+	ModeAny        = "any"        // 或签
+	ModeAll        = "all"        // 会签
+	ModePercent    = "percent"    // 比例会签
+	ModeSequential = "sequential" // 依次审批
+)
+
+// 空审批人策略。
+const (
+	EmptyAutoPass    = "auto_pass"
+	EmptyReject      = "reject"
+	EmptyAssignAdmin = "assign_admin"
+)
+
+// 驳回策略。
+const (
+	RejectToStart   = "to_start"
+	RejectToPrev    = "to_prev"
+	RejectToAny     = "to_any"
+	RejectEndReject = "end_reject"
+)
+
+// 字段权限。
+const (
+	FieldPermRead = "read"
+	FieldPermEdit = "edit"
+	FieldPermHide = "hide"
+)
+
+// AttachmentRef 表单与审批意见中的附件引用（对应 platform/file 中的文件元数据）。
+type AttachmentRef struct {
+	FileID uuid.UUID `json:"fileId"`
+	Name   string    `json:"name"`
+	Size   int64     `json:"size,omitempty"`
+	Mime   string    `json:"mime,omitempty"`
 }
 
-// FormFieldOption 表单下拉选项（兼容旧字符串数组反序列化）。
+// CompletedEvent 审批实例到达终态时的回调载荷（在同事务内同步传递给 BizHandler）。
+type CompletedEvent struct {
+	InstanceID   uuid.UUID      `json:"instanceId"`
+	DefCode      string         `json:"defCode"`
+	BizType      string         `json:"bizType"`
+	BizID        *uuid.UUID     `json:"bizId,omitempty"`
+	Status       string         `json:"status"` // approved | rejected | withdrawn | terminated
+	Comment      string         `json:"comment,omitempty"`
+	OperatorID   uuid.UUID      `json:"operatorId"`
+	OperatorName string         `json:"operatorName,omitempty"`
+	FormData     map[string]any `json:"formData,omitempty"`
+}
+
+// NodeHookEvent 业务节点级同事务钩子事件载荷。
+type NodeHookEvent struct {
+	InstanceID   uuid.UUID      `json:"instanceId"`
+	DefCode      string         `json:"defCode"`
+	BizType      string         `json:"bizType"`
+	BizID        *uuid.UUID     `json:"bizId,omitempty"`
+	NodeID       string         `json:"nodeId"`
+	NodeName     string         `json:"nodeName"`
+	PresetKey    string         `json:"presetKey"`
+	BizConfig    map[string]any `json:"bizConfig,omitempty"`
+	FormData     map[string]any `json:"formData,omitempty"`
+	OperatorID   uuid.UUID      `json:"operatorId"`
+	OperatorName string         `json:"operatorName,omitempty"`
+	Comment      string         `json:"comment,omitempty"`
+}
+
+// FormFieldOption 表单下拉/单选/多选可选项。
 type FormFieldOption struct {
 	Label string `json:"label"`
 	Value string `json:"value"`
 }
 
-// UnmarshalJSON 兼容 "选项A" 与 {"label":"选项A","value":"a"} 两种格式。
-func (o *FormFieldOption) UnmarshalJSON(data []byte) error {
-	var s string
-	if err := json.Unmarshal(data, &s); err == nil {
-		v := strings.TrimSpace(s)
-		o.Label = v
-		o.Value = v
-		return nil
-	}
-	type alias FormFieldOption
-	var obj alias
-	if err := json.Unmarshal(data, &obj); err != nil {
-		return err
-	}
-	obj.Label = strings.TrimSpace(obj.Label)
-	obj.Value = strings.TrimSpace(obj.Value)
-	if obj.Label == "" {
-		obj.Label = obj.Value
-	}
-	if obj.Value == "" {
-		obj.Value = obj.Label
-	}
-	*o = FormFieldOption(obj)
-	return nil
+// VisibleCondition 表单字段显隐联动条件（满足时显示，否则隐藏并跳过必填校验）。
+type VisibleCondition struct {
+	Field    string `json:"field"`
+	Operator string `json:"operator"` // eq | ne | gt | gte | lt | lte | in | not_in | contains
+	Value    any    `json:"value"`
 }
 
-// FormField 通用表单字段定义（用于发起表单、实例展示快照与业务对象默认展示字段）。
+// PreloadBinding 表单字段预加载数据绑定配置（由后端已注册 DataLoader 安全供给）。
+type PreloadBinding struct {
+	Key              string         `json:"key"`                        // 已注册的 DataLoader Key，如 hr.annual_leave_balance
+	Path             string         `json:"path,omitempty"`             // 从返回 map 中提取的字段路径（为空时取整个返回值）
+	Params           map[string]any `json:"params,omitempty"`           // 静态透传参数
+	TriggerFields    []string       `json:"triggerFields,omitempty"`    // 表单字段变更时触发重新拉取
+	SnapshotOnSubmit bool           `json:"snapshotOnSubmit,omitempty"` // 提交时服务端二次拉取并固化快照（推荐 true）
+	RequiredOnLoad   bool           `json:"requiredOnLoad,omitempty"`   // 预加载失败时是否阻止提交
+}
+
+// SubTableColumn 明细子表列定义。
+type SubTableColumn struct {
+	Key       string            `json:"key"`
+	Label     string            `json:"label"`
+	Type      string            `json:"type"` // text | number | money | select | dict | date
+	Required  bool              `json:"required,omitempty"`
+	Readonly  bool              `json:"readonly,omitempty"`
+	Precision *int              `json:"precision,omitempty"`
+	Unit      string            `json:"unit,omitempty"`
+	DictCode  string            `json:"dictCode,omitempty"`
+	Options   []FormFieldOption `json:"options,omitempty"`
+	Formula   string            `json:"formula,omitempty"` // 受限行内算术公式，如 "qty * unitPrice"
+	Width     int               `json:"width,omitempty"`
+}
+
+// FormField 通用表单字段定义（发起表单、单据展示快照、业务对象字段与节点配置 Schema 统一结构）。
 type FormField struct {
-	Key         string            `json:"key"`                   // 字段键名，与条件表达式中的 field 对应
-	Label       string            `json:"label"`                 // 字段显示标签
-	Type        string            `json:"type"`                  // text | textarea | number | money | date | datetime | select | dict | user | dept | switch
-	Required    bool              `json:"required,omitempty"`    // 是否必填
-	Placeholder string            `json:"placeholder,omitempty"` // 输入提示
-	Options     []FormFieldOption `json:"options,omitempty"`     // type=select 时的可选项
-	DictCode    string            `json:"dictCode,omitempty"`    // type=dict 时的系统字典编码
-	Unit        string            `json:"unit,omitempty"`        // 金额/数量单位，如 ¥、%、件
-	Precision   *int              `json:"precision,omitempty"`   // 小数位
-	Group       string            `json:"group,omitempty"`       // 分组标题
-	Span        int               `json:"span,omitempty"`        // 占列数 1/2/3
-	Format      string            `json:"format,omitempty"`      // 日期时间格式
-	Readonly    bool              `json:"readonly,omitempty"`    // 只读展示
-	Sort        int               `json:"sort,omitempty"`        // 排序
+	Key          string            `json:"key"`
+	Label        string            `json:"label"`
+	Type         string            `json:"type"` // text | textarea | number | money | metric | date | datetime | daterange | select | radio | checkbox | dict | user | dept | switch | attachment | subtable
+	Required     bool              `json:"required,omitempty"`
+	Placeholder  string            `json:"placeholder,omitempty"`
+	DefaultValue any               `json:"defaultValue,omitempty"`
+	Options      []FormFieldOption `json:"options,omitempty"`
+	DictCode     string            `json:"dictCode,omitempty"`
+	Unit         string            `json:"unit,omitempty"`
+	Precision    *int              `json:"precision,omitempty"`
+	Min          *float64          `json:"min,omitempty"`
+	Max          *float64          `json:"max,omitempty"`
+	Group        string            `json:"group,omitempty"`
+	Span         int               `json:"span,omitempty"` // 1 | 2 | 3（占列数，默认 1）
+	Format       string            `json:"format,omitempty"`
+	Readonly     bool              `json:"readonly,omitempty"`
+	Sort         int               `json:"sort,omitempty"`
+	// attachment 专属配置
+	MaxCount  int    `json:"maxCount,omitempty"`
+	MaxSizeMB int    `json:"maxSizeMB,omitempty"`
+	Accept    string `json:"accept,omitempty"`
+	// subtable 专属配置
+	Columns []SubTableColumn `json:"columns,omitempty"`
+	MinRows int              `json:"minRows,omitempty"`
+	MaxRows int              `json:"maxRows,omitempty"`
+	// 汇总与联动
+	SumFrom     string            `json:"sumFrom,omitempty"` // 如 "items.subtotal"
+	VisibleWhen *VisibleCondition `json:"visibleWhen,omitempty"`
+	// 预加载绑定
+	Preload *PreloadBinding `json:"preload,omitempty"`
 }
 
-// BizObjectOption 业务对象选项（由宿主/业务模块主动注册，workflow 本身不硬编码任何业务类型）。
+// BizObjectOption 业务对象选项（由业务模块注册，workflow 本身不硬编码任何业务类型）。
 type BizObjectOption struct {
 	Code       string      `json:"code"`
 	Name       string      `json:"name"`
 	Module     string      `json:"module,omitempty"`
 	FormSchema []FormField `json:"formSchema,omitempty"`
+}
+
+// NodePresetMeta 业务节点模板元数据（对前端设计器与 AI 规范暴露）。
+type NodePresetMeta struct {
+	Key          string      `json:"key"`
+	Name         string      `json:"name"`
+	NodeType     string      `json:"nodeType"` // approve | service（默认 approve）
+	Description  string      `json:"description,omitempty"`
+	Icon         string      `json:"icon,omitempty"`
+	Color        string      `json:"color,omitempty"`
+	BizTypes     []string    `json:"bizTypes,omitempty"`     // 为空表示所有流程可用
+	ConfigSchema []FormField `json:"configSchema,omitempty"` // 节点专属配置表单项
+}
+
+// ApproverResolverMeta 自定义审批人解析器元数据（对前端与 AI 规范暴露）。
+type ApproverResolverMeta struct {
+	Key          string      `json:"key"`
+	Name         string      `json:"name"`
+	Description  string      `json:"description,omitempty"`
+	BizTypes     []string    `json:"bizTypes,omitempty"`
+	ParamsSchema []FormField `json:"paramsSchema,omitempty"`
+}
+
+// DataLoaderMeta 表单预加载数据源元数据（对前端与 AI 规范暴露）。
+type DataLoaderMeta struct {
+	Key          string      `json:"key"`
+	Name         string      `json:"name"`
+	Description  string      `json:"description,omitempty"`
+	BizTypes     []string    `json:"bizTypes,omitempty"`
+	ParamsSchema []FormField `json:"paramsSchema,omitempty"`
+	OutputFields []FormField `json:"outputFields,omitempty"` // 输出字段说明，便于前端绑定 path 与 AI 生成
 }

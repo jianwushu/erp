@@ -1,98 +1,89 @@
--- =============================================================================
--- workflow 模块种子数据（菜单、按钮权限与业务字典，幂等可重复执行）
--- =============================================================================
+-- workflow 模块种子数据（精简 4 主入口菜单、按钮权限与业务字典，幂等可重复执行）
+-- UUID 段使用 00000000-0000-7000-8000-0000000005xx
 
 INSERT INTO sys_menu (id, parent_id, module, menu_type, name, i18n_key, path, component, perms, icon, sort, visible, status)
 VALUES
-  -- 一级目录：工作流
+  -- 一级目录：审批中心
   ('00000000-0000-7000-8000-000000000500', NULL, 'workflow', 'D', '审批中心', 'workflow.menu.root', '/workflow', '', '', 'Stamp', 20, true, 1),
 
-  -- 我的待办
-  ('00000000-0000-7000-8000-000000000510', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '我的待办', 'workflow.menu.todo', 'todo', 'workflow/todo', 'workflow:todo:list', 'Bell', 1, true, 1),
-  ('00000000-0000-7000-8000-000000000511', '00000000-0000-7000-8000-000000000510', 'workflow', 'B', '审批处理', '', '', '', 'workflow:task:handle', '', 1, true, 1),
+  -- 1. 发起申请（分组目录）
+  ('00000000-0000-7000-8000-000000000501', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '发起申请', 'workflow.menu.apply', 'apply', 'workflow/apply', 'workflow:instance:start', 'Promotion', 1, true, 1),
 
-  -- 我的已办
-  ('00000000-0000-7000-8000-000000000520', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '我的已办', 'workflow.menu.done', 'done', 'workflow/done', 'workflow:done:list', 'CircleCheck', 2, true, 1),
+  -- 2. 我的审批（聚合待办/已办/抄送/我发起的 + 审批代理快捷弹窗）
+  ('00000000-0000-7000-8000-000000000502', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '我的审批', 'workflow.menu.center', 'center', 'workflow/center', 'workflow:center:view', 'Bell', 2, true, 1),
+  ('00000000-0000-7000-8000-000000000510', '00000000-0000-7000-8000-000000000502', 'workflow', 'B', '审批处理', '', '', '', 'workflow:task:handle', '', 1, true, 1),
+  ('00000000-0000-7000-8000-000000000511', '00000000-0000-7000-8000-000000000502', 'workflow', 'B', '撤回申请', '', '', '', 'workflow:instance:withdraw', '', 2, true, 1),
+  ('00000000-0000-7000-8000-000000000512', '00000000-0000-7000-8000-000000000502', 'workflow', 'B', '催办申请', '', '', '', 'workflow:instance:remind', '', 3, true, 1),
+  ('00000000-0000-7000-8000-000000000513', '00000000-0000-7000-8000-000000000502', 'workflow', 'B', '审批代理', '', '', '', 'workflow:delegate:manage', '', 4, true, 1),
 
-  -- 抄送我的
-  ('00000000-0000-7000-8000-000000000525', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '抄送我的', 'workflow.menu.cc', 'cc', 'workflow/cc', 'workflow:cc:list', 'Message', 3, true, 1),
+  -- 3. 流程管理（流程列表 + 飞书式设计器 + 表单编排 + AI JSON 导入导出）
+  ('00000000-0000-7000-8000-000000000503', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '流程管理', 'workflow.menu.definitions', 'definitions', 'workflow/definitions', 'workflow:definition:list', 'Operation', 3, true, 1),
+  ('00000000-0000-7000-8000-000000000514', '00000000-0000-7000-8000-000000000503', 'workflow', 'B', '新增流程', '', '', '', 'workflow:definition:add', '', 1, true, 1),
+  ('00000000-0000-7000-8000-000000000515', '00000000-0000-7000-8000-000000000503', 'workflow', 'B', '编辑流程', '', '', '', 'workflow:definition:edit', '', 2, true, 1),
+  ('00000000-0000-7000-8000-000000000516', '00000000-0000-7000-8000-000000000503', 'workflow', 'B', '发布流程', '', '', '', 'workflow:definition:publish', '', 3, true, 1),
+  ('00000000-0000-7000-8000-000000000517', '00000000-0000-7000-8000-000000000503', 'workflow', 'B', '删除流程', '', '', '', 'workflow:definition:remove', '', 4, true, 1),
+  ('00000000-0000-7000-8000-000000000518', '00000000-0000-7000-8000-000000000503', 'workflow', 'B', '导入导出', '', '', '', 'workflow:definition:io', '', 5, true, 1),
 
-  -- 我发起的
-  ('00000000-0000-7000-8000-000000000530', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '我发起的', 'workflow.menu.mine', 'mine', 'workflow/mine', 'workflow:instance:mine', 'Promotion', 4, true, 1),
-  ('00000000-0000-7000-8000-000000000531', '00000000-0000-7000-8000-000000000530', 'workflow', 'B', '发起审批', '', '', '', 'workflow:instance:start', '', 1, true, 1),
-  ('00000000-0000-7000-8000-000000000532', '00000000-0000-7000-8000-000000000530', 'workflow', 'B', '撤回审批', '', '', '', 'workflow:instance:withdraw', '', 2, true, 1),
+  -- 4. 流程监控（管理员全局查询、强制终止、导出、清理）
+  ('00000000-0000-7000-8000-000000000504', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '流程监控', 'workflow.menu.monitor', 'monitor', 'workflow/monitor', 'workflow:instance:list', 'Monitor', 4, true, 1),
+  ('00000000-0000-7000-8000-000000000519', '00000000-0000-7000-8000-000000000504', 'workflow', 'B', '实例导出', '', '', '', 'workflow:instance:export', '', 1, true, 1),
+  ('00000000-0000-7000-8000-000000000520', '00000000-0000-7000-8000-000000000504', 'workflow', 'B', '强制终止', '', '', '', 'workflow:instance:terminate', '', 2, true, 1),
+  ('00000000-0000-7000-8000-000000000521', '00000000-0000-7000-8000-000000000504', 'workflow', 'B', '实例清理', '', '', '', 'workflow:instance:remove', '', 3, true, 1),
 
-  -- 审批代理
-  ('00000000-0000-7000-8000-000000000535', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '审批代理', 'workflow.menu.delegates', 'delegates', 'workflow/delegates', 'workflow:delegate:manage', 'Switch', 5, true, 1),
+  -- 隐藏路由：流程设计器
+  ('00000000-0000-7000-8000-000000000508', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '流程设计', 'workflow.menu.design', 'definitions/design', 'workflow/definition-design', '', 'EditPen', 0, false, 1),
 
-  -- 流程实例（管理员视图）
-  ('00000000-0000-7000-8000-000000000540', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '流程实例', 'workflow.menu.instances', 'instances', 'workflow/instances', 'workflow:instance:list', 'Document', 6, true, 1),
+  -- 隐藏路由：填写申请单
+  ('00000000-0000-7000-8000-000000000509', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '填写申请', 'workflow.menu.applyCreate', 'apply/create', 'workflow/apply-create', '', 'Edit', 0, false, 1),
 
-  -- 流程定义
-  ('00000000-0000-7000-8000-000000000545', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '流程定义', 'workflow.menu.definitions', 'definitions', 'workflow/definitions', 'workflow:definition:list', 'Operation', 7, true, 1),
-  ('00000000-0000-7000-8000-000000000546', '00000000-0000-7000-8000-000000000545', 'workflow', 'B', '定义新增', '', '', '', 'workflow:definition:add', '', 1, true, 1),
-  ('00000000-0000-7000-8000-000000000547', '00000000-0000-7000-8000-000000000545', 'workflow', 'B', '定义修改', '', '', '', 'workflow:definition:edit', '', 2, true, 1),
-  ('00000000-0000-7000-8000-000000000548', '00000000-0000-7000-8000-000000000545', 'workflow', 'B', '定义删除', '', '', '', 'workflow:definition:remove', '', 3, true, 1),
-  ('00000000-0000-7000-8000-00000000054a', '00000000-0000-7000-8000-000000000545', 'workflow', 'B', '定义导出', '', '', '', 'workflow:definition:export', '', 4, true, 1),
-  ('00000000-0000-7000-8000-00000000054b', '00000000-0000-7000-8000-000000000545', 'workflow', 'B', '定义导入', '', '', '', 'workflow:definition:import', '', 5, true, 1),
-  ('00000000-0000-7000-8000-000000000549', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '流程设计', 'workflow.menu.definitionDesign', 'definitions/design', 'workflow/definition-design', '', 'EditPen', 0, false, 1)
+  -- 隐藏路由：审批单详情
+  ('00000000-0000-7000-8000-00000000050a', '00000000-0000-7000-8000-000000000500', 'workflow', 'M', '审批单详情', 'workflow.menu.instanceDetail', 'instances/detail', 'workflow/instance-detail', '', 'Document', 0, false, 1)
 ON CONFLICT (id) DO NOTHING;
 
--- 存量库幂等修正：隐藏设计页移至目录 D 下，不穿插在按钮中间
-UPDATE sys_menu
-SET parent_id = '00000000-0000-7000-8000-000000000500',
-    path = 'definitions/design',
-    sort = 0,
-    updated_at = NOW()
-WHERE id = '00000000-0000-7000-8000-000000000549' AND deleted_at IS NULL;
-
--- 为平台内置「基础用户 (user)」默认授予工作流个人审批 8 项权限（不含流程定义与全量实例管理）
+-- 为平台内置「普通用户」角色默认授予个人审批相关菜单与按钮
 INSERT INTO sys_role_menu (role_id, menu_id)
 SELECT '01900000-0000-7000-8000-000000000011'::uuid, m.id
 FROM sys_menu m
 WHERE m.id IN (
   '00000000-0000-7000-8000-000000000500',
+  '00000000-0000-7000-8000-000000000501',
+  '00000000-0000-7000-8000-000000000502',
+  '00000000-0000-7000-8000-000000000509',
+  '00000000-0000-7000-8000-00000000050a',
   '00000000-0000-7000-8000-000000000510',
   '00000000-0000-7000-8000-000000000511',
-  '00000000-0000-7000-8000-000000000520',
-  '00000000-0000-7000-8000-000000000525',
-  '00000000-0000-7000-8000-000000000530',
-  '00000000-0000-7000-8000-000000000531',
-  '00000000-0000-7000-8000-000000000532',
-  '00000000-0000-7000-8000-000000000535'
+  '00000000-0000-7000-8000-000000000512',
+  '00000000-0000-7000-8000-000000000513'
 )
-  AND EXISTS (SELECT 1 FROM sys_role WHERE id = '01900000-0000-7000-8000-000000000011')
 ON CONFLICT (role_id, menu_id) DO NOTHING;
 
--- 字典类型
+-- 业务字典
 INSERT INTO sys_dict_type (id, name, code, status, remark)
 VALUES
-  ('00000000-0000-7000-8000-000000000550', '审批实例状态', 'wf_instance_status', 1, '工作流审批实例状态'),
-  ('00000000-0000-7000-8000-000000000551', '审批任务状态', 'wf_task_status',     1, '工作流审批任务状态'),
-  ('00000000-0000-7000-8000-000000000552', '审批流程分类', 'wf_category',        1, '工作流流程定义分类')
-ON CONFLICT (id) DO NOTHING;
+  ('00000000-0000-7000-8000-000000000530', '流程实例状态', 'wf_instance_status', 1, '工作流实例状态'),
+  ('00000000-0000-7000-8000-000000000531', '审批任务状态', 'wf_task_status', 1, '工作流任务状态'),
+  ('00000000-0000-7000-8000-000000000532', '流程分类', 'wf_category', 1, '流程定义分类')
+ON CONFLICT DO NOTHING;
 
--- 字典数据
 INSERT INTO sys_dict_data (id, dict_code, label, label_i18n, value, tag_type, sort, status)
 VALUES
-  -- wf_instance_status
-  ('00000000-0000-7000-8000-000000000560', 'wf_instance_status', '审批中', '{"en-US":"Pending"}'::jsonb,   'pending',   'warning', 1, 1),
-  ('00000000-0000-7000-8000-000000000561', 'wf_instance_status', '已通过', '{"en-US":"Approved"}'::jsonb,  'approved',  'success', 2, 1),
-  ('00000000-0000-7000-8000-000000000562', 'wf_instance_status', '已驳回', '{"en-US":"Rejected"}'::jsonb,  'rejected',  'danger',  3, 1),
-  ('00000000-0000-7000-8000-000000000563', 'wf_instance_status', '已撤回', '{"en-US":"Withdrawn"}'::jsonb, 'withdrawn', 'info',    4, 1),
+  ('00000000-0000-7000-8000-000000000540', 'wf_instance_status', '草稿',   '{"en-US":"Draft"}'::jsonb,     'draft',      'info',    1, 1),
+  ('00000000-0000-7000-8000-000000000541', 'wf_instance_status', '审批中', '{"en-US":"Running"}'::jsonb,   'running',    'primary', 2, 1),
+  ('00000000-0000-7000-8000-000000000542', 'wf_instance_status', '已通过', '{"en-US":"Approved"}'::jsonb,  'approved',   'success', 3, 1),
+  ('00000000-0000-7000-8000-000000000543', 'wf_instance_status', '已驳回', '{"en-US":"Rejected"}'::jsonb,  'rejected',   'danger',  4, 1),
+  ('00000000-0000-7000-8000-000000000544', 'wf_instance_status', '已撤回', '{"en-US":"Withdrawn"}'::jsonb, 'withdrawn',  'warning', 5, 1),
+  ('00000000-0000-7000-8000-000000000545', 'wf_instance_status', '已终止', '{"en-US":"Terminated"}'::jsonb,'terminated', 'info',    6, 1),
 
-  -- wf_task_status
-  ('00000000-0000-7000-8000-000000000570', 'wf_task_status', '待审批', '{"en-US":"Pending"}'::jsonb,     'pending',     'warning', 1, 1),
-  ('00000000-0000-7000-8000-000000000571', 'wf_task_status', '已同意', '{"en-US":"Approved"}'::jsonb,    'approved',    'success', 2, 1),
-  ('00000000-0000-7000-8000-000000000572', 'wf_task_status', '已驳回', '{"en-US":"Rejected"}'::jsonb,    'rejected',    'danger',  3, 1),
-  ('00000000-0000-7000-8000-000000000573', 'wf_task_status', '已取消', '{"en-US":"Cancelled"}'::jsonb,   'cancelled',   'info',    4, 1),
-  ('00000000-0000-7000-8000-000000000574', 'wf_task_status', '已转办', '{"en-US":"Transferred"}'::jsonb, 'transferred', 'primary', 5, 1),
-  ('00000000-0000-7000-8000-000000000575', 'wf_task_status', '已退回', '{"en-US":"Returned"}'::jsonb,    'returned',    'danger',  6, 1),
-  ('00000000-0000-7000-8000-000000000576', 'wf_task_status', '等待加签', '{"en-US":"Waiting"}'::jsonb,   'waiting',     'info',    7, 1),
+  ('00000000-0000-7000-8000-000000000550', 'wf_task_status', '待处理', '{"en-US":"Pending"}'::jsonb,     'pending',     'warning', 1, 1),
+  ('00000000-0000-7000-8000-000000000551', 'wf_task_status', '已同意', '{"en-US":"Approved"}'::jsonb,    'approved',    'success', 2, 1),
+  ('00000000-0000-7000-8000-000000000552', 'wf_task_status', '已驳回', '{"en-US":"Rejected"}'::jsonb,    'rejected',    'danger',  3, 1),
+  ('00000000-0000-7000-8000-000000000553', 'wf_task_status', '已取消', '{"en-US":"Cancelled"}'::jsonb,   'cancelled',   'info',    4, 1),
+  ('00000000-0000-7000-8000-000000000554', 'wf_task_status', '已转办', '{"en-US":"Transferred"}'::jsonb, 'transferred', 'info',    5, 1),
+  ('00000000-0000-7000-8000-000000000555', 'wf_task_status', '等待中', '{"en-US":"Waiting"}'::jsonb,     'waiting',     'info',    6, 1),
 
-  -- wf_category
-  ('00000000-0000-7000-8000-000000000580', 'wf_category', '通用审批', '{"en-US":"General"}'::jsonb, 'general', 'primary', 1, 1),
-  ('00000000-0000-7000-8000-000000000581', 'wf_category', '人事行政', '{"en-US":"HR & Admin"}'::jsonb, 'hr', 'success', 2, 1),
-  ('00000000-0000-7000-8000-000000000582', 'wf_category', '财务报销', '{"en-US":"Finance"}'::jsonb, 'finance', 'warning', 3, 1),
-  ('00000000-0000-7000-8000-000000000583', 'wf_category', '业务单据', '{"en-US":"Business"}'::jsonb, 'business', 'info', 4, 1)
-ON CONFLICT (id) DO NOTHING;
+  ('00000000-0000-7000-8000-000000000560', 'wf_category', '通用',   '{"en-US":"General"}'::jsonb,  'general',  'primary', 1, 1),
+  ('00000000-0000-7000-8000-000000000561', 'wf_category', '人事',   '{"en-US":"HR"}'::jsonb,       'hr',       'success', 2, 1),
+  ('00000000-0000-7000-8000-000000000562', 'wf_category', '财务',   '{"en-US":"Finance"}'::jsonb,  'finance',  'warning', 3, 1),
+  ('00000000-0000-7000-8000-000000000563', 'wf_category', '采购',   '{"en-US":"Purchase"}'::jsonb, 'purchase', 'info',    4, 1),
+  ('00000000-0000-7000-8000-000000000564', 'wf_category', '其他',   '{"en-US":"Other"}'::jsonb,    'other',    'info',    5, 1)
+ON CONFLICT DO NOTHING;
