@@ -132,19 +132,44 @@ func (s *Service) ListActiveItems(ctx context.Context, keyword string, limit int
 func (s *Service) ListActiveCategories(ctx context.Context) ([]mdmapi.CategoryOption, error) {
 	var rows []model.Category
 	if err := pgdb.DB(ctx).Model(&model.Category{}).
-		Select("id", "parent_id", "cat_code", "cat_name", "sort").
+		Select("id", "parent_id", "ancestors", "cat_code", "cat_name", "date_fmt", "seq_len", "reset_policy", "allow_gap", "use_global_seq", "sort").
 		Where("status = ?", "active").
 		Order("sort ASC, cat_code ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	if err := s.fillCategoryCodePrefixes(ctx, rows); err != nil {
+		return nil, err
+	}
+	allCat := findAllCategoryInSlice(rows)
+	if allCat == nil {
+		for _, r := range rows {
+			if r.UseGlobalSeq {
+				if dbAll, err := s.findGlobalSeqCategory(ctx); err == nil {
+					allCat = dbAll
+				}
+				break
+			}
+		}
+	}
 	out := make([]mdmapi.CategoryOption, 0, len(rows))
 	for _, r := range rows {
+		// 编码为 ALL 的全局流水号基准分类不作为业务下拉选项暴露
+		if strings.EqualFold(strings.TrimSpace(r.CatCode), GlobalSeqCategoryCode) {
+			continue
+		}
+		seqLen := effectiveCategorySeqLen(r, allCat)
 		out = append(out, mdmapi.CategoryOption{
-			ID:       r.ID,
-			ParentID: r.ParentID,
-			CatCode:  r.CatCode,
-			CatName:  r.CatName,
+			ID:           r.ID,
+			ParentID:     r.ParentID,
+			CatCode:      r.CatCode,
+			CatName:      r.CatName,
+			CodePrefix:   r.CodePrefix,
+			DateFmt:      r.DateFmt,
+			SeqLen:       seqLen,
+			ResetPolicy:  r.ResetPolicy,
+			AllowGap:     r.AllowGap,
+			UseGlobalSeq: r.UseGlobalSeq,
 		})
 	}
 	return out, nil

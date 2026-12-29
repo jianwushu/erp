@@ -26,7 +26,7 @@ func (s *Service) CheckMDMRef(ctx context.Context, entity mdmapi.RefEntityType, 
 		}
 		if err := db.Model(&model.MfgOrderBom{}).
 			Joins("JOIN mfg_order o ON o.id = mfg_order_bom.order_id AND o.deleted_at IS NULL").
-			Where("mfg_order_bom.item_id = ? AND o.doc_status <> ? AND o.mfg_status <> ?",
+			Where("mfg_order_bom.child_item_id = ? AND o.doc_status <> ? AND o.mfg_status <> ?",
 				id, docstate.Voided, docstate.MfgClosed).
 			Limit(1).Count(&cnt).Error; err != nil {
 			return mdmapi.RefCheckResult{}, err
@@ -40,7 +40,7 @@ func (s *Service) CheckMDMRef(ctx context.Context, entity mdmapi.RefEntityType, 
 		if cnt > 0 {
 			return mdmapi.RefCheckResult{Used: true, Reason: "存在历史生产订单"}, nil
 		}
-		if err := db.Model(&model.MfgOrderBom{}).Where("item_id = ?", id).Limit(1).Count(&cnt).Error; err != nil {
+		if err := db.Model(&model.MfgOrderBom{}).Where("child_item_id = ?", id).Limit(1).Count(&cnt).Error; err != nil {
 			return mdmapi.RefCheckResult{}, err
 		}
 		if cnt > 0 {

@@ -85,6 +85,8 @@ func (m *Module) Schema() schema.Requirement {
 			{Name: "mfg_return_item", Columns: []string{"id", "return_id", "line_no", "order_id", "order_bom_id", "item_id", "unit_id", "qty", "base_qty", "warehouse_id", "location_id", "batch_no", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
 			{Name: "mfg_receipt", Columns: []string{"id", "bill_no", "bill_date", "order_id", "order_bill_no", "warehouse_id", "plan_track_no", "source_channel", "doc_status", "post_seq", "total_good_qty", "total_scrap_qty", "total_cost_amount", "remark", "version", "approved_by", "approved_at"}, Tenant: true},
 			{Name: "mfg_receipt_item", Columns: []string{"id", "receipt_id", "line_no", "order_id", "item_id", "unit_id", "good_qty", "scrap_qty", "warehouse_id", "location_id", "batch_no", "serial_pool_id", "serial_count", "cost_unit_price", "cost_amount", "remark"}, Tenant: true},
+			{Name: "mfg_mes_config", Columns: []string{"id", "name", "endpoint_url", "http_method", "auth_type", "auth_header", "auth_token", "auth_username", "custom_headers", "timeout_seconds", "enabled", "remark"}, Tenant: true},
+			{Name: "mfg_mes_push_log", Columns: []string{"id", "order_id", "order_bill_no", "item_id", "item_code", "item_name", "plan_qty", "endpoint_url", "http_method", "request_payload", "response_status", "response_body", "status", "error_message", "duration_ms", "pushed_by", "pushed_at"}, Tenant: true},
 		},
 	}
 }
@@ -157,4 +159,12 @@ func (m *Module) Routes(r *boot.Router) {
 	g.DELETE("/receipts/:id", r.Perm(PermReceiptRemove), r.OperLog("生产入库", httpx.OpDelete), m.h.DeleteReceipt)
 	g.POST("/receipts/:id/audit", r.Perm(PermReceiptAudit), r.OperLog("生产入库过账", httpx.OpUpdate), m.h.AuditReceipt)
 	g.POST("/receipts/:id/unaudit", r.Perm(PermReceiptUnaudit), r.OperLog("生产入库冲销", httpx.OpUpdate), m.h.UnauditReceipt)
+
+	// 下推工单（MES 接口配置、已下达工单推送与调用日志）
+	g.GET("/mes-push/config", r.Perm(PermMesPushList), m.h.GetMesConfig)
+	g.PUT("/mes-push/config", r.Perm(PermMesPushConfig), r.OperLog("MES接口配置", httpx.OpUpdate), m.h.SaveMesConfig)
+	g.GET("/mes-push/orders", r.Perm(PermMesPushList), m.h.ListMesPushOrders)
+	g.POST("/mes-push/orders/batch-push", r.Perm(PermMesPushExecute), r.OperLog("批量推送工单至MES", httpx.OpUpdate), m.h.BatchPushOrdersToMes)
+	g.POST("/mes-push/orders/:id/push", r.Perm(PermMesPushExecute), r.OperLog("推送工单至MES", httpx.OpUpdate), m.h.PushOrderToMes)
+	g.GET("/mes-push/logs", r.Perm(PermMesPushList), m.h.ListMesPushLogs)
 }

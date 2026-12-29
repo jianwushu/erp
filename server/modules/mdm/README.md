@@ -4,6 +4,7 @@
 
 ## 核心能力
 
+- **物料分类编码规则（`mdm_category` / `mdm_category_code_seq`）**：分类支持仿照单据编码规则维护日期段（`date_fmt`：`yyyyMMdd` / `yyyyMM` / `yyyy` / 无日期段）、流水位数（`seq_len`：2~10）、重置策略（`reset_policy`：`day` / `month` / `year` / `never`）、允许跳号（`allow_gap`）及**使用全局流水号（`use_global_seq`）**；前缀自动由「上级编码 + 下级编码」（`ancestors` 链与当前 `cat_code` 拼接，返回字段 `codePrefix`）带出；开启「使用全局流水号」后共享编码为 `ALL` 的分类的流水号序列、流水位数、重置策略与跳号设置；分类编码唯一性按同一上级分类（含顶级）校验，同时全局校验各分类的编号预览不重复；提供 `POST /api/v1/mdm/categories/preview` 实时预览；新建物料时若已选分类且留空物料编码，自动按所属分类编码规则并发安全发号。
 - **物料主档（`mdm_item`）**：支持规格（`spec`）与型号（`model`）分列展示与模糊检索、多单位换算（`mdm_item_uom`）、多图与封面（`mdm_item_image` / `cover_file_id`）、入库开关（`need_stock`）、来料质检开关（`need_inspect`）、追踪方式/效期天数/标准人工与制造费用。
 - **BOM 物料清单**：多版本与默认版本切换、审批生命周期（`submit / audit / unaudit / void / set-default`）、图纸画廊、按子件行挂接多候选替代料、DFS 防环、单/多层展开、反查、一键克隆、脑图跨 BOM 拖拽移动子件（`POST /boms/move-item`）与多 BOM 矩阵对比。
 - **引用检查守卫（`RegisterRefChecker`）**：删除、停用或修改物料关键属性前，统一检查内部 BOM 引用及外部业务模块（如 `scm/inv` 等）注册的引用校验器。
@@ -29,7 +30,7 @@ mdmMod := mdm.New(platformMod.Registry()).WithFileService(platformMod.FileAPI())
 | `ListActiveTaxRates(ctx)` | `[]TaxRateInfo` | `id / taxCode / taxName / rate / isDefault` |
 | `ListActiveCurrencies(ctx)` | `[]CurrencyInfo` | `id / currencyCode / currencyName / symbol / exchangeRate / isBase` |
 | `ListActiveItems(ctx, keyword, limit)` | `[]ItemOption` | 启用物料精简信息（含 `model / uoms / needStock / needInspect / enableExpiry / shelfLifeDays / leadTimeDays / defaultTaxRateId / defaultWhId / coverFileId`；`refPurPrice` / `refSalPrice` 按 `erp:field:pur_price` / `erp:field:sal_price` 脱敏返回） |
-| `ListActiveCategories(ctx)` | `[]CategoryOption` | 启用物料分类精简信息 |
+| `ListActiveCategories(ctx)` | `[]CategoryOption` | 启用物料分类精简信息（含 `dateFmt / seqLen / resetPolicy / allowGap` 编码规则字段） |
 | `ListActiveLocations(ctx, warehouseID)` | `[]LocationOption` | 启用库位精简信息（强制应用 L4 仓库数据权限） |
 | `ListActiveBomsByParent(ctx, parentItemID)` | `[]BomOption` | 指定父物料的启用 BOM 列表 |
 
@@ -44,7 +45,8 @@ psql "$DB_DSN" -f server/modules/mdm/sql/seed.sql
 psql "$DB_DSN" -f server/modules/mdm/sql/tenant.sql
 ```
 
-- **数据表（20 张，全部租户隔离）**：`mdm_category`、`mdm_unit`、`mdm_tax_rate`、`mdm_currency`、`mdm_payment_term`、`mdm_item`、`mdm_item_uom`、`mdm_item_image`、`mdm_supplier`、`mdm_customer`、`mdm_partner_contact`、`mdm_partner_address`、`mdm_warehouse`、`mdm_location`、`mdm_role_ext`、`mdm_role_warehouse`、`mdm_bom`、`mdm_bom_item`、`mdm_bom_substitute`、`mdm_bom_image`。
+- **数据表（21 张，全部租户隔离）**：`mdm_category`、`mdm_category_code_seq`、`mdm_unit`、`mdm_tax_rate`、`mdm_currency`、`mdm_payment_term`、`mdm_item`、`mdm_item_uom`、`mdm_item_image`、`mdm_supplier`、`mdm_customer`、`mdm_partner_contact`、`mdm_partner_address`、`mdm_warehouse`、`mdm_location`、`mdm_role_ext`、`mdm_role_warehouse`、`mdm_bom`、`mdm_bom_item`、`mdm_bom_substitute`、`mdm_bom_image`。
+- **存量库升级**：`server/modules/mdm/sql/schema.sql` 已内置 `ALTER TABLE mdm_category ADD COLUMN IF NOT EXISTS` 与 `CREATE TABLE IF NOT EXISTS mdm_category_code_seq`，重跑 `schema.sql` 与 `tenant.sql` 即可幂等升级。
 - **字典与预置**：8 组字典（`mdm_item_type`、`mdm_supply_type`、`mdm_track_mode`、`mdm_wh_type`、`mdm_partner_status`、`erp_partner_grade`、`mdm_bom_type`、`mdm_bom_image_tag`）及常用计量单位/税率/币种/结算条件预置。
 
 ## 权限码、导入导出、MCP 与前端

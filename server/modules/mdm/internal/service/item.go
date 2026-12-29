@@ -101,7 +101,7 @@ type SaveItemImageReq struct {
 }
 
 type SaveItemReq struct {
-	ItemCode         string             `json:"itemCode" binding:"required"`
+	ItemCode         string             `json:"itemCode"`
 	ItemName         string             `json:"itemName" binding:"required"`
 	Spec             string             `json:"spec"`
 	Model            string             `json:"model"`
@@ -396,14 +396,27 @@ func (s *Service) CreateItem(ctx context.Context, req SaveItemReq) (*ItemResp, e
 		return nil, httpx.BadRequestKey("mdm.err.unitNotFound")
 	}
 
+	itemCode := strings.TrimSpace(req.ItemCode)
+	if itemCode == "" && (req.CategoryID == nil || *req.CategoryID == uuid.Nil) {
+		return nil, httpx.BadRequest("请填写物料编码，或选择物料分类以自动生成编码")
+	}
+
 	var itemID uuid.UUID
 	err := s.InTx(ctx, func(txCtx context.Context) error {
+		code := itemCode
+		if code == "" {
+			generated, genErr := s.NextCategoryItemCode(txCtx, *req.CategoryID)
+			if genErr != nil {
+				return genErr
+			}
+			code = generated
+		}
 		extAttrs := req.ExtAttrs
 		if extAttrs == nil {
 			extAttrs = model.JSONMap{}
 		}
 		it := &model.Item{
-			ItemCode:         strings.TrimSpace(req.ItemCode),
+			ItemCode:         code,
 			ItemName:         strings.TrimSpace(req.ItemName),
 			Spec:             strings.TrimSpace(req.Spec),
 			Model:            strings.TrimSpace(req.Model),
@@ -449,6 +462,9 @@ func (s *Service) CreateItem(ctx context.Context, req SaveItemReq) (*ItemResp, e
 }
 
 func (s *Service) UpdateItem(ctx context.Context, id uuid.UUID, req SaveItemReq) (*ItemResp, error) {
+	if strings.TrimSpace(req.ItemCode) == "" {
+		return nil, httpx.BadRequest("物料编码不能为空")
+	}
 	if err := validateItemReq(&req); err != nil {
 		return nil, err
 	}

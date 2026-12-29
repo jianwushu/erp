@@ -4,6 +4,7 @@ menu:
   pick: Material Picking
   return: Material Return
   receipt: Production Receipt
+  mesPush: Push to MES
   cost: Order Costing
 err:
   orderNotFound: Production order not found

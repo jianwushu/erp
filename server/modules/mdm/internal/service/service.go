@@ -9,6 +9,7 @@ import (
 	fileapi "base-admin/modules/platform/api"
 	"base-admin/pkg/appkit/boot"
 	"base-admin/pkg/appkit/cache"
+	"base-admin/pkg/appkit/ext"
 	"base-admin/pkg/appkit/pgdb"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -19,6 +20,7 @@ import (
 type Service struct {
 	tx          *pgdb.TxManager
 	cache       *cache.Client
+	ext         *ext.Registry
 	logger      *zap.Logger
 	fileSvc     fileapi.Service
 	refMu       sync.RWMutex
@@ -38,6 +40,7 @@ func (s *Service) SetFileService(svc fileapi.Service) {
 func (s *Service) BindKernel(k *boot.Kernel) {
 	s.tx = k.Tx
 	s.cache = k.Cache
+	s.ext = k.Ext
 	s.logger = k.Logger
 }
 

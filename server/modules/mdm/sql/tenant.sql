@@ -1,5 +1,6 @@
 -- mdm 基础资料模块租户隔离补丁（注册 tenant 模块时人工执行）
 SELECT tenant_enable('mdm_category');
+SELECT tenant_enable('mdm_category_code_seq');
 SELECT tenant_enable('mdm_unit');
 SELECT tenant_enable('mdm_tax_rate');
 SELECT tenant_enable('mdm_currency');
@@ -23,7 +24,12 @@ SELECT tenant_enable('mdm_bom_image');
 -- 唯一索引改造为租户内唯一
 DROP INDEX IF EXISTS uk_mdm_category_code;
 CREATE UNIQUE INDEX uk_mdm_category_code
-    ON mdm_category (tenant_id, cat_code) WHERE deleted_at IS NULL;
+    ON mdm_category (tenant_id, COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'::uuid), cat_code)
+    WHERE deleted_at IS NULL;
+
+DROP INDEX IF EXISTS uk_mdm_category_code_seq_cat_scope;
+CREATE UNIQUE INDEX uk_mdm_category_code_seq_cat_scope
+    ON mdm_category_code_seq (tenant_id, category_id, scope_key);
 
 DROP INDEX IF EXISTS uk_mdm_unit_code;
 CREATE UNIQUE INDEX uk_mdm_unit_code

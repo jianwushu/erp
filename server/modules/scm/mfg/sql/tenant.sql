@@ -11,6 +11,8 @@ SELECT tenant_enable('mfg_return');
 SELECT tenant_enable('mfg_return_item');
 SELECT tenant_enable('mfg_receipt');
 SELECT tenant_enable('mfg_receipt_item');
+SELECT tenant_enable('mfg_mes_config');
+SELECT tenant_enable('mfg_mes_push_log');
 
 -- 唯一索引改造为租户内唯一
 DROP INDEX IF EXISTS uq_mfg_order_bill_no;

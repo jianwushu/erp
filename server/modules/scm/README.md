@@ -7,7 +7,7 @@
 | `inv` | [`inv/`](inv/README.md) | `/api/v1/inv/*` | 24 | 库存唯一写核心（过账/冲销/预留/成本/序列号池）、库内单据、盘点、预警、收发存、每日对账 |
 | `pur` | [`pur/`](pur/README.md) | `/api/v1/pur/*` | 22 | 采购价目与变更、申请/询价/报价/比价定标、订单与变更、收料（含零散采购收口）、入库/退料/发运、分析 |
 | `sal` | [`sal/`](sal/README.md) | `/api/v1/sal/*` | 15 | 销售价目与变更、报价、订单与变更（毛利监控与锁库）、出库/发运/退货、分析 |
-| `mfg` | [`mfg/`](mfg/README.md) | `/api/v1/mfg/*` | 11 | 生产订单（BOM 展开/下达预扣/替代料/缺料补料/结案核算）、订单变更、领料/退料/完工入库 |
+| `mfg` | [`mfg/`](mfg/README.md) | `/api/v1/mfg/*` | 13 | 生产订单（BOM 展开/下达预扣/替代料/缺料补料/结案核算）、订单变更、领料/退料/完工入库、工单下推 MES |
 
 ## 架构约定与装配
 
@@ -22,7 +22,7 @@
 
 ## 人工执行 SQL 顺序
 
-各子域 SQL 独立维护于 `server/modules/scm/{inv,pur,sal,mfg}/sql/`（共 72 张租户表），推荐使用 `go run ./cmd/dbinit -mode init` 一键初始化；手工执行须按 `inv → pur → sal → mfg` 顺序：
+各子域 SQL 独立维护于 `server/modules/scm/{inv,pur,sal,mfg}/sql/`（共 74 张租户表），推荐使用 `go run ./cmd/dbinit -mode init` 一键初始化；手工执行须按 `inv → pur → sal → mfg` 顺序：
 
 ```powershell
 # 1. 建表（schema.sql）

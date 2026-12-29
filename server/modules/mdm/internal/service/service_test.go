@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	mdmapi "base-admin/modules/mdm/api"
 	"base-admin/modules/mdm/model"
 	"base-admin/pkg/appkit/authz"
+	"base-admin/pkg/appkit/pgdb"
 	"base-admin/pkg/erpkit/mask"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -142,6 +144,117 @@ func TestBuildCategoryTree(t *testing.T) {
 	}
 	if len(roots[0].Children) != 1 || roots[0].Children[0].ID != childID {
 		t.Fatalf("expected 1 child under root")
+	}
+}
+
+func TestCategoryCodeRuleHelpers(t *testing.T) {
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+
+	if got := FormatCategoryItemCode("RAW", "", 4, 1, now); got != "RAW0001" {
+		t.Fatalf("expected RAW0001, got %s", got)
+	}
+	if got := FormatCategoryItemCode("RAW-", "yyyyMMdd", 3, 12, now); got != "RAW-20261228012" {
+		t.Fatalf("expected RAW-20261228012, got %s", got)
+	}
+	if got := FormatCategoryItemCode("FG", "yyyyMM", 5, 7, now); got != "FG20261200007" {
+		t.Fatalf("expected FG20261200007, got %s", got)
+	}
+	if got := FormatCategoryItemCode("SEMI", "yyyy", 2, 100, now); got != "SEMI2026100" {
+		t.Fatalf("expected SEMI2026100, got %s", got)
+	}
+
+	if got := computeCategoryScopeKey(CategoryResetDay, now); got != "20261228" {
+		t.Fatalf("expected 20261228, got %s", got)
+	}
+	if got := computeCategoryScopeKey(CategoryResetMonth, now); got != "202612" {
+		t.Fatalf("expected 202612, got %s", got)
+	}
+	if got := computeCategoryScopeKey(CategoryResetYear, now); got != "2026" {
+		t.Fatalf("expected 2026, got %s", got)
+	}
+	if got := computeCategoryScopeKey(CategoryResetNever, now); got != "ALL" {
+		t.Fatalf("expected ALL, got %s", got)
+	}
+
+	df, seqLen, rp, err := normalizeCategoryCodeRule("", 0, "")
+	if err != nil || df != "" || seqLen != 4 || rp != CategoryResetNever {
+		t.Fatalf("unexpected default normalization: df=%q seqLen=%d rp=%q err=%v", df, seqLen, rp, err)
+	}
+	if _, _, _, err := normalizeCategoryCodeRule("yyyyMMdd", 1, "day"); err == nil {
+		t.Fatalf("expected error for seqLen < 2")
+	}
+	if _, _, _, err := normalizeCategoryCodeRule("yyyyMMdd", 11, "day"); err == nil {
+		t.Fatalf("expected error for seqLen > 10")
+	}
+	if _, _, _, err := normalizeCategoryCodeRule("yyyyMMdd", 4, "weekly"); err == nil {
+		t.Fatalf("expected error for invalid resetPolicy")
+	}
+	if _, _, _, err := normalizeCategoryCodeRule("invalid", 4, "day"); err == nil {
+		t.Fatalf("expected error for invalid dateFmt")
+	}
+
+	// 上级编码 + 下级编码 组合前缀校验
+	rootID := uuid.New()
+	midID := uuid.New()
+	leaf := model.Category{
+		CatCode:   "02",
+		Ancestors: model.UUIDArray{rootID, midID},
+	}
+	codeMap := map[uuid.UUID]string{
+		rootID: "A",
+		midID:  "01",
+	}
+	fullPrefix := composeCategoryCodePrefix(leaf, codeMap)
+	if fullPrefix != "A0102" {
+		t.Fatalf("expected fullPrefix A0102, got %s", fullPrefix)
+	}
+	if got := FormatCategoryItemCode(fullPrefix, "yyyyMMdd", 4, 1, now); got != "A0102202612280001" {
+		t.Fatalf("expected A0102202612280001, got %s", got)
+	}
+
+	// 不同父级下允许相同 catCode（A-01 与 B-01 预览不冲突）
+	rootA := uuid.New()
+	rootB := uuid.New()
+	childA := uuid.New()
+	childB := uuid.New()
+	noConflictList := []model.Category{
+		{BaseModel: pgdb.BaseModel{ID: rootA}, CatCode: "A", CatName: "分类A", SeqLen: 4},
+		{BaseModel: pgdb.BaseModel{ID: rootB}, CatCode: "B", CatName: "分类B", SeqLen: 4},
+		{BaseModel: pgdb.BaseModel{ID: childA}, CatCode: "01", CatName: "A子类", ParentID: &rootA, Ancestors: model.UUIDArray{rootA}, SeqLen: 4},
+		{BaseModel: pgdb.BaseModel{ID: childB}, CatCode: "01", CatName: "B子类", ParentID: &rootB, Ancestors: model.UUIDArray{rootB}, SeqLen: 4},
+	}
+	if p, name := findCategoryPreviewConflict(noConflictList, map[uuid.UUID]struct{}{childB: {}}, now); p != "" {
+		t.Fatalf("expected no preview conflict, got %s with %s", p, name)
+	}
+
+	// 跨层级拼接后编号预览冲突（root "A01" 与 root "A" + child "01" 同为 A010001）
+	rootA01 := uuid.New()
+	conflictList := []model.Category{
+		{BaseModel: pgdb.BaseModel{ID: rootA}, CatCode: "A", CatName: "分类A", SeqLen: 4},
+		{BaseModel: pgdb.BaseModel{ID: rootA01}, CatCode: "A01", CatName: "分类A01", SeqLen: 4},
+		{BaseModel: pgdb.BaseModel{ID: childA}, CatCode: "01", CatName: "A子类", ParentID: &rootA, Ancestors: model.UUIDArray{rootA}, SeqLen: 4},
+	}
+	if p, name := findCategoryPreviewConflict(conflictList, map[uuid.UUID]struct{}{childA: {}}, now); p != "A010001" || name != "分类A01" {
+		t.Fatalf("expected preview conflict A010001 with 分类A01, got preview=%q name=%q", p, name)
+	}
+
+	// 全局流水号：开启 useGlobalSeq 时使用 ALL 分类的流水位数（6 位）
+	allID := uuid.New()
+	allCat := model.Category{BaseModel: pgdb.BaseModel{ID: allID}, CatCode: "ALL", CatName: "全局基准", SeqLen: 6}
+	globalChild := model.Category{BaseModel: pgdb.BaseModel{ID: childB}, CatCode: "01", CatName: "全局子类", ParentID: &rootB, Ancestors: model.UUIDArray{rootB}, SeqLen: 4, UseGlobalSeq: true}
+	if gotLen := effectiveCategorySeqLen(globalChild, &allCat); gotLen != 6 {
+		t.Fatalf("expected effective seqLen 6 from ALL category, got %d", gotLen)
+	}
+	// 当 ALL 为 6 位、B01 开启全局流水号时，其预览为 B01000001（不与独立 4 位的 B010001 冲突，但与同 6 位的重复）
+	rootB01Six := uuid.New()
+	globalConflictList := []model.Category{
+		allCat,
+		{BaseModel: pgdb.BaseModel{ID: rootB}, CatCode: "B", CatName: "分类B", SeqLen: 4},
+		{BaseModel: pgdb.BaseModel{ID: rootB01Six}, CatCode: "B01", CatName: "分类B01-6位", SeqLen: 6},
+		globalChild,
+	}
+	if p, name := findCategoryPreviewConflict(globalConflictList, map[uuid.UUID]struct{}{childB: {}}, now); p != "B01000001" || name != "分类B01-6位" {
+		t.Fatalf("expected global seq preview conflict B01000001 with 分类B01-6位, got preview=%q name=%q", p, name)
 	}
 }
 

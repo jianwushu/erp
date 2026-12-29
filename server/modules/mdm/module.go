@@ -81,7 +81,12 @@ func (m *Module) Schema() schema.Requirement {
 		Tables: []schema.TableSpec{
 			{
 				Name:    "mdm_category",
-				Columns: []string{"id", "cat_code", "cat_name", "parent_id", "ancestors", "sort", "status"},
+				Columns: []string{"id", "cat_code", "cat_name", "parent_id", "ancestors", "date_fmt", "seq_len", "reset_policy", "allow_gap", "use_global_seq", "sort", "status"},
+				Tenant:  true,
+			},
+			{
+				Name:    "mdm_category_code_seq",
+				Columns: []string{"id", "category_id", "scope_key", "seq", "updated_at"},
 				Tenant:  true,
 			},
 			{
@@ -216,6 +221,7 @@ func (m *Module) Routes(r *boot.Router) {
 
 	// 物料分类
 	g.GET("/categories", r.Perm(PermCategoryList), m.h.ListCategories)
+	g.POST("/categories/preview", r.Perm(PermCategoryList), m.h.PreviewCategoryCode)
 	g.POST("/categories", r.Perm(PermCategoryAdd), r.OperLog("物料分类", httpx.OpCreate), m.h.CreateCategory)
 	g.PUT("/categories/:id", r.Perm(PermCategoryEdit), r.OperLog("物料分类", httpx.OpUpdate), m.h.UpdateCategory)
 	g.DELETE("/categories/:id", r.Perm(PermCategoryRemove), r.OperLog("物料分类", httpx.OpDelete), m.h.DeleteCategory)

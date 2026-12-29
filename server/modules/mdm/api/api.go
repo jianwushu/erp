@@ -180,10 +180,16 @@ type ItemOption struct {
 
 // CategoryOption 物料分类下拉精简只读选项。
 type CategoryOption struct {
-	ID       uuid.UUID  `json:"id"`
-	ParentID *uuid.UUID `json:"parentId,omitempty"`
-	CatCode  string     `json:"catCode"`
-	CatName  string     `json:"catName"`
+	ID           uuid.UUID  `json:"id"`
+	ParentID     *uuid.UUID `json:"parentId,omitempty"`
+	CatCode      string     `json:"catCode"`
+	CatName      string     `json:"catName"`
+	CodePrefix   string     `json:"codePrefix"`
+	DateFmt      string     `json:"dateFmt"`
+	SeqLen       int16      `json:"seqLen"`
+	ResetPolicy  string     `json:"resetPolicy"`
+	AllowGap     bool       `json:"allowGap"`
+	UseGlobalSeq bool       `json:"useGlobalSeq"`
 }
 
 // LocationOption 库位下拉精简只读选项（受 L4 仓库权限过滤）。

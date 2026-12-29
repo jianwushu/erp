@@ -656,3 +656,90 @@ ALTER TABLE mfg_pick_item DROP COLUMN IF EXISTS serial_nos;
 ALTER TABLE mfg_return_item DROP COLUMN IF EXISTS serial_nos;
 ALTER TABLE mfg_receipt_item DROP COLUMN IF EXISTS serial_nos;
 
+-- ============================================================================
+-- MES 工单下推接口配置与调用日志
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS mfg_mes_config (
+    id              UUID PRIMARY KEY,
+    name            VARCHAR(128) NOT NULL DEFAULT '默认MES接口',
+    endpoint_url    VARCHAR(512) NOT NULL DEFAULT '',
+    http_method     VARCHAR(16)  NOT NULL DEFAULT 'POST',
+    auth_type       VARCHAR(24)  NOT NULL DEFAULT 'none',
+    auth_header     VARCHAR(128) NOT NULL DEFAULT 'Authorization',
+    auth_token      TEXT         NOT NULL DEFAULT '',
+    auth_username   VARCHAR(128) NOT NULL DEFAULT '',
+    custom_headers  JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    timeout_seconds INT          NOT NULL DEFAULT 15,
+    enabled         BOOLEAN      NOT NULL DEFAULT TRUE,
+    remark          TEXT         NOT NULL DEFAULT '',
+    created_by      UUID,
+    updated_by      UUID,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    deleted_at      TIMESTAMPTZ
+);
+
+-- mfg_mes_config 字段备注
+COMMENT ON COLUMN mfg_mes_config.id              IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mfg_mes_config.name            IS 'MES接口名称';
+COMMENT ON COLUMN mfg_mes_config.endpoint_url    IS 'MES工单推送接口URL（http/https）';
+COMMENT ON COLUMN mfg_mes_config.http_method     IS 'HTTP请求方法：POST / PUT';
+COMMENT ON COLUMN mfg_mes_config.auth_type       IS '认证方式：none无认证 / bearer Bearer令牌 / basic Basic认证 / api_key API密钥';
+COMMENT ON COLUMN mfg_mes_config.auth_header     IS 'API Key认证请求头名称（默认Authorization）';
+COMMENT ON COLUMN mfg_mes_config.auth_token      IS '认证令牌/密码/API密钥';
+COMMENT ON COLUMN mfg_mes_config.auth_username   IS 'Basic认证用户名';
+COMMENT ON COLUMN mfg_mes_config.custom_headers  IS '自定义HTTP请求头（JSON键值对象）';
+COMMENT ON COLUMN mfg_mes_config.timeout_seconds IS 'HTTP请求超时时间（秒，范围1~120）';
+COMMENT ON COLUMN mfg_mes_config.enabled         IS '是否启用该MES接口配置';
+COMMENT ON COLUMN mfg_mes_config.remark          IS '备注说明';
+COMMENT ON COLUMN mfg_mes_config.created_by      IS '创建人用户ID';
+COMMENT ON COLUMN mfg_mes_config.updated_by      IS '更新人用户ID';
+COMMENT ON COLUMN mfg_mes_config.created_at      IS '创建时间';
+COMMENT ON COLUMN mfg_mes_config.updated_at      IS '更新时间';
+COMMENT ON COLUMN mfg_mes_config.deleted_at      IS '软删除时间，为空表示未删除';
+
+CREATE TABLE IF NOT EXISTS mfg_mes_push_log (
+    id              UUID PRIMARY KEY,
+    order_id        UUID          NOT NULL,
+    order_bill_no   VARCHAR(64)   NOT NULL DEFAULT '',
+    item_id         UUID          NOT NULL,
+    item_code       VARCHAR(64)   NOT NULL DEFAULT '',
+    item_name       VARCHAR(255)  NOT NULL DEFAULT '',
+    plan_qty        NUMERIC(20,6) NOT NULL DEFAULT 0,
+    endpoint_url    VARCHAR(512)  NOT NULL DEFAULT '',
+    http_method     VARCHAR(16)   NOT NULL DEFAULT 'POST',
+    request_payload TEXT          NOT NULL DEFAULT '',
+    response_status INT           NOT NULL DEFAULT 0,
+    response_body   TEXT          NOT NULL DEFAULT '',
+    status          VARCHAR(16)   NOT NULL DEFAULT 'failed',
+    error_message   TEXT          NOT NULL DEFAULT '',
+    duration_ms     BIGINT        NOT NULL DEFAULT 0,
+    pushed_by       UUID,
+    pushed_at       TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- mfg_mes_push_log 字段备注
+COMMENT ON COLUMN mfg_mes_push_log.id              IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mfg_mes_push_log.order_id        IS '生产订单ID';
+COMMENT ON COLUMN mfg_mes_push_log.order_bill_no   IS '生产订单号快照';
+COMMENT ON COLUMN mfg_mes_push_log.item_id         IS '产成品物料ID';
+COMMENT ON COLUMN mfg_mes_push_log.item_code       IS '产成品编码快照';
+COMMENT ON COLUMN mfg_mes_push_log.item_name       IS '产成品名称快照';
+COMMENT ON COLUMN mfg_mes_push_log.plan_qty        IS '计划生产数量快照';
+COMMENT ON COLUMN mfg_mes_push_log.endpoint_url    IS '实际调用的MES接口URL';
+COMMENT ON COLUMN mfg_mes_push_log.http_method     IS '实际HTTP请求方法：POST / PUT';
+COMMENT ON COLUMN mfg_mes_push_log.request_payload IS '推送至MES的JSON请求报文';
+COMMENT ON COLUMN mfg_mes_push_log.response_status IS 'MES返回的HTTP状态码（0表示网络或超时异常）';
+COMMENT ON COLUMN mfg_mes_push_log.response_body   IS 'MES响应报文内容（超长截断保护）';
+COMMENT ON COLUMN mfg_mes_push_log.status          IS '推送结果状态：success成功 / failed失败';
+COMMENT ON COLUMN mfg_mes_push_log.error_message   IS '失败原因或网络错误信息';
+COMMENT ON COLUMN mfg_mes_push_log.duration_ms     IS '接口调用耗时（毫秒）';
+COMMENT ON COLUMN mfg_mes_push_log.pushed_by       IS '推送操作人用户ID';
+COMMENT ON COLUMN mfg_mes_push_log.pushed_at       IS '推送执行时间';
+COMMENT ON COLUMN mfg_mes_push_log.created_at      IS '记录创建时间';
+
+CREATE INDEX IF NOT EXISTS idx_mfg_mes_push_log_order ON mfg_mes_push_log (order_id, pushed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_mfg_mes_push_log_status ON mfg_mes_push_log (status, pushed_at DESC);
+

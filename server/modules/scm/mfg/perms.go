@@ -52,6 +52,11 @@ var (
 	PermReceiptRemove  = authz.Perm{Code: "mfg:receipt:remove", Name: "生产入库删除"}
 	PermReceiptAudit   = authz.Perm{Code: "mfg:receipt:audit", Name: "生产入库审核过账"}
 	PermReceiptUnaudit = authz.Perm{Code: "mfg:receipt:unaudit", Name: "生产入库反审核冲销"}
+
+	// 下推工单（MES 接口推送）
+	PermMesPushList    = authz.Perm{Code: "mfg:mes_push:list", Name: "下推工单查询"}
+	PermMesPushConfig  = authz.Perm{Code: "mfg:mes_push:config", Name: "MES接口配置"}
+	PermMesPushExecute = authz.Perm{Code: "mfg:mes_push:execute", Name: "推送工单至MES"}
 )
 
 // AllPerms 返回本模块声明的全部权限码（用于 seed 一致性单测校验）。
@@ -94,6 +99,9 @@ func AllPerms() []authz.Perm {
 		PermReceiptRemove,
 		PermReceiptAudit,
 		PermReceiptUnaudit,
+		PermMesPushList,
+		PermMesPushConfig,
+		PermMesPushExecute,
 	}
 }
 

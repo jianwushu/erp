@@ -2,6 +2,7 @@ package handler
 
 import (
 	"strings"
+	"time"
 
 	"base-admin/modules/mdm/internal/service"
 	"base-admin/pkg/appkit/httpx"
@@ -64,6 +65,22 @@ func (h *Handler) DeleteCategory(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, nil)
+}
+
+// PreviewCategoryCode 预览物料分类编码生成样例（前缀由分类编码带出）。
+func (h *Handler) PreviewCategoryCode(c *gin.Context) {
+	var req struct {
+		Prefix  string `json:"prefix"`
+		DateFmt string `json:"dateFmt"`
+		SeqLen  int16  `json:"seqLen"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.Fail(c, httpx.BadRequest("请求参数格式错误"))
+		return
+	}
+	httpx.OK(c, gin.H{
+		"sample": service.FormatCategoryItemCode(req.Prefix, req.DateFmt, req.SeqLen, 1, time.Now()),
+	})
 }
 
 // ============================================================================

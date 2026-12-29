@@ -3,42 +3,80 @@
 
 -- 1. 物料分类
 CREATE TABLE IF NOT EXISTS mdm_category (
-    id         uuid         PRIMARY KEY,
-    cat_code   varchar(40)  NOT NULL,
-    cat_name   varchar(80)  NOT NULL,
-    parent_id  uuid,
-    ancestors  uuid[]       NOT NULL DEFAULT '{}',
-    sort       int          NOT NULL DEFAULT 0,
-    status     varchar(16)  NOT NULL DEFAULT 'active',
-    remark     varchar(255) NOT NULL DEFAULT '',
-    created_by uuid,
-    created_at timestamptz  NOT NULL DEFAULT now(),
-    updated_by uuid,
-    updated_at timestamptz  NOT NULL DEFAULT now(),
-    deleted_at timestamptz
+    id           uuid         PRIMARY KEY,
+    cat_code     varchar(40)  NOT NULL,
+    cat_name     varchar(80)  NOT NULL,
+    parent_id    uuid,
+    ancestors    uuid[]       NOT NULL DEFAULT '{}',
+    date_fmt       varchar(16)  NOT NULL DEFAULT '',
+    seq_len        smallint     NOT NULL DEFAULT 4,
+    reset_policy   varchar(16)  NOT NULL DEFAULT 'never', -- day | month | year | never
+    allow_gap      boolean      NOT NULL DEFAULT false,
+    use_global_seq boolean      NOT NULL DEFAULT false,
+    sort           int          NOT NULL DEFAULT 0,
+    status       varchar(16)  NOT NULL DEFAULT 'active',
+    remark       varchar(255) NOT NULL DEFAULT '',
+    created_by   uuid,
+    created_at   timestamptz  NOT NULL DEFAULT now(),
+    updated_by   uuid,
+    updated_at   timestamptz  NOT NULL DEFAULT now(),
+    deleted_at   timestamptz
 );
 
--- mdm_category 字段备注
-COMMENT ON COLUMN mdm_category.id         IS '主键ID（UUIDv7）';
-COMMENT ON COLUMN mdm_category.cat_code   IS '分类编码';
-COMMENT ON COLUMN mdm_category.cat_name   IS '分类名称';
-COMMENT ON COLUMN mdm_category.parent_id  IS '上级分类ID，顶级为空';
-COMMENT ON COLUMN mdm_category.ancestors  IS '祖先分类ID数组（从根到父级），用于子树查询';
-COMMENT ON COLUMN mdm_category.sort       IS '排序值，升序';
-COMMENT ON COLUMN mdm_category.status     IS '状态：active启用 / disabled停用';
-COMMENT ON COLUMN mdm_category.remark     IS '备注';
-COMMENT ON COLUMN mdm_category.created_by IS '创建人用户ID';
-COMMENT ON COLUMN mdm_category.created_at IS '创建时间';
-COMMENT ON COLUMN mdm_category.updated_by IS '更新人用户ID';
-COMMENT ON COLUMN mdm_category.updated_at IS '更新时间';
-COMMENT ON COLUMN mdm_category.deleted_at IS '软删除时间，为空表示未删除';
+-- 存量库幂等补列（物料分类编码规则字段）
+ALTER TABLE mdm_category ADD COLUMN IF NOT EXISTS date_fmt     varchar(16) NOT NULL DEFAULT '';
+ALTER TABLE mdm_category ADD COLUMN IF NOT EXISTS seq_len      smallint    NOT NULL DEFAULT 4;
+ALTER TABLE mdm_category ADD COLUMN IF NOT EXISTS reset_policy varchar(16) NOT NULL DEFAULT 'never';
+ALTER TABLE mdm_category ADD COLUMN IF NOT EXISTS allow_gap      boolean     NOT NULL DEFAULT false;
+ALTER TABLE mdm_category ADD COLUMN IF NOT EXISTS use_global_seq boolean     NOT NULL DEFAULT false;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_category_code
-    ON mdm_category (cat_code) WHERE deleted_at IS NULL;
+-- mdm_category 字段备注
+COMMENT ON COLUMN mdm_category.id           IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_category.cat_code     IS '分类编码（同时作为该分类物料自动编码前缀）';
+COMMENT ON COLUMN mdm_category.cat_name     IS '分类名称';
+COMMENT ON COLUMN mdm_category.parent_id    IS '上级分类ID，顶级为空';
+COMMENT ON COLUMN mdm_category.ancestors    IS '祖先分类ID数组（从根到父级），用于子树查询';
+COMMENT ON COLUMN mdm_category.date_fmt     IS '日期段格式：yyyyMMdd / yyyyMM / yyyy / 空字符串表示无日期段';
+COMMENT ON COLUMN mdm_category.seq_len      IS '流水号位数（2~10）';
+COMMENT ON COLUMN mdm_category.reset_policy IS '流水号重置策略：day按日 / month按月 / year按年 / never永不重置';
+COMMENT ON COLUMN mdm_category.allow_gap      IS '是否允许流水号跳号';
+COMMENT ON COLUMN mdm_category.use_global_seq IS '是否使用全局流水号（开启后共享 ALL 分类的流水号序列与流水位数）';
+COMMENT ON COLUMN mdm_category.sort         IS '排序值，升序';
+COMMENT ON COLUMN mdm_category.status       IS '状态：active启用 / disabled停用';
+COMMENT ON COLUMN mdm_category.remark       IS '备注';
+COMMENT ON COLUMN mdm_category.created_by   IS '创建人用户ID';
+COMMENT ON COLUMN mdm_category.created_at   IS '创建时间';
+COMMENT ON COLUMN mdm_category.updated_by   IS '更新人用户ID';
+COMMENT ON COLUMN mdm_category.updated_at   IS '更新时间';
+COMMENT ON COLUMN mdm_category.deleted_at   IS '软删除时间，为空表示未删除';
+
+DROP INDEX IF EXISTS uk_mdm_category_code;
+CREATE UNIQUE INDEX uk_mdm_category_code
+    ON mdm_category (COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'::uuid), cat_code)
+    WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mdm_category_parent
     ON mdm_category (parent_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mdm_category_ancestors
     ON mdm_category USING gin (ancestors);
+
+-- 1b. 物料分类编码序列
+CREATE TABLE IF NOT EXISTS mdm_category_code_seq (
+    id          uuid        PRIMARY KEY,
+    category_id uuid        NOT NULL,
+    scope_key   varchar(64) NOT NULL,
+    seq         bigint      NOT NULL DEFAULT 0,
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- mdm_category_code_seq 字段备注
+COMMENT ON COLUMN mdm_category_code_seq.id          IS '主键ID（UUIDv7）';
+COMMENT ON COLUMN mdm_category_code_seq.category_id IS '物料分类ID（关联 mdm_category.id）';
+COMMENT ON COLUMN mdm_category_code_seq.scope_key   IS '序列作用域键（按重置策略生成，如 20261228 / 202612 / 2026 / ALL）';
+COMMENT ON COLUMN mdm_category_code_seq.seq         IS '当前已分配的最大流水号';
+COMMENT ON COLUMN mdm_category_code_seq.updated_at  IS '更新时间';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_mdm_category_code_seq_cat_scope
+    ON mdm_category_code_seq (category_id, scope_key);
 
 -- 2. 计量单位
 CREATE TABLE IF NOT EXISTS mdm_unit (

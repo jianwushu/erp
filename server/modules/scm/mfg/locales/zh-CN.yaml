@@ -4,6 +4,7 @@ menu:
   pick: 生产领料
   return: 生产退料
   receipt: 生产入库
+  mesPush: 下推工单
   cost: 工单成本
 err:
   orderNotFound: 生产订单不存在

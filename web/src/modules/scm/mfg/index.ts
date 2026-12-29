@@ -15,5 +15,6 @@ export default {
     'mfg/return/edit/index': () => import('./views/return/edit/index.vue'),
     'mfg/receipt/index': () => import('./views/receipt/index.vue'),
     'mfg/receipt/edit/index': () => import('./views/receipt/edit/index.vue'),
+    'mfg/mes-push/index': () => import('./views/mes-push/index.vue'),
   } satisfies Record<string, ViewLoader>,
 }

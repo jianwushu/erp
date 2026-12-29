@@ -1,6 +1,6 @@
 # `mfg` 生产管理子域
 
-隶属 `scm` 聚合模块（`DependsOn = ["core", "bill", "mdm", "inv", "pur", "platform"]`），提供生产订单（MO）、生产订单变更、生产领料、生产退料、完工入库及用料缺料人工补料闭环（共 11 张租户表）。
+隶属 `scm` 聚合模块（`DependsOn = ["core", "bill", "mdm", "inv", "pur", "platform"]`），提供生产订单（MO）、生产订单变更、生产领料、生产退料、完工入库、用料缺料人工补料闭环及工单下推 MES 对接（共 13 张租户表）。
 
 ## 核心能力
 
@@ -17,6 +17,10 @@
   - 完工入库提供领料匹配校验（`GET /mfg/receipts/material-match`），严格校验净已领料量是否支持合格品入库数量，并按分批领料成本核算完工成本；
   - 严格反审核守卫（`guards.go`）：存在未作废下游单据、或关联工单存在已审核完工入库单时禁止反审核领料/退料；领料反审核校验净已领量非负并同步回补 `mfg_order_bom.reserved_qty`（全部反审核后工单回退 `released`）；列表/详情返回 `canUnaudit` 与 `unauditBlockedReason`；
   - 三类执行单据明细均已接入 `inv_bill_serial` 10w+ 序列号池。
+- **下推工单（MES 接口对接，`mfg_mes_config` / `mfg_mes_push_log`）**：
+  - 支持配置当前租户的 MES 推送接口（URL、`POST`/`PUT`、无认证/Bearer/Basic/API Key、自定义请求头、超时时间与启停开关，凭据不回传明文）；
+  - 第一页签展示已审核且处于「已下达（`released`）」状态的未结案生产订单及最近推送状态/次数/失败原因，支持单笔推送（`POST /mfg/mes-push/orders/:id/push`）与批量推送（`POST /mfg/mes-push/orders/batch-push`）；推送响应除校验 HTTP 2xx 外，自动识别 JSON 业务失败字段（如 `result: "false"`、`success: false`、`ok: false`、错误 `code` 等）并提取 `message`/`msg`/`error` 展示与落库；
+  - 第二页签分页展示 MES 接口调用日志（`GET /mfg/mes-push/logs`），记录请求报文、HTTP 状态码、响应内容、耗时、操作人与错误信息，并支持抽屉查看与复制报文。
 - **对账与驾驶舱**：注册对账检查器 `I8_MFG` 与驾驶舱指标 `DashboardMetrics`。
 
 ## 人工执行 SQL
@@ -27,7 +31,7 @@ psql "$DB_DSN" -f server/modules/scm/mfg/sql/tenant.sql
 psql "$DB_DSN" -f server/modules/scm/mfg/sql/seed.sql
 ```
 
-- **数据表（11 张，全部租户隔离）**：`mfg_order`、`mfg_order_bom`、`mfg_order_change`、`mfg_order_change_item`、`mfg_shortage_log`、`mfg_pick`、`mfg_pick_item`、`mfg_return`、`mfg_return_item`、`mfg_receipt`、`mfg_receipt_item`。
+- **数据表（13 张，全部租户隔离）**：`mfg_order`、`mfg_order_bom`、`mfg_order_change`、`mfg_order_change_item`、`mfg_shortage_log`、`mfg_pick`、`mfg_pick_item`、`mfg_return`、`mfg_return_item`、`mfg_receipt`、`mfg_receipt_item`、`mfg_mes_config`、`mfg_mes_push_log`。
 - **隐藏编辑路由（5 条）**：全部 5 类生产单据均使用专属隐藏菜单页（`/mfg/{order,order-change,pick,return,receipt}/edit`，菜单 ID `...70e1~70e5`）。
 - **升级说明**：`schema.sql` 末尾包含 `mfg_order.wf_instance_id`、序列号池列增量升级及清理旧 `serial_nos` 列的语句；原参数 `mfg.shortage.action` 已废弃。
 
@@ -44,7 +48,7 @@ psql "$DB_DSN" -f server/modules/scm/mfg/sql/seed.sql
 
 - **对外 `api` 契约（`mfg/api/api.go`）**：`CreateOrderDraft`。
 - **聚合选项接口**：`GET /api/v1/mfg/org-options`、`GET /api/v1/mfg/bom-options/:itemId`、`GET /api/v1/mfg/order-options`。
-- **权限码（共 37 个）**：`mfg:order`（13）、`mfg:order_change`（4）、`mfg:shortage:{trigger,sub-mo}`（2）、`mfg:pick`（6）、`mfg:return`（6）、`mfg:receipt`（6）。
+- **权限码（共 40 个）**：`mfg:order`（13）、`mfg:order_change`（4）、`mfg:shortage:{trigger,sub-mo}`（2）、`mfg:pick`（6）、`mfg:return`（6）、`mfg:receipt`（6）、`mfg:mes_push:{list,config,execute}`（3）。
 - **导入导出 Provider（1 个）**：`mfg.order`（导出成本列按 `erp:field:inv_cost` 脱敏）。
 - **MCP 工具（13 个）**：12 只读（`erp.mfg.{order_list,order_get,order_substitutes,kit_pick_suggest,pick_list,pick_get,order_change_list,order_change_get,return_list,return_get,receipt_list,receipt_get}`）+ 1 写草稿（`erp.mfg.create_order_draft`）。
-- **前端（`web/src/modules/scm/mfg`）**：5 组视图目录（`order`、`order-change`、`pick`、`return`、`receipt`，均含列表与专属编辑页）；`api/` 拆分为 6 个文件并经 `api/index.ts` 统一导出。
+- **前端（`web/src/modules/scm/mfg`）**：6 组视图目录（`order`、`order-change`、`pick`、`return`、`receipt` 含列表与专属编辑页，以及 `mes-push` 下推工单双页签页）；`api/` 拆分为 7 个文件并经 `api/index.ts` 统一导出。

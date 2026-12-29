@@ -142,22 +142,60 @@ function buildCategoryTree(flat: MdmCategory[]): MdmCategory[] {
 
 const categoryTree = computed(() => buildCategoryTree(categories.value))
 
+const itemFormCategoryTree = computed(() => {
+  const filterOutAll = (nodes: MdmCategory[]): MdmCategory[] =>
+    nodes
+      .filter((n) => n.catCode.trim().toUpperCase() !== 'ALL')
+      .map((n) => ({
+        ...n,
+        children: n.children?.length ? filterOutAll(n.children) : [],
+      }))
+  return filterOutAll(categoryTree.value)
+})
+
 const unitNameMap = computed(() => {
   const m = new Map<string, string>()
   for (const u of units.value) m.set(u.id, u.unitName)
   return m
 })
 
-const categoryNameMap = computed(() => {
-  const m = new Map<string, string>()
+const categoryMap = computed(() => {
+  const m = new Map<string, MdmCategory>()
   const walk = (nodes: MdmCategory[]) => {
     for (const n of nodes) {
-      m.set(n.id, n.catName)
+      m.set(n.id, n)
       if (n.children?.length) walk(n.children)
     }
   }
   walk(categories.value)
   return m
+})
+
+const categoryNameMap = computed(() => {
+  const m = new Map<string, string>()
+  for (const [id, n] of categoryMap.value) m.set(id, n.catName)
+  return m
+})
+
+const itemCodePlaceholder = computed(() => {
+  if (!isEdit.value && form.categoryId) {
+    const cat = categoryMap.value.get(form.categoryId)
+    const prefix = (cat?.codePrefix || cat?.catCode || '').trim()
+    if (prefix) {
+      const now = new Date()
+      const yyyy = String(now.getFullYear())
+      const MM = String(now.getMonth() + 1).padStart(2, '0')
+      const dd = String(now.getDate()).padStart(2, '0')
+      let datePart = ''
+      if (cat?.dateFmt === 'yyyyMMdd') datePart = `${yyyy}${MM}${dd}`
+      else if (cat?.dateFmt === 'yyyyMM') datePart = `${yyyy}${MM}`
+      else if (cat?.dateFmt === 'yyyy') datePart = yyyy
+      const len = Math.min(10, Math.max(2, Number(cat?.seqLen) || 4))
+      const sample = `${prefix}${datePart}${'1'.padStart(len, '0')}`
+      return t('mdm.item.codeAutoPlaceholder', { sample })
+    }
+  }
+  return t('mdm.item.codePlaceholder')
 })
 
 async function loadOptions() {
@@ -307,8 +345,12 @@ function addUomRow() {
 }
 
 async function save() {
-  if (!form.itemCode.trim() || !form.itemName.trim()) {
+  if (!form.itemName.trim()) {
     ElMessage.warning(t('mdm.item.requiredMsg'))
+    return
+  }
+  if (!form.itemCode.trim() && (isEdit.value || !form.categoryId)) {
+    ElMessage.warning(t('mdm.item.codeOrCategoryRequiredMsg'))
     return
   }
   if (!form.baseUnitId) {
@@ -722,8 +764,8 @@ onMounted(() => {
         <el-tab-pane :label="t('mdm.item.tabBasic')" name="basic">
           <el-form label-width="100px" size="small">
             <div class="grid grid-cols-2 gap-x-4">
-              <el-form-item :label="t('mdm.item.code')" required>
-                <el-input v-model="form.itemCode" :disabled="isEdit" :placeholder="t('mdm.item.codePlaceholder')" />
+              <el-form-item :label="t('mdm.item.code')" :required="isEdit || !form.categoryId">
+                <el-input v-model="form.itemCode" :disabled="isEdit" :placeholder="itemCodePlaceholder" />
               </el-form-item>
               <el-form-item :label="t('mdm.item.name')" required>
                 <el-input v-model="form.itemName" />
@@ -740,7 +782,7 @@ onMounted(() => {
               <el-form-item :label="t('mdm.item.category')">
                 <el-tree-select
                   v-model="form.categoryId"
-                  :data="categoryTree"
+                  :data="itemFormCategoryTree"
                   :cache-data="editingCategoryCache"
                   node-key="id"
                   :props="{ value: 'id', label: 'catName', children: 'children' }"

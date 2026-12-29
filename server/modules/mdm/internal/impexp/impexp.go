@@ -233,6 +233,11 @@ func (p *categoryProvider) TemplateColumns() []erpimpexp.ColumnDef {
 		{Key: "catCode", Title: "分类编码", Required: true, Example: "CAT-01", Width: 18},
 		{Key: "catName", Title: "分类名称", Required: true, Example: "原材料", Width: 20},
 		{Key: "parentCode", Title: "上级分类编码", Example: "", Width: 18},
+		{Key: "dateFmt", Title: "日期段", Options: []string{"", "yyyyMMdd", "yyyyMM", "yyyy"}, Example: "", Width: 14},
+		{Key: "seqLen", Title: "流水位数", Example: "4", Width: 12},
+		{Key: "resetPolicy", Title: "重置策略", Options: []string{"never", "day", "month", "year"}, Example: "never", Width: 12},
+		{Key: "allowGap", Title: "允许跳号", Options: []string{"false", "true"}, Example: "false", Width: 12},
+		{Key: "useGlobalSeq", Title: "使用全局流水号", Options: []string{"false", "true"}, Example: "false", Width: 14},
 		{Key: "sort", Title: "排序", Example: "0", Width: 10},
 		{Key: "status", Title: "状态", Options: []string{"active", "inactive"}, Example: "active", Width: 12},
 		{Key: "remark", Title: "备注", Width: 24},
@@ -244,8 +249,16 @@ func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []erpimpe
 	var existingList []model.Category
 	_ = pgdb.DB(ctx).Find(&existingList).Error
 	codeToID := make(map[string]uuid.UUID, len(existingList))
+	pairToID := make(map[string]uuid.UUID, len(existingList))
+	parentPairKey := func(pid *uuid.UUID, code string) string {
+		if pid == nil {
+			return "\x00" + code
+		}
+		return pid.String() + "\x00" + code
+	}
 	for _, c := range existingList {
 		codeToID[c.CatCode] = c.ID
+		pairToID[parentPairKey(c.ParentID, c.CatCode)] = c.ID
 	}
 
 	type parsedRow struct {
@@ -259,29 +272,45 @@ func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []erpimpe
 	for _, r := range rows {
 		code := strings.TrimSpace(r.Values["catCode"])
 		name := strings.TrimSpace(r.Values["catName"])
+		parentCode := strings.TrimSpace(r.Values["parentCode"])
 		if code == "" || name == "" {
 			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Message: "分类编码与分类名称不能为空"})
 			continue
 		}
-		if _, dup := seen[code]; dup {
-			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "catCode", Message: "导入文件内分类编码重复: " + code})
+		seenKey := parentCode + "\x00" + code
+		if _, dup := seen[seenKey]; dup {
+			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "catCode", Message: "导入文件内同一上级下分类编码重复: " + code})
 			continue
 		}
-		seen[code] = struct{}{}
+		seen[seenKey] = struct{}{}
 		sortVal, err := parseIntCell(r.Values["sort"])
 		if err != nil {
 			res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "sort", Message: "排序必须为整数"})
 			continue
 		}
+		seqLenVal := 4
+		if rawSeq := strings.TrimSpace(r.Values["seqLen"]); rawSeq != "" {
+			v, seqErr := strconv.Atoi(rawSeq)
+			if seqErr != nil || v < 2 || v > 10 {
+				res.Errors = append(res.Errors, erpimpexp.RowError{RowNum: r.RowNum, Field: "seqLen", Message: "流水位数必须为 2~10 的整数"})
+				continue
+			}
+			seqLenVal = v
+		}
 		valid = append(valid, parsedRow{
 			rowNum:     r.RowNum,
 			parentCode: strings.TrimSpace(r.Values["parentCode"]),
 			req: service.SaveCategoryReq{
-				CatCode: code,
-				CatName: name,
-				Sort:    sortVal,
-				Status:  service.NormalizeStatus(r.Values["status"]),
-				Remark:  strings.TrimSpace(r.Values["remark"]),
+				CatCode:     code,
+				CatName:     name,
+				DateFmt:     strings.TrimSpace(r.Values["dateFmt"]),
+				SeqLen:      int16(seqLenVal),
+				ResetPolicy:  strings.TrimSpace(r.Values["resetPolicy"]),
+				AllowGap:     parseBoolCell(r.Values["allowGap"], false),
+				UseGlobalSeq: parseBoolCell(r.Values["useGlobalSeq"], false),
+				Sort:         sortVal,
+				Status:      service.NormalizeStatus(r.Values["status"]),
+				Remark:      strings.TrimSpace(r.Values["remark"]),
 			},
 		})
 	}
@@ -311,7 +340,7 @@ func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []erpimpe
 				}
 				req.ParentID = &pid
 			}
-			if existID, ok := codeToID[req.CatCode]; ok {
+			if existID, ok := pairToID[parentPairKey(req.ParentID, req.CatCode)]; ok {
 				if _, uErr := p.svc.UpdateCategory(execCtx, existID, req); uErr != nil {
 					if opts.Mode == "atomic" {
 						return uErr
@@ -329,6 +358,7 @@ func (p *categoryProvider) ValidateAndImport(ctx context.Context, rows []erpimpe
 					continue
 				}
 				codeToID[created.CatCode] = created.ID
+				pairToID[parentPairKey(created.ParentID, created.CatCode)] = created.ID
 			}
 			res.SuccessRows++
 		}
@@ -363,7 +393,7 @@ func (p *categoryProvider) Export(ctx context.Context, query map[string]any, w e
 		if c.ParentID != nil {
 			parentCode = idToCode[*c.ParentID]
 		}
-		if err := w.WriteRow([]any{c.CatCode, c.CatName, parentCode, c.Sort, c.Status, c.Remark}); err != nil {
+		if err := w.WriteRow([]any{c.CatCode, c.CatName, parentCode, c.DateFmt, c.SeqLen, c.ResetPolicy, c.AllowGap, c.UseGlobalSeq, c.Sort, c.Status, c.Remark}); err != nil {
 			return err
 		}
 	}
