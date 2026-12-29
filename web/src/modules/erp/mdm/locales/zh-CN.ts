@@ -141,6 +141,8 @@ export default {
     keywordPlaceholder: '分类编码 / 名称',
     add: '新增分类',
     addChild: '新增下级',
+    expandAll: '一键展开',
+    collapseAll: '一键收起',
     code: '分类编码',
     name: '分类名称',
     parent: '上级分类',

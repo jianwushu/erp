@@ -372,6 +372,7 @@ func (s *Service) ListMesPushOrders(ctx context.Context, q mfgtypes.MesPushOrder
 			ItemCode:       it.ItemCode,
 			ItemName:       it.ItemName,
 			Spec:           it.Spec,
+			Model:          it.Model,
 			UnitName:       it.BaseUnitName,
 			BomVersion:     r.BomVersion,
 			PlanQty:        r.PlanQty,
@@ -443,51 +444,7 @@ func (s *Service) pushOrderWithConfig(ctx context.Context, orderID uuid.UUID, cf
 	bomViews := s.enrichBomViews(ctx, boms)
 
 	now := time.Now()
-	payload := mfgtypes.MesWorkOrderPayload{
-		OrderID:      ov.ID,
-		BillNo:       ov.BillNo,
-		BillDate:     ov.BillDate.Format("2006-01-02"),
-		ItemID:       ov.ItemID,
-		ItemCode:     ov.ItemCode,
-		ItemName:     ov.ItemName,
-		Spec:         ov.Spec,
-		UnitName:     ov.UnitName,
-		BomVersion:   ov.BomVersion,
-		PlanQty:      ov.PlanQty,
-		PlanTrackNo:  ov.PlanTrackNo,
-		TargetWhName: ov.TargetWhName,
-		Priority:     ov.Priority,
-		MfgStatus:    ov.MfgStatus,
-		Remark:       ov.Remark,
-		PushedAt:     now.Format(time.RFC3339),
-		Boms:         make([]mfgtypes.MesPushBomPayload, 0, len(bomViews)),
-	}
-	if ov.PlanStartDate != nil {
-		payload.PlanStartDate = ov.PlanStartDate.Format("2006-01-02")
-	}
-	if ov.PlanEndDate != nil {
-		payload.PlanEndDate = ov.PlanEndDate.Format("2006-01-02")
-	}
-	if ov.ReleasedAt != nil {
-		payload.ReleasedAt = ov.ReleasedAt.Format(time.RFC3339)
-	}
-	for _, b := range bomViews {
-		payload.Boms = append(payload.Boms, mfgtypes.MesPushBomPayload{
-			LineNo:      b.LineNo,
-			ChildItemID: b.ChildItemID,
-			ItemCode:    b.ItemCode,
-			ItemName:    b.ItemName,
-			Spec:        b.Spec,
-			UnitName:    b.UnitName,
-			QtyPer:      b.QtyPer,
-			ScrapRate:   b.ScrapRate,
-			RequiredQty: b.RequiredQty,
-			ReservedQty: b.ReservedQty,
-			IssueWhName: b.IssueWhName,
-			IsKey:       b.IsKey,
-			Remark:      b.Remark,
-		})
-	}
+	payload := buildMesWorkOrderPayload(ov, bomViews, now)
 
 	reqBytes, err := json.Marshal(payload)
 	if err != nil {
@@ -536,6 +493,57 @@ func (s *Service) pushOrderWithConfig(ctx context.Context, orderID uuid.UUID, cf
 
 	views := s.enrichMesPushLogViews(ctx, []model.MfgMesPushLog{logRec})
 	return &views[0], nil
+}
+
+func buildMesWorkOrderPayload(ov mfgtypes.OrderView, bomViews []mfgtypes.OrderBomView, now time.Time) mfgtypes.MesWorkOrderPayload {
+	payload := mfgtypes.MesWorkOrderPayload{
+		OrderID:      ov.ID,
+		BillNo:       ov.BillNo,
+		BillDate:     ov.BillDate.Format("2006-01-02"),
+		ItemID:       ov.ItemID,
+		ItemCode:     ov.ItemCode,
+		ItemName:     ov.ItemName,
+		Spec:         ov.Spec,
+		Model:        ov.Model,
+		UnitName:     ov.UnitName,
+		BomVersion:   ov.BomVersion,
+		PlanQty:      ov.PlanQty,
+		PlanTrackNo:  ov.PlanTrackNo,
+		TargetWhName: ov.TargetWhName,
+		Priority:     ov.Priority,
+		MfgStatus:    ov.MfgStatus,
+		Remark:       ov.Remark,
+		PushedAt:     now.Format(time.RFC3339),
+		Boms:         make([]mfgtypes.MesPushBomPayload, 0, len(bomViews)),
+	}
+	if ov.PlanStartDate != nil {
+		payload.PlanStartDate = ov.PlanStartDate.Format("2006-01-02")
+	}
+	if ov.PlanEndDate != nil {
+		payload.PlanEndDate = ov.PlanEndDate.Format("2006-01-02")
+	}
+	if ov.ReleasedAt != nil {
+		payload.ReleasedAt = ov.ReleasedAt.Format(time.RFC3339)
+	}
+	for _, b := range bomViews {
+		payload.Boms = append(payload.Boms, mfgtypes.MesPushBomPayload{
+			LineNo:      b.LineNo,
+			ChildItemID: b.ChildItemID,
+			ItemCode:    b.ItemCode,
+			ItemName:    b.ItemName,
+			Spec:        b.Spec,
+			Model:       b.Model,
+			UnitName:    b.UnitName,
+			QtyPer:      b.QtyPer,
+			ScrapRate:   b.ScrapRate,
+			RequiredQty: b.RequiredQty,
+			ReservedQty: b.ReservedQty,
+			IssueWhName: b.IssueWhName,
+			IsKey:       b.IsKey,
+			Remark:      b.Remark,
+		})
+	}
+	return payload
 }
 
 // evaluateMesResponse 结合 HTTP 状态码与响应 JSON 业务字段判定 MES 接口是否成功，

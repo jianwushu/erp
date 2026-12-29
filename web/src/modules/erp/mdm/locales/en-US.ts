@@ -141,6 +141,8 @@ export default {
     keywordPlaceholder: 'Category code / name',
     add: 'New Category',
     addChild: 'Add Sub',
+    expandAll: 'Expand All',
+    collapseAll: 'Collapse All',
     code: 'Category Code',
     name: 'Category Name',
     parent: 'Parent Category',

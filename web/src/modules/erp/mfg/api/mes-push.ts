@@ -41,6 +41,7 @@ export interface MesPushOrderView {
   itemCode?: string
   itemName?: string
   spec?: string
+  model?: string
   unitName?: string
   bomVersion: string
   planQty: string

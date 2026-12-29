@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	mfgtypes "base-admin/modules/erp/mfg/internal/types"
 	"base-admin/modules/erp/mfg/model"
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 func TestValidateMesURL(t *testing.T) {
@@ -197,5 +201,62 @@ func TestEvaluateMesResponse(t *testing.T) {
 				t.Fatalf("evaluateMesResponse errMsg=%q, want substring %q", errMsg, tc.wantErrSub)
 			}
 		})
+	}
+}
+
+func TestBuildMesWorkOrderPayload_IncludesModel(t *testing.T) {
+	now := time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)
+	orderID := uuid.New()
+	itemID := uuid.New()
+	childID := uuid.New()
+
+	payload := buildMesWorkOrderPayload(
+		mfgtypes.OrderView{
+			ID:        orderID,
+			BillNo:    "MO202612290001",
+			BillDate:  now,
+			ItemID:    itemID,
+			ItemCode:  "FG-001",
+			ItemName:  "智能控制器",
+			Spec:      "24V",
+			Model:     "CTRL-X200",
+			UnitName:  "台",
+			PlanQty:   decimal.NewFromInt(10),
+			MfgStatus: "released",
+		},
+		[]mfgtypes.OrderBomView{
+			{
+				LineNo:      1,
+				ChildItemID: childID,
+				ItemCode:    "RM-001",
+				ItemName:    "主控芯片",
+				Spec:        "QFP64",
+				Model:       "STM32F407",
+				UnitName:    "颗",
+				QtyPer:      decimal.NewFromInt(1),
+				RequiredQty: decimal.NewFromInt(10),
+			},
+		},
+		now,
+	)
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("json.Marshal failed: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal failed: %v", err)
+	}
+	if decoded["itemCode"] != "FG-001" || decoded["model"] != "CTRL-X200" {
+		t.Fatalf("unexpected header itemCode/model: %v / %v", decoded["itemCode"], decoded["model"])
+	}
+	boms, ok := decoded["boms"].([]any)
+	if !ok || len(boms) != 1 {
+		t.Fatalf("expected 1 bom line, got %v", decoded["boms"])
+	}
+	bom0 := boms[0].(map[string]any)
+	if bom0["itemCode"] != "RM-001" || bom0["model"] != "STM32F407" {
+		t.Fatalf("unexpected bom itemCode/model: %v / %v", bom0["itemCode"], bom0["model"])
 	}
 }

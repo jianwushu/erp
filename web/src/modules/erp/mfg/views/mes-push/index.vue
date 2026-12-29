@@ -551,7 +551,7 @@ onMounted(() => {
               <div class="leading-tight">
                 <div class="font-medium">{{ row.itemName || '-' }}</div>
                 <div class="text-xs text-gray-500">
-                  {{ row.itemCode }}<span v-if="row.spec"> · {{ row.spec }}</span>
+                  {{ row.itemCode }}<span v-if="row.spec"> · {{ row.spec }}</span><span v-if="row.model"> · {{ row.model }}</span>
                 </div>
               </div>
             </template>

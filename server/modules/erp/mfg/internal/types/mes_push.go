@@ -71,6 +71,7 @@ type MesPushOrderView struct {
 	ItemCode       string          `json:"itemCode,omitempty"`
 	ItemName       string          `json:"itemName,omitempty"`
 	Spec           string          `json:"spec,omitempty"`
+	Model          string          `json:"model,omitempty"`
 	UnitName       string          `json:"unitName,omitempty"`
 	BomVersion     string          `json:"bomVersion"`
 	PlanQty        decimal.Decimal `json:"planQty"`
@@ -95,6 +96,7 @@ type MesPushBomPayload struct {
 	ItemCode    string          `json:"itemCode"`
 	ItemName    string          `json:"itemName"`
 	Spec        string          `json:"spec,omitempty"`
+	Model       string          `json:"model"`
 	UnitName    string          `json:"unitName,omitempty"`
 	QtyPer      decimal.Decimal `json:"qtyPer"`
 	ScrapRate   decimal.Decimal `json:"scrapRate"`
@@ -113,6 +115,7 @@ type MesWorkOrderPayload struct {
 	ItemCode      string              `json:"itemCode"`
 	ItemName      string              `json:"itemName"`
 	Spec          string              `json:"spec,omitempty"`
+	Model         string              `json:"model"`
 	UnitName      string              `json:"unitName,omitempty"`
 	BomVersion    string              `json:"bomVersion,omitempty"`
 	PlanQty       decimal.Decimal     `json:"planQty"`

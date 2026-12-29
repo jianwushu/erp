@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Download, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { Download, Expand, Fold, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { FieldLabel, ImpExpDialog, ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import { exportProvider } from '@/modules/platform/api'
 import {
@@ -21,6 +21,9 @@ const { t } = useI18n()
 const loading = ref(false)
 const keyword = ref('')
 const rawList = ref<MdmCategory[]>([])
+const tableRef = ref<any>(null)
+const page = ref(1)
+const pageSize = ref(20)
 const importVisible = ref(false)
 const exporting = ref(false)
 
@@ -219,8 +222,10 @@ function buildTree(flat: MdmCategory[]): MdmCategory[] {
   return roots
 }
 
-const treeData = computed(() => {
-  const tree = buildTree(rawList.value)
+const fullTreeData = computed(() => buildTree(rawList.value))
+
+const filteredTreeData = computed(() => {
+  const tree = fullTreeData.value
   const kw = keyword.value.trim().toLowerCase()
   if (!kw) return tree
   const filterNodes = (nodes: MdmCategory[]): MdmCategory[] => {
@@ -238,11 +243,112 @@ const treeData = computed(() => {
   return filterNodes(tree)
 })
 
+const total = computed(() => filteredTreeData.value.length)
+
+const pagedTreeData = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return filteredTreeData.value.slice(start, start + pageSize.value)
+})
+
+// ---------- 树形展开 / 收起状态（默认不展开） ----------
+const expandedKeys = ref<Set<string>>(new Set())
+
+function collectExpandableRows(nodes: MdmCategory[], out: MdmCategory[] = []): MdmCategory[] {
+  for (const n of nodes) {
+    if (n.children && n.children.length > 0) {
+      out.push(n)
+      collectExpandableRows(n.children, out)
+    }
+  }
+  return out
+}
+
+const expandableRows = computed(() => collectExpandableRows(pagedTreeData.value))
+
+const allExpanded = computed(
+  () =>
+    expandableRows.value.length > 0 &&
+    expandableRows.value.every((row) => expandedKeys.value.has(row.id)),
+)
+
+function setExpanded(id: string, expanded: boolean) {
+  const next = new Set(expandedKeys.value)
+  if (expanded) next.add(id)
+  else next.delete(id)
+  expandedKeys.value = next
+}
+
+async function applyExpansion() {
+  if (expandedKeys.value.size === 0) return
+  await nextTick()
+  const table = tableRef.value
+  if (!table) return
+  for (const row of collectExpandableRows(pagedTreeData.value)) {
+    if (expandedKeys.value.has(row.id)) {
+      table.toggleRowExpansion(row, true)
+    }
+  }
+}
+
+function onExpandChange(row: MdmCategory, expanded: boolean | MdmCategory[]) {
+  if (typeof expanded !== 'boolean') return
+  setExpanded(row.id, expanded)
+}
+
+function toggleExpandAll() {
+  const expand = !allExpanded.value
+  const next = new Set(expandedKeys.value)
+  for (const row of expandableRows.value) {
+    if (expand) next.add(row.id)
+    else next.delete(row.id)
+  }
+  expandedKeys.value = next
+  const table = tableRef.value
+  if (!table) return
+  for (const row of expandableRows.value) {
+    table.toggleRowExpansion(row, expand)
+  }
+}
+
+function expandAncestorChain(parentId: string | null) {
+  if (!parentId) return
+  const next = new Set(expandedKeys.value)
+  const visited = new Set<string>()
+  let cur: MdmCategory | undefined = categoryMap.value.get(parentId)
+  while (cur && !visited.has(cur.id)) {
+    visited.add(cur.id)
+    next.add(cur.id)
+    cur = cur.parentId ? categoryMap.value.get(cur.parentId) : undefined
+  }
+  expandedKeys.value = next
+}
+
+watch(keyword, () => {
+  page.value = 1
+})
+
+watch([total, pageSize], ([newTotal, newPageSize]) => {
+  const maxPage = Math.max(1, Math.ceil(newTotal / newPageSize))
+  if (page.value > maxPage) {
+    page.value = maxPage
+  }
+})
+
+async function handlePageChange() {
+  await applyExpansion()
+}
+
+async function handleSearch() {
+  page.value = 1
+  await load()
+}
+
 async function load() {
   loading.value = true
   try {
     const res = await listCategories()
     rawList.value = unwrapList(res)
+    await applyExpansion()
   } finally {
     loading.value = false
   }
@@ -354,6 +460,7 @@ async function save() {
       ElMessage.success(t('mdm.category.created'))
     }
     dialogVisible.value = false
+    expandAncestorChain(form.parentId || null)
     await load()
   } finally {
     saving.value = false
@@ -366,6 +473,7 @@ async function handleDelete(row: MdmCategory) {
   })
   await deleteCategory(row.id)
   ElMessage.success(t('mdm.common.deleted'))
+  setExpanded(row.id, false)
   await load()
 }
 
@@ -401,6 +509,7 @@ const {
 
 function resetSearch() {
   keyword.value = ''
+  page.value = 1
 }
 
 onMounted(load)
@@ -409,24 +518,28 @@ onMounted(load)
 <template>
   <ListPageLayout
     v-model:visible-keys="listVisibleKeys"
+    v-model:page="page"
+    v-model:page-size="pageSize"
+    :total="total"
     :loading="loading"
     :columns="listColumnDefs"
     @refresh="load"
     @reset-columns="resetListColumns"
+    @page-change="handlePageChange"
   >
     <template #search>
-      <el-form :inline="true" @submit.prevent="load">
+      <el-form :inline="true" @submit.prevent="handleSearch">
         <el-form-item :label="t('mdm.common.keyword')">
           <el-input
             v-model="keyword"
             :placeholder="t('mdm.category.keywordPlaceholder')"
             clearable
             style="width: 220px"
-            @keyup.enter="load"
+            @keyup.enter="handleSearch"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :icon="Search" @click="load">{{ t('mdm.common.search') }}</el-button>
+          <el-button type="primary" :icon="Search" @click="handleSearch">{{ t('mdm.common.search') }}</el-button>
           <el-button :icon="Refresh" @click="resetSearch">{{ t('mdm.common.reset') }}</el-button>
         </el-form-item>
       </el-form>
@@ -435,6 +548,13 @@ onMounted(load)
     <template #toolbar>
       <el-button v-perm="'mdm:category:add'" type="primary" :icon="Plus" @click="openCreate(null)">
         {{ t('mdm.category.add') }}
+      </el-button>
+      <el-button
+        :icon="allExpanded ? Fold : Expand"
+        :disabled="expandableRows.length === 0"
+        @click="toggleExpandAll"
+      >
+        {{ allExpanded ? t('mdm.category.collapseAll') : t('mdm.category.expandAll') }}
       </el-button>
       <el-button v-perm="'mdm:category:import'" :icon="Upload" @click="importVisible = true">
         {{ t('mdm.common.import') }}
@@ -450,14 +570,15 @@ onMounted(load)
     </template>
 
     <el-table
+      ref="tableRef"
       v-loading="loading"
-      :data="treeData"
+      :data="pagedTreeData"
       height="100%"
       row-key="id"
-      default-expand-all
       border
       stripe
       :tree-props="{ children: 'children' }"
+      @expand-change="onExpandChange"
     >
       <el-table-column v-if="isListColVisible('catCode')" prop="catCode" :label="t('mdm.category.code')" width="180" />
       <el-table-column
@@ -539,7 +660,7 @@ onMounted(load)
           <el-form-item :label="t('mdm.category.parent')">
             <el-tree-select
               v-model="form.parentId"
-              :data="treeData"
+              :data="fullTreeData"
               :props="{ value: 'id', label: 'catName', children: 'children' }"
               check-strictly
               clearable

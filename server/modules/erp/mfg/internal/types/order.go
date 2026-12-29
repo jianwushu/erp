@@ -105,6 +105,7 @@ type OrderBomView struct {
 	ItemCode      string          `json:"itemCode,omitempty"`
 	ItemName      string          `json:"itemName,omitempty"`
 	Spec          string          `json:"spec,omitempty"`
+	Model         string          `json:"model,omitempty"`
 	UnitName      string          `json:"unitName,omitempty"`
 	SupplyType    string          `json:"supplyType"`
 	OnHandQty     decimal.Decimal `json:"onHandQty"`
@@ -159,6 +160,7 @@ type OrderView struct {
 	ItemCode       string          `json:"itemCode,omitempty"`
 	ItemName       string          `json:"itemName,omitempty"`
 	Spec           string          `json:"spec,omitempty"`
+	Model          string          `json:"model,omitempty"`
 	UnitName       string          `json:"unitName,omitempty"`
 	BomID          *uuid.UUID      `json:"bomId,omitempty"`
 	BomVersion     string          `json:"bomVersion"`
