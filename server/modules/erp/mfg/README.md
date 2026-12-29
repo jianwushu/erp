@@ -1,6 +1,6 @@
 # `mfg` 生产管理子域
 
-隶属 `scm` 聚合模块（`DependsOn = ["core", "bill", "mdm", "inv", "pur", "platform"]`），提供生产订单（MO）、生产订单变更、生产领料、生产退料、完工入库、用料缺料人工补料闭环及工单下推 MES 对接（共 13 张租户表）。
+隶属 `erp` 聚合模块（`DependsOn = ["core", "bill", "mdm", "inv", "pur", "platform"]`），提供生产订单（MO）、生产订单变更、生产领料、生产退料、完工入库、用料缺料人工补料闭环及工单下推 MES 对接（共 13 张租户表）。
 
 ## 核心能力
 
@@ -26,9 +26,9 @@
 ## 人工执行 SQL
 
 ```powershell
-psql "$DB_DSN" -f server/modules/scm/mfg/sql/schema.sql
-psql "$DB_DSN" -f server/modules/scm/mfg/sql/tenant.sql
-psql "$DB_DSN" -f server/modules/scm/mfg/sql/seed.sql
+psql "$DB_DSN" -f server/modules/erp/mfg/sql/schema.sql
+psql "$DB_DSN" -f server/modules/erp/mfg/sql/tenant.sql
+psql "$DB_DSN" -f server/modules/erp/mfg/sql/seed.sql
 ```
 
 - **数据表（13 张，全部租户隔离）**：`mfg_order`、`mfg_order_bom`、`mfg_order_change`、`mfg_order_change_item`、`mfg_shortage_log`、`mfg_pick`、`mfg_pick_item`、`mfg_return`、`mfg_return_item`、`mfg_receipt`、`mfg_receipt_item`、`mfg_mes_config`、`mfg_mes_push_log`。
@@ -47,8 +47,8 @@ psql "$DB_DSN" -f server/modules/scm/mfg/sql/seed.sql
 ## 对外契约、权限码、导入导出、MCP 与前端
 
 - **对外 `api` 契约（`mfg/api/api.go`）**：`CreateOrderDraft`。
-- **聚合选项接口**：`GET /api/v1/mfg/org-options`、`GET /api/v1/mfg/bom-options/:itemId`、`GET /api/v1/mfg/order-options`。
+- **聚合选项接口**：`GET /api/v1/mfg/org-options`（支持 `?include=...` 按需裁剪与并发查库）、`GET /api/v1/mfg/options/items`、`GET /api/v1/mfg/bom-options/:itemId`、`GET /api/v1/mfg/order-options`。
 - **权限码（共 40 个）**：`mfg:order`（13）、`mfg:order_change`（4）、`mfg:shortage:{trigger,sub-mo}`（2）、`mfg:pick`（6）、`mfg:return`（6）、`mfg:receipt`（6）、`mfg:mes_push:{list,config,execute}`（3）。
 - **导入导出 Provider（1 个）**：`mfg.order`（导出成本列按 `erp:field:inv_cost` 脱敏）。
 - **MCP 工具（13 个）**：12 只读（`erp.mfg.{order_list,order_get,order_substitutes,kit_pick_suggest,pick_list,pick_get,order_change_list,order_change_get,return_list,return_get,receipt_list,receipt_get}`）+ 1 写草稿（`erp.mfg.create_order_draft`）。
-- **前端（`web/src/modules/scm/mfg`）**：6 组视图目录（`order`、`order-change`、`pick`、`return`、`receipt` 含列表与专属编辑页，以及 `mes-push` 下推工单双页签页）；`api/` 拆分为 7 个文件并经 `api/index.ts` 统一导出。
+- **前端（`web/src/modules/erp/mfg`）**：6 组视图目录（`order`、`order-change`、`pick`、`return`、`receipt` 含列表与专属编辑页，以及 `mes-push` 下推工单双页签页）；`api/` 拆分为 7 个文件并经 `api/index.ts` 统一导出。

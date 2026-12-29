@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
-import { getMdmOptions, type MdmLocation, type MdmWarehouse } from '@/modules/erp/mdm/api'
+import { listMdmOptions, type MdmLocation, type MdmWarehouse } from '@/modules/erp/mdm/api'
 
 export const ZERO_UUID = '00000000-0000-0000-0000-000000000000'
 
@@ -58,7 +58,7 @@ export function useWarehouseLocations(warehousesRef?: Ref<MdmWarehouse[]>) {
   async function loadLocations(warehouseId?: string) {
     loadingLocations.value = true
     try {
-      const opts = await getMdmOptions()
+      const opts = await listMdmOptions(['locations'])
       const all = opts?.locations || []
       const list = warehouseId ? all.filter((l) => l.warehouseId === warehouseId) : all
       if (warehouseId) {

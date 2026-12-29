@@ -1,6 +1,6 @@
 # `sal` 销售管理子域
 
-隶属 `scm` 聚合模块（`DependsOn = ["core", "bill", "mdm", "inv", "pur"]`），覆盖从价格体系、报价、订单（毛利监控与锁库）到出库/发运/退货与销售分析的完整闭环（共 15 张租户表）。
+隶属 `erp` 聚合模块（`DependsOn = ["core", "bill", "mdm", "inv", "pur"]`），覆盖从价格体系、报价、订单（毛利监控与锁库）到出库/发运/退货与销售分析的完整闭环（共 15 张租户表）。
 
 ## 核心能力
 
@@ -30,9 +30,9 @@
 ## 人工执行 SQL
 
 ```powershell
-psql "$DB_DSN" -f server/modules/scm/sal/sql/schema.sql
-psql "$DB_DSN" -f server/modules/scm/sal/sql/tenant.sql
-psql "$DB_DSN" -f server/modules/scm/sal/sql/seed.sql
+psql "$DB_DSN" -f server/modules/erp/sal/sql/schema.sql
+psql "$DB_DSN" -f server/modules/erp/sal/sql/tenant.sql
+psql "$DB_DSN" -f server/modules/erp/sal/sql/seed.sql
 ```
 
 - **数据表（15 张，全部租户隔离）**：`sal_price_list` / `_item`、`sal_price_change` / `_item`、`sal_quotation` / `_item`、`sal_order` / `_item`、`sal_order_change` / `_item`、`sal_outbound` / `_item`、`sal_shipment`、`sal_return` / `_item`。
@@ -58,4 +58,4 @@ psql "$DB_DSN" -f server/modules/scm/sal/sql/seed.sql
 - **权限码（共 56 个）**：覆盖 `sal:{price_list,price_change,quotation,order,order_change,outbound,shipment,return}:*` 与 `sal:analytics:view`。
 - **导入导出 Provider（2 个）**：`sal.price_list`、`sal.order`（导出受 `authz.DataScope` 隔离）。
 - **MCP 工具（19 个）**：18 只读（`erp.sal.{order_list,order_get,order_stock,price_list_list,price_list_get,price_lookup,history_prices,quotation_list,quotation_get,order_change_list,order_change_get,line_changes,outbound_list,outbound_get,shipment_list,shipment_get,return_list,return_get}`）+ 1 写草稿（`erp.sal.create_order_draft`）。
-- **前端（`web/src/modules/scm/sal`）**：9 组视图目录（8 类单据列表+专属编辑页及 `analytics`）；`api/` 拆分为 10 个文件并经 `api/index.ts` 统一导出。
+- **前端（`web/src/modules/erp/sal`）**：9 组视图目录（8 类单据列表+专属编辑页及 `analytics`）；`api/` 拆分为 10 个文件并经 `api/index.ts` 统一导出。

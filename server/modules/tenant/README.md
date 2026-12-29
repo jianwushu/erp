@@ -37,7 +37,7 @@ tenant:
 psql "$DB_DSN" -f server/modules/tenant/sql/schema.sql
 psql "$DB_DSN" -f server/modules/tenant/sql/seed.sql
 # 依次为各租户表开启 tenant_enable(...)：
-# core / platform / mcp / scheduler / workflow / bill / mdm / scm/{inv,pur,sal,mfg} / qms 的 sql/tenant.sql
+# core / platform / mcp / scheduler / workflow / erp/{bill,mdm,inv,pur,sal,mfg,qms} 的 sql/tenant.sql
 ```
 
 - **平台表（2 张，无 `tenant_id`）**：`sys_tenant`、`sys_tenant_package`，并定义 PL/pgSQL 函数 `tenant_enable(p_table, p_default_tenant)`。

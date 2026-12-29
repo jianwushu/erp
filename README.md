@@ -2,7 +2,7 @@
 
 基于 `base-admin` 前后端一体化底座构建的轻量供应链 ERP，采用「模块化 + 注册即启用 + 多租户无感 + 单据中台」架构。
 
-当前代码库已实现的业务域已统一收敛为 **`erp` 业务大模块**（包含 `bill` 单据中台、`mdm` 基础资料、`inv` 库存、`pur` 采购、`sal` 销售、`mfg` 生产、`qms` 质量管理 7 个扁平子域），配套 V2 DAG 审批流、导入导出、消息中心与场景路由、防泄密水印、定时任务、附件存储、AI/MCP 接入与供应链驾驶舱。**不包含**独立的计划（MRP）与财务（fin）模块。
+当前代码库已实现的业务域已统一收敛为 **`erp` 业务大模块**（包含 `bill` 单据中台、`mdm` 基础资料、`inv` 库存、`pur` 采购、`sal` 销售、`mfg` 生产、`qms` 质量管理 7 个扁平子域），配套树形工作流 V3 审批引擎、导入导出、消息中心与场景路由、防泄密水印、定时任务、附件存储、AI/MCP 接入与供应链驾驶舱。**不包含**独立的计划（MRP）与财务（fin）模块。
 
 ## 1. 技术栈
 
@@ -27,7 +27,7 @@ erp/
 │   │   ├── core/                 # 系统核心（RBAC/组织/字典/日志/在线用户 + internal/notice 通知公告）
 │   │   ├── tenant/               # 多租户隔离与双登录入口
 │   │   ├── platform/             # 平台能力聚合：file / message / impexp / watermark
-│   │   ├── workflow/             # V2 DAG 审批流
+│   │   ├── workflow/             # 树形工作流 V3 审批引擎
 │   │   ├── scheduler/            # Cron 定时任务调度中心
 │   │   ├── mcp/                  # AI Agent / MCP 协议端点与令牌管理
 │   │   └── erp/                  # ERP 业务大模块（bill / mdm / inv / pur / sal / mfg / qms，各子域独立 api/model/internal/types/sql）
@@ -55,7 +55,7 @@ erp/
 | `core` | [`core/README.md`](server/modules/core/README.md) | 登录（图形验证码、失败锁定）、JWT 轮换、用户/角色（菜单 + 5 档数据权限）/菜单/部门/字典/参数、登录与操作日志、在线用户、通知公告（[`internal/notice`](server/modules/core/internal/notice/README.md)） |
 | `tenant` | [`tenant/README.md`](server/modules/tenant/README.md) | 多租户管理、租户套餐（菜单裁剪）、基于 GORM 全局回调的自动 `tenant_id` 隔离（不依赖 RLS）、租户与平台双登录入口隔离 |
 | `platform` | [`platform/README.md`](server/modules/platform/README.md) | 平台能力聚合模块：[`file`](server/modules/platform/file/README.md)（local/S3 附件与缩略图、临时文件清理）、[`impexp`](server/modules/platform/impexp/README.md)（Excel 模板/分组解析/两阶段导入/异步导出）、[`message`](server/modules/platform/message/README.md)（可拆卸：站内信、企微/钉钉/飞书/SMTP 渠道、场景路由与邮箱身份解析）、[`watermark`](server/modules/platform/watermark/README.md)（可拆卸：全局防泄密水印配置与登录态生效下发） |
-| `workflow` | [`workflow/README.md`](server/modules/workflow/README.md) | V2 DAG 审批流：6 类节点、6 类审批人解析、或签/会签/比例会签/依次审批、退回/加签/转办/抄送/代理、流程导入导出、模拟试跑、**同事务同步业务回调 `BizHandler`** |
+| `workflow` | [`workflow/README.md`](server/modules/workflow/README.md) | 树形工作流 V3 审批引擎：飞书式结构化节点树、表单与公式引擎、多维审批人解析、或签/会签/依次审批、退回/加签/转办/抄送/代理、AI JSON 导入、模拟试跑、**同事务同步业务回调 `BizHandler`** |
 | `scheduler` | [`scheduler/README.md`](server/modules/scheduler/README.md) | 5 段 Cron 定时任务、PG Advisory Lock 多实例防重、租户级与平台级任务、超时控制、手动触发与执行日志 |
 | `mcp` | [`mcp/README.md`](server/modules/mcp/README.md) | `POST /mcp` Streamable HTTP 端点、PAT 令牌、敏感级别上限（`S0/S1/S2`）、权限收窄、限流与审计；各业务模块注册只读查询与写草稿工具 |
 
@@ -178,7 +178,7 @@ pnpm verify:pricing      # 前后端价税共享向量校验
 ## 6. 数据库约定
 
 - 仅支持 PostgreSQL；**禁止自动建表/自动迁移**，表结构写在模块 `sql/schema.sql`，菜单/权限/字典写在 `sql/seed.sql`，租户隔离在 `sql/tenant.sql` 中调用 `tenant_enable(...)`，均由人工执行（或通过 `cmd/dbinit`）。
-- 供应链模块 `scm` 不维护聚合 SQL，各子域脚本独立维护于 `server/modules/scm/{inv,pur,sal,mfg}/sql/{schema,seed,tenant}.sql`，`cmd/dbinit` 按 `inv → pur → sal → mfg` 顺序直接执行。
+- 业务大模块 `erp` 不维护聚合 SQL，各子域脚本独立维护于 `server/modules/erp/{bill,mdm,inv,pur,sal,mfg,qms}/sql/{schema,seed,tenant}.sql`，`cmd/dbinit` 按 `bill → mdm → inv → pur → sal → mfg → qms` 顺序直接执行。
 - 业务代码与 SQL 中不得出现 `tenant_id`，隔离由 `tenant` 模块的 GORM 全局回调自动完成；非 HTTP 场景使用 `tenant.Each / With / AsPlatform`。
 
 ## 7. 文档索引

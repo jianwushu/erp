@@ -1,6 +1,6 @@
 # `pur` 采购管理子域
 
-隶属 `scm` 聚合模块（`DependsOn = ["core", "bill", "mdm", "inv"]`），覆盖从价格体系、寻源比价定标到采购执行（订单/收料/入库/退料/发运）与采购分析的完整业务闭环（共 22 张租户表）。
+隶属 `erp` 聚合模块（`DependsOn = ["core", "bill", "mdm", "inv"]`），覆盖从价格体系、寻源比价定标到采购执行（订单/收料/入库/退料/发运）与采购分析的完整业务闭环（共 22 张租户表）。
 
 ## 核心能力
 
@@ -37,9 +37,9 @@
 ## 人工执行 SQL
 
 ```powershell
-psql "$DB_DSN" -f server/modules/scm/pur/sql/schema.sql
-psql "$DB_DSN" -f server/modules/scm/pur/sql/tenant.sql
-psql "$DB_DSN" -f server/modules/scm/pur/sql/seed.sql
+psql "$DB_DSN" -f server/modules/erp/pur/sql/schema.sql
+psql "$DB_DSN" -f server/modules/erp/pur/sql/tenant.sql
+psql "$DB_DSN" -f server/modules/erp/pur/sql/seed.sql
 ```
 
 - **数据表（22 张，全部租户隔离）**：`pur_price_list` / `_item`、`pur_price_change` / `_item`、`pur_requisition` / `_item`、`pur_rfq` / `_item` / `_supplier`、`pur_quote` / `_item`、`pur_order` / `_item`、`pur_order_change` / `_item`、`pur_receive` / `_item`、`pur_receipt` / `_item`、`pur_return` / `_item`、`pur_shipment`。
@@ -54,7 +54,7 @@ psql "$DB_DSN" -f server/modules/scm/pur/sql/seed.sql
 | `pur.compare.weight_lead` | `20` | 比价综合评分：交期权重 |
 | `pur.compare.weight_credit` | `20` | 比价综合评分：信誉权重 |
 
-所有采购单价/金额标注 `erp:field:pur_price`（S2）、申请预估价标注 `erp:field:pur_est_price`、入账成本标注 `erp:field:inv_cost`，返回前统一经 `mask.Apply` 脱敏。前端统一从聚合只读接口 `GET /api/v1/pur/org-options` 拉取用户/部门/供应商/税率/币种选项。
+所有采购单价/金额标注 `erp:field:pur_price`（S2）、申请预估价标注 `erp:field:pur_est_price`、入账成本标注 `erp:field:inv_cost`，返回前统一经 `mask.Apply` 脱敏。前端统一从按需聚合只读接口 `GET /api/v1/pur/org-options?include=...` 与分页接口 `GET /api/v1/pur/options/{suppliers,items}` 拉取选项。
 
 ## 对外契约、权限码、导入导出、MCP 与前端
 
@@ -62,4 +62,4 @@ psql "$DB_DSN" -f server/modules/scm/pur/sql/seed.sql
 - **权限码（共 67 个）**：覆盖 `pur:{price_list,price_change,requisition,rfq,quote,order,order_change,receive,receipt,return,shipment,analytics}:*`。
 - **导入导出 Provider（3 个）**：`pur.price_list`、`pur.price_list_item`、`pur.order`。
 - **MCP 工具（19 个）**：17 只读（`erp.pur.{order_list,order_get,requisition_list,requisition_get,price_list_list,price_list_get,best_price,price_candidates,price_change_list,price_change_get,order_change_list,order_change_get,line_changes,receipt_list,receipt_get,return_list,return_get}`）+ 2 写草稿（`erp.pur.{create_requisition_draft,create_order_draft}`）。
-- **前端（`web/src/modules/scm/pur`）**：12 组视图目录（11 类单据列表+专属编辑页及 `analytics`）、`CompareDrawer.vue`、`QuickQuoteDrawer.vue`；`api/` 拆分为 13 个文件并经 `api/index.ts` 统一导出。
+- **前端（`web/src/modules/erp/pur`）**：12 组视图目录（11 类单据列表+专属编辑页及 `analytics`）、`CompareDrawer.vue`、`QuickQuoteDrawer.vue`；`api/` 拆分为 13 个文件并经 `api/index.ts` 统一导出。

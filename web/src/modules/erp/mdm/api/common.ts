@@ -183,9 +183,6 @@ export const listMdmOptions = (include?: MdmOptionKey[]): Promise<MdmOptionsResp
   return req
 }
 
-/** 向后兼容别名 */
-export const getMdmOptions = listMdmOptions
-
 export const pageMdmItems = (params: { keyword?: string; page?: number; pageSize?: number }) =>
   request<MdmOptionPageResult<MdmItem>>({
     url: '/mdm/options/items',
