@@ -1,7 +1,7 @@
 code_required: Please enter tenant code
 not_found: Tenant not found
-disabled: Tenant has been disabled
-expired: Tenant has expired
+disabled: Tenant has been disabled, please contact the platform administrator
+expired: Tenant has expired, please contact the platform administrator to renew
 context_missing: Missing valid tenant context
 platform_only: Only platform administrators can perform this action
 platform_immutable: Platform tenant cannot be disabled or deleted

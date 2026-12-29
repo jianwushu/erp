@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, useSlots } from 'vue'
+import { computed, ref, useSlots, watch } from 'vue'
+import { useResponsive } from '@/kernel/composables/useResponsive'
 import type { ColumnDef, ColumnPreset } from './useColumnConfig'
 import ListRightToolbar from './ListRightToolbar.vue'
 
@@ -67,7 +68,18 @@ const emit = defineEmits<{
 }>()
 
 const slots = useSlots()
-const innerShowSearch = ref(true)
+const { isMobile } = useResponsive()
+const innerShowSearch = ref(!isMobile.value)
+
+watch(isMobile, (mobile) => {
+  if (props.showSearch === undefined) {
+    innerShowSearch.value = !mobile
+  }
+})
+
+const effectivePaginationLayout = computed(() =>
+  isMobile.value ? 'prev, pager, next' : props.paginationLayout,
+)
 
 const searchVisible = computed({
   get: () => (props.showSearch === undefined ? innerShowSearch.value : props.showSearch),
@@ -158,7 +170,8 @@ function handlePaginationChange(p: number, ps: number) {
             v-model:page-size="currentPageSize"
             :page-sizes="pageSizes"
             :total="total ?? 0"
-            :layout="paginationLayout"
+            :layout="effectivePaginationLayout"
+            :size="isMobile ? 'small' : 'default'"
             background
             @change="handlePaginationChange"
           />
@@ -319,5 +332,52 @@ function handlePaginationChange(p: number, ps: number) {
   align-items: center;
   justify-content: flex-end;
   padding-top: 12px;
+}
+
+/* ---------- 移动端 / 小屏适配 ---------- */
+@media (max-width: 767px) {
+  .ba-list-page {
+    gap: 8px;
+    min-height: 360px;
+  }
+
+  .ba-list-search-card :deep(.el-card__body) {
+    padding: 10px 12px;
+  }
+
+  .ba-list-search :deep(.el-form--inline) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .ba-list-search :deep(.el-form--inline .el-form-item) {
+    width: 100%;
+    display: flex;
+  }
+
+  .ba-list-search :deep(.el-form--inline .el-form-item__content) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ba-list-search :deep(.el-input),
+  .ba-list-search :deep(.el-select),
+  .ba-list-search :deep(.el-date-editor) {
+    width: 100% !important;
+  }
+
+  .ba-list-body-card :deep(.el-card__body) {
+    padding: 10px 12px;
+  }
+
+  .ba-list-toolbar {
+    margin-bottom: 8px;
+  }
+
+  .ba-list-pagination {
+    justify-content: center;
+    padding-top: 10px;
+  }
 }
 </style>

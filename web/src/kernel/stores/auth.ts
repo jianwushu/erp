@@ -12,6 +12,7 @@ import {
   setLoginEntry,
   setTokens,
 } from '../http'
+import { useAppearanceStore, type SiteAppearanceConfig } from './appearance'
 
 export interface MenuNode {
   id: string
@@ -132,6 +133,7 @@ export const useAuthStore = defineStore('auth', () => {
       permissions: string[]
       menus: MenuNode[]
       loginEntry?: string
+      siteConfig?: SiteAppearanceConfig
     }>({
       url: '/system/auth/me',
       method: 'GET',
@@ -141,6 +143,9 @@ export const useAuthStore = defineStore('auth', () => {
     if (typeof data.loginEntry === 'string' && data.loginEntry) {
       setLoginEntry(data.loginEntry)
       loginEntry.value = data.loginEntry
+    }
+    if (data.siteConfig) {
+      useAppearanceStore().applyServerSiteConfig(data.siteConfig)
     }
     permissions.value = data.permissions || []
     menus.value = data.menus || []

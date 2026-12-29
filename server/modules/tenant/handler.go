@@ -43,6 +43,15 @@ func (h *handler) listPublicTenants(c *gin.Context) {
 	httpx.OK(c, list)
 }
 
+func (h *handler) getCurrentTenant(c *gin.Context) {
+	info, err := h.svc.GetCurrentTenant(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, info)
+}
+
 type platformLoginReq struct {
 	Username    string `json:"username" binding:"required"`
 	Password    string `json:"password" binding:"required"`

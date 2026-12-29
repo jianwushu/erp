@@ -2,40 +2,43 @@ package workflow
 
 import "base-admin/pkg/appkit/authz"
 
+// 权限码声明（唯一来源，与 sql/seed.sql 中 sys_menu.perms 严格一致）。
 var (
-	PermTodoList       = authz.Perm{Code: "workflow:todo:list", Name: "我的待办查询"}
-	PermDoneList       = authz.Perm{Code: "workflow:done:list", Name: "我的已办查询"}
-	PermTaskHandle     = authz.Perm{Code: "workflow:task:handle", Name: "审批任务处理"}
-	PermInstanceMine   = authz.Perm{Code: "workflow:instance:mine", Name: "我发起的查询"}
-	PermInstanceStart  = authz.Perm{Code: "workflow:instance:start", Name: "发起审批"}
-	PermInstanceCancel = authz.Perm{Code: "workflow:instance:withdraw", Name: "撤回审批"}
-	PermInstanceList   = authz.Perm{Code: "workflow:instance:list", Name: "全部流程实例查询"}
-	PermDefList        = authz.Perm{Code: "workflow:definition:list", Name: "流程定义查询"}
-	PermDefAdd         = authz.Perm{Code: "workflow:definition:add", Name: "流程定义新增"}
-	PermDefEdit        = authz.Perm{Code: "workflow:definition:edit", Name: "流程定义修改"}
-	PermDefRemove      = authz.Perm{Code: "workflow:definition:remove", Name: "流程定义删除"}
-	PermDefExport      = authz.Perm{Code: "workflow:definition:export", Name: "流程定义导出"}
-	PermDefImport      = authz.Perm{Code: "workflow:definition:import", Name: "流程定义导入"}
-	PermCCList         = authz.Perm{Code: "workflow:cc:list", Name: "抄送我的查询"}
-	PermDelegateManage = authz.Perm{Code: "workflow:delegate:manage", Name: "审批代理管理"}
+	PermInstanceStart     = authz.Perm{Code: "workflow:instance:start", Name: "发起申请"}
+	PermCenterView        = authz.Perm{Code: "workflow:center:view", Name: "我的审批"}
+	PermTaskHandle        = authz.Perm{Code: "workflow:task:handle", Name: "审批处理"}
+	PermInstanceWithdraw  = authz.Perm{Code: "workflow:instance:withdraw", Name: "撤回申请"}
+	PermInstanceRemind    = authz.Perm{Code: "workflow:instance:remind", Name: "催办申请"}
+	PermDelegateManage    = authz.Perm{Code: "workflow:delegate:manage", Name: "审批代理"}
+	PermDefList           = authz.Perm{Code: "workflow:definition:list", Name: "流程列表"}
+	PermDefAdd            = authz.Perm{Code: "workflow:definition:add", Name: "新增流程"}
+	PermDefEdit           = authz.Perm{Code: "workflow:definition:edit", Name: "编辑流程"}
+	PermDefPublish        = authz.Perm{Code: "workflow:definition:publish", Name: "发布流程"}
+	PermDefRemove         = authz.Perm{Code: "workflow:definition:remove", Name: "删除流程"}
+	PermDefIO             = authz.Perm{Code: "workflow:definition:io", Name: "导入导出"}
+	PermInstanceList      = authz.Perm{Code: "workflow:instance:list", Name: "流程监控"}
+	PermInstanceExport    = authz.Perm{Code: "workflow:instance:export", Name: "实例导出"}
+	PermInstanceTerminate = authz.Perm{Code: "workflow:instance:terminate", Name: "强制终止"}
+	PermInstanceRemove    = authz.Perm{Code: "workflow:instance:remove", Name: "实例清理"}
 )
 
-func (m *Module) Perms() []authz.Perm {
+func modulePerms() []authz.Perm {
 	return []authz.Perm{
-		PermTodoList,
-		PermDoneList,
-		PermTaskHandle,
-		PermInstanceMine,
 		PermInstanceStart,
-		PermInstanceCancel,
-		PermInstanceList,
+		PermCenterView,
+		PermTaskHandle,
+		PermInstanceWithdraw,
+		PermInstanceRemind,
+		PermDelegateManage,
 		PermDefList,
 		PermDefAdd,
 		PermDefEdit,
+		PermDefPublish,
 		PermDefRemove,
-		PermDefExport,
-		PermDefImport,
-		PermCCList,
-		PermDelegateManage,
+		PermDefIO,
+		PermInstanceList,
+		PermInstanceExport,
+		PermInstanceTerminate,
+		PermInstanceRemove,
 	}
 }

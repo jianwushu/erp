@@ -5,14 +5,16 @@ import { useI18n } from 'vue-i18n'
 import { request } from '@/kernel/http'
 import { resetDynamicRoutes } from '@/kernel/router'
 import { useAuthStore } from '@/kernel/stores/auth'
+import { useAppearanceStore } from '@/kernel/stores/appearance'
 import { currentLocale, LOCALE_LABELS, setLocale, supportedLocales } from '@/kernel/i18n'
-import { overrides } from '@/overrides'
+import AppLogo from '@/kernel/components/AppLogo.vue'
 import { stripAppBase } from '@/utils/base'
 
 const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+const appearance = useAppearanceStore()
 
 const loading = ref(false)
 const captchaEnabled = ref(true)
@@ -64,7 +66,10 @@ async function onSubmit() {
   }
 }
 
-onMounted(loadCaptcha)
+onMounted(() => {
+  void loadCaptcha()
+  void appearance.fetchSiteConfig({ entry: 'platform' })
+})
 </script>
 
 <template>
@@ -84,10 +89,13 @@ onMounted(loadCaptcha)
       </div>
 
       <div class="text-center mb-6">
+        <div class="flex justify-center mb-3">
+          <AppLogo :size="44" />
+        </div>
         <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 mb-3">
           {{ t('tenant.platformLogin.badge') }}
         </span>
-        <h1 class="text-2xl font-bold text-slate-800">{{ overrides.title }}</h1>
+        <h1 class="text-2xl font-bold text-slate-800">{{ appearance.title }}</h1>
         <p class="text-sm text-slate-500 mt-1">{{ t('tenant.platformLogin.subtitle') }}</p>
       </div>
 

@@ -105,9 +105,9 @@ onBeforeUnmount(() => {
     @show="onPopoverShow"
   >
     <template #reference>
-      <el-button text class="px-2!">
+      <el-button text circle class="!w-8 !h-8 !p-0 !m-0">
         <el-badge :value="unreadCount" :hidden="unreadCount <= 0" :max="99">
-          <el-icon :size="18"><Bell /></el-icon>
+          <el-icon :size="17"><Bell /></el-icon>
         </el-badge>
       </el-button>
     </template>

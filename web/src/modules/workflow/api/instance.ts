@@ -1,73 +1,112 @@
 import { request } from '@/kernel/http'
-import type { PageResult } from '@/kernel/composables/useTable'
-import type { FormField } from './options'
-import type { NodeConfig, WorkflowGraph } from './definition'
-import type { WfTask } from './task'
-import type { WfCC } from './cc'
+import type { InstanceDetail, PageResult, WfInstance } from './types'
 
-export interface WfInstance {
-  id: string
-  definitionId: string
-  definitionCode: string
-  definitionName: string
-  definitionVersion: number
-  nodesSnapshot: NodeConfig[]
-  graphSnapshot?: WorkflowGraph
-  activeNodes?: string[]
-  bizType: string
-  bizId?: string
-  title: string
-  summary: string
+export function startInstance(data: {
+  defId: string
+  draftId?: string
+  title?: string
+  summary?: string
   formData: Record<string, any>
-  initiatorId: string
-  initiatorName: string
-  initiatorDeptId?: string
-  currentNodeIndex: number
-  currentNodeName: string
-  status: 'pending' | 'approved' | 'rejected' | 'withdrawn'
-  finishedAt?: string
-  version: number
-  createdAt: string
+  selfAssignees?: Record<string, string[]>
+  saveAsDraft?: boolean
+}) {
+  return request<WfInstance>({
+    url: '/workflow/instances',
+    method: 'POST',
+    data,
+  })
 }
 
-export interface WfHistory {
-  id: string
-  instanceId: string
-  taskId?: string
-  nodeKey: string
-  nodeName: string
-  action: string
-  operatorId?: string
-  operatorName: string
-  comment: string
-  createdAt: string
+export function resubmitInstance(
+  id: string,
+  data: {
+    title?: string
+    summary?: string
+    formData: Record<string, any>
+    selfAssignees?: Record<string, string[]>
+  },
+) {
+  return request<WfInstance>({
+    url: `/workflow/instances/${id}/resubmit`,
+    method: 'POST',
+    data,
+  })
 }
 
-export interface ReturnableNode {
-  nodeId: string
-  nodeName: string
+export function getInstanceDetail(id: string) {
+  return request<InstanceDetail>({
+    url: `/workflow/instances/${id}`,
+    method: 'GET',
+  })
 }
 
-export interface InstanceDetail {
-  instance: WfInstance
-  formSchema?: FormField[]
-  tasks: WfTask[]
-  history: WfHistory[]
-  ccs?: WfCC[]
-  returnableNodes?: ReturnableNode[]
+export function listMyInstances(params: { page?: number; pageSize?: number; keyword?: string; status?: string }) {
+  return request<PageResult<WfInstance>>({
+    url: '/workflow/instances/mine',
+    method: 'GET',
+    params,
+  })
 }
 
-export const listMyInstances = (params: Record<string, any>) =>
-  request<PageResult<WfInstance>>({ url: '/workflow/instances/mine', method: 'GET', params })
+export function listInstances(params: {
+  page?: number
+  pageSize?: number
+  keyword?: string
+  status?: string
+  defCode?: string
+}) {
+  return request<PageResult<WfInstance>>({
+    url: '/workflow/instances',
+    method: 'GET',
+    params,
+  })
+}
 
-export const listAllInstances = (params: Record<string, any>) =>
-  request<PageResult<WfInstance>>({ url: '/workflow/instances', method: 'GET', params })
+export function withdrawInstance(id: string, reason = '') {
+  return request<void>({
+    url: `/workflow/instances/${id}/withdraw`,
+    method: 'POST',
+    data: { reason },
+  })
+}
 
-export const startInstance = (data: Record<string, any>) =>
-  request<WfInstance>({ url: '/workflow/instances', method: 'POST', data })
+export function remindInstance(id: string) {
+  return request<void>({
+    url: `/workflow/instances/${id}/remind`,
+    method: 'POST',
+  })
+}
 
-export const getInstanceDetail = (id: string) =>
-  request<InstanceDetail>({ url: `/workflow/instances/${id}`, method: 'GET' })
+export function terminateInstance(id: string, reason = '') {
+  return request<void>({
+    url: `/workflow/instances/${id}/terminate`,
+    method: 'POST',
+    data: { reason },
+  })
+}
 
-export const withdrawInstance = (id: string, comment = '') =>
-  request({ url: `/workflow/instances/${id}/withdraw`, method: 'POST', data: { comment } })
+export function purgeInstances(ids: string[]) {
+  return request<{ deleted: number }>({
+    url: '/workflow/instances/purge',
+    method: 'POST',
+    data: { ids },
+  })
+}
+
+export function exportInstancesCSV(params: { keyword?: string; status?: string; defCode?: string }) {
+  return request<Blob>({
+    url: '/workflow/instances/export',
+    method: 'GET',
+    params,
+    responseType: 'blob',
+  })
+}
+
+export function fetchAttachmentBlob(instanceId: string, fileId: string, inline = false): Promise<Blob> {
+  return request<Blob>({
+    url: `/workflow/instances/${instanceId}/attachments/${fileId}`,
+    method: 'GET',
+    params: inline ? { inline: 1 } : undefined,
+    responseType: 'blob',
+  })
+}

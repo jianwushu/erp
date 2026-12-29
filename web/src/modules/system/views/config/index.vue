@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/kernel/stores/auth'
 import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
 import { createConfig, deleteConfig, listConfigs, updateConfig, type SysConfig } from '../../api/config'
 
@@ -64,6 +65,9 @@ async function submit() {
     }
     ElMessage.success(t('system.config.saved'))
     dialogVisible.value = false
+    if (form.key.startsWith('sys.site.')) {
+      void useAuthStore().fetchMe()
+    }
     await load()
   } finally {
     saving.value = false

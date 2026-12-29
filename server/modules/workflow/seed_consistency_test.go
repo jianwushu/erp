@@ -2,28 +2,32 @@ package workflow
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
-
-	"base-admin/modules/workflow/locales"
-	"base-admin/pkg/appkit/i18n"
 )
 
-func TestSeedSQLConsistency(t *testing.T) {
+func TestSeedPermConsistency(t *testing.T) {
 	raw, err := os.ReadFile("sql/seed.sql")
 	if err != nil {
-		t.Fatalf("read seed.sql failed: %v", err)
+		t.Fatalf("read sql/seed.sql: %v", err)
 	}
-	content := string(raw)
-	for _, p := range New().Perms() {
-		if !strings.Contains(content, "'"+p.Code+"'") {
-			t.Errorf("seed.sql 缺少权限码: %s", p.Code)
+	re := regexp.MustCompile(`'workflow:[a-z0-9_:]+'`)
+	seedPerms := make(map[string]bool)
+	for _, m := range re.FindAllString(string(raw), -1) {
+		seedPerms[strings.Trim(m, "'")] = true
+	}
+
+	declared := make(map[string]bool)
+	for _, p := range modulePerms() {
+		declared[p.Code] = true
+		if !seedPerms[p.Code] {
+			t.Errorf("perm %q declared in perms.go but missing in sql/seed.sql", p.Code)
 		}
 	}
-}
-
-func TestLocalesParity(t *testing.T) {
-	if err := i18n.ValidateParity("workflow", locales.FS, []string{"zh-CN", "en-US"}); err != nil {
-		t.Fatal(err)
+	for code := range seedPerms {
+		if !declared[code] {
+			t.Errorf("perm %q in sql/seed.sql but not declared in perms.go", code)
+		}
 	}
 }

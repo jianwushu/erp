@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import 'element-plus/dist/index.css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
 import './style.css'
 
 import App from './App.vue'
@@ -11,6 +12,7 @@ import { registerPermDirective } from './kernel/directives/perm'
 import { activateModules } from './kernel/module'
 import { i18n, initI18nCapabilities, registerModuleLocales } from './kernel/i18n'
 import { useAuthStore } from './kernel/stores/auth'
+import { useAppearanceStore } from './kernel/stores/appearance'
 import { overrides } from './overrides'
 
 async function bootstrap() {
@@ -24,6 +26,10 @@ async function bootstrap() {
     app.component(key, comp)
   }
   registerPermDirective(app)
+
+  const appearance = useAppearanceStore(pinia)
+  appearance.init()
+  void appearance.fetchSiteConfig()
 
   const auth = useAuthStore(pinia)
   let i18nCfg: { defaultLocale?: string; supportedLocales?: string[] } | undefined

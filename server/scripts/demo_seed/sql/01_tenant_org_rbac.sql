@@ -123,7 +123,7 @@ DELETE FROM sys_role_menu
 WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
   AND role_id = '00000099-0000-7000-8000-000100010001';
 
--- 6.2 基础用户（user）：工作流个人审批 8 项 + 站内消息 + 工作台驾驶舱/追溯/操作日志 + 个人/部门领用申请提报（无仓权、无敏感价格、无附件管理）
+-- 6.2 基础用户（user）：工作流个人审批（V3 聚合入口 + 隐藏详情/申请路由）+ 站内消息 + 工作台驾驶舱/追溯/操作日志 + 个人/部门领用申请提报（无仓权、无敏感价格、无附件管理）
 INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT '00000000-0000-7000-8000-000000000099', '00000099-0000-7000-8000-000100010009', m.id
 FROM sys_menu m
@@ -131,6 +131,8 @@ WHERE m.deleted_at IS NULL
   AND (
     m.id IN (
       '00000000-0000-7000-8000-000000000500', -- 审批中心目录
+      '00000000-0000-7000-8000-000000000509', -- 填写申请（隐藏路由）
+      '00000000-0000-7000-8000-00000000050a', -- 审批单详情（隐藏路由）
       '00000000-0000-7000-8000-000000000700', -- 消息中心目录
       '00000000-0000-7000-8000-000000001080', -- 工作台目录
       '00000000-0000-7000-8000-000000001000', -- 单据与配置目录（挂载通用能力）
@@ -138,8 +140,8 @@ WHERE m.deleted_at IS NULL
       '00000000-0000-7000-8000-000000003000'  -- 库存管理目录（挂载领用申请）
     )
     OR m.perms IN (
-      'workflow:todo:list', 'workflow:task:handle', 'workflow:done:list', 'workflow:cc:list',
-      'workflow:instance:mine', 'workflow:instance:start', 'workflow:instance:withdraw', 'workflow:delegate:manage',
+      'workflow:center:view', 'workflow:task:handle', 'workflow:instance:start',
+      'workflow:instance:withdraw', 'workflow:instance:remind', 'workflow:delegate:manage',
       'message:inbox:list',
       'bill:dashboard:view', 'bill:trace:view', 'bill:doc_log:list',
       'inv:requisition:list', 'inv:requisition:add', 'inv:requisition:edit', 'inv:requisition:remove', 'inv:requisition:submit'

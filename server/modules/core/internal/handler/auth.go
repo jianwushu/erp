@@ -22,6 +22,16 @@ func (h *Handler) Captcha(c *gin.Context) {
 	httpx.OK(c, res)
 }
 
+func (h *Handler) SiteConfig(c *gin.Context) {
+	ctx := h.svc.ResolveCaptchaContext(
+		c.Request.Context(),
+		c.Query("tenantCode"),
+		c.Request.Host,
+		c.Query("entry") == "platform",
+	)
+	httpx.OK(c, h.svc.GetSiteConfig(ctx))
+}
+
 func (h *Handler) Login(c *gin.Context) {
 	var req service.LoginReq
 	if err := c.ShouldBindJSON(&req); err != nil {

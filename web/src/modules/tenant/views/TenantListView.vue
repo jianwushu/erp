@@ -19,8 +19,6 @@ import {
   type SysTenantPackage,
 } from '../api'
 
-const PLATFORM_TENANT_ID = '00000000-0000-7000-8000-000000000001'
-
 const { t } = useI18n()
 const statusDict = useDict('sys_common_status')
 const packages = ref<SysTenantPackage[]>([])
@@ -170,14 +168,7 @@ onMounted(async () => {
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('code')" :label="t('tenant.list.code')" min-width="150">
-        <template #default="{ row }">
-          <span>{{ row.code }}</span>
-          <el-tag v-if="row.id === PLATFORM_TENANT_ID" size="small" type="warning" class="ml-2">
-            {{ t('tenant.list.platformTag') }}
-          </el-tag>
-        </template>
-      </el-table-column>
+      <el-table-column v-if="isColVisible('code')" prop="code" :label="t('tenant.list.code')" min-width="150" show-overflow-tooltip />
       <el-table-column v-if="isColVisible('name')" prop="name" :label="t('tenant.list.name')" min-width="160" show-overflow-tooltip />
       <el-table-column v-if="isColVisible('domain')" prop="domain" :label="t('tenant.list.domain')" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ row.domain || '-' }}</template>
@@ -200,7 +191,6 @@ onMounted(async () => {
           <div class="ba-row-actions">
             <el-button v-perm="'tenant:edit'" link type="primary" @click="openDialog(row)">{{ t('common.edit') }}</el-button>
             <el-button
-              v-if="row.id !== PLATFORM_TENANT_ID"
               v-perm="'tenant:remove'"
               link
               type="danger"
@@ -217,7 +207,7 @@ onMounted(async () => {
       <el-dialog v-model="dialogVisible" :title="editingId ? t('tenant.list.edit') : t('tenant.list.add')" width="560px">
         <el-form :model="form" label-width="116px">
           <el-form-item :label="t('tenant.list.code')" required>
-            <el-input v-model="form.code" :disabled="editingId === PLATFORM_TENANT_ID" />
+            <el-input v-model="form.code" />
           </el-form-item>
           <el-form-item :label="t('tenant.list.name')" required>
             <el-input v-model="form.name" />
@@ -225,7 +215,7 @@ onMounted(async () => {
           <el-form-item :label="t('tenant.list.domain')">
             <el-input v-model="form.domain" placeholder="acme.example.com" />
           </el-form-item>
-          <el-form-item v-if="editingId !== PLATFORM_TENANT_ID" :label="t('tenant.list.package')">
+          <el-form-item :label="t('tenant.list.package')">
             <el-select v-model="form.packageId" :placeholder="t('tenant.list.noPackage')" clearable class="w-full">
               <el-option v-for="p in packages" :key="p.id" :label="p.name" :value="p.id" />
             </el-select>
@@ -255,7 +245,7 @@ onMounted(async () => {
             />
           </el-form-item>
           <el-form-item :label="t('common.status')">
-            <el-radio-group v-model="form.status" :disabled="editingId === PLATFORM_TENANT_ID">
+            <el-radio-group v-model="form.status">
               <el-radio v-for="d in statusDict" :key="d.value" :value="Number(d.value)">
                 {{ resolveDictLabel(d) }}
               </el-radio>

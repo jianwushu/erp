@@ -1,0 +1,372 @@
+<script setup lang="ts">
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { Refresh, Search, Switch } from '@element-plus/icons-vue'
+import { formatDateTime } from '@/utils/time'
+import {
+  getCenterCounts,
+  listDoneTasks,
+  listMyCC,
+  listMyInstances,
+  listTodoTasks,
+  markCCRead,
+  type CCItem,
+  type CenterCounts,
+  type TaskItem,
+  type WfInstance,
+} from '@/modules/workflow/api'
+import DelegateDialog from '@/modules/workflow/components/DelegateDialog.vue'
+
+const route = useRoute()
+const router = useRouter()
+const activeTab = ref<'todo' | 'done' | 'cc' | 'mine'>((route.query.tab as any) || 'todo')
+const keyword = ref('')
+const mineStatus = ref('')
+const doneStatus = ref('')
+const ccUnreadOnly = ref<'all' | 'unread'>('all')
+const loading = ref(false)
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+
+const counts = ref<CenterCounts>({ todo: 0, unreadCC: 0, activeMine: 0 })
+const todoList = ref<TaskItem[]>([])
+const doneList = ref<TaskItem[]>([])
+const ccList = ref<CCItem[]>([])
+const mineList = ref<WfInstance[]>([])
+
+const delegateOpen = ref(false)
+
+const statusMap: Record<string, { label: string; type: 'info' | 'primary' | 'success' | 'danger' | 'warning' }> = {
+  draft: { label: '草稿', type: 'info' },
+  running: { label: '审批中', type: 'primary' },
+  approved: { label: '已通过', type: 'success' },
+  rejected: { label: '已驳回', type: 'danger' },
+  withdrawn: { label: '已撤回', type: 'warning' },
+  terminated: { label: '已终止', type: 'info' },
+}
+
+const mineStatusOptions = [
+  { label: '草稿', value: 'draft' },
+  { label: '审批中', value: 'running' },
+  { label: '已通过', value: 'approved' },
+  { label: '已驳回', value: 'rejected' },
+  { label: '已撤回', value: 'withdrawn' },
+  { label: '已终止', value: 'terminated' },
+]
+
+const doneStatusOptions = [
+  { label: '已同意', value: 'approved' },
+  { label: '已驳回', value: 'rejected' },
+  { label: '已转办', value: 'transferred' },
+]
+
+const tabOptions = computed(() => [
+  { label: '待我审批', value: 'todo', count: counts.value.todo, tone: 'danger' },
+  { label: '我已审批', value: 'done', count: 0, tone: 'info' },
+  { label: '抄送我的', value: 'cc', count: counts.value.unreadCC, tone: 'warning' },
+  { label: '我发起的', value: 'mine', count: counts.value.activeMine, tone: 'primary' },
+])
+
+let loadSeq = 0
+
+async function loadCounts() {
+  try {
+    const res = await getCenterCounts()
+    if (res) counts.value = res
+  } catch {
+    // 静默忽略计数拉取异常
+  }
+}
+
+async function load() {
+  const seq = ++loadSeq
+  const tab = activeTab.value
+  loading.value = true
+  void loadCounts()
+  try {
+    const kw = keyword.value.trim() || undefined
+    if (tab === 'todo') {
+      const res = await listTodoTasks({ page: page.value, pageSize: pageSize.value, keyword: kw })
+      if (seq !== loadSeq) return
+      todoList.value = res.list || []
+      total.value = res.total || 0
+    } else if (tab === 'done') {
+      const res = await listDoneTasks({
+        page: page.value,
+        pageSize: pageSize.value,
+        keyword: kw,
+        status: doneStatus.value || undefined,
+      })
+      if (seq !== loadSeq) return
+      doneList.value = res.list || []
+      total.value = res.total || 0
+    } else if (tab === 'cc') {
+      const res = await listMyCC({
+        page: page.value,
+        pageSize: pageSize.value,
+        keyword: kw,
+        unreadOnly: ccUnreadOnly.value === 'unread' ? true : undefined,
+      })
+      if (seq !== loadSeq) return
+      ccList.value = res.list || []
+      total.value = res.total || 0
+    } else {
+      const res = await listMyInstances({
+        page: page.value,
+        pageSize: pageSize.value,
+        keyword: kw,
+        status: mineStatus.value || undefined,
+      })
+      if (seq !== loadSeq) return
+      mineList.value = res.list || []
+      total.value = res.total || 0
+    }
+  } finally {
+    if (seq === loadSeq) {
+      loading.value = false
+    }
+  }
+}
+
+function onSearch() {
+  page.value = 1
+  load()
+}
+
+watch(activeTab, () => {
+  page.value = 1
+  total.value = 0
+  load()
+})
+
+onMounted(load)
+onActivated(load)
+
+function openDetail(instanceId: string) {
+  router.push({
+    path: '/workflow/instances/detail',
+    query: { id: instanceId },
+  })
+}
+
+function editDraft(row: WfInstance) {
+  router.push({
+    path: '/workflow/apply/create',
+    query: { defId: row.defId, draftId: row.id },
+  })
+}
+
+function resubmitRejected(row: WfInstance) {
+  router.push({
+    path: '/workflow/apply/create',
+    query: { defId: row.defId, resubmitId: row.id },
+  })
+}
+
+async function openCC(item: CCItem) {
+  if (!item.cc.isRead) {
+    await markCCRead(item.cc.id)
+    item.cc.isRead = true
+    counts.value.unreadCC = Math.max(0, counts.value.unreadCC - 1)
+    ElMessage.success('已标记已读')
+  }
+  openDetail(item.instance.id)
+}
+
+function badgeClass(tone: string, isActive: boolean): string {
+  if (isActive) return 'bg-white/25 text-white'
+  if (tone === 'danger') return 'bg-red-500 text-white'
+  if (tone === 'warning') return 'bg-amber-500 text-white'
+  return 'bg-[var(--el-color-primary-light-8)] text-[var(--el-color-primary)]'
+}
+</script>
+
+<template>
+  <div class="p-3 sm:p-5">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <el-segmented v-model="activeTab" :options="tabOptions">
+        <template #default="{ item }">
+          <span class="inline-flex items-center gap-1.5">
+            <span>{{ item.label }}</span>
+            <span
+              v-if="item.count > 0"
+              class="inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full px-1 text-[11px] font-semibold leading-none"
+              :class="badgeClass(item.tone, activeTab === item.value)"
+            >
+              {{ item.count > 99 ? '99+' : item.count }}
+            </span>
+          </span>
+        </template>
+      </el-segmented>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- 我发起的：状态筛选 -->
+        <el-select
+          v-if="activeTab === 'mine'"
+          v-model="mineStatus"
+          placeholder="全部状态"
+          clearable
+          class="!w-32"
+          @change="onSearch"
+        >
+          <el-option v-for="o in mineStatusOptions" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
+
+        <!-- 我已审批：结果筛选 -->
+        <el-select
+          v-else-if="activeTab === 'done'"
+          v-model="doneStatus"
+          placeholder="全部结果"
+          clearable
+          class="!w-32"
+          @change="onSearch"
+        >
+          <el-option v-for="o in doneStatusOptions" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
+
+        <!-- 抄送我的：已读/未读筛选 -->
+        <el-select
+          v-else-if="activeTab === 'cc'"
+          v-model="ccUnreadOnly"
+          class="!w-28"
+          @change="onSearch"
+        >
+          <el-option label="全部抄送" value="all" />
+          <el-option label="仅未读" value="unread" />
+        </el-select>
+
+        <el-input
+          v-model="keyword"
+          placeholder="搜索单号、标题、流程..."
+          :prefix-icon="Search"
+          clearable
+          class="!w-56 sm:!w-60"
+          @keyup.enter="onSearch"
+          @clear="onSearch"
+        />
+        <el-button :icon="Refresh" :loading="loading" title="刷新" @click="load" />
+        <el-button :icon="Switch" @click="delegateOpen = true">审批代理</el-button>
+      </div>
+    </div>
+
+    <div class="rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+      <!-- 1. 待我审批 / 我已审批 -->
+      <el-table
+        v-if="activeTab === 'todo' || activeTab === 'done'"
+        v-loading="loading"
+        :data="activeTab === 'todo' ? todoList : doneList"
+        stripe
+      >
+        <el-table-column label="单号" width="160">
+          <template #default="{ row }">
+            <span class="font-mono text-xs text-slate-600">{{ row.instance.instNo }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="申请标题" min-width="200">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openDetail(row.instance.id)">{{ row.instance.title }}</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column label="流程名称" width="140">
+          <template #default="{ row }">{{ row.instance.defName }}</template>
+        </el-table-column>
+        <el-table-column label="发起人" width="110">
+          <template #default="{ row }">{{ row.instance.initiatorName }}</template>
+        </el-table-column>
+        <el-table-column label="审批节点" width="140">
+          <template #default="{ row }">{{ row.task.nodeName }}</template>
+        </el-table-column>
+        <el-table-column label="到达时间" width="165">
+          <template #default="{ row }">{{ formatDateTime(row.task.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="100" fixed="right">
+          <template #default="{ row }">
+            <el-button size="small" type="primary" link @click="openDetail(row.instance.id)">
+              {{ activeTab === 'todo' ? '去审批' : '查看' }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <!-- 2. 抄送我的 -->
+      <el-table v-else-if="activeTab === 'cc'" v-loading="loading" :data="ccList" stripe>
+        <el-table-column label="状态" width="80">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.cc.isRead ? 'info' : 'warning'">
+              {{ row.cc.isRead ? '已读' : '未读' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="申请标题" min-width="200">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openCC(row)">{{ row.instance.title }}</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column label="发起人" width="110">
+          <template #default="{ row }">{{ row.instance.initiatorName }}</template>
+        </el-table-column>
+        <el-table-column label="抄送节点" width="140">
+          <template #default="{ row }">{{ row.cc.nodeName }}</template>
+        </el-table-column>
+        <el-table-column label="抄送时间" width="165">
+          <template #default="{ row }">{{ formatDateTime(row.cc.createdAt) }}</template>
+        </el-table-column>
+      </el-table>
+
+      <!-- 3. 我发起的 -->
+      <el-table v-else v-loading="loading" :data="mineList" stripe>
+        <el-table-column prop="instNo" label="单号" width="160" />
+        <el-table-column label="申请标题" min-width="200">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openDetail(row.id)">{{ row.title }}</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column prop="defName" label="流程名称" width="140" />
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" :type="statusMap[row.status]?.type || 'info'">
+              {{ statusMap[row.status]?.label || row.status }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="currentNodeNames" label="当前节点" width="150" />
+        <el-table-column label="发起时间" width="165">
+          <template #default="{ row }">{{ formatDateTime(row.startedAt || row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="150" fixed="right">
+          <template #default="{ row }">
+            <div class="flex items-center gap-2">
+              <el-button v-if="row.status === 'draft'" size="small" type="primary" link @click="editDraft(row)">
+                继续编辑
+              </el-button>
+              <el-button
+                v-else-if="row.status === 'rejected' || row.status === 'withdrawn'"
+                size="small"
+                type="warning"
+                link
+                @click="resubmitRejected(row)"
+              >
+                重新发起
+              </el-button>
+              <el-button size="small" type="primary" link @click="openDetail(row.id)">查看</el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="mt-4 flex justify-end">
+        <el-pagination
+          v-model:current-page="page"
+          v-model:page-size="pageSize"
+          :total="total"
+          layout="total, prev, pager, next"
+          @current-change="load"
+        />
+      </div>
+    </div>
+
+    <DelegateDialog v-model="delegateOpen" />
+  </div>
+</template>

@@ -31,7 +31,7 @@ func All() []boot.Module {
 		platformMod,
 		mcp.New(coreMod.API()),
 		tenant.New(coreMod.API()).WithAuthAPI(coreMod.AuthAPI()),
-		workflow.New(platformMod.Sender()),
+		workflow.New(coreMod.OrgAPI(), platformMod.Sender(), platformMod.FileAPI()),
 		scheduler.New(coreMod.API()),
 		billMod,
 		mdmMod,

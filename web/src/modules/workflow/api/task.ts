@@ -1,65 +1,112 @@
 import { request } from '@/kernel/http'
-import type { PageResult } from '@/kernel/composables/useTable'
-import type { ApproveMode } from './definition'
+import type { AttachmentRef, CCItem, PageResult, TaskItem, WfDelegate, WfInstance } from './types'
 
-export interface WfTask {
-  id: string
-  instanceId: string
-  nodeId?: string
-  nodeIndex: number
-  nodeKey: string
-  nodeName: string
-  approveMode: ApproveMode
-  approvePercent?: number
-  seqOrder?: number
-  parentTaskId?: string
-  addSignType?: 'before' | 'after' | string
-  assigneeId: string
-  assigneeName: string
-  originalAssigneeId?: string
-  originalAssigneeName?: string
-  dueAt?: string
-  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'transferred' | 'returned' | 'waiting'
-  comment: string
-  handledAt?: string
-  createdAt: string
+export interface CenterCounts {
+  todo: number
+  unreadCC: number
+  activeMine: number
 }
 
-export interface TaskItem extends WfTask {
-  title: string
-  summary: string
-  definitionCode: string
-  definitionName: string
-  initiatorName: string
-  instanceStatus: string
-}
-
-export const listTodoTasks = (params: Record<string, any>) =>
-  request<PageResult<TaskItem>>({ url: '/workflow/tasks/todo', method: 'GET', params })
-
-export const listDoneTasks = (params: Record<string, any>) =>
-  request<PageResult<TaskItem>>({ url: '/workflow/tasks/done', method: 'GET', params })
-
-export const approveTask = (id: string, comment = '') =>
-  request({ url: `/workflow/tasks/${id}/approve`, method: 'POST', data: { comment } })
-
-export const rejectTask = (id: string, comment = '') =>
-  request({ url: `/workflow/tasks/${id}/reject`, method: 'POST', data: { comment } })
-
-export const transferTask = (id: string, targetUserId: string, comment = '') =>
-  request({ url: `/workflow/tasks/${id}/transfer`, method: 'POST', data: { targetUserId, comment } })
-
-export const returnTask = (id: string, targetNodeId: string, comment = '') =>
-  request({ url: `/workflow/tasks/${id}/return`, method: 'POST', data: { targetNodeId, comment } })
-
-export const addSignTask = (
-  id: string,
-  mode: 'before' | 'after',
-  targetUserIds: string[],
-  comment = '',
-) =>
-  request({
-    url: `/workflow/tasks/${id}/add-sign`,
-    method: 'POST',
-    data: { mode, targetUserIds, comment },
+export function getCenterCounts() {
+  return request<CenterCounts>({
+    url: '/workflow/center/counts',
+    method: 'GET',
   })
+}
+
+export function listTodoTasks(params: { page?: number; pageSize?: number; keyword?: string }) {
+  return request<PageResult<TaskItem>>({
+    url: '/workflow/tasks/todo',
+    method: 'GET',
+    params,
+  })
+}
+
+export function listDoneTasks(params: { page?: number; pageSize?: number; keyword?: string; status?: string }) {
+  return request<PageResult<TaskItem>>({
+    url: '/workflow/tasks/done',
+    method: 'GET',
+    params,
+  })
+}
+
+export function handleTask(
+  taskId: string,
+  data: {
+    action: 'approve' | 'reject' | 'transfer' | 'add_sign'
+    comment?: string
+    attachments?: AttachmentRef[]
+    formDataPatch?: Record<string, any>
+    targetNodeId?: string
+    targetUserId?: string
+    addSignType?: 'before' | 'after'
+    addSignUsers?: string[]
+  },
+) {
+  return request<WfInstance>({
+    url: `/workflow/tasks/${taskId}/handle`,
+    method: 'POST',
+    data,
+  })
+}
+
+export function listMyCC(params: { page?: number; pageSize?: number; keyword?: string; unreadOnly?: boolean }) {
+  return request<PageResult<CCItem>>({
+    url: '/workflow/cc',
+    method: 'GET',
+    params,
+  })
+}
+
+export function markCCRead(id: string) {
+  return request<void>({
+    url: `/workflow/cc/${id}/read`,
+    method: 'POST',
+  })
+}
+
+export function listMyDelegates() {
+  return request<WfDelegate[]>({
+    url: '/workflow/delegates',
+    method: 'GET',
+  })
+}
+
+export function createDelegate(data: {
+  delegateeId: string
+  defCode?: string
+  startAt: string
+  endAt: string
+  remark?: string
+}) {
+  return request<WfDelegate>({
+    url: '/workflow/delegates',
+    method: 'POST',
+    data,
+  })
+}
+
+export function updateDelegate(
+  id: string,
+  data: {
+    delegateeId: string
+    defCode?: string
+    startAt: string
+    endAt: string
+    status: number
+    remark?: string
+  },
+) {
+  return request<WfDelegate>({
+    url: `/workflow/delegates/${id}`,
+    method: 'PUT',
+    data,
+  })
+}
+
+export function deleteDelegate(id: string) {
+  return request<void>({
+    url: `/workflow/delegates/${id}`,
+    method: 'DELETE',
+  })
+}
