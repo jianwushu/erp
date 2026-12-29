@@ -5,7 +5,7 @@ import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useTable } from '@/kernel/composables/useTable'
-import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { AuditColumns, ListPageLayout, sortNumeric, useColumnConfig, type ColumnDef } from '@/kit'
 import { formatDateTime } from '@/utils/time'
 import ParamForm from '../components/ParamForm.vue'
 import {
@@ -250,38 +250,38 @@ onMounted(async () => {
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('jobKey')" prop="jobKey" :label="t('scheduler.jobKey')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('scheduler.jobName')" min-width="180" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('jobKey')" prop="jobKey" :label="t('scheduler.jobKey')" min-width="180" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('scheduler.jobName')" min-width="180" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <span>{{ row.name }}</span>
           <el-tag v-if="row.registered === false" size="small" type="warning" style="margin-left: 6px">{{ t('scheduler.jobOffline') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('cronExpr')" prop="cronExpr" :label="t('scheduler.cronExpr')" width="150">
+      <el-table-column v-if="isColVisible('cronExpr')" prop="cronExpr" :label="t('scheduler.cronExpr')" width="150" sortable>
         <template #default="{ row }">
           <code>{{ row.cronExpr }}</code>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('timeoutSec')" :label="t('scheduler.timeoutSec')" width="100">
+      <el-table-column v-if="isColVisible('timeoutSec')" prop="timeoutSec" :label="t('scheduler.timeoutSec')" width="100" sortable :sort-method="sortNumeric('timeoutSec')">
         <template #default="{ row }">{{ row.timeoutSec }} s</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="95">
+      <el-table-column v-if="isColVisible('status')" prop="status" :label="t('common.status')" width="95" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.status === 1 ? 'success' : 'info'">
             {{ row.status === 1 ? t('scheduler.enabled') : t('scheduler.disabled') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('lastRunAt')" :label="t('scheduler.lastRunAt')" width="175">
+      <el-table-column v-if="isColVisible('lastRunAt')" prop="lastRunAt" :label="t('scheduler.lastRunAt')" width="175" sortable>
         <template #default="{ row }">{{ row.lastRunAt ? formatDateTime(row.lastRunAt) : '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('lastStatus')" :label="t('scheduler.lastStatus')" width="100">
+      <el-table-column v-if="isColVisible('lastStatus')" prop="lastStatus" :label="t('scheduler.lastStatus')" width="100" sortable>
         <template #default="{ row }">
           <DictTag v-if="row.lastStatus" code="job_run_status" :value="row.lastStatus" />
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('lastDuration')" :label="t('scheduler.lastDuration')" width="100">
+      <el-table-column v-if="isColVisible('lastDuration')" prop="lastDurationMs" :label="t('scheduler.lastDuration')" width="100" sortable :sort-method="sortNumeric('lastDurationMs')">
         <template #default="{ row }">{{ row.lastRunAt ? `${row.lastDurationMs} ms` : '-' }}</template>
       </el-table-column>
       <el-table-column v-if="isColVisible('lastError')" prop="lastError" :label="t('scheduler.lastError')" min-width="200" show-overflow-tooltip>

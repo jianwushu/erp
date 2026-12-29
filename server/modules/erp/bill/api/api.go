@@ -268,6 +268,21 @@ type WfFormFieldOption struct {
 	Value string `json:"value"`
 }
 
+// WfSubTableColumn 工作流明细子表列定义。
+type WfSubTableColumn struct {
+	Key       string              `json:"key"`
+	Label     string              `json:"label"`
+	Type      string              `json:"type"` // text | number | money | select | dict | date
+	Required  bool                `json:"required,omitempty"`
+	Readonly  bool                `json:"readonly,omitempty"`
+	Precision *int                `json:"precision,omitempty"`
+	Unit      string              `json:"unit,omitempty"`
+	DictCode  string              `json:"dictCode,omitempty"`
+	Options   []WfFormFieldOption `json:"options,omitempty"`
+	Formula   string              `json:"formula,omitempty"`
+	Width     int                 `json:"width,omitempty"`
+}
+
 // WfFormField 业务单据向审批网关声明的默认表单展示字段。
 type WfFormField struct {
 	Key         string              `json:"key"`
@@ -283,7 +298,12 @@ type WfFormField struct {
 	Span        int                 `json:"span,omitempty"`
 	Format      string              `json:"format,omitempty"`
 	Readonly    bool                `json:"readonly,omitempty"`
+	Hidden      bool                `json:"hidden,omitempty"`
 	Sort        int                 `json:"sort,omitempty"`
+	Columns     []WfSubTableColumn  `json:"columns,omitempty"`
+	MinRows     int                 `json:"minRows,omitempty"`
+	MaxRows     int                 `json:"maxRows,omitempty"`
+	SumFrom     string              `json:"sumFrom,omitempty"`
 }
 
 // BillTypeSpec 业务单据类型向 bill 注册的生命周期规格（对齐 docs/12 §5）。

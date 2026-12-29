@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Delete, Plus } from '@element-plus/icons-vue'
 import type { FormField, SubTableColumn } from '@/modules/workflow/api'
 import { evalRowFormula } from '@/modules/workflow/utils/tree'
@@ -19,6 +20,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'update:modelValue', v: Record<string, any>[]): void
 }>()
+
+const { t } = useI18n()
 
 const rows = computed(() => (Array.isArray(props.modelValue) ? props.modelValue : []))
 const columns = computed<SubTableColumn[]>(() => props.field.columns || [])
@@ -75,9 +78,11 @@ const hasNumericCol = computed(() => columns.value.some((c) => c.type === 'numbe
   <div class="rounded-xl border border-slate-200 bg-white">
     <div class="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
       <div class="flex items-center gap-2">
-        <span class="text-sm font-semibold text-slate-800">{{ field.label }}</span>
-        <span class="text-xs text-slate-400">共 {{ rows.length }} 行</span>
-        <span v-if="field.minRows" class="text-xs text-amber-600">（至少 {{ field.minRows }} 行）</span>
+        <span class="text-sm font-semibold text-slate-800">
+          <span v-if="field.required && !readonly" class="mr-0.5 text-red-500">*</span>{{ field.label }}
+        </span>
+        <span class="text-xs text-slate-400">{{ t('workflow.doc.subtableRows', { count: rows.length }) }}</span>
+        <span v-if="field.minRows" class="text-xs text-amber-600">{{ t('workflow.doc.subtableMinRows', { count: field.minRows }) }}</span>
       </div>
       <el-button
         v-if="!readonly"
@@ -88,7 +93,7 @@ const hasNumericCol = computed(() => columns.value.some((c) => c.type === 'numbe
         :disabled="rows.length >= maxRows"
         @click="addRow"
       >
-        添加明细
+        {{ t('workflow.doc.subtableAddRow') }}
       </el-button>
     </div>
 
@@ -107,13 +112,13 @@ const hasNumericCol = computed(() => columns.value.some((c) => c.type === 'numbe
               {{ col.label }}
               <span v-if="col.unit" class="text-slate-400">({{ col.unit }})</span>
             </th>
-            <th v-if="!readonly" class="w-14 px-2 py-2 text-center font-medium">操作</th>
+            <th v-if="!readonly" class="w-14 px-2 py-2 text-center font-medium">{{ t('workflow.common.actions') }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="rows.length === 0">
             <td :colspan="columns.length + (readonly ? 1 : 2)" class="py-6 text-center text-slate-400">
-              暂无明细数据
+              {{ t('workflow.doc.subtableEmpty') }}
             </td>
           </tr>
           <tr v-for="(row, rIdx) in rows" :key="rIdx" class="border-b border-slate-100 hover:bg-slate-50/40">
@@ -165,7 +170,7 @@ const hasNumericCol = computed(() => columns.value.some((c) => c.type === 'numbe
         </tbody>
         <tfoot v-if="rows.length > 0 && hasNumericCol">
           <tr class="bg-slate-50/90 font-semibold text-slate-700">
-            <td class="px-3 py-2 text-center text-slate-500">合计</td>
+            <td class="px-3 py-2 text-center text-slate-500">{{ t('workflow.doc.subtableTotal') }}</td>
             <td v-for="col in columns" :key="col.key" class="px-3 py-2">
               {{ colSum(col) }}
             </td>

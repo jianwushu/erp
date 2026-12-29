@@ -12,6 +12,7 @@ import {
   ImpExpDialog,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   SplitMergeWorkbench,
   TableRowActions,
   unifiedStatusMeta,
@@ -664,25 +665,25 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
 
     <el-table ref="tableRef" v-loading="loading" :data="rows" height="100%" border stripe @selection-change="onSelectionChange">
       <el-table-column v-if="hasPerm('pur:order:push')" type="selection" width="44" fixed="left" :selectable="isRowSelectable" />
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.order.colBillNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.order.colBillNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('pur.order.colBillDate')" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" :label="t('pur.order.colBillDate')" width="110" sortable>
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('requesterDeptName')" prop="requesterDeptName" :label="t('pur.requisition.colDeptName')" min-width="120" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('requesterDeptName')" prop="requesterDeptName" :label="t('pur.requisition.colDeptName')" min-width="120" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.requesterDeptName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('requesterName')" prop="requesterName" :label="t('pur.requisition.colApplicantName')" min-width="105" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('requesterName')" prop="requesterName" :label="t('pur.requisition.colApplicantName')" min-width="105" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.requesterName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('buyerName')" prop="buyerName" :label="t('pur.common.fields.buyer')" min-width="105" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('buyerName')" prop="buyerName" :label="t('pur.common.fields.buyer')" min-width="105" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.buyerName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('warehouseName')" :label="t('pur.order.colWarehouse')" min-width="135">
+      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" :label="t('pur.order.colWarehouse')" min-width="135" sortable>
         <template #default="{ row }">
           <el-tooltip
             v-if="(row.warehouseNames?.length || 0) > 1"
@@ -694,28 +695,28 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
           <span v-else>{{ formatDocWarehouses(row).text }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" :label="t('pur.order.colCurrency')" width="70" align="center" />
-      <el-table-column v-if="isListColVisible('totalQty')" :label="t('pur.order.colTotalQty')" width="95" align="right">
+      <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" :label="t('pur.order.colCurrency')" width="70" align="center" sortable />
+      <el-table-column v-if="isListColVisible('totalQty')" prop="totalQty" :label="t('pur.order.colTotalQty')" width="95" align="right" sortable :sort-method="sortNumeric('totalQty')">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('estAmountWithTax')" :label="t('pur.order.colEstAmountWithTax')" width="145" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('estAmountWithTax')" prop="estAmountWithTax" :label="t('pur.order.colEstAmountWithTax')" width="145" align="right" sortable :sort-method="sortNumeric('estAmountWithTax')">
         <template #default="{ row }">
           <span class="font-medium tabular-nums">¥{{ formatMoney(row.estAmountWithTax || row.baseAmountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('actualNetSpendWithTax')" :label="t('pur.order.colActualNetSpendWithTax')" width="145" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('actualNetSpendWithTax')" prop="actualNetSpendWithTax" :label="t('pur.order.colActualNetSpendWithTax')" width="145" align="right" sortable :sort-method="sortNumeric('actualNetSpendWithTax')">
         <template #default="{ row }">
           <span class="tabular-nums text-emerald-700">¥{{ formatMoney(row.actualNetSpendWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" :label="t('pur.common.fields.status')" width="105" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('pur.common.fields.status')" width="105" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('changed')" :label="t('pur.requisition.colChanged')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('changed')" prop="changed" :label="t('pur.requisition.colChanged')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tooltip
             v-if="row.changed"

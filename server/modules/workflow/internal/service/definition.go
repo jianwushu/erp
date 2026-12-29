@@ -11,6 +11,7 @@ import (
 	"base-admin/modules/workflow/internal/engine"
 	"base-admin/modules/workflow/model"
 	"base-admin/pkg/appkit/auth"
+	"base-admin/pkg/appkit/authz"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
 
@@ -118,7 +119,65 @@ func (s *Service) GetDefinition(ctx context.Context, id uuid.UUID) (*model.WfDef
 		}
 		return nil, err
 	}
+	if def.BizType != "" {
+		if len(def.DraftForm) == 0 {
+			def.DraftForm = model.FormSchema(s.bizFormSchema(def.BizType))
+		}
+		if def.PublishedVersion > 0 && len(def.PublishedForm) == 0 {
+			def.PublishedForm = model.FormSchema(s.bizFormSchema(def.BizType))
+		}
+	}
 	return &def, nil
+}
+
+// GetDefinitionForUser 按当前用户权限读取流程定义：无流程管理权限的用户仅能读取已启用发布的定义，且不返回未发布草稿。
+func (s *Service) GetDefinitionForUser(ctx context.Context, ident *auth.Identity, id uuid.UUID) (*model.WfDefinition, error) {
+	def, err := s.GetDefinition(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if hasWorkflowPerm(ctx, ident, "workflow:definition:list") {
+		return def, nil
+	}
+	if def.Status != 1 || def.PublishedVersion <= 0 || def.PublishedFlow.Root == nil {
+		return nil, httpx.Forbidden("无权查看未发布或已停用的流程定义")
+	}
+	if def.BizType == "" && !s.canIdentityStart(ctx, ident, def.StartScope) {
+		return nil, httpx.Forbidden("您不在该流程的发起范围内")
+	}
+	def.DraftFlow = model.FlowTree{}
+	def.DraftForm = nil
+	return def, nil
+}
+
+func hasWorkflowPerm(ctx context.Context, ident *auth.Identity, permCode string) bool {
+	if ident != nil && ident.IsAdmin {
+		return true
+	}
+	if sc, ok := authz.FromCtx(ctx); ok && sc != nil {
+		return sc.IsAdmin || sc.HasPerm(permCode)
+	}
+	return false
+}
+
+func (s *Service) canIdentityStart(ctx context.Context, ident *auth.Identity, scope model.StartScope) bool {
+	if ident == nil || ident.IsAdmin || scope.Mode == "" || scope.Mode == "all" {
+		return true
+	}
+	var userRoleSet map[string]bool
+	var userDeptID string
+	if s.org != nil {
+		if roles, err := s.org.UserRoleIDs(ctx, ident.UserID); err == nil {
+			userRoleSet = make(map[string]bool, len(roles))
+			for _, r := range roles {
+				userRoleSet[r.String()] = true
+			}
+		}
+		if u, err := s.org.UserBriefByID(ctx, ident.UserID); err == nil && u != nil && u.DeptID != nil {
+			userDeptID = u.DeptID.String()
+		}
+	}
+	return canUserStart(scope, ident.UserID.String(), userDeptID, userRoleSet)
 }
 
 func (s *Service) CreateDefinition(ctx context.Context, in CreateDefinitionInput) (*model.WfDefinition, error) {
@@ -180,6 +239,9 @@ func (s *Service) UpdateDefinition(ctx context.Context, id uuid.UUID, in UpdateD
 		def.Name = name
 	}
 	def.BizType = strings.TrimSpace(in.BizType)
+	if len(def.DraftForm) == 0 && def.BizType != "" {
+		def.DraftForm = model.FormSchema(s.bizFormSchema(def.BizType))
+	}
 	if cat := strings.TrimSpace(in.Category); cat != "" {
 		def.Category = cat
 	}
@@ -243,7 +305,7 @@ func (s *Service) PublishDefinition(ctx context.Context, id uuid.UUID, autoEnabl
 		}
 		issues := engine.ValidateDefinition(def.DraftFlow.Root, def.DraftForm, s.validationCatalog())
 		if engine.HasErrors(issues) {
-			return httpx.BadRequest("发布前校验未通过: " + issues[0].Message)
+			return httpx.BadRequest("发布前校验未通过: " + firstErrorMessage(issues))
 		}
 		now := time.Now()
 		def.PublishedFlow = def.DraftFlow
@@ -387,6 +449,7 @@ func (s *Service) ExportDefinition(ctx context.Context, id uuid.UUID) (*Definiti
 		flow = def.DraftFlow.Root
 		form = def.DraftForm
 	}
+	form = model.FormSchema(s.resolveFormSchema(def.BizType, form))
 	sc := def.StartScope
 	return &DefinitionPackage{
 		SchemaVersion: 2,
@@ -508,6 +571,7 @@ func (s *Service) SimulateDefinition(ctx context.Context, ident *auth.Identity, 
 	if root == nil {
 		return nil, httpx.BadRequest("流程树为空，无法试跑")
 	}
+	schema = s.resolveFormSchema(def.BizType, schema)
 
 	formData := in.FormData
 	if formData == nil {
@@ -598,7 +662,7 @@ func (s *Service) ImportDefinition(ctx context.Context, pkg DefinitionPackage, t
 		return nil, nil, err
 	}
 	if !preview.Valid {
-		return nil, preview.Issues, httpx.BadRequest("导入校验未通过: " + preview.Issues[0].Message)
+		return nil, preview.Issues, httpx.BadRequest("导入校验未通过: " + firstErrorMessage(preview.Issues))
 	}
 	p := preview.Package
 	if targetID != nil && *targetID != uuid.Nil {
@@ -618,4 +682,16 @@ func (s *Service) ImportDefinition(ctx context.Context, pkg DefinitionPackage, t
 		DraftForm:   p.FormSchema,
 	})
 	return def, preview.Issues, err
+}
+
+func firstErrorMessage(issues []engine.ValidationIssue) string {
+	for _, it := range issues {
+		if it.Level == "error" {
+			return it.Message
+		}
+	}
+	if len(issues) > 0 {
+		return issues[0].Message
+	}
+	return "存在校验错误"
 }

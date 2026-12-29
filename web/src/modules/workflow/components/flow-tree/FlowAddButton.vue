@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Connection, Cpu, Plus, Promotion, Share, User } from '@element-plus/icons-vue'
 import type { NodePresetMeta, NodeType } from '@/modules/workflow/api'
 
@@ -22,6 +23,8 @@ const emit = defineEmits<{
   (e: 'add', type: NodeType, preset?: NodePresetMeta): void
   (e: 'drop-node', dragNodeId: string): void
 }>()
+
+const { t } = useI18n()
 
 const visible = ref(false)
 const isDragOver = ref(false)
@@ -64,7 +67,7 @@ function onDrop(ev: DragEvent) {
       @dragleave="onDragLeave"
       @drop="onDrop"
     >
-      {{ isDragOver ? '松手移至此处' : '拖放到此位置' }}
+      {{ isDragOver ? t('workflow.flow.dropRelease') : t('workflow.flow.dropHere') }}
     </div>
 
     <el-popover
@@ -76,34 +79,34 @@ function onDrop(ev: DragEvent) {
       popper-class="wf-add-popover"
     >
       <template #reference>
-        <button type="button" class="wf-add-btn" title="添加节点">
+        <button type="button" class="wf-add-btn" :title="t('workflow.flow.addNode')">
           <el-icon :size="14"><Plus /></el-icon>
         </button>
       </template>
 
       <div class="wf-add-menu">
-        <div class="wf-add-group-title">基础节点</div>
+        <div class="wf-add-group-title">{{ t('workflow.flow.basicNodes') }}</div>
         <div class="wf-add-grid">
           <button type="button" class="wf-add-item" @click="pick('approve')">
             <span class="wf-add-icon is-approve"><el-icon><User /></el-icon></span>
-            <span>审批人</span>
+            <span>{{ t('workflow.nodeType.approve') }}</span>
           </button>
           <button type="button" class="wf-add-item" @click="pick('cc')">
             <span class="wf-add-icon is-cc"><el-icon><Promotion /></el-icon></span>
-            <span>抄送人</span>
+            <span>{{ t('workflow.nodeType.cc') }}</span>
           </button>
           <button type="button" class="wf-add-item" @click="pick('condition')">
             <span class="wf-add-icon is-cond"><el-icon><Share /></el-icon></span>
-            <span>条件分支</span>
+            <span>{{ t('workflow.nodeType.condition') }}</span>
           </button>
           <button type="button" class="wf-add-item" @click="pick('parallel')">
             <span class="wf-add-icon is-para"><el-icon><Connection /></el-icon></span>
-            <span>并行分支</span>
+            <span>{{ t('workflow.nodeType.parallel') }}</span>
           </button>
         </div>
 
         <template v-if="presets.length > 0">
-          <div class="wf-add-group-title mt-3">业务自定义节点</div>
+          <div class="wf-add-group-title mt-3">{{ t('workflow.flow.customBizNodes') }}</div>
           <div class="wf-preset-list">
             <button
               v-for="p in presets"

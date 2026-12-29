@@ -12,7 +12,7 @@ export * from './composables/useFieldPerm'
 export * from './composables/useActionColWidth'
 
 // 列表页、字段说明、漫游引导与列配置复用底座 kit（字段权限 perm 由底座 useColumnConfig 统一支持）
-export { FieldLabel, ListPageLayout, ListRightToolbar, PageTour, useColumnConfig, usePageTour } from '@/kit'
+export { FieldLabel, ListPageLayout, ListRightToolbar, PageTour, sortNumeric, toSortableNumber, useColumnConfig, usePageTour } from '@/kit'
 export type { ColumnDef, ColumnPreset, ColumnPerm, ResolvedTourStep, TourStepConfig } from '@/kit'
 export { default as DocColumnSelector } from './components/list/DocColumnSelector.vue'
 export { default as DocProgressCell } from './components/list/DocProgressCell.vue'

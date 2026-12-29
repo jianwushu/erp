@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { useTabActions } from '@/kernel/composables/useTabs'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Check, CircleCheck, Download, MagicStick, RefreshLeft, Upload, VideoPlay } from '@element-plus/icons-vue'
 import {
@@ -32,9 +34,11 @@ import {
   updateNode,
 } from '@/modules/workflow/utils/tree'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const defId = String(route.query.id || '')
+const tabActions = useTabActions()
+const defId = computed(() => String(route.query.id || ''))
 
 const loading = ref(false)
 const saving = ref(false)
@@ -81,13 +85,16 @@ const selectedBranchInfo = computed(() =>
 const errorIds = computed(() => issues.value.filter((i) => i.level === 'error' && i.targetId).map((i) => i.targetId!))
 
 async function load() {
-  if (!defId) {
+  if (!defId.value) {
     router.replace('/workflow/definitions')
     return
   }
   loading.value = true
+  selectedId.value = ''
+  selectedKind.value = ''
+  drawerVisible.value = false
   try {
-    const [d, o] = await Promise.all([getDefinition(defId), getOrgOptions()])
+    const [d, o] = await Promise.all([getDefinition(defId.value), getOrgOptions()])
     def.value = d
     org.value = o
     flow.value = d.draftFlow || d.publishedFlow || createDefaultFlow()
@@ -98,7 +105,15 @@ async function load() {
   }
 }
 
-onMounted(load)
+watch(defId, load, { immediate: true })
+
+function goBack() {
+  if (tabActions) {
+    tabActions.closeRouteTab(route.path, '/workflow/definitions')
+  } else {
+    router.push('/workflow/definitions')
+  }
+}
 
 function onSelectNode(nodeId: string) {
   selectedId.value = nodeId
@@ -127,7 +142,7 @@ async function handleSave() {
     const res = await saveDesign(def.value.id, { flow: flow.value, form: formSchema.value })
     def.value = res.definition
     issues.value = res.issues || []
-    ElMessage.success('草稿已保存')
+    ElMessage.success(t('workflow.def.draftSaved'))
   } finally {
     saving.value = false
   }
@@ -137,18 +152,23 @@ async function handleValidate() {
   if (!def.value) return
   const res = await validateDesign(def.value.id, { flow: flow.value, form: formSchema.value })
   issues.value = res.issues || []
-  if (res.valid) ElMessage.success('校验通过，无阻断错误')
-  else ElMessage.warning(`发现 ${issues.value.length} 项校验问题`)
+  if (res.valid) ElMessage.success(t('workflow.def.validatePass'))
+  else ElMessage.warning(t('workflow.def.validateIssues', { count: issues.value.length }))
 }
 
 async function handlePublish() {
   if (!def.value) return
   publishing.value = true
   try {
-    await saveDesign(def.value.id, { flow: flow.value, form: formSchema.value })
+    const saved = await saveDesign(def.value.id, { flow: flow.value, form: formSchema.value })
+    issues.value = saved.issues || []
+    if (issues.value.some((i) => i.level === 'error')) {
+      ElMessage.warning(t('workflow.def.validateIssues', { count: issues.value.length }))
+      return
+    }
     def.value = await publishDefinition(def.value.id, true)
     issues.value = []
-    ElMessage.success(`已发布生效（v${def.value.publishedVersion}）`)
+    ElMessage.success(t('workflow.def.publishedMsg', { version: def.value.publishedVersion }))
   } finally {
     publishing.value = false
   }
@@ -157,10 +177,13 @@ async function handlePublish() {
 async function handleRestorePublished() {
   if (!def.value?.publishedFlow) return
   await ElMessageBox.confirm(
-    '将使用当前已发布生效版覆盖草稿内容（未保存的草稿改动将丢失），是否继续？',
-    '还原已发布版到草稿',
+    t('workflow.def.restoreConfirm'),
+    t('workflow.def.restoreTitle'),
     { type: 'warning' },
   )
+  selectedId.value = ''
+  selectedKind.value = ''
+  drawerVisible.value = false
   flow.value = JSON.parse(JSON.stringify(def.value.publishedFlow))
   formSchema.value = JSON.parse(JSON.stringify(def.value.publishedForm || []))
   viewMode.value = 'draft'
@@ -169,7 +192,6 @@ async function handleRestorePublished() {
 
 async function handleExport() {
   if (!def.value) return
-  await saveDesign(def.value.id, { flow: flow.value, form: formSchema.value })
   const pkg = await exportDefinition(def.value.id)
   const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
@@ -182,48 +204,48 @@ async function handleExport() {
 </script>
 
 <template>
-  <div v-loading="loading" class="flex h-[calc(100vh-84px)] min-h-[620px] flex-col bg-white">
+  <div v-loading="loading" class="flex h-[calc(100vh-132px)] min-h-[560px] flex-col bg-white">
     <!-- 顶部清爽导航栏 -->
     <header class="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 px-4">
       <div class="flex items-center gap-3">
-        <el-button size="small" :icon="ArrowLeft" @click="router.push('/workflow/definitions')">返回</el-button>
+        <el-button size="small" :icon="ArrowLeft" @click="goBack">{{ t('workflow.common.back') }}</el-button>
         <div>
           <div class="flex items-center gap-2">
-            <span class="text-sm font-bold text-slate-900">{{ def?.name || '流程设计器' }}</span>
-            <el-tag v-if="def?.publishedVersion" size="small" type="success">生效 v{{ def.publishedVersion }}</el-tag>
-            <el-tag v-else size="small" type="warning">未发布</el-tag>
-            <el-tag v-if="hasUnpublishedChanges" size="small" type="warning" effect="plain">草稿有未发布改动</el-tag>
+            <span class="text-sm font-bold text-slate-900">{{ def?.name || t('workflow.def.designerTitle') }}</span>
+            <el-tag v-if="def?.publishedVersion" size="small" type="success">{{ t('workflow.def.publishedTag', { version: def.publishedVersion }) }}</el-tag>
+            <el-tag v-else size="small" type="warning">{{ t('workflow.def.unpublished') }}</el-tag>
+            <el-tag v-if="hasUnpublishedChanges" size="small" type="warning" effect="plain">{{ t('workflow.def.unpublishedChanges') }}</el-tag>
           </div>
         </div>
         <el-radio-group v-if="hasPublished" v-model="viewMode" size="small">
-          <el-radio-button value="draft">编辑草稿</el-radio-button>
-          <el-radio-button value="published">查看生效版 v{{ def?.publishedVersion }}</el-radio-button>
+          <el-radio-button value="draft">{{ t('workflow.def.editDraft') }}</el-radio-button>
+          <el-radio-button value="published">{{ t('workflow.def.viewPublished', { version: def?.publishedVersion }) }}</el-radio-button>
         </el-radio-group>
       </div>
 
       <el-segmented
         v-model="activeTab"
         :options="[
-          { label: '1. 表单设计', value: 'form' },
-          { label: '2. 审批流程', value: 'flow' },
+          { label: t('workflow.def.tabForm'), value: 'form' },
+          { label: t('workflow.def.tabFlow'), value: 'flow' },
         ]"
       />
 
       <div class="flex items-center gap-2">
-        <el-button size="small" :icon="VideoPlay" @click="simulateVisible = true">试跑</el-button>
+        <el-button size="small" :icon="VideoPlay" @click="simulateVisible = true">{{ t('workflow.def.simulateBtn') }}</el-button>
         <template v-if="isViewingPublished">
-          <el-button size="small" type="warning" plain :icon="RefreshLeft" @click="handleRestorePublished">
-            还原生效版到草稿
+          <el-button v-perm="'workflow:definition:edit'" size="small" type="warning" plain :icon="RefreshLeft" @click="handleRestorePublished">
+            {{ t('workflow.def.restorePublished') }}
           </el-button>
-          <el-button size="small" type="primary" @click="viewMode = 'draft'">返回编辑草稿</el-button>
+          <el-button size="small" type="primary" @click="viewMode = 'draft'">{{ t('workflow.def.backToDraft') }}</el-button>
         </template>
         <template v-else>
-          <el-button size="small" :icon="MagicStick" @click="importVisible = true">AI / JSON 导入</el-button>
-          <el-button size="small" :icon="Download" @click="handleExport">导出 JSON</el-button>
-          <el-button size="small" :icon="CircleCheck" @click="handleValidate">校验</el-button>
-          <el-button size="small" :icon="Check" :loading="saving" @click="handleSave">保存草稿</el-button>
-          <el-button size="small" type="primary" :icon="Upload" :loading="publishing" @click="handlePublish">
-            发布更新
+          <el-button v-perm="'workflow:definition:io'" size="small" :icon="MagicStick" @click="importVisible = true">{{ t('workflow.def.aiImportShort') }}</el-button>
+          <el-button v-perm="'workflow:definition:io'" size="small" :icon="Download" @click="handleExport">{{ t('workflow.def.exportJson') }}</el-button>
+          <el-button v-perm="'workflow:definition:edit'" size="small" :icon="CircleCheck" @click="handleValidate">{{ t('workflow.def.validateBtn') }}</el-button>
+          <el-button v-perm="'workflow:definition:edit'" size="small" :icon="Check" :loading="saving" @click="handleSave">{{ t('workflow.def.saveDraft') }}</el-button>
+          <el-button v-perm="'workflow:definition:publish'" size="small" type="primary" :icon="Upload" :loading="publishing" @click="handlePublish">
+            {{ t('workflow.def.publishBtn') }}
           </el-button>
         </template>
       </div>
@@ -231,12 +253,12 @@ async function handleExport() {
 
     <!-- 生效版只读提示条 -->
     <div v-if="isViewingPublished" class="border-b border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-800">
-      当前正在查看线上生效版（v{{ def?.publishedVersion }}，只读模式），新发起的审批单均按此版本流转；如需修改请切换回「编辑草稿」后重新发布更新。
+      {{ t('workflow.def.viewingPublishedBanner', { version: def?.publishedVersion }) }}
     </div>
 
     <!-- 校验问题提示条 -->
     <div v-if="issues.length > 0" class="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
-      <span class="font-semibold">校验提示（{{ issues.length }}）：</span>
+      <span class="font-semibold">{{ t('workflow.def.validateBanner', { count: issues.length }) }}</span>
       <span>{{ issues.map((i) => i.message).join('；') }}</span>
     </div>
 

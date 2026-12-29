@@ -16,7 +16,6 @@ export default defineModule({
   slots: {
     'login:form-prepend': () => import('./components/TenantLoginInput.vue'),
     'header:right': () => import('./components/TenantPackageBadge.vue'),
-    'dashboard:cards': () => import('./components/TenantPackageCard.vue'),
   },
   setup() {
     registerLoginEntry(PLATFORM_ENTRY, {

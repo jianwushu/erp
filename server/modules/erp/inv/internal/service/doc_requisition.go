@@ -1109,9 +1109,23 @@ func (s *Service) RegisterRequisitionLifecycle() {
 			{Key: "deptId", Label: "领用部门", Type: "dept", Readonly: true, Group: "基本信息", Span: 1},
 			{Key: "applicantId", Label: "领用人", Type: "user", Readonly: true, Group: "基本信息", Span: 1},
 			{Key: "whName", Label: "期望仓库", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
-			{Key: "totalQty", Label: "申请总数", Type: "number", Precision: &p2, Readonly: true, Group: "数量与估价", Span: 1},
-			{Key: "estAmount", Label: "预估金额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "数量与估价", Span: 1},
+			{Key: "totalQty", Label: "申请总数", Type: "number", Precision: &p2, Readonly: true, Hidden: true, Group: "数量与估价", Span: 1},
+			{Key: "estAmount", Label: "预估金额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Hidden: true, Group: "数量与估价", Span: 1},
 			{Key: "remark", Label: "领用说明", Type: "textarea", Readonly: true, Group: "基本信息", Span: 2},
+			{
+				Key: "items", Label: "领用申请明细", Type: "subtable", Readonly: true,
+				Columns: []billapi.WfSubTableColumn{
+					{Key: "itemCode", Label: "物料编码", Type: "text", Readonly: true, Width: 120},
+					{Key: "itemName", Label: "物料名称", Type: "text", Readonly: true, Width: 160},
+					{Key: "spec", Label: "规格型号", Type: "text", Readonly: true, Width: 120},
+					{Key: "unitName", Label: "单位", Type: "text", Readonly: true, Width: 70},
+					{Key: "qty", Label: "申请数量", Type: "number", Precision: &p2, Readonly: true, Width: 100},
+					{Key: "estUnitCost", Label: "预估单价", Type: "text", Readonly: true, Width: 105},
+					{Key: "estAmount", Label: "预估金额", Type: "money", Precision: &p2, Readonly: true, Width: 120},
+					{Key: "requiredDate", Label: "需求日期", Type: "date", Readonly: true, Width: 110},
+					{Key: "remark", Label: "备注", Type: "text", Readonly: true, Width: 140},
+				},
+			},
 		},
 		LoadState:     s.loadRequisitionState,
 		UpdateState:   s.updateRequisitionState,
@@ -1212,6 +1226,35 @@ func (s *Service) buildRequisitionWfVars(ctx context.Context, id uuid.UUID) (map
 			whName = wh.WhName
 		}
 	}
+	var lines []model.InvRequisitionItem
+	_ = pgdb.DB(ctx).Where("requisition_id = ?", id).Order("line_no ASC").Find(&lines).Error
+	itemIDs := make([]uuid.UUID, 0, len(lines))
+	for _, ln := range lines {
+		itemIDs = append(itemIDs, ln.ItemID)
+	}
+	var itemMap map[uuid.UUID]mdmapi.ItemInfo
+	if s.mdm != nil && len(itemIDs) > 0 {
+		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
+	}
+	rows := make([]map[string]any, 0, len(lines))
+	for _, ln := range lines {
+		info := itemMap[ln.ItemID]
+		reqDate := ""
+		if ln.RequiredDate != nil {
+			reqDate = ln.RequiredDate.Format("2006-01-02")
+		}
+		rows = append(rows, map[string]any{
+			"itemCode":     info.ItemCode,
+			"itemName":     info.ItemName,
+			"spec":         info.Spec,
+			"unitName":     info.BaseUnitName,
+			"qty":          ln.Qty.Round(2).String(),
+			"estUnitCost":  "¥ " + ln.EstUnitCost.StringFixed(2),
+			"estAmount":    ln.EstAmount.StringFixed(2),
+			"requiredDate": reqDate,
+			"remark":       ln.Remark,
+		})
+	}
 	estFloat, _ := m.EstAmount.Float64()
 	qtyFloat, _ := m.TotalQty.Float64()
 	vars := map[string]any{
@@ -1223,6 +1266,7 @@ func (s *Service) buildRequisitionWfVars(ctx context.Context, id uuid.UUID) (map
 		"estAmount":     estFloat,
 		"sourceChannel": m.SourceChannel,
 		"remark":        m.Remark,
+		"items":         rows,
 	}
 	if m.DeptID != nil {
 		vars["deptId"] = m.DeptID.String()

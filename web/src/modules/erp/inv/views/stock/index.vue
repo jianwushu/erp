@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Picture, Refresh, Search } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
-import { FieldLabel, ListPageLayout, PageTour, RemoteSelect, useColumnConfig, useFieldPerm, usePageTour, type ColumnDef } from '@/erp-kit'
+import { FieldLabel, ListPageLayout, PageTour, RemoteSelect, sortNumeric, useColumnConfig, useFieldPerm, usePageTour, type ColumnDef } from '@/erp-kit'
 import { fetchFileObjectUrl } from '@/modules/platform/api'
 import {
   formatLocationLabel,
@@ -405,13 +405,13 @@ const stockTour = usePageTour({
     </template>
 
     <el-table v-loading="loading" :data="list" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="140" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('warehouse')" prop="whName" sortable :label="t('inv.common.warehouse')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">
           <div class="font-medium">{{ row.whName || row.warehouseId }}</div>
           <div v-if="row.whCode" class="text-xs text-gray-400">{{ row.whCode }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('location')" :label="t('inv.common.location')" min-width="140" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('location')" prop="locName" sortable :label="t('inv.common.location')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">
           <template v-if="row.locCode || row.locName">
             <div class="font-medium">{{ row.locName || row.locCode }}</div>
@@ -420,7 +420,7 @@ const stockTour = usePageTour({
           <span v-else class="text-gray-400">{{ formatLocation(row.locationId) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('item')" :label="t('inv.common.item')" min-width="250">
+      <el-table-column v-if="isListColVisible('item')" prop="itemName" sortable :label="t('inv.common.item')" min-width="250">
         <template #default="{ row }">
           <div class="flex items-center gap-2.5">
             <div
@@ -460,20 +460,20 @@ const stockTour = usePageTour({
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('unitName')" prop="unitName" :label="t('inv.common.unit')" width="70" align="center">
+      <el-table-column v-if="isListColVisible('unitName')" prop="unitName" sortable :label="t('inv.common.unit')" width="70" align="center">
         <template #default="{ row }">{{ row.unitName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('batchNo')" :label="t('inv.common.batch')" min-width="125" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('batchNo')" prop="batchNo" sortable :label="t('inv.common.batch')" min-width="125" show-overflow-tooltip>
         <template #default="{ row }">{{ row.batchNo || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('stockStatus')" :label="t('inv.common.status')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('stockStatus')" prop="stockStatus" sortable :label="t('inv.common.status')" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(STOCK_STATUS_OPTIONS, row.stockStatus).tagType" size="small">
             {{ metaOf(STOCK_STATUS_OPTIONS, row.stockStatus).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('onHandQty')" :label="t('inv.stock.onHand')" width="105" align="right">
+      <el-table-column v-if="isListColVisible('onHandQty')" prop="onHandQty" sortable :sort-method="sortNumeric('onHandQty')" :label="t('inv.stock.onHand')" width="105" align="right">
         <template #header>
           <FieldLabel :label="t('inv.stock.onHand')" :hint="t('inv.stock.onHandHint')" />
         </template>
@@ -481,7 +481,7 @@ const stockTour = usePageTour({
           <span class="tabular-nums font-medium">{{ formatQty(row.onHandQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('reservedQty')" :label="t('inv.stock.reserved')" width="100" align="right">
+      <el-table-column v-if="isListColVisible('reservedQty')" prop="reservedQty" sortable :sort-method="sortNumeric('reservedQty')" :label="t('inv.stock.reserved')" width="100" align="right">
         <template #header>
           <FieldLabel :label="t('inv.stock.reserved')" :hint="t('inv.stock.reservedHint')" />
         </template>
@@ -489,7 +489,7 @@ const stockTour = usePageTour({
           <span class="tabular-nums text-amber-600">{{ formatQty(row.reservedQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('availableQty')" :label="t('inv.stock.available')" width="105" align="right">
+      <el-table-column v-if="isListColVisible('availableQty')" prop="availableQty" sortable :sort-method="sortNumeric('availableQty')" :label="t('inv.stock.available')" width="105" align="right">
         <template #header>
           <FieldLabel :label="t('inv.stock.available')" :hint="t('inv.stock.availableHint')" />
         </template>
@@ -499,7 +499,7 @@ const stockTour = usePageTour({
           </span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('inTransitQty')" :label="t('inv.stock.inTransit')" width="95" align="right">
+      <el-table-column v-if="isListColVisible('inTransitQty')" prop="inTransitQty" sortable :sort-method="sortNumeric('inTransitQty')" :label="t('inv.stock.inTransit')" width="95" align="right">
         <template #header>
           <FieldLabel :label="t('inv.stock.inTransit')" :hint="t('inv.stock.inTransitHint')" />
         </template>
@@ -507,7 +507,7 @@ const stockTour = usePageTour({
           <span class="tabular-nums text-gray-600">{{ formatQty(row.inTransitQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('avgCost')" :label="t('inv.stock.avgCostExclTax')" width="145" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('avgCost')" prop="avgCost" sortable :sort-method="sortNumeric('avgCost')" :label="t('inv.stock.avgCostExclTax')" width="145" align="right">
         <template #header>
           <el-tooltip :content="t('inv.stock.avgCostTip')" placement="top">
             <span class="cursor-help border-b border-dashed border-gray-400">{{ t('inv.stock.avgCostExclTax') }}</span>
@@ -517,7 +517,7 @@ const stockTour = usePageTour({
           <span class="tabular-nums">{{ formatMoney(row.avgCost) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('stockAmount')" :label="t('inv.stock.stockAmountExclTax')" width="150" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('stockAmount')" prop="stockAmount" sortable :sort-method="sortNumeric('stockAmount')" :label="t('inv.stock.stockAmountExclTax')" width="150" align="right">
         <template #header>
           <el-tooltip :content="t('inv.stock.stockAmountTip')" placement="top">
             <span class="cursor-help border-b border-dashed border-gray-400">{{ t('inv.stock.stockAmountExclTax') }}</span>
@@ -527,17 +527,17 @@ const stockTour = usePageTour({
           <span class="tabular-nums">{{ formatMoney(row.stockAmount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('avgCostWithTax')" :label="t('inv.stock.avgCostInclTax')" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('avgCostWithTax')" prop="avgCostWithTax" sortable :sort-method="sortNumeric('avgCostWithTax')" :label="t('inv.stock.avgCostInclTax')" width="125" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.avgCostWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('stockTaxAmount')" :label="t('inv.stock.stockTaxAmount')" width="110" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('stockTaxAmount')" prop="stockTaxAmount" sortable :sort-method="sortNumeric('stockTaxAmount')" :label="t('inv.stock.stockTaxAmount')" width="110" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-gray-500">{{ formatMoney(row.stockTaxAmount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('stockAmountWithTax')" :label="t('inv.stock.stockAmountInclTax')" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('stockAmountWithTax')" prop="stockAmountWithTax" sortable :sort-method="sortNumeric('stockAmountWithTax')" :label="t('inv.stock.stockAmountInclTax')" width="125" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.stockAmountWithTax) }}</span>
         </template>

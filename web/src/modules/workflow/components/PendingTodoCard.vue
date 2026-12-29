@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Bell } from '@element-plus/icons-vue'
 import { listTodoTasks, type TaskItem } from '@/modules/workflow/api'
 
+const { t } = useI18n()
 const router = useRouter()
 const items = ref<TaskItem[]>([])
 const total = ref(0)
@@ -25,13 +27,13 @@ onMounted(async () => {
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2 font-semibold text-slate-800">
           <el-icon class="text-blue-600"><Bell /></el-icon>
-          <span>待我审批</span>
+          <span>{{ t('workflow.center.tabTodo') }}</span>
           <el-tag v-if="total > 0" size="small" type="warning" round>{{ total }}</el-tag>
         </div>
-        <el-button size="small" text type="primary" @click="router.push('/workflow/center')">查看全部</el-button>
+        <el-button size="small" text type="primary" @click="router.push('/workflow/center')">{{ t('workflow.center.viewAll') }}</el-button>
       </div>
     </template>
-    <div v-if="items.length === 0" class="py-6 text-center text-xs text-slate-400">暂无待办审批</div>
+    <div v-if="items.length === 0" class="py-6 text-center text-xs text-slate-400">{{ t('workflow.center.emptyTodo') }}</div>
     <div v-else class="space-y-2">
       <div
         v-for="it in items"
@@ -45,7 +47,7 @@ onMounted(async () => {
             {{ it.instance.initiatorName }} · {{ it.task.nodeName }}
           </div>
         </div>
-        <el-tag size="small" effect="plain">去处理</el-tag>
+        <el-tag size="small" effect="plain">{{ t('workflow.center.goHandle') }}</el-tag>
       </div>
     </div>
   </el-card>

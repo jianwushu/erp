@@ -272,30 +272,30 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.priceList.colBillNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.priceList.colBillNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('name')" prop="name" :label="t('sal.priceList.colName')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('target')" :label="t('sal.priceList.colTarget')" min-width="170" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('name')" prop="name" :label="t('sal.priceList.colName')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('target')" prop="customerName" :label="t('sal.priceList.colTarget')" min-width="170" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <span v-if="row.customerName">{{ t('sal.priceList.targetCustomerPrefix') }}{{ row.customerName }}</span>
           <el-tag v-else size="small" type="primary">{{ t('sal.priceList.targetLevelPrefix') }}{{ row.priceLevel }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" :label="t('sal.common.currency')" width="80" align="center" />
-      <el-table-column v-if="isListColVisible('taxIncluded')" :label="t('sal.common.taxMode')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" :label="t('sal.common.currency')" width="80" align="center" sortable />
+      <el-table-column v-if="isListColVisible('taxIncluded')" prop="taxIncluded" :label="t('sal.common.taxMode')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.taxIncluded ? 'success' : 'info'">{{ row.taxIncluded ? t('sal.common.taxIncluded') : t('sal.common.taxExcluded') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('effectiveRange')" :label="t('sal.priceList.colEffectiveRange')" min-width="195">
+      <el-table-column v-if="isListColVisible('effectiveRange')" prop="effectiveFrom" :label="t('sal.priceList.colEffectiveRange')" min-width="195" sortable>
         <template #default="{ row }">
           {{ formatDate(row.effectiveFrom) }} ~ {{ row.effectiveTo ? formatDate(row.effectiveTo) : t('sal.priceList.longTerm') }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" :label="t('sal.common.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('sal.common.status')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}

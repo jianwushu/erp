@@ -23,6 +23,7 @@ import {
   DocTraceDrawer,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   TableRowActions,
   buildUnifiedStatusOptions,
   unifiedStatusMeta,
@@ -298,12 +299,12 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.compare.colQuoteBillNo')" width="180" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.compare.colQuoteBillNo')" width="180" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" underline="never" @click="openDetailById(row.id)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('rfqBillNo')" :label="t('pur.quote.colRfqBillNo')" width="165">
+      <el-table-column v-if="isListColVisible('rfqBillNo')" prop="rfqBillNo" :label="t('pur.quote.colRfqBillNo')" width="165" sortable>
         <template #default="{ row }">
           <el-link v-if="row.rfqId" type="primary" underline="never" @click="router.push({ path: '/pur/rfq/edit', query: { id: row.rfqId, mode: 'view' } })">
             {{ row.rfqBillNo || t('pur.quote.viewRfqLink') }}
@@ -311,28 +312,28 @@ onActivated(() => {
           <span v-else class="text-gray-400">{{ t('pur.quote.unsolicitedQuote') }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplier')" :label="t('pur.common.fields.supplier')" min-width="190" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('supplier')" prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="190" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.supplierCode }} {{ row.supplierName }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('quoteDate')" :label="t('pur.quickQuote.quoteDate')" width="110" align="center">
+      <el-table-column v-if="isListColVisible('quoteDate')" prop="quoteDate" :label="t('pur.quickQuote.quoteDate')" width="110" align="center" sortable>
         <template #default="{ row }">{{ formatDate(row.quoteDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('validRange')" :label="t('pur.priceList.colEffectiveRange')" min-width="180" align="center">
+      <el-table-column v-if="isListColVisible('validRange')" prop="validFrom" :label="t('pur.priceList.colEffectiveRange')" min-width="180" align="center" sortable>
         <template #default="{ row }">{{ formatDate(row.validFrom) }} ~ {{ row.validTo ? formatDate(row.validTo) : t('pur.priceList.longTerm') }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('totalAmountWithTax')" :label="t('pur.quote.colTotalAmountWithTax')" width="130" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('totalAmountWithTax')" prop="totalAmountWithTax" :label="t('pur.quote.colTotalAmountWithTax')" width="130" align="right" sortable :sort-method="sortNumeric('totalAmountWithTax')">
         <template #default="{ row }">
           <span class="font-mono font-medium">{{ row.currencyCode }} {{ formatMoney(row.totalAmountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('quoteStatus')" :label="t('pur.common.fields.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('quoteStatus')" prop="status" :label="t('pur.common.fields.status')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" :label="t('pur.priceList.colItemCount')" width="65" align="center" />
+      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" :label="t('pur.priceList.colItemCount')" width="65" align="center" sortable />
       <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions

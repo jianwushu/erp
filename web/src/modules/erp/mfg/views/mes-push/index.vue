@@ -13,7 +13,7 @@ import {
   Setting,
 } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
-import { ListPageLayout, RemoteSelect, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { ListPageLayout, RemoteSelect, sortNumeric, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import {
   batchPushOrdersToMes,
   getMesConfig,
@@ -526,6 +526,7 @@ onMounted(() => {
           <el-table-column
             v-if="isOrderColVisible('billNo')"
             prop="billNo"
+            sortable
             :label="t('mfg.mesPush.columns.billNo')"
             min-width="155"
             fixed="left"
@@ -536,6 +537,8 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isOrderColVisible('billDate')"
+            prop="billDate"
+            sortable
             :label="t('mfg.mesPush.columns.billDate')"
             width="112"
           >
@@ -543,6 +546,8 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isOrderColVisible('item')"
+            prop="itemName"
+            sortable
             :label="t('mfg.mesPush.columns.item')"
             min-width="200"
             show-overflow-tooltip
@@ -559,6 +564,7 @@ onMounted(() => {
           <el-table-column
             v-if="isOrderColVisible('bomVersion')"
             prop="bomVersion"
+            sortable
             :label="t('mfg.mesPush.columns.bomVersion')"
             width="96"
           >
@@ -566,6 +572,9 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isOrderColVisible('planQty')"
+            prop="planQty"
+            sortable
+            :sort-method="sortNumeric('planQty')"
             :label="t('mfg.mesPush.columns.planQty')"
             width="120"
             align="right"
@@ -577,6 +586,8 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isOrderColVisible('planSchedule')"
+            prop="planStartDate"
+            sortable
             :label="t('mfg.mesPush.columns.planSchedule')"
             width="190"
           >
@@ -590,6 +601,7 @@ onMounted(() => {
           <el-table-column
             v-if="isOrderColVisible('targetWh')"
             prop="targetWhName"
+            sortable
             :label="t('mfg.mesPush.columns.targetWh')"
             min-width="120"
             show-overflow-tooltip
@@ -599,6 +611,7 @@ onMounted(() => {
           <el-table-column
             v-if="isOrderColVisible('trackNo')"
             prop="planTrackNo"
+            sortable
             :label="t('mfg.mesPush.columns.trackNo')"
             min-width="120"
             show-overflow-tooltip
@@ -607,6 +620,8 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isOrderColVisible('releasedAt')"
+            prop="releasedAt"
+            sortable
             :label="t('mfg.mesPush.columns.releasedAt')"
             width="160"
           >
@@ -614,6 +629,8 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isOrderColVisible('pushStatus')"
+            prop="lastPushStatus"
+            sortable
             :label="t('mfg.mesPush.columns.pushStatus')"
             width="140"
           >
@@ -655,6 +672,8 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isOrderColVisible('lastPushAt')"
+            prop="lastPushAt"
+            sortable
             :label="t('mfg.mesPush.columns.lastPushAt')"
             width="160"
           >
@@ -738,6 +757,8 @@ onMounted(() => {
         <el-table :data="logRows" v-loading="logLoading" height="100%" border stripe>
           <el-table-column
             v-if="isLogColVisible('pushedAt')"
+            prop="pushedAt"
+            sortable
             :label="t('mfg.mesPush.columns.pushedAt')"
             width="165"
             fixed="left"
@@ -747,6 +768,7 @@ onMounted(() => {
           <el-table-column
             v-if="isLogColVisible('orderBillNo')"
             prop="orderBillNo"
+            sortable
             :label="t('mfg.mesPush.columns.billNo')"
             min-width="150"
             fixed="left"
@@ -757,6 +779,8 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isLogColVisible('item')"
+            prop="itemCode"
+            sortable
             :label="t('mfg.mesPush.columns.item')"
             min-width="180"
             show-overflow-tooltip
@@ -767,6 +791,9 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isLogColVisible('planQty')"
+            prop="planQty"
+            sortable
+            :sort-method="sortNumeric('planQty')"
             :label="t('mfg.mesPush.columns.planQty')"
             width="105"
             align="right"
@@ -777,6 +804,8 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isLogColVisible('endpoint')"
+            prop="endpointUrl"
+            sortable
             :label="t('mfg.mesPush.columns.endpoint')"
             min-width="240"
             show-overflow-tooltip
@@ -788,6 +817,8 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isLogColVisible('status')"
+            prop="status"
+            sortable
             :label="t('mfg.mesPush.columns.callResult')"
             width="100"
           >
@@ -803,6 +834,9 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isLogColVisible('responseStatus')"
+            prop="responseStatus"
+            sortable
+            :sort-method="sortNumeric('responseStatus')"
             :label="t('mfg.mesPush.columns.httpStatus')"
             width="105"
             align="center"
@@ -814,6 +848,9 @@ onMounted(() => {
           </el-table-column>
           <el-table-column
             v-if="isLogColVisible('durationMs')"
+            prop="durationMs"
+            sortable
+            :sort-method="sortNumeric('durationMs')"
             :label="t('mfg.mesPush.columns.durationMs')"
             width="95"
             align="right"
@@ -825,6 +862,7 @@ onMounted(() => {
           <el-table-column
             v-if="isLogColVisible('pushedBy')"
             prop="pushedByName"
+            sortable
             :label="t('mfg.mesPush.columns.pushedBy')"
             width="110"
             show-overflow-tooltip

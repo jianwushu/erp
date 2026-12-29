@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Refresh, Search } from '@element-plus/icons-vue'
-import { ListPageLayout, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
+import { ListPageLayout, sortNumeric, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
 import {
   formatMoney,
   formatQty,
@@ -193,10 +193,10 @@ onMounted(async () => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe :empty-text="t('inv.summary.emptyText')">
-      <el-table-column v-if="isListColVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="140" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('warehouse')" prop="whName" sortable :label="t('inv.common.warehouse')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">{{ row.whName || row.warehouseId }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('item')" :label="t('inv.common.item')" min-width="200" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('item')" prop="itemName" sortable :label="t('inv.common.item')" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">
           <div class="font-medium">{{ row.itemName || row.itemId }}</div>
           <div class="text-xs text-gray-400">
@@ -204,17 +204,17 @@ onMounted(async () => {
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('unitName')" prop="unitName" :label="t('inv.common.unit')" width="65" align="center">
+      <el-table-column v-if="isListColVisible('unitName')" prop="unitName" sortable :label="t('inv.common.unit')" width="65" align="center">
         <template #default="{ row }">{{ row.unitName || '-' }}</template>
       </el-table-column>
 
       <el-table-column v-if="isListColVisible('begin')" :label="t('inv.summary.begin')" align="center">
-        <el-table-column :label="t('inv.common.qty')" width="95" align="right">
+        <el-table-column prop="beginQty" sortable :sort-method="sortNumeric('beginQty')" :label="t('inv.common.qty')" width="95" align="right">
           <template #default="{ row }">
             <span class="tabular-nums">{{ formatQty(row.beginQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" :label="t('inv.common.amountExclTax')" width="120" align="right">
+        <el-table-column v-if="canViewInvCost" prop="beginAmount" sortable :sort-method="sortNumeric('beginAmount')" :label="t('inv.common.amountExclTax')" width="120" align="right">
           <template #default="{ row }">
             <span class="tabular-nums">{{ formatMoney(row.beginAmount) }}</span>
           </template>
@@ -222,12 +222,12 @@ onMounted(async () => {
       </el-table-column>
 
       <el-table-column v-if="isListColVisible('in')" :label="t('inv.summary.periodIn')" align="center">
-        <el-table-column :label="t('inv.common.qty')" width="95" align="right">
+        <el-table-column prop="inQty" sortable :sort-method="sortNumeric('inQty')" :label="t('inv.common.qty')" width="95" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-emerald-700">{{ formatQty(row.inQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" :label="t('inv.common.amountExclTax')" width="120" align="right">
+        <el-table-column v-if="canViewInvCost" prop="inAmount" sortable :sort-method="sortNumeric('inAmount')" :label="t('inv.common.amountExclTax')" width="120" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-emerald-700">{{ formatMoney(row.inAmount) }}</span>
           </template>
@@ -235,12 +235,12 @@ onMounted(async () => {
       </el-table-column>
 
       <el-table-column v-if="isListColVisible('out')" :label="t('inv.summary.periodOut')" align="center">
-        <el-table-column :label="t('inv.common.qty')" width="95" align="right">
+        <el-table-column prop="outQty" sortable :sort-method="sortNumeric('outQty')" :label="t('inv.common.qty')" width="95" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-amber-600">{{ formatQty(row.outQty) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" :label="t('inv.common.amountExclTax')" width="120" align="right">
+        <el-table-column v-if="canViewInvCost" prop="outAmount" sortable :sort-method="sortNumeric('outAmount')" :label="t('inv.common.amountExclTax')" width="120" align="right">
           <template #default="{ row }">
             <span class="tabular-nums text-amber-600">{{ formatMoney(row.outAmount) }}</span>
           </template>
@@ -248,14 +248,14 @@ onMounted(async () => {
       </el-table-column>
 
       <el-table-column v-if="isListColVisible('end')" :label="t('inv.summary.ending')" align="center">
-        <el-table-column :label="t('inv.common.qty')" width="95" align="right">
+        <el-table-column prop="endQty" sortable :sort-method="sortNumeric('endQty')" :label="t('inv.common.qty')" width="95" align="right">
           <template #default="{ row }">
             <span class="tabular-nums font-semibold text-blue-700">
               {{ formatQty(row.endQty) }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewInvCost" :label="t('inv.common.amountExclTax')" width="125" align="right">
+        <el-table-column v-if="canViewInvCost" prop="endAmount" sortable :sort-method="sortNumeric('endAmount')" :label="t('inv.common.amountExclTax')" width="125" align="right">
           <template #default="{ row }">
             <span class="tabular-nums font-semibold text-blue-700">
               {{ formatMoney(row.endAmount) }}

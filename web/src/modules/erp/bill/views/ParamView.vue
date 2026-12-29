@@ -74,16 +74,17 @@ onMounted(load)
     </template>
 
     <el-table v-loading="loading" :data="filtered" border stripe height="100%">
-      <el-table-column v-if="isVisible('module')" prop="module" :label="t('bill.param.module')" width="100" align="center" />
-      <el-table-column prop="paramKey" :label="t('bill.param.paramKey')" min-width="220" show-overflow-tooltip />
+      <el-table-column v-if="isVisible('module')" prop="module" :label="t('bill.param.module')" width="100" align="center" sortable />
+      <el-table-column prop="paramKey" :label="t('bill.param.paramKey')" min-width="220" sortable show-overflow-tooltip />
       <el-table-column
         v-if="isVisible('name')"
         prop="name"
         :label="t('bill.param.paramName')"
         min-width="170"
+        sortable
         show-overflow-tooltip
       />
-      <el-table-column v-if="isVisible('paramValue')" :label="t('bill.param.paramValue')" width="220">
+      <el-table-column v-if="isVisible('paramValue')" prop="paramValue" :label="t('bill.param.paramValue')" width="220" sortable>
         <template #default="{ row }">
           <el-switch
             v-if="row.valueType === 'bool'"

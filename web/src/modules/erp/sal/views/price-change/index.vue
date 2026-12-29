@@ -160,27 +160,27 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.priceChange.colBillNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.priceChange.colBillNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('priceListBillNo')" prop="priceListBillNo" :label="t('sal.priceChange.colPriceListBillNo')" width="160">
+      <el-table-column v-if="isListColVisible('priceListBillNo')" prop="priceListBillNo" :label="t('sal.priceChange.colPriceListBillNo')" width="160" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="router.push({ path: '/sal/price-list', query: { billNo: row.priceListBillNo } })">{{ row.priceListBillNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('changeSeq')" prop="changeSeq" :label="t('sal.priceChange.colSeqShort')" width="80" align="center">
+      <el-table-column v-if="isListColVisible('changeSeq')" prop="changeSeq" :label="t('sal.priceChange.colSeqShort')" width="80" align="center" sortable>
         <template #default="{ row }">{{ t('sal.common.changeSeqValue', { seq: row.changeSeq }) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('target')" :label="t('sal.priceList.colTarget')" min-width="160" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('target')" prop="customerName" :label="t('sal.priceList.colTarget')" min-width="160" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <span v-if="row.customerName">{{ t('sal.priceList.targetCustomerPrefix') }}{{ row.customerName }}</span>
           <el-tag v-else size="small" type="primary">{{ t('sal.priceList.targetLevelPrefix') }}{{ row.priceLevel }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('changeReason')" prop="changeReason" :label="t('sal.priceChange.colChangeReason')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('status')" :label="t('sal.common.status')" width="100" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('sal.common.status')" width="100" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}

@@ -244,8 +244,17 @@ func validateFlowTree(root *model.FlowNode, formSchema []wfapi.FormField, cat *V
 					})
 				}
 				defaultCount := 0
+				branchIDs := make(map[string]bool, len(cur.Branches))
 				for i := range cur.Branches {
 					br := &cur.Branches[i]
+					bid := strings.TrimSpace(br.ID)
+					if bid == "" || branchIDs[bid] {
+						issues = append(issues, ValidationIssue{
+							Level: "error", Scope: "flow", TargetID: cur.ID,
+							Message: fmt.Sprintf("条件分支「%s」存在为空或重复的分支 ID %q", cur.Name, br.ID),
+						})
+					}
+					branchIDs[bid] = true
 					if br.IsDefault {
 						defaultCount++
 					} else if br.Condition == nil || (len(br.Condition.Rules) == 0 && len(br.Condition.Groups) == 0) {
@@ -269,7 +278,16 @@ func validateFlowTree(root *model.FlowNode, formSchema []wfapi.FormField, cat *V
 						Message: fmt.Sprintf("并行分支「%s」至少需要 2 个分支", cur.Name),
 					})
 				}
+				pBranchIDs := make(map[string]bool, len(cur.Branches))
 				for i := range cur.Branches {
+					bid := strings.TrimSpace(cur.Branches[i].ID)
+					if bid == "" || pBranchIDs[bid] {
+						issues = append(issues, ValidationIssue{
+							Level: "error", Scope: "flow", TargetID: cur.ID,
+							Message: fmt.Sprintf("并行分支「%s」存在为空或重复的分支 ID %q", cur.Name, cur.Branches[i].ID),
+						})
+					}
+					pBranchIDs[bid] = true
 					check(cur.Branches[i].Next)
 				}
 			default:

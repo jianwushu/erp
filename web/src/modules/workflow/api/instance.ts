@@ -70,6 +70,13 @@ export function withdrawInstance(id: string, reason = '') {
   })
 }
 
+export function deleteDraftInstance(id: string) {
+  return request<void>({
+    url: `/workflow/instances/${id}`,
+    method: 'DELETE',
+  })
+}
+
 export function remindInstance(id: string) {
   return request<void>({
     url: `/workflow/instances/${id}/remind`,

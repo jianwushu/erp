@@ -11,6 +11,7 @@ import {
   compactRowActions,
   ImpExpDialog,
   ListPageLayout,
+  sortNumeric,
   TableRowActions,
   useActionColWidth,
   useColumnConfig,
@@ -268,32 +269,32 @@ const actionColWidth = useActionColWidth(list, (row) => {
     </template>
 
     <el-table v-loading="loading" :data="list" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('inv.common.billNo')" width="170" fixed="left" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" sortable :label="t('inv.common.billNo')" width="170" fixed="left" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="primary" @click="openView(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="150" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('warehouse')" prop="whName" sortable :label="t('inv.common.warehouse')" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
           {{ row.whName || whMap.get(row.warehouseId) || row.warehouseId }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('bizDate')" :label="t('inv.common.bizDate')" width="115" align="center">
+      <el-table-column v-if="isListColVisible('bizDate')" prop="billDate" sortable :label="t('inv.common.bizDate')" width="115" align="center">
         <template #default="{ row }">{{ formatDate(row.billDate || row.bizDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('inv.common.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" prop="docStatus" sortable :label="t('inv.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
             {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" :label="t('inv.common.totalQty')" width="105" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" prop="totalQty" sortable :sort-method="sortNumeric('totalQty')" :label="t('inv.common.totalQty')" width="105" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatQty(row.totalQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" :label="t('inv.init.totalAmountCol')" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" prop="totalAmount" sortable :sort-method="sortNumeric('totalAmount')" :label="t('inv.init.totalAmountCol')" width="125" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.totalAmount) }}</span>
         </template>

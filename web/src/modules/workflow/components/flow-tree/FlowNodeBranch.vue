@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Close, Cpu, Plus, Promotion, User, VideoPlay } from '@element-plus/icons-vue'
 import type {
   ApproverResolverMeta,
@@ -54,6 +56,8 @@ const emit = defineEmits<{
   (e: 'move-in-branch', dragNodeId: string, targetBranchId: string): void
 }>()
 
+const { t } = useI18n()
+
 function onNodeDragStart(ev: DragEvent, nodeId: string) {
   if (props.readonly) return
   if (ev.dataTransfer) {
@@ -72,11 +76,11 @@ function getRunStatus(nodeId: string): 'done' | 'active' | 'rejected' | 'pending
   return props.nodeStatuses[nodeId] || 'pending'
 }
 
-const runStatusLabelMap: Record<string, string> = {
-  done: '已通过',
-  active: '审批中',
-  rejected: '已驳回',
-}
+const runStatusLabelMap = computed<Record<string, string>>(() => ({
+  done: t('workflow.flow.runDone'),
+  active: t('workflow.flow.runActive'),
+  rejected: t('workflow.flow.runRejected'),
+}))
 
 function headerClass(n: FlowNode): string {
   if (n.type === 'start') return 'is-start'
@@ -87,36 +91,36 @@ function headerClass(n: FlowNode): string {
 }
 
 function nodeBodyText(n: FlowNode): string {
-  if (n.type === 'start') return '提交表单发起审批'
+  if (n.type === 'start') return t('workflow.flow.startBody')
   if (n.type === 'service') {
     const p = props.presets.find((x) => x.key === n.presetKey)
-    return p ? `自动执行：${p.name}` : n.presetKey || '请选择自动业务节点'
+    return p ? t('workflow.flow.serviceBody', { name: p.name }) : n.presetKey || t('workflow.flow.serviceEmpty')
   }
-  return summarizeApprover(n.approver, props.users, props.roles, props.resolvers)
+  return summarizeApprover(n.approver, props.users, props.roles, props.resolvers, t)
 }
 
-const opSymbolMap: Record<string, string> = {
+const opSymbolMap = computed<Record<string, string>>(() => ({
   eq: '=',
   ne: '≠',
   gt: '>',
   gte: '≥',
   lt: '<',
   lte: '≤',
-  in: '属于',
-  not_in: '不属于',
-  contains: '包含',
-  exists: '不为空',
-}
+  in: t('workflow.flow.opIn'),
+  not_in: t('workflow.flow.opNotIn'),
+  contains: t('workflow.flow.opContains'),
+  exists: t('workflow.flow.opExists'),
+}))
 
 function branchSummary(br: FlowBranch, isParallel: boolean): string {
-  if (isParallel) return '并行执行此分支，全部完成后汇合'
-  if (br.isDefault) return '其他情况进入此默认分支'
+  if (isParallel) return t('workflow.flow.parallelSummary')
+  if (br.isDefault) return t('workflow.flow.defaultBranchSummary')
   const rules = br.condition?.rules || []
-  if (!rules.length) return '点击设置分支条件'
+  if (!rules.length) return t('workflow.flow.emptyCondSummary')
   return rules
     .slice(0, 2)
-    .map((r) => `${r.field} ${opSymbolMap[r.operator] || r.operator} ${Array.isArray(r.value) ? r.value.join(',') : r.value ?? ''}`)
-    .join(br.condition?.logic === 'or' ? ' 或 ' : ' 且 ')
+    .map((r) => `${r.field} ${opSymbolMap.value[r.operator] || r.operator} ${Array.isArray(r.value) ? r.value.join(',') : r.value ?? ''}`)
+    .join(br.condition?.logic === 'or' ? t('workflow.flow.logicOr') : t('workflow.flow.logicAnd'))
 }
 </script>
 
@@ -133,7 +137,7 @@ function branchSummary(br: FlowBranch, isParallel: boolean): string {
             @click="emit('add-branch', node.id)"
           >
             <el-icon :size="12"><Plus /></el-icon>
-            <span>{{ node.type === 'condition' ? '添加条件' : '添加并行分支' }}</span>
+            <span>{{ node.type === 'condition' ? t('workflow.flow.addCondition') : t('workflow.flow.addParallelBranch') }}</span>
           </button>
         </div>
 
@@ -160,9 +164,9 @@ function branchSummary(br: FlowBranch, isParallel: boolean): string {
               <div class="wf-cond-header">
                 <span class="wf-cond-title">{{ br.name }}</span>
                 <span v-if="node.type === 'condition' && !br.isDefault" class="wf-cond-prio">
-                  优先级 {{ br.priority || idx + 1 }}
+                  {{ t('workflow.flow.priority', { n: br.priority || idx + 1 }) }}
                 </span>
-                <span v-else-if="br.isDefault" class="wf-cond-prio is-default">默认</span>
+                <span v-else-if="br.isDefault" class="wf-cond-prio is-default">{{ t('workflow.flow.defaultTag') }}</span>
                 <button
                   v-if="!readonly && !br.isDefault"
                   type="button"
@@ -258,9 +262,9 @@ function branchSummary(br: FlowBranch, isParallel: boolean): string {
             class="wf-run-badge"
             :class="`is-${getRunStatus(node.id)}`"
           >
-            {{ node.type === 'start' && getRunStatus(node.id) === 'done' ? '已发起' : runStatusLabelMap[getRunStatus(node.id)] }}
+            {{ node.type === 'start' && getRunStatus(node.id) === 'done' ? t('workflow.flow.runStarted') : runStatusLabelMap[getRunStatus(node.id)] }}
           </span>
-          <span v-else-if="node.presetKey" class="wf-preset-badge">业务</span>
+          <span v-else-if="node.presetKey" class="wf-preset-badge">{{ t('workflow.flow.bizBadge') }}</span>
           <button
             v-if="!readonly && node.type !== 'start'"
             type="button"
@@ -273,7 +277,7 @@ function branchSummary(br: FlowBranch, isParallel: boolean): string {
         <div class="wf-node-body">
           <span class="wf-node-summary">{{ nodeBodyText(node) }}</span>
           <span v-if="node.type === 'approve' && node.multiMode && node.multiMode !== 'any'" class="wf-mode-tag">
-            {{ node.multiMode === 'all' ? '会签' : node.multiMode === 'sequential' ? '依次' : `${node.passThreshold || 100}%` }}
+            {{ node.multiMode === 'all' ? t('workflow.flow.modeAll') : node.multiMode === 'sequential' ? t('workflow.flow.modeSequential') : `${node.passThreshold || 60}%` }}
           </span>
         </div>
       </div>

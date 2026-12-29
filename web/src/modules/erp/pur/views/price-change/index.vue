@@ -318,7 +318,7 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.priceChange.colBillNo')" width="185" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.priceChange.colBillNo')" width="185" fixed="left" sortable>
         <template #default="{ row }">
           <div class="flex items-center gap-1">
             <el-link type="primary" underline="never" @click="openDetail(row)">{{ row.billNo }}</el-link>
@@ -326,7 +326,7 @@ onActivated(() => {
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('priceList')" :label="t('pur.priceChange.colPriceList')" min-width="200" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('priceList')" prop="priceListBillNo" :label="t('pur.priceChange.colPriceList')" min-width="200" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <div>
             <el-link
@@ -340,7 +340,7 @@ onActivated(() => {
           <div v-if="row.priceListName" class="text-xs text-gray-400">{{ row.priceListName }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('scopeSupplier')" :label="t('pur.priceChange.colScopeSupplier')" min-width="190" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('scopeSupplier')" prop="supplierName" :label="t('pur.priceChange.colScopeSupplier')" min-width="190" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <div class="flex items-center gap-1.5">
             <el-tag :type="row.scope === 'general' ? 'success' : 'primary'" size="small" effect="plain">
@@ -351,26 +351,26 @@ onActivated(() => {
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('priceType')" :label="t('pur.priceList.colPriceType')" width="85" align="center">
+      <el-table-column v-if="isListColVisible('priceType')" prop="priceType" :label="t('pur.priceList.colPriceType')" width="85" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="metaOf(PRICE_TYPE_OPTIONS, row.priceType).tagType" size="small">
             {{ metaOf(PRICE_TYPE_OPTIONS, row.priceType).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('pur.priceChange.colBillDate')" width="105" align="center">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" :label="t('pur.priceChange.colBillDate')" width="105" align="center" sortable>
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('changeReason')" prop="changeReason" :label="t('pur.priceChange.colChangeReason')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" :label="t('pur.priceList.colItemCount')" width="65" align="center" />
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('pur.common.fields.status')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" :label="t('pur.priceList.colItemCount')" width="65" align="center" sortable />
+      <el-table-column v-if="isListColVisible('docStatus')" prop="status" :label="t('pur.common.fields.status')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('approvedAt')" :label="t('pur.priceChange.colEffectiveTime')" width="155">
+      <el-table-column v-if="isListColVisible('approvedAt')" prop="approvedAt" :label="t('pur.priceChange.colEffectiveTime')" width="155" sortable>
         <template #default="{ row }">{{ formatDateTime(row.approvedAt) }}</template>
       </el-table-column>
       <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">

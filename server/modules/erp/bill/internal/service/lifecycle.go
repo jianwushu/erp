@@ -47,6 +47,26 @@ func (s *Service) registerBizObject(gw any, spec api.BillTypeSpec) {
 		for _, o := range f.Options {
 			opts = append(opts, wfapi.FormFieldOption{Label: o.Label, Value: o.Value})
 		}
+		cols := make([]wfapi.SubTableColumn, 0, len(f.Columns))
+		for _, c := range f.Columns {
+			copts := make([]wfapi.FormFieldOption, 0, len(c.Options))
+			for _, o := range c.Options {
+				copts = append(copts, wfapi.FormFieldOption{Label: o.Label, Value: o.Value})
+			}
+			cols = append(cols, wfapi.SubTableColumn{
+				Key:       c.Key,
+				Label:     c.Label,
+				Type:      c.Type,
+				Required:  c.Required,
+				Readonly:  c.Readonly,
+				Precision: c.Precision,
+				Unit:      c.Unit,
+				DictCode:  c.DictCode,
+				Options:   copts,
+				Formula:   c.Formula,
+				Width:     c.Width,
+			})
+		}
 		schema = append(schema, wfapi.FormField{
 			Key:         f.Key,
 			Label:       f.Label,
@@ -61,7 +81,12 @@ func (s *Service) registerBizObject(gw any, spec api.BillTypeSpec) {
 			Span:        f.Span,
 			Format:      f.Format,
 			Readonly:    f.Readonly,
+			Hidden:      f.Hidden,
 			Sort:        f.Sort,
+			Columns:     cols,
+			MinRows:     f.MinRows,
+			MaxRows:     f.MaxRows,
+			SumFrom:     f.SumFrom,
 		})
 	}
 	// 默认至少包含单据编号展示字段，避免业务模块未声明时退化为空 schema。
@@ -70,12 +95,84 @@ func (s *Service) registerBizObject(gw any, spec api.BillTypeSpec) {
 			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true, Span: 1},
 		}
 	}
+	// 自动追加只读「单据附件」字段（统一承接 bill_voucher 凭证附件，不与业务自定义附件字段冲突）。
+	hasAttachField := false
+	for _, f := range schema {
+		if f.Key == "attachments" || f.Type == "attachment" {
+			hasAttachField = true
+			break
+		}
+	}
+	if !hasAttachField {
+		schema = append(schema, wfapi.FormField{
+			Key:      "attachments",
+			Label:    "单据附件",
+			Type:     "attachment",
+			Group:    "附件材料",
+			Readonly: true,
+		})
+	}
 	wfapi.RegisterBizObject(gw, wfapi.BizObjectOption{
 		Code:       spec.BillType,
 		Name:       name,
 		Module:     meta.Module,
 		FormSchema: schema,
 	})
+	if spec.BuildWfVars != nil {
+		bt := spec.BillType
+		buildVars := spec.BuildWfVars
+		wfapi.RegisterBizDataLoader(gw, bt, func(ctx context.Context, bizID uuid.UUID) (any, error) {
+			vars, err := buildVars(ctx, bizID)
+			if err != nil {
+				return nil, err
+			}
+			if vars == nil {
+				vars = map[string]any{}
+			}
+			if _, exists := vars["attachments"]; !exists {
+				if refs := s.loadBillAttachmentRefs(ctx, bt, bizID); len(refs) > 0 {
+					vars["attachments"] = refs
+				}
+			}
+			return vars, nil
+		})
+	}
+}
+
+// loadBillAttachmentRefs 查询单据关联的有效凭证附件，转为工作流标准 AttachmentRef 列表（只读引用，不复制物理文件）。
+func (s *Service) loadBillAttachmentRefs(ctx context.Context, billType string, billID uuid.UUID) []wfapi.AttachmentRef {
+	if strings.TrimSpace(billType) == "" || billID == uuid.Nil {
+		return nil
+	}
+	var rows []model.BillVoucher
+	err := pgdb.DB(ctx).
+		Table("bill_voucher v").
+		Joins("JOIN bill_voucher_ref r ON r.voucher_id = v.id").
+		Where("r.bill_type = ? AND r.bill_id = ? AND v.deleted_at IS NULL AND v.file_id IS NOT NULL", billType, billID).
+		Order("v.created_at ASC").
+		Find(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	refs := make([]wfapi.AttachmentRef, 0, len(rows))
+	seen := make(map[uuid.UUID]bool, len(rows))
+	for _, v := range rows {
+		if v.FileID == nil || *v.FileID == uuid.Nil || seen[*v.FileID] {
+			continue
+		}
+		seen[*v.FileID] = true
+		name := strings.TrimSpace(v.FileName)
+		if name == "" {
+			name = attachmentCategoryLabel(v.Category)
+		}
+		refs = append(refs, wfapi.AttachmentRef{
+			FileID: *v.FileID,
+			Name:   name,
+			Size:   v.SizeBytes,
+			Mime:   v.MimeType,
+		})
+	}
+	return refs
 }
 
 func (s *Service) getSpec(bt string) (api.BillTypeSpec, error) {
@@ -186,6 +283,11 @@ func (s *Service) Submit(ctx context.Context, req api.ActionReq) (*api.ActionRes
 		}
 		formData["billNo"] = st.BillNo
 		formData["billType"] = req.BillType
+		if _, exists := formData["attachments"]; !exists {
+			if refs := s.loadBillAttachmentRefs(txCtx, req.BillType, req.BillID); len(refs) > 0 {
+				formData["attachments"] = refs
+			}
+		}
 
 		fromStatus := st.DocStatus
 		// 先落 pending 与提交日志，再发起审批：

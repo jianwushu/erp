@@ -7,6 +7,7 @@ import (
 	"time"
 
 	billapi "base-admin/modules/erp/bill/api"
+	mdmapi "base-admin/modules/erp/mdm/api"
 	"base-admin/modules/erp/pur/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
@@ -41,11 +42,28 @@ func (s *Service) registerBillTypes() {
 		Name:     "采购申请单",
 		WfFormSchema: []billapi.WfFormField{
 			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "billDate", Label: "单据日期", Type: "date", Readonly: true, Group: "基本信息", Span: 1},
 			{Key: "deptId", Label: "申请部门", Type: "dept", Readonly: true, Group: "基本信息", Span: 1},
 			{Key: "applicantId", Label: "申请人", Type: "user", Readonly: true, Group: "基本信息", Span: 1},
-			{Key: "totalQty", Label: "合计数量", Type: "number", Precision: &p2, Readonly: true, Group: "金额与数量", Span: 1},
-			{Key: "totalAmountWithTax", Label: "预估含税金额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额与数量", Span: 1},
+			{Key: "requiredDate", Label: "需求日期", Type: "date", Readonly: true, Group: "基本信息", Span: 1},
 			{Key: "sourceChannel", Label: "来源渠道", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "remark", Label: "申请说明", Type: "textarea", Readonly: true, Group: "基本信息", Span: 2},
+			{Key: "totalQty", Label: "合计数量", Type: "number", Precision: &p2, Readonly: true, Hidden: true, Group: "金额与数量", Span: 1},
+			{Key: "totalAmountWithTax", Label: "预估含税金额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Hidden: true, Group: "金额与数量", Span: 1},
+			{
+				Key: "items", Label: "采购申请明细", Type: "subtable", Readonly: true,
+				Columns: []billapi.WfSubTableColumn{
+					{Key: "itemCode", Label: "物料编码", Type: "text", Readonly: true, Width: 120},
+					{Key: "itemName", Label: "物料名称", Type: "text", Readonly: true, Width: 160},
+					{Key: "spec", Label: "规格型号", Type: "text", Readonly: true, Width: 120},
+					{Key: "unitName", Label: "单位", Type: "text", Readonly: true, Width: 70},
+					{Key: "qty", Label: "申请数量", Type: "number", Precision: &p2, Readonly: true, Width: 100},
+					{Key: "estPriceWithTax", Label: "预估含税单价", Type: "text", Readonly: true, Width: 110},
+					{Key: "estAmountWithTax", Label: "预估含税金额", Type: "money", Precision: &p2, Readonly: true, Width: 120},
+					{Key: "requiredDate", Label: "需求日期", Type: "date", Readonly: true, Width: 110},
+					{Key: "remark", Label: "备注", Type: "text", Readonly: true, Width: 140},
+				},
+			},
 		},
 		LoadState:   s.loadPurState(billtype.PurRequisition),
 		UpdateState: s.updatePurState(billtype.PurRequisition),
@@ -125,15 +143,35 @@ func (s *Service) registerBillTypes() {
 		Name:     "采购订单",
 		WfFormSchema: []billapi.WfFormField{
 			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "billDate", Label: "订单日期", Type: "date", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "supplierName", Label: "供应商", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
 			{Key: "currencyCode", Label: "币种", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "deptId", Label: "采购部门", Type: "dept", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "buyerId", Label: "采购员", Type: "user", Readonly: true, Group: "基本信息", Span: 1},
 			{Key: "sourceChannel", Label: "来源渠道", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "remark", Label: "备注", Type: "textarea", Readonly: true, Group: "基本信息", Span: 2},
 			{Key: "totalAmountWithTax", Label: "预估含税总额(本位币)", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额与预算", Span: 1},
-			{Key: "amountWithTax", Label: "订单含税金额(原币)", Type: "money", Precision: &p2, Readonly: true, Group: "金额与预算", Span: 1},
+			{Key: "amountWithTax", Label: "订单含税金额(原币)", Type: "money", Precision: &p2, Readonly: true, Hidden: true, Group: "金额与预算", Span: 1},
 			{Key: "fromApprovedPr", Label: "来自已审采购申请", Type: "switch", Readonly: true, Group: "金额与预算", Span: 1},
 			{Key: "fromApprovedRfq", Label: "来自已审询价定标", Type: "switch", Readonly: true, Group: "金额与预算", Span: 1},
 			{Key: "prBudgetRemain", Label: "申请单预算余额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额与预算", Span: 1},
 			{Key: "prAmountExceedPct", Label: "超预算比例", Type: "number", Unit: "%", Precision: &p2, Readonly: true, Group: "金额与预算", Span: 1},
 			{Key: "prQtyExceeded", Label: "是否超数量", Type: "switch", Readonly: true, Group: "金额与预算", Span: 1},
+			{
+				Key: "items", Label: "采购订单明细", Type: "subtable", Readonly: true,
+				Columns: []billapi.WfSubTableColumn{
+					{Key: "itemCode", Label: "物料编码", Type: "text", Readonly: true, Width: 120},
+					{Key: "itemName", Label: "物料名称", Type: "text", Readonly: true, Width: 160},
+					{Key: "spec", Label: "规格型号", Type: "text", Readonly: true, Width: 120},
+					{Key: "unitName", Label: "单位", Type: "text", Readonly: true, Width: 70},
+					{Key: "qty", Label: "数量", Type: "number", Precision: &p2, Readonly: true, Width: 95},
+					{Key: "priceWithTax", Label: "含税单价", Type: "text", Readonly: true, Width: 105},
+					{Key: "taxRate", Label: "税率", Type: "text", Readonly: true, Width: 75},
+					{Key: "amountWithTax", Label: "含税金额", Type: "money", Precision: &p2, Readonly: true, Width: 120},
+					{Key: "expectedDate", Label: "预计交期", Type: "date", Readonly: true, Width: 110},
+					{Key: "remark", Label: "备注", Type: "text", Readonly: true, Width: 140},
+				},
+			},
 		},
 		LoadState:     s.loadPurState(billtype.PurOrder),
 		UpdateState:   s.updatePurState(billtype.PurOrder),
@@ -150,9 +188,24 @@ func (s *Service) registerBillTypes() {
 		WfFormSchema: []billapi.WfFormField{
 			{Key: "billNo", Label: "变更单号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
 			{Key: "orderBillNo", Label: "原采购订单号", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "supplierName", Label: "供应商", Type: "text", Readonly: true, Group: "基本信息", Span: 1},
+			{Key: "changeReason", Label: "变更原因", Type: "textarea", Readonly: true, Group: "基本信息", Span: 2},
 			{Key: "oldAmountWithTax", Label: "变更前含税金额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额对比", Span: 1},
 			{Key: "totalAmountWithTax", Label: "变更后含税金额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额对比", Span: 1},
 			{Key: "amountDiff", Label: "金额变动差额", Type: "money", Unit: "¥", Precision: &p2, Readonly: true, Group: "金额对比", Span: 1},
+			{
+				Key: "items", Label: "订单变更明细", Type: "subtable", Readonly: true,
+				Columns: []billapi.WfSubTableColumn{
+					{Key: "changeTypeLabel", Label: "变更类型", Type: "text", Readonly: true, Width: 85},
+					{Key: "itemCode", Label: "物料编码", Type: "text", Readonly: true, Width: 120},
+					{Key: "itemName", Label: "物料名称", Type: "text", Readonly: true, Width: 160},
+					{Key: "oldQty", Label: "原数量", Type: "number", Precision: &p2, Readonly: true, Width: 95},
+					{Key: "newQty", Label: "新数量", Type: "number", Precision: &p2, Readonly: true, Width: 95},
+					{Key: "oldPriceWithTax", Label: "原含税单价", Type: "text", Readonly: true, Width: 110},
+					{Key: "newPriceWithTax", Label: "新含税单价", Type: "text", Readonly: true, Width: 110},
+					{Key: "remark", Label: "备注", Type: "text", Readonly: true, Width: 140},
+				},
+			},
 		},
 		LoadState:   s.loadPurState(billtype.PurOrderChange),
 		UpdateState: s.updatePurState(billtype.PurOrderChange),
@@ -410,14 +463,50 @@ func (s *Service) buildRequisitionWfVars(ctx context.Context, id uuid.UUID) (map
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&m).Error; err != nil {
 		return nil, purStateErr(err)
 	}
+	var lines []model.PurRequisitionItem
+	_ = pgdb.DB(ctx).Where("requisition_id = ?", id).Order("line_no ASC").Find(&lines).Error
+	itemIDs := make([]uuid.UUID, 0, len(lines))
+	for _, ln := range lines {
+		itemIDs = append(itemIDs, ln.ItemID)
+	}
+	var itemMap map[uuid.UUID]mdmapi.ItemInfo
+	if s.mdm != nil && len(itemIDs) > 0 {
+		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
+	}
+	rows := make([]map[string]any, 0, len(lines))
+	for _, ln := range lines {
+		info := itemMap[ln.ItemID]
+		reqDate := ""
+		if ln.RequiredDate != nil {
+			reqDate = ln.RequiredDate.Format("2006-01-02")
+		}
+		rows = append(rows, map[string]any{
+			"itemCode":         info.ItemCode,
+			"itemName":         info.ItemName,
+			"spec":             info.Spec,
+			"unitName":         info.BaseUnitName,
+			"qty":              ln.Qty.Round(2).String(),
+			"estPriceWithTax":  "¥ " + ln.EstPriceWithTax.StringFixed(2),
+			"estAmountWithTax": ln.EstAmountWithTax.StringFixed(2),
+			"requiredDate":     reqDate,
+			"remark":           ln.Remark,
+		})
+	}
+
 	// 采购申请按预估含税金额（totalAmountWithTax）分流审批；
 	// 金额字段由需求部门填写、采购专员/经理核价（字段权限 erp:field:pur_est_price），totalQty 保留供数量条件使用。
 	vars := map[string]any{
 		"billNo":             m.BillNo,
+		"billDate":           m.BillDate.Format("2006-01-02"),
 		"totalQty":           m.TotalQty.String(),
 		"totalAmountWithTax": m.EstAmountWithTax.String(),
 		"totalAmount":        m.EstAmount.String(),
 		"sourceChannel":      m.SourceChannel,
+		"remark":             m.Remark,
+		"items":              rows,
+	}
+	if m.RequiredDate != nil {
+		vars["requiredDate"] = m.RequiredDate.Format("2006-01-02")
 	}
 	if m.DeptID != nil {
 		vars["deptId"] = m.DeptID.String()
@@ -556,13 +645,53 @@ func (s *Service) buildOrderWfVars(ctx context.Context, id uuid.UUID) (map[strin
 	if err != nil {
 		return nil, err
 	}
+	supplierName := ""
+	if s.mdm != nil {
+		if p, err := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeSupplier, m.SupplierID); err == nil && p != nil {
+			supplierName = p.Name
+		}
+	}
+	var lines []model.PurOrderItem
+	_ = pgdb.DB(ctx).Where("order_id = ?", id).Order("line_no ASC").Find(&lines).Error
+	itemIDs := make([]uuid.UUID, 0, len(lines))
+	for _, ln := range lines {
+		itemIDs = append(itemIDs, ln.ItemID)
+	}
+	var itemMap map[uuid.UUID]mdmapi.ItemInfo
+	if s.mdm != nil && len(itemIDs) > 0 {
+		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
+	}
+	rows := make([]map[string]any, 0, len(lines))
+	for _, ln := range lines {
+		info := itemMap[ln.ItemID]
+		expDate := ""
+		if ln.ExpectedDate != nil {
+			expDate = ln.ExpectedDate.Format("2006-01-02")
+		}
+		rows = append(rows, map[string]any{
+			"itemCode":      info.ItemCode,
+			"itemName":      info.ItemName,
+			"spec":          info.Spec,
+			"unitName":      info.BaseUnitName,
+			"qty":           ln.Qty.Round(2).String(),
+			"priceWithTax":  "¥ " + ln.PriceWithTax.StringFixed(2),
+			"taxRate":       ln.TaxRate.Round(2).String() + "%",
+			"amountWithTax": ln.AmountWithTax.StringFixed(2),
+			"expectedDate":  expDate,
+			"remark":        ln.Remark,
+		})
+	}
 	vars := map[string]any{
 		"billNo":             m.BillNo,
+		"billDate":           m.BillDate.Format("2006-01-02"),
 		"supplierId":         m.SupplierID.String(),
+		"supplierName":       supplierName,
 		"currencyCode":       m.CurrencyCode,
 		"totalAmountWithTax": estWithTax.String(),
 		"amountWithTax":      m.TotalAmountWithTax.String(),
 		"sourceChannel":      m.SourceChannel,
+		"remark":             m.Remark,
+		"items":              rows,
 		// fromApprovedPr / prBudgetRemain / prAmountDiff / prAmountExceedPct / prQtyExceeded：
 		// 供 pur_order 流程条件分流与租户自定义配置：
 		// 默认简化分支为 fromApprovedPr == true && prAmountExceedPct <= 0（可按需调整容差或追加 prQtyExceeded == false）。
@@ -594,15 +723,52 @@ func (s *Service) buildOrderChangeWfVars(ctx context.Context, id uuid.UUID) (map
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&m).Error; err != nil {
 		return nil, purStateErr(err)
 	}
+	supplierName := ""
+	if s.mdm != nil {
+		if p, err := s.mdm.GetPartner(ctx, mdmapi.PartnerTypeSupplier, m.SupplierID); err == nil && p != nil {
+			supplierName = p.Name
+		}
+	}
+	var lines []model.PurOrderChangeItem
+	_ = pgdb.DB(ctx).Where("change_id = ?", id).Order("line_no ASC").Find(&lines).Error
+	itemIDs := make([]uuid.UUID, 0, len(lines))
+	for _, ln := range lines {
+		itemIDs = append(itemIDs, ln.ItemID)
+	}
+	var itemMap map[uuid.UUID]mdmapi.ItemInfo
+	if s.mdm != nil && len(itemIDs) > 0 {
+		itemMap, _ = s.mdm.GetItems(ctx, itemIDs)
+	}
+	rows := make([]map[string]any, 0, len(lines))
+	for _, ln := range lines {
+		info := itemMap[ln.ItemID]
+		ctLabel := "修改"
+		if ln.ChangeType == "add" {
+			ctLabel = "新增"
+		}
+		rows = append(rows, map[string]any{
+			"changeTypeLabel": ctLabel,
+			"itemCode":        info.ItemCode,
+			"itemName":        info.ItemName,
+			"oldQty":          ln.OldQty.Round(2).String(),
+			"newQty":          ln.NewQty.Round(2).String(),
+			"oldPriceWithTax": "¥ " + ln.OldPriceWithTax.StringFixed(2),
+			"newPriceWithTax": "¥ " + ln.NewPriceWithTax.StringFixed(2),
+			"remark":          ln.Remark,
+		})
+	}
 	amountDiff := m.NewAmountTax.Sub(m.OldAmountTax)
 	return map[string]any{
 		"billNo":             m.BillNo,
 		"orderId":            m.OrderID.String(),
 		"orderBillNo":        m.OrderBillNo,
 		"supplierId":         m.SupplierID.String(),
+		"supplierName":       supplierName,
+		"changeReason":       m.ChangeReason,
 		"totalAmountWithTax": m.NewAmountTax.String(),
 		"oldAmountWithTax":   m.OldAmountTax.String(),
 		"amountDiff":         amountDiff.String(),
+		"items":              rows,
 	}, nil
 }
 

@@ -11,6 +11,7 @@ import {
   compactRowActions,
   DocTraceDrawer,
   ListPageLayout,
+  sortNumeric,
   TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
@@ -224,28 +225,28 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.orderChange.colBillNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.orderChange.colBillNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" :label="t('sal.orderChange.colOrderBillNo')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('changeSeq')" prop="changeSeq" :label="t('sal.orderChange.colChangeSeq')" width="85" align="center">
+      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" :label="t('sal.orderChange.colOrderBillNo')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('changeSeq')" prop="changeSeq" :label="t('sal.orderChange.colChangeSeq')" width="85" align="center" sortable>
         <template #default="{ row }">{{ t('sal.common.changeSeqValue', { seq: row.changeSeq }) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('qtyChange')" :label="t('sal.orderChange.colQtyChange')" width="145" align="right">
+      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="150" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('qtyChange')" prop="newTotalQty" :label="t('sal.orderChange.colQtyChange')" width="145" align="right" sortable :sort-method="sortNumeric('newTotalQty')">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatQty(row.oldTotalQty) }} → {{ formatQty(row.newTotalQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewSalPrice && isListColVisible('amountChange')" :label="t('sal.orderChange.colAmountChange')" width="185" align="right">
+      <el-table-column v-if="canViewSalPrice && isListColVisible('amountChange')" prop="newAmountWithTax" :label="t('sal.orderChange.colAmountChange')" width="185" align="right" sortable :sort-method="sortNumeric('newAmountWithTax')">
         <template #default="{ row }">
           <span class="tabular-nums">¥{{ formatMoney(row.oldAmountWithTax) }} → ¥{{ formatMoney(row.newAmountWithTax) }}</span>
         </template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('changeReason')" prop="changeReason" :label="t('sal.orderChange.colChangeReason')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('sal.common.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" prop="status" :label="t('sal.common.status')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}

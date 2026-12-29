@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   Check,
   Clock,
@@ -56,6 +57,8 @@ const props = withDefaults(
   },
 )
 
+const { t } = useI18n()
+
 const displayMode = ref<'timeline' | 'tree'>('timeline')
 const treeDialogVisible = ref(false)
 
@@ -87,10 +90,11 @@ const isFinished = computed(() =>
   ['approved', 'rejected', 'withdrawn', 'terminated'].includes(props.instanceStatus || ''),
 )
 
+const mainHistories = computed(() => props.histories.filter((h) => h.action !== 'remind'))
 const pendingTasks = computed(() => props.tasks.filter((t) => t.status === 'pending'))
 const visitedNodeIds = computed(() => {
   const s = new Set<string>(['start'])
-  for (const h of props.histories) if (h.nodeId) s.add(h.nodeId)
+  for (const h of mainHistories.value) if (h.nodeId) s.add(h.nodeId)
   for (const t of pendingTasks.value) s.add(t.nodeId)
   return s
 })
@@ -104,10 +108,27 @@ const upcomingSteps = computed(() => {
 
 const totalStepCount = computed(() => {
   if (isPreview.value) return upcomingSteps.value.length
-  return props.histories.length + pendingTasks.value.length + upcomingSteps.value.length
+  return mainHistories.value.length + pendingTasks.value.length + upcomingSteps.value.length
 })
 
-const doneStepCount = computed(() => props.histories.length)
+const doneStepCount = computed(() => mainHistories.value.length)
+
+function latestRemindAt(t: WfTask): string {
+  let latest = ''
+  for (const h of props.histories) {
+    if (h.action !== 'remind') continue
+    if (h.nodeName && t.nodeName && !h.nodeName.includes(t.nodeName)) continue
+    if (!latest || h.createdAt > latest) latest = h.createdAt
+  }
+  if (!latest) {
+    for (const h of props.histories) {
+      if (h.action === 'remind' && (!latest || h.createdAt > latest)) {
+        latest = h.createdAt
+      }
+    }
+  }
+  return latest
+}
 
 const progressPercent = computed(() => {
   if (isPreview.value || totalStepCount.value === 0) return 0
@@ -115,42 +136,42 @@ const progressPercent = computed(() => {
   return Math.min(95, Math.round((doneStepCount.value / totalStepCount.value) * 100))
 })
 
-const actionLabelMap: Record<string, string> = {
-  submit: '发起申请',
-  resubmit: '重新提交',
-  approve: '同意',
-  reject: '驳回',
-  withdraw: '撤回',
-  terminate: '强制终止',
-  transfer: '转办',
-  add_sign: '加签',
-  cc: '抄送',
-  service: '自动执行',
-  auto_pass: '自动通过',
-  remind: '催办',
-}
+const actionLabelMap = computed<Record<string, string>>(() => ({
+  submit: t('workflow.action.submit'),
+  resubmit: t('workflow.action.resubmit'),
+  approve: t('workflow.action.approve'),
+  reject: t('workflow.action.reject'),
+  withdraw: t('workflow.action.withdraw'),
+  terminate: t('workflow.action.terminate'),
+  transfer: t('workflow.action.transfer'),
+  add_sign: t('workflow.action.add_sign'),
+  cc: t('workflow.action.cc'),
+  service: t('workflow.action.service'),
+  auto_pass: t('workflow.action.auto_pass'),
+  remind: t('workflow.action.remind'),
+}))
 
-const approverTypeLabelMap: Record<ApproverType, string> = {
-  user: '指定人员',
-  role: '指定角色',
-  dept_leader: '部门主管',
-  multi_dept_leader: '逐级主管',
-  form_field: '表单字段指定',
-  custom_resolver: '动态规则',
-  initiator_self: '发起人本人',
-}
+const approverTypeLabelMap = computed<Record<ApproverType, string>>(() => ({
+  user: t('workflow.timeline.approverType.user'),
+  role: t('workflow.timeline.approverType.role'),
+  dept_leader: t('workflow.timeline.approverType.dept_leader'),
+  multi_dept_leader: t('workflow.timeline.approverType.multi_dept_leader'),
+  form_field: t('workflow.timeline.approverType.form_field'),
+  custom_resolver: t('workflow.timeline.approverType.custom_resolver'),
+  initiator_self: t('workflow.timeline.approverType.initiator_self'),
+}))
 
-const multiModeLabelMap: Record<MultiMode, string> = {
-  any: '或签',
-  all: '会签',
-  percent: '按比例',
-  sequential: '依次审批',
-}
+const multiModeLabelMap = computed<Record<MultiMode, string>>(() => ({
+  any: t('workflow.timeline.multiMode.any'),
+  all: t('workflow.timeline.multiMode.all'),
+  percent: t('workflow.timeline.multiMode.percent'),
+  sequential: t('workflow.timeline.multiMode.sequential'),
+}))
 
 function nodeTypeTag(type?: string): { label: string; type: 'primary' | 'success' | 'warning' | 'info' } {
-  if (type === 'cc') return { label: '抄送', type: 'warning' }
-  if (type === 'service') return { label: '自动', type: 'info' }
-  return { label: '审批', type: 'primary' }
+  if (type === 'cc') return { label: t('workflow.timeline.tagCC'), type: 'warning' }
+  if (type === 'service') return { label: t('workflow.timeline.tagService'), type: 'info' }
+  return { label: t('workflow.timeline.tagApprove'), type: 'primary' }
 }
 
 function dotClass(action: string): string {
@@ -168,15 +189,15 @@ function actionTagClass(action: string): string {
 
 function formatDuration(sec?: number): string {
   if (!sec || sec <= 0) return ''
-  if (sec < 60) return `${sec}秒`
+  if (sec < 60) return t('workflow.timeline.durSec', { n: sec })
   const mins = Math.floor(sec / 60)
-  if (mins < 60) return `${mins}分钟`
+  if (mins < 60) return t('workflow.timeline.durMin', { n: mins })
   const hours = Math.floor(mins / 60)
   const remMins = mins % 60
-  if (hours < 24) return remMins > 0 ? `${hours}小时${remMins}分` : `${hours}小时`
+  if (hours < 24) return remMins > 0 ? t('workflow.timeline.durHourMin', { h: hours, m: remMins }) : t('workflow.timeline.durHour', { h: hours })
   const days = Math.floor(hours / 24)
   const remHours = hours % 24
-  return remHours > 0 ? `${days}天${remHours}小时` : `${days}天`
+  return remHours > 0 ? t('workflow.timeline.durDayHour', { d: days, h: remHours }) : t('workflow.timeline.durDay', { d: days })
 }
 
 function canPreview(mime?: string): boolean {
@@ -208,19 +229,19 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
         <div class="flex items-center gap-2">
           <span class="h-3.5 w-1 rounded-full bg-emerald-500" />
           <span class="text-sm font-semibold text-slate-800">
-            {{ isPreview ? '流程路径预览' : '流程进度明细' }}
+            {{ isPreview ? t('workflow.timeline.previewTitle') : t('workflow.timeline.progressTitle') }}
           </span>
         </div>
         <div class="flex items-center gap-1.5">
           <el-radio-group v-if="flowTree" v-model="displayMode" size="small">
-            <el-radio-button value="timeline">时间轴</el-radio-button>
-            <el-radio-button value="tree">流程图</el-radio-button>
+            <el-radio-button value="timeline">{{ t('workflow.timeline.modeTimeline') }}</el-radio-button>
+            <el-radio-button value="tree">{{ t('workflow.timeline.modeTree') }}</el-radio-button>
           </el-radio-group>
           <span
             v-else-if="totalStepCount > 0"
             class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
           >
-            {{ isPreview ? `预计 ${totalStepCount} 个节点` : `${doneStepCount} / ${totalStepCount}` }}
+            {{ isPreview ? t('workflow.timeline.estimatedSteps', { count: totalStepCount }) : `${doneStepCount} / ${totalStepCount}` }}
           </span>
         </div>
       </div>
@@ -241,7 +262,7 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
         />
       </div>
       <p v-else-if="isPreview" class="mt-1.5 text-[11px] text-slate-400">
-        根据当前填写的表单实时预测后续审批流向
+        {{ t('workflow.timeline.previewHint') }}
       </p>
     </div>
 
@@ -249,14 +270,14 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
     <div v-if="displayMode === 'tree' && flowTree" class="space-y-2">
       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
         <div v-if="nodeStatuses" class="flex flex-wrap items-center gap-2.5">
-          <span class="inline-flex items-center gap-1"><i class="inline-block h-2 w-2 rounded-full bg-emerald-500" />已通过</span>
-          <span class="inline-flex items-center gap-1"><i class="inline-block h-2 w-2 rounded-full bg-[var(--el-color-primary)]" />审批中</span>
-          <span class="inline-flex items-center gap-1"><i class="inline-block h-2 w-2 rounded-full bg-red-500" />已驳回</span>
-          <span class="inline-flex items-center gap-1"><i class="inline-block h-2 w-2 rounded-full bg-slate-300" />未到达</span>
+          <span class="inline-flex items-center gap-1"><i class="inline-block h-2 w-2 rounded-full bg-emerald-500" />{{ t('workflow.timeline.legendDone') }}</span>
+          <span class="inline-flex items-center gap-1"><i class="inline-block h-2 w-2 rounded-full bg-[var(--el-color-primary)]" />{{ t('workflow.timeline.legendActive') }}</span>
+          <span class="inline-flex items-center gap-1"><i class="inline-block h-2 w-2 rounded-full bg-red-500" />{{ t('workflow.timeline.legendRejected') }}</span>
+          <span class="inline-flex items-center gap-1"><i class="inline-block h-2 w-2 rounded-full bg-slate-300" />{{ t('workflow.timeline.legendPending') }}</span>
         </div>
-        <span v-else class="text-slate-400">只读预览完整分支结构</span>
+        <span v-else class="text-slate-400">{{ t('workflow.timeline.readonlyBranchHint') }}</span>
         <el-button size="small" text type="primary" :icon="FullScreen" @click="treeDialogVisible = true">
-          放大查看
+          {{ t('workflow.timeline.zoomFull') }}
         </el-button>
       </div>
       <div class="h-[460px] rounded-lg border border-slate-200 overflow-hidden">
@@ -272,10 +293,10 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
 
     <!-- 空状态 -->
     <div
-      v-else-if="!histories.length && !pendingTasks.length && !upcomingSteps.length"
+      v-else-if="!mainHistories.length && !pendingTasks.length && !upcomingSteps.length"
       class="py-6 text-center text-xs text-slate-400"
     >
-      暂无可预测的流程节点
+      {{ t('workflow.timeline.empty') }}
     </div>
 
     <!-- 节点时间轴 -->
@@ -292,17 +313,17 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
         </span>
         <div class="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold text-slate-800">发起申请</span>
-            <span class="text-[10px] font-medium text-[var(--el-color-primary)]">起点</span>
+            <span class="text-xs font-semibold text-slate-800">{{ t('workflow.timeline.startNode') }}</span>
+            <span class="text-[10px] font-medium text-[var(--el-color-primary)]">{{ t('workflow.timeline.startTag') }}</span>
           </div>
           <div class="mt-0.5 text-[11px] text-slate-500">
-            {{ initiatorName ? `发起人：${initiatorName}` : '填写并提交后进入审批流' }}
+            {{ initiatorName ? t('workflow.timeline.initiatorPrefix', { name: initiatorName }) : t('workflow.timeline.submitToStart') }}
           </div>
         </div>
       </div>
 
-      <!-- 1. 已发生的审批轨迹 -->
-      <div v-for="h in histories" :key="h.id" class="relative">
+      <!-- 1. 已发生的审批轨迹（不含催办记录，催办聚合展示在当前待办卡片） -->
+      <div v-for="h in mainHistories" :key="h.id" class="relative">
         <span
           class="absolute top-0.5 -left-7 flex h-6 w-6 items-center justify-center rounded-full ring-4"
           :class="dotClass(h.action)"
@@ -316,7 +337,7 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
         <div class="rounded-lg border border-slate-100 bg-white px-3 py-2.5">
           <div class="flex flex-wrap items-center justify-between gap-1.5">
             <div class="flex items-center gap-1.5 min-w-0">
-              <span class="text-xs font-semibold text-slate-800 truncate">{{ h.nodeName || '流程节点' }}</span>
+              <span class="text-xs font-semibold text-slate-800 truncate">{{ h.nodeName || t('workflow.timeline.defaultNodeName') }}</span>
               <span
                 class="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none"
                 :class="actionTagClass(h.action)"
@@ -329,11 +350,11 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
 
           <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
             <div class="flex items-center gap-1">
-              <span>{{ h.operatorName || '系统' }}</span>
+              <span>{{ h.operatorName || t('workflow.common.system') }}</span>
               <span v-if="h.targetInfo" class="text-slate-400">→ {{ h.targetInfo }}</span>
             </div>
             <span v-if="formatDuration(h.durationSec)" class="text-[11px] text-slate-400">
-              耗时 {{ formatDuration(h.durationSec) }}
+              {{ t('workflow.timeline.duration', { text: formatDuration(h.durationSec) }) }}
             </span>
           </div>
 
@@ -353,7 +374,7 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
                 v-if="instanceId && canPreview(att.mime)"
                 type="button"
                 class="ml-0.5 text-[var(--el-color-primary)] hover:underline cursor-pointer"
-                title="预览"
+                :title="t('workflow.doc.preview')"
                 @click="openAttach(att, true)"
               >
                 <el-icon :size="12"><View /></el-icon>
@@ -362,7 +383,7 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
                 v-if="instanceId"
                 type="button"
                 class="text-[var(--el-color-primary)] hover:underline cursor-pointer"
-                title="下载"
+                :title="t('workflow.doc.download')"
                 @click="openAttach(att, false)"
               >
                 <el-icon :size="12"><Download /></el-icon>
@@ -373,7 +394,7 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
       </div>
 
       <!-- 2. 当前待处理节点 -->
-      <div v-for="t in pendingTasks" :key="t.id" class="relative">
+      <div v-for="tItem in pendingTasks" :key="tItem.id" class="relative">
         <span
           class="absolute top-0.5 -left-7 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--el-color-primary)] text-white ring-4 ring-[var(--el-color-primary-light-8)]"
         >
@@ -389,25 +410,25 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
         >
           <div class="flex flex-wrap items-center justify-between gap-1.5">
             <div class="flex items-center gap-1.5">
-              <span class="text-xs font-semibold text-slate-800">{{ t.nodeName }}</span>
-              <el-tag size="small" effect="dark" class="!h-4 !px-1.5 !text-[10px]">审批中</el-tag>
+              <span class="text-xs font-semibold text-slate-800">{{ tItem.nodeName }}</span>
+              <el-tag size="small" effect="dark" class="!h-4 !px-1.5 !text-[10px]">{{ t('workflow.timeline.approving') }}</el-tag>
             </div>
-            <span v-if="t.approveMode && multiModeLabelMap[t.approveMode]" class="text-[11px] text-slate-500">
-              {{ multiModeLabelMap[t.approveMode] }}
+            <span v-if="tItem.approveMode && multiModeLabelMap[tItem.approveMode]" class="text-[11px] text-slate-500">
+              {{ multiModeLabelMap[tItem.approveMode] }}
             </span>
           </div>
           <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
             <span>
-              处理人：<strong class="font-medium text-slate-800">{{ t.assigneeName }}</strong>
-              <span v-if="t.originalAssigneeName" class="ml-1 text-slate-400">
-                (代理自 {{ t.originalAssigneeName }})
+              {{ t('workflow.timeline.assignee') }}<strong class="font-medium text-slate-800">{{ tItem.assigneeName }}</strong>
+              <span v-if="tItem.originalAssigneeName" class="ml-1 text-slate-400">
+                {{ t('workflow.timeline.delegatedFrom', { name: tItem.originalAssigneeName }) }}
               </span>
             </span>
-            <span v-if="t.dueAt" class="text-[11px] text-amber-600">
-              截止 {{ formatDateTime(t.dueAt) }}
+            <span v-if="tItem.dueAt" class="text-[11px] text-amber-600">
+              {{ t('workflow.timeline.dueAt', { time: formatDateTime(tItem.dueAt) }) }}
             </span>
-            <span v-if="t.remindCount > 0" class="text-[11px] text-slate-400">
-              已催办 {{ t.remindCount }} 次
+            <span v-if="tItem.remindCount > 0" class="text-[11px] text-amber-600/90 tabular-nums">
+              {{ t('workflow.timeline.remindedCount', { count: tItem.remindCount }) }}<template v-if="latestRemindAt(tItem)">{{ t('workflow.timeline.latestRemind', { time: formatDateTime(latestRemindAt(tItem)) }) }}</template>
             </span>
           </div>
         </div>
@@ -440,7 +461,7 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
                 {{ nodeTypeTag(st.nodeType).label }}
               </el-tag>
             </div>
-            <span v-if="isPreview" class="text-[10px] text-slate-400">第 {{ idx + 1 }} 步</span>
+            <span v-if="isPreview" class="text-[10px] text-slate-400">{{ t('workflow.timeline.stepIndex', { index: idx + 1 }) }}</span>
           </div>
 
           <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
@@ -457,10 +478,10 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
               v-if="st.branchName"
               class="rounded bg-blue-50 px-1.5 py-0.5 text-blue-600"
             >
-              分支：{{ st.branchName }}
+              {{ t('workflow.timeline.branchPrefix', { name: st.branchName }) }}
             </span>
-            <span v-if="!st.approverType && st.nodeType === 'cc'">自动抄送相关人员</span>
-            <span v-else-if="!st.approverType && st.nodeType === 'service'">系统自动执行业务动作</span>
+            <span v-if="!st.approverType && st.nodeType === 'cc'">{{ t('workflow.timeline.autoCC') }}</span>
+            <span v-else-if="!st.approverType && st.nodeType === 'service'">{{ t('workflow.timeline.autoService') }}</span>
           </div>
         </div>
       </div>
@@ -482,14 +503,14 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
         <div class="py-1 text-xs font-medium" :class="isFinished ? 'text-slate-700' : 'text-slate-400'">
           {{
             instanceStatus === 'approved'
-              ? '审批已通过 · 流程结束'
+              ? t('workflow.timeline.endApproved')
               : instanceStatus === 'rejected'
-                ? '已驳回 · 流程结束'
+                ? t('workflow.timeline.endRejected')
                 : instanceStatus === 'withdrawn'
-                  ? '已撤回 · 流程结束'
+                  ? t('workflow.timeline.endWithdrawn')
                   : instanceStatus === 'terminated'
-                    ? '已终止 · 流程结束'
-                    : '流程结束'
+                    ? t('workflow.timeline.endTerminated')
+                    : t('workflow.timeline.endDefault')
           }}
         </div>
       </div>
@@ -499,7 +520,7 @@ async function openAttach(refItem: AttachmentRef, inline: boolean) {
     <el-dialog
       v-if="flowTree"
       v-model="treeDialogVisible"
-      title="流程图预览"
+      :title="t('workflow.timeline.treeDialogTitle')"
       width="min(1100px, 95vw)"
       append-to-body
     >

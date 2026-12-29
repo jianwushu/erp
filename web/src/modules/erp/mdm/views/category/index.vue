@@ -580,42 +580,43 @@ onMounted(load)
       :tree-props="{ children: 'children' }"
       @expand-change="onExpandChange"
     >
-      <el-table-column v-if="isListColVisible('catCode')" prop="catCode" :label="t('mdm.category.code')" width="180" />
+      <el-table-column v-if="isListColVisible('catCode')" prop="catCode" :label="t('mdm.category.code')" width="180" sortable />
       <el-table-column
         v-if="isListColVisible('catName')"
         prop="catName"
         :label="t('mdm.category.name')"
         min-width="180"
+        sortable
         show-overflow-tooltip
       />
-      <el-table-column v-if="isListColVisible('codePrefix')" :label="t('mdm.category.codePrefix')" width="140" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('codePrefix')" prop="codePrefix" :label="t('mdm.category.codePrefix')" width="140" sortable show-overflow-tooltip>
         <template #default="{ row }">
           {{ resolveNodePrefix(row) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('useGlobalSeq')" :label="t('mdm.category.useGlobalSeq')" width="105" align="center">
+      <el-table-column v-if="isListColVisible('useGlobalSeq')" prop="useGlobalSeq" :label="t('mdm.category.useGlobalSeq')" width="105" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="row.useGlobalSeq ? 'primary' : 'info'" size="small">
             {{ row.useGlobalSeq ? t('mdm.category.globalSeqYes') : t('mdm.category.globalSeqNo') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('dateFmt')" :label="t('mdm.category.dateFmt')" width="110" align="center">
+      <el-table-column v-if="isListColVisible('dateFmt')" prop="dateFmt" :label="t('mdm.category.dateFmt')" width="110" align="center" sortable>
         <template #default="{ row }">
           {{ dateFmtLabel(row.dateFmt) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('seqLen')" prop="seqLen" :label="t('mdm.category.seqLen')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('seqLen')" prop="seqLen" :label="t('mdm.category.seqLen')" width="95" align="center" sortable>
         <template #default="{ row }">
           {{ effectiveSeqLenFor(row) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('resetPolicy')" :label="t('mdm.category.resetPolicy')" width="130" align="center">
+      <el-table-column v-if="isListColVisible('resetPolicy')" prop="resetPolicy" :label="t('mdm.category.resetPolicy')" width="130" align="center" sortable>
         <template #default="{ row }">
           {{ resetPolicyLabel(row.useGlobalSeq && allCategory ? allCategory.resetPolicy : row.resetPolicy) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('allowGap')" :label="t('mdm.category.allowGap')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('allowGap')" prop="allowGap" :label="t('mdm.category.allowGap')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="(row.useGlobalSeq && allCategory ? allCategory.allowGap : row.allowGap) ? 'warning' : 'success'" size="small">
             {{ (row.useGlobalSeq && allCategory ? allCategory.allowGap : row.allowGap) ? t('mdm.common.allowed') : t('mdm.common.forbidden') }}
@@ -629,7 +630,7 @@ onMounted(load)
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('sort')" prop="sort" :label="t('mdm.category.sort')" width="80" align="center" />
+      <el-table-column v-if="isListColVisible('sort')" prop="sort" :label="t('mdm.category.sort')" width="80" align="center" sortable />
       <el-table-column
         v-if="isListColVisible('remark')"
         prop="remark"

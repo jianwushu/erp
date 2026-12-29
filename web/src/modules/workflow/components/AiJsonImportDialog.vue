@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Check, CopyDocument, DocumentCopy, MagicStick } from '@element-plus/icons-vue'
 import {
@@ -29,6 +30,8 @@ const emit = defineEmits<{
   (e: 'imported', def: WfDefinition): void
 }>()
 
+const { t } = useI18n()
+
 const jsonText = ref('')
 const spec = ref<AISpecResponse | null>(null)
 const specLoading = ref(false)
@@ -55,7 +58,7 @@ watch(
 async function copySpec() {
   if (!spec.value?.markdown) return
   await navigator.clipboard.writeText(spec.value.markdown)
-  ElMessage.success('已复制 AI 规范与当前系统已注册能力清单，可直接发给 AI 生成 JSON')
+  ElMessage.success(t('workflow.aiImport.specCopied'))
 }
 
 function loadExample(key: string) {
@@ -70,7 +73,7 @@ async function handlePreview() {
   try {
     parsed = JSON.parse(jsonText.value)
   } catch (e: any) {
-    ElMessage.error(`JSON 语法错误：${e.message}`)
+    ElMessage.error(t('workflow.aiImport.jsonError', { msg: e.message }))
     return
   }
   previewing.value = true
@@ -90,7 +93,7 @@ async function handleImport() {
   importing.value = true
   try {
     const res = await importDefinition(previewResult.value.pkg, props.targetId || undefined)
-    ElMessage.success(props.targetId ? '已导入覆盖当前流程草稿' : '已导入创建新流程（默认停用）')
+    ElMessage.success(props.targetId ? t('workflow.aiImport.importedOverwrite') : t('workflow.aiImport.importedCreate'))
     emit('imported', res.definition)
     emit('update:modelValue', false)
   } finally {
@@ -102,7 +105,7 @@ async function handleImport() {
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="targetId ? 'AI 辅助 / JSON 导入（覆盖当前草稿）' : 'AI 辅助 / JSON 导入新建流程'"
+    :title="targetId ? t('workflow.aiImport.titleOverwrite') : t('workflow.aiImport.titleCreate')"
     width="760px"
     destroy-on-close
     @update:model-value="(v: boolean) => emit('update:modelValue', v)"
@@ -111,19 +114,19 @@ async function handleImport() {
       <!-- 顶部 AI 规范提示栏 -->
       <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3">
         <div class="text-xs text-slate-600">
-          <div class="font-semibold text-blue-800">AI 辅助生成流程与动态表单</div>
-          <div class="mt-0.5">复制含当前系统已注册业务节点、审批人解析器、预加载数据源的规范提示词发给 AI，再粘贴生成的 JSON 一键校验导入。</div>
+          <div class="font-semibold text-blue-800">{{ t('workflow.aiImport.bannerTitle') }}</div>
+          <div class="mt-0.5">{{ t('workflow.aiImport.bannerDesc') }}</div>
         </div>
         <div class="flex items-center gap-2">
           <el-button size="small" type="primary" :icon="CopyDocument" :loading="specLoading" @click="copySpec">
-            复制 AI 规范文档
+            {{ t('workflow.aiImport.copySpecBtn') }}
           </el-button>
           <el-dropdown @command="(cmd: string) => loadExample(cmd)">
-            <el-button size="small" :icon="DocumentCopy">载入标准范例</el-button>
+            <el-button size="small" :icon="DocumentCopy">{{ t('workflow.aiImport.loadExampleBtn') }}</el-button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="oa_leave_request">OA 请假申请（含预加载年假+附件）</el-dropdown-item>
-                <el-dropdown-item command="purchase_requisition">采购申请单（含表头+明细行汇总）</el-dropdown-item>
+                <el-dropdown-item command="oa_leave_request">{{ t('workflow.aiImport.exampleLeave') }}</el-dropdown-item>
+                <el-dropdown-item command="purchase_requisition">{{ t('workflow.aiImport.examplePur') }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -135,7 +138,7 @@ async function handleImport() {
         v-model="jsonText"
         type="textarea"
         :rows="13"
-        placeholder='请粘贴 schemaVersion: 2 的流程与表单 JSON...'
+        :placeholder="t('workflow.aiImport.jsonPlaceholder')"
         class="font-mono text-xs"
       />
 
@@ -143,10 +146,10 @@ async function handleImport() {
       <div v-if="previewResult" class="rounded-xl border p-3 text-xs" :class="previewResult.valid ? 'border-emerald-200 bg-emerald-50/60' : 'border-red-200 bg-red-50/60'">
         <div class="flex items-center justify-between font-semibold" :class="previewResult.valid ? 'text-emerald-700' : 'text-red-700'">
           <span>
-            {{ previewResult.valid ? '校验通过，可安全导入' : '校验未通过，请修正以下问题' }}
+            {{ previewResult.valid ? t('workflow.aiImport.validPass') : t('workflow.aiImport.validFail') }}
           </span>
           <span>
-            流程：{{ previewResult.pkg.name }} ({{ previewResult.pkg.code }}) · 表单 {{ previewResult.pkg.formSchema?.length || 0 }} 字段
+            {{ t('workflow.aiImport.summary', { name: previewResult.pkg.name, code: previewResult.pkg.code, count: previewResult.pkg.formSchema?.length || 0 }) }}
           </span>
         </div>
         <ul v-if="previewResult.issues.length" class="mt-2 list-disc space-y-1 pl-4">
@@ -155,17 +158,17 @@ async function handleImport() {
             :key="i"
             :class="it.level === 'error' ? 'text-red-600' : 'text-amber-700'"
           >
-            [{{ it.level === 'error' ? '错误' : '提示' }}] {{ it.message }}
+            [{{ it.level === 'error' ? t('workflow.aiImport.levelError') : t('workflow.aiImport.levelWarn') }}] {{ it.message }}
           </li>
         </ul>
       </div>
     </div>
 
     <template #footer>
-      <el-button @click="emit('update:modelValue', false)">取消</el-button>
-      <el-button :icon="MagicStick" :loading="previewing" @click="handlePreview">校验并预览</el-button>
+      <el-button @click="emit('update:modelValue', false)">{{ t('workflow.common.cancel') }}</el-button>
+      <el-button :icon="MagicStick" :loading="previewing" @click="handlePreview">{{ t('workflow.aiImport.previewBtn') }}</el-button>
       <el-button type="primary" :icon="Check" :loading="importing" :disabled="!jsonText.trim()" @click="handleImport">
-        确认导入
+        {{ t('workflow.aiImport.confirmImport') }}
       </el-button>
     </template>
   </el-dialog>

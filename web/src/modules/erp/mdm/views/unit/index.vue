@@ -185,12 +185,13 @@ onMounted(load)
     </template>
 
     <el-table v-loading="loading" :data="filtered" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('unitCode')" prop="unitCode" :label="t('mdm.unit.code')" width="160" />
+      <el-table-column v-if="isListColVisible('unitCode')" prop="unitCode" :label="t('mdm.unit.code')" width="160" sortable />
       <el-table-column
         v-if="isListColVisible('unitName')"
         prop="unitName"
         :label="t('mdm.unit.name')"
         min-width="180"
+        sortable
         show-overflow-tooltip
       />
       <el-table-column
@@ -199,6 +200,7 @@ onMounted(load)
         :label="t('mdm.unit.precision')"
         width="110"
         align="center"
+        sortable
       >
         <template #default="{ row }">
           <el-tag size="small" type="info">{{ t('mdm.unit.precisionDigits', { n: row.precision }) }}</el-tag>

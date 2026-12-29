@@ -139,6 +139,7 @@ func (m *Module) Routes(r *boot.Router) {
 	insts.POST("", r.Perm(PermInstanceStart), r.OperLog("发起审批", httpx.OpCreate), m.h.StartInstance)
 	insts.POST("/purge", r.Perm(PermInstanceRemove), r.OperLog("实例清理", httpx.OpDelete), m.h.PurgeInstances)
 	insts.GET("/:id", m.h.GetInstanceDetail)
+	insts.DELETE("/:id", r.Perm(PermInstanceStart), r.OperLog("删除审批草稿", httpx.OpDelete), m.h.DeleteDraftInstance)
 	insts.GET("/:id/attachments/:fileId", m.h.DownloadAttachment)
 	insts.POST("/:id/resubmit", r.Perm(PermInstanceStart), r.OperLog("重提审批", httpx.OpUpdate), m.h.ResubmitInstance)
 	insts.POST("/:id/withdraw", r.Perm(PermInstanceWithdraw), r.OperLog("撤回审批", httpx.OpUpdate), m.h.WithdrawInstance)

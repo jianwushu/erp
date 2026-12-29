@@ -69,9 +69,13 @@ func (s *Service) publishNotify(ctx context.Context, ev notifyEvent) {
 
 // RunTimeoutScan 扫描超时的待办任务，按节点 timeoutAction 执行提醒 / 自动通过 / 自动驳回。
 func (s *Service) RunTimeoutScan(ctx context.Context) error {
+	now := time.Now()
 	var tasks []model.WfTask
-	if err := pgdb.DB(ctx).
-		Where("status = ? AND due_at IS NOT NULL AND due_at <= ?", wfapi.TaskPending, time.Now()).
+	if err := pgdb.DB(ctx).Table("wf_task t").
+		Joins("JOIN wf_instance i ON i.id = t.instance_id AND i.deleted_at IS NULL AND i.status = ?", wfapi.StatusRunning).
+		Where("t.status = ? AND t.due_at IS NOT NULL AND t.due_at <= ?", wfapi.TaskPending, now).
+		Order("t.due_at ASC").
+		Select("t.*").
 		Limit(200).
 		Find(&tasks).Error; err != nil {
 		return err
@@ -88,18 +92,29 @@ func (s *Service) RunTimeoutScan(ctx context.Context) error {
 		switch n.TimeoutAction {
 		case "auto_pass":
 			sysIdent := &auth.Identity{UserID: t.AssigneeID, Username: "系统超时处理", IsAdmin: true}
-			_, _ = s.HandleTask(ctx, sysIdent, t.ID, HandleTaskInput{Action: wfapi.ActionApprove, Comment: "超时自动通过"})
+			sysCtx := auth.IntoCtx(ctx, sysIdent)
+			if _, err := s.HandleTask(sysCtx, sysIdent, t.ID, HandleTaskInput{Action: wfapi.ActionApprove, Comment: "超时自动通过"}); err != nil {
+				// 失败时顺延 15 分钟再试，避免单条失败任务占满队列导致后续任务饥饿
+				nextTry := now.Add(15 * time.Minute)
+				_ = pgdb.DB(ctx).Model(&model.WfTask{}).Where("id = ?", t.ID).Update("due_at", &nextTry).Error
+			}
 		case "auto_reject":
 			sysIdent := &auth.Identity{UserID: t.AssigneeID, Username: "系统超时处理", IsAdmin: true}
-			_, _ = s.HandleTask(ctx, sysIdent, t.ID, HandleTaskInput{Action: wfapi.ActionReject, Comment: "超时自动驳回"})
+			sysCtx := auth.IntoCtx(ctx, sysIdent)
+			if _, err := s.HandleTask(sysCtx, sysIdent, t.ID, HandleTaskInput{Action: wfapi.ActionReject, Comment: "超时自动驳回"}); err != nil {
+				nextTry := now.Add(15 * time.Minute)
+				_ = pgdb.DB(ctx).Model(&model.WfTask{}).Where("id = ?", t.ID).Update("due_at", &nextTry).Error
+			}
 		default:
-			// remind
+			// remind：发送提醒并将下次提醒时间顺延 1 小时，防止固定 Limit(200) 重复扫同一批任务造成饥饿
+			nextRemind := now.Add(time.Hour)
+			_ = pgdb.DB(ctx).Model(&model.WfTask{}).Where("id = ?", t.ID).Update("due_at", &nextRemind).Error
 			s.publishNotify(ctx, notifyEvent{
 				UserIDs:   []uuid.UUID{t.AssigneeID},
 				Title:     fmt.Sprintf("审批超时提醒：%s", inst.Title),
 				Content:   fmt.Sprintf("「%s」节点「%s」已超时，请尽快处理", inst.DefName, t.NodeName),
-				ActionURL: "/workflow/center?tab=todo",
-				DedupKey:  fmt.Sprintf("wf:timeout:%s:%s", t.ID, time.Now().Format("2006010215")),
+				ActionURL: fmt.Sprintf("/workflow/instances/detail?id=%s", inst.ID),
+				DedupKey:  fmt.Sprintf("wf:timeout:%s:%s", t.ID, now.Format("2006010215")),
 				BizID:     &inst.ID,
 			})
 		}

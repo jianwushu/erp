@@ -140,6 +140,7 @@ export interface FormField {
   span?: number
   format?: string
   readonly?: boolean
+  hidden?: boolean
   sort?: number
   maxCount?: number
   maxSizeMB?: number

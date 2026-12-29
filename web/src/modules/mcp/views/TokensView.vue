@@ -440,20 +440,20 @@ onMounted(() => {
     </template>
 
     <el-table v-if="activeTab === 'my'" key="my" :data="myTokens" v-loading="myLoading" height="100%" border stripe>
-      <el-table-column v-if="isMyColVisible('name')" prop="name" :label="t('mcp.name')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isMyColVisible('tokenPrefix')" prop="tokenPrefix" :label="t('mcp.prefix')" width="170">
+      <el-table-column v-if="isMyColVisible('name')" prop="name" :label="t('mcp.name')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isMyColVisible('tokenPrefix')" prop="tokenPrefix" :label="t('mcp.prefix')" width="170" sortable>
         <template #default="{ row }">
           <code>{{ row.tokenPrefix }}...</code>
         </template>
       </el-table-column>
-      <el-table-column v-if="isMyColVisible('mode')" :label="t('mcp.mode')" width="125">
+      <el-table-column v-if="isMyColVisible('mode')" prop="allowWrite" :label="t('mcp.mode')" width="125" sortable>
         <template #default="{ row }">
           <el-tag :type="row.allowWrite ? 'warning' : 'success'" size="small">
             {{ row.allowWrite ? t('mcp.allowWriteLabel') : t('mcp.readOnlyLabel') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isMyColVisible('maxSensitivity')" :label="t('mcp.maxSensitivity')" width="100" align="center">
+      <el-table-column v-if="isMyColVisible('maxSensitivity')" prop="maxSensitivity" :label="t('mcp.maxSensitivity')" width="100" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="row.maxSensitivity === 'S2' ? 'danger' : row.maxSensitivity === 'S0' ? 'info' : 'primary'" size="small">
             {{ row.maxSensitivity || 'S1' }}
@@ -467,7 +467,7 @@ onMounted(() => {
           <el-tag v-for="perm in row.allowedPerms" :key="perm" size="small" type="info" class="mr-1 mb-0.5">{{ perm }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isMyColVisible('expiresAt')" :label="t('mcp.expiresAt')" width="175">
+      <el-table-column v-if="isMyColVisible('expiresAt')" prop="expiresAt" :label="t('mcp.expiresAt')" width="175" sortable>
         <template #default="{ row }">
           {{ row.expiresAt ? formatDateTime(row.expiresAt) : t('mcp.expiresNever') }}
         </template>
@@ -484,26 +484,26 @@ onMounted(() => {
     </el-table>
 
     <el-table v-else-if="activeTab === 'all'" key="all" :data="allTable.list.value" v-loading="allTable.loading.value" height="100%" border stripe>
-      <el-table-column v-if="isAllColVisible('name')" prop="name" :label="t('mcp.name')" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isAllColVisible('userId')" prop="userId" :label="t('mcp.userId')" min-width="200" show-overflow-tooltip />
-      <el-table-column v-if="isAllColVisible('tokenPrefix')" prop="tokenPrefix" :label="t('mcp.prefix')" width="160">
+      <el-table-column v-if="isAllColVisible('name')" prop="name" :label="t('mcp.name')" min-width="150" show-overflow-tooltip sortable />
+      <el-table-column v-if="isAllColVisible('userId')" prop="userId" :label="t('mcp.userId')" min-width="200" show-overflow-tooltip sortable />
+      <el-table-column v-if="isAllColVisible('tokenPrefix')" prop="tokenPrefix" :label="t('mcp.prefix')" width="160" sortable>
         <template #default="{ row }"><code>{{ row.tokenPrefix }}...</code></template>
       </el-table-column>
-      <el-table-column v-if="isAllColVisible('mode')" :label="t('mcp.mode')" width="120">
+      <el-table-column v-if="isAllColVisible('mode')" prop="allowWrite" :label="t('mcp.mode')" width="120" sortable>
         <template #default="{ row }">
           <el-tag :type="row.allowWrite ? 'warning' : 'success'" size="small">
             {{ row.allowWrite ? t('mcp.allowWriteLabel') : t('mcp.readOnlyLabel') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isAllColVisible('maxSensitivity')" :label="t('mcp.maxSensitivity')" width="95" align="center">
+      <el-table-column v-if="isAllColVisible('maxSensitivity')" prop="maxSensitivity" :label="t('mcp.maxSensitivity')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="row.maxSensitivity === 'S2' ? 'danger' : row.maxSensitivity === 'S0' ? 'info' : 'primary'" size="small">
             {{ row.maxSensitivity || 'S1' }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isAllColVisible('status')" :label="t('common.status')" width="95">
+      <el-table-column v-if="isAllColVisible('status')" prop="status" :label="t('common.status')" width="95" sortable>
         <template #default="{ row }">
           <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">
             {{ row.status === 1 ? t('common.enabled') : t('common.disabled') }}
@@ -525,14 +525,14 @@ onMounted(() => {
     </el-table>
 
     <el-table v-else key="tools" :data="filteredTools" height="100%" border stripe>
-      <el-table-column v-if="isToolsColVisible('name')" prop="name" :label="t('mcp.toolName')" min-width="200" show-overflow-tooltip>
+      <el-table-column v-if="isToolsColVisible('name')" prop="name" :label="t('mcp.toolName')" min-width="200" show-overflow-tooltip sortable>
         <template #default="{ row }"><code>{{ row.name }}</code></template>
       </el-table-column>
       <el-table-column v-if="isToolsColVisible('description')" prop="description" :label="t('mcp.description')" min-width="260" show-overflow-tooltip />
-      <el-table-column v-if="isToolsColVisible('perm')" prop="perm" :label="t('mcp.permCode')" min-width="180" show-overflow-tooltip>
+      <el-table-column v-if="isToolsColVisible('perm')" prop="perm" :label="t('mcp.permCode')" min-width="180" show-overflow-tooltip sortable>
         <template #default="{ row }"><code>{{ row.perm || '-' }}</code></template>
       </el-table-column>
-      <el-table-column v-if="isToolsColVisible('risk')" prop="risk" :label="t('mcp.risk')" width="110">
+      <el-table-column v-if="isToolsColVisible('risk')" prop="risk" :label="t('mcp.risk')" width="110" sortable>
         <template #default="{ row }">
           <el-tag :type="row.risk === 'read' ? 'success' : row.risk === 'write' ? 'warning' : 'danger'" size="small">
             {{ row.risk }}

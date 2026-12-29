@@ -26,7 +26,7 @@ redis:                     # 留空则使用进程内内存实现（仅限 singl
 auth:
   secret: "change-me-in-production-via-BA_AUTH_SECRET"
   accessTTL: 30m
-  refreshTTL: 168h
+  refreshTTL: 120m
   issuer: "base-admin"
 
 i18n:

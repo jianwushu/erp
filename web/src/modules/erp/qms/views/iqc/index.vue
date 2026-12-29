@@ -73,23 +73,23 @@
           </div>
 
           <el-table v-loading="orderLoading" :data="orders" border stripe>
-            <el-table-column :label="t('qms.iqc.orderNo')" prop="orderNo" min-width="175" />
-            <el-table-column :label="t('qms.iqc.receiptNo')" prop="receiptNo" min-width="140" show-overflow-tooltip>
+            <el-table-column :label="t('qms.iqc.orderNo')" prop="orderNo" min-width="175" sortable />
+            <el-table-column :label="t('qms.iqc.receiptNo')" prop="receiptNo" min-width="140" sortable show-overflow-tooltip>
               <template #default="{ row }">{{ row.receiptNo || '-' }}</template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.supplier')" min-width="140" show-overflow-tooltip>
+            <el-table-column prop="supplierName" :label="t('qms.iqc.supplier')" min-width="140" sortable show-overflow-tooltip>
               <template #default="{ row }">{{ row.supplierName || '-' }}</template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.item')" min-width="175" show-overflow-tooltip>
+            <el-table-column prop="itemCode" :label="t('qms.iqc.item')" min-width="175" sortable show-overflow-tooltip>
               <template #default="{ row }">
                 <span class="mono">{{ row.itemCode }}</span> {{ row.itemName }}
               </template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.incomingLot')" prop="lotNo" min-width="130" />
-            <el-table-column :label="t('qms.iqc.lotQty')" width="90" align="right">
+            <el-table-column :label="t('qms.iqc.incomingLot')" prop="lotNo" min-width="130" sortable />
+            <el-table-column prop="lotQty" :label="t('qms.iqc.lotQty')" width="90" align="right" sortable :sort-method="sortNumeric('lotQty')">
               <template #default="{ row }">{{ formatQty(row.lotQty) }}</template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.strictness')" width="110" align="center">
+            <el-table-column prop="strictness" :label="t('qms.iqc.strictness')" width="110" align="center" sortable>
               <template #header>
                 <FieldLabel :label="t('qms.iqc.strictness')" :hint="t('qms.iqc.strictnessHint')" />
               </template>
@@ -117,12 +117,12 @@
                 </span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.inspectedAndDefect')" width="95" align="center">
+            <el-table-column prop="inspectedQty" :label="t('qms.iqc.inspectedAndDefect')" width="95" align="center" sortable :sort-method="sortNumeric('inspectedQty')">
               <template #default="{ row }">
                 <span>{{ row.inspectedQty }} / <b :class="row.defectQty > row.acQty ? 'text-danger' : 'text-success'">{{ row.defectQty }}</b></span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.inspectionResult')" width="115" align="center">
+            <el-table-column prop="result" :label="t('qms.iqc.inspectionResult')" width="115" align="center" sortable>
               <template #header>
                 <FieldLabel :label="t('qms.iqc.inspectionResult')" :hint="t('qms.iqc.inspectionResultHint')" />
               </template>
@@ -247,23 +247,23 @@
           </div>
 
           <el-table v-loading="ruleLoading" :data="rules" border stripe>
-            <el-table-column :label="t('qms.iqc.supplier')" min-width="150" show-overflow-tooltip>
+            <el-table-column prop="supplierName" :label="t('qms.iqc.supplier')" min-width="150" sortable show-overflow-tooltip>
               <template #default="{ row }">{{ row.supplierName || t('qms.iqc.allSuppliers') }}</template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.item')" min-width="180" show-overflow-tooltip>
+            <el-table-column prop="itemCode" :label="t('qms.iqc.item')" min-width="180" sortable show-overflow-tooltip>
               <template #default="{ row }">
                 <span class="mono">{{ row.itemCode }}</span> {{ row.itemName }}
               </template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.levelAql')" width="120" align="center">
+            <el-table-column prop="inspectionLevel" :label="t('qms.iqc.levelAql')" width="120" align="center" sortable>
               <template #default="{ row }">{{ row.inspectionLevel }} / {{ row.aqlValue }}</template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.currentStage')" width="120" align="center">
+            <el-table-column prop="currentStage" :label="t('qms.iqc.currentStage')" width="120" align="center" sortable>
               <template #default="{ row }">
                 <DictTag code="qms_iqc_strictness" :value="row.currentStage" />
               </template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.consecutiveStats')" width="160" align="center">
+            <el-table-column prop="consecutivePass" :label="t('qms.iqc.consecutiveStats')" width="160" align="center" sortable>
               <template #default="{ row }">
                 <span class="text-success">{{ t('qms.iqc.lotUnit', { count: row.consecutivePass }) }}</span> /
                 <span :class="row.stopReceivingAlert ? 'text-danger' : 'text-warning'">{{ t('qms.iqc.lotUnit', { count: row.consecutiveFail }) }}</span>
@@ -282,7 +282,7 @@
                 >{{ r === 'PASS' ? t('qms.iqc.shortPass') : t('qms.iqc.shortFail') }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column :label="t('qms.iqc.autoExemptPolicy')" width="145" align="center">
+            <el-table-column prop="exemptEnabled" :label="t('qms.iqc.autoExemptPolicy')" width="145" align="center" sortable>
               <template #default="{ row }">
                 <el-tag v-if="row.exemptEnabled === 'Y'" type="success" size="small">{{ t('qms.iqc.exemptEnabledTag', { count: row.exemptThreshold }) }}</el-tag>
                 <el-tag v-else type="info" size="small">{{ t('qms.iqc.exemptDisabledTag') }}</el-tag>
@@ -624,7 +624,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Guide } from '@element-plus/icons-vue'
 import { DictTag } from '@/kernel'
-import { FieldLabel, PageTour, RemoteSelect, usePageTour, type RemoteSelectFallback } from '@/erp-kit'
+import { FieldLabel, PageTour, RemoteSelect, sortNumeric, usePageTour, type RemoteSelectFallback } from '@/erp-kit'
 import {
   calcAqlPlan,
   createIqcOrder,

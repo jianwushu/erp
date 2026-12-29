@@ -5,7 +5,7 @@ import { Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { clearDictCache } from '@/kernel/composables/useDict'
-import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { AuditColumns, ListPageLayout, sortNumeric, useColumnConfig, type ColumnDef } from '@/kit'
 import {
   createDictData, createDictType, deleteDictData, deleteDictType,
   listDictData, listDictTypes, updateDictData, updateDictType,
@@ -274,8 +274,8 @@ onMounted(loadTypes)
           border
           @current-change="onTypeCurrentChange"
         >
-          <el-table-column v-if="isTypeColVisible('name')" prop="name" :label="t('system.dict.name')" min-width="140" show-overflow-tooltip />
-          <el-table-column v-if="isTypeColVisible('code')" prop="code" :label="t('system.dict.code')" min-width="160" show-overflow-tooltip />
+          <el-table-column v-if="isTypeColVisible('name')" prop="name" :label="t('system.dict.name')" min-width="140" show-overflow-tooltip sortable />
+          <el-table-column v-if="isTypeColVisible('code')" prop="code" :label="t('system.dict.code')" min-width="160" show-overflow-tooltip sortable />
           <AuditColumns :is-visible="isTypeColVisible" />
           <el-table-column :label="t('common.actions')" width="120" fixed="right">
             <template #default="{ row }">
@@ -312,15 +312,15 @@ onMounted(loadTypes)
         </template>
 
         <el-table :data="pagedItems" v-loading="loadingData" height="100%" border stripe>
-          <el-table-column v-if="isDataColVisible('label')" prop="label" :label="t('system.dict.label')" min-width="150" show-overflow-tooltip />
-          <el-table-column v-if="isDataColVisible('value')" prop="value" :label="t('system.dict.value')" min-width="130" show-overflow-tooltip />
-          <el-table-column v-if="isDataColVisible('tagType')" prop="tagType" :label="t('system.dict.tagType')" width="100">
+          <el-table-column v-if="isDataColVisible('label')" prop="label" :label="t('system.dict.label')" min-width="150" show-overflow-tooltip sortable />
+          <el-table-column v-if="isDataColVisible('value')" prop="value" :label="t('system.dict.value')" min-width="130" show-overflow-tooltip sortable />
+          <el-table-column v-if="isDataColVisible('tagType')" prop="tagType" :label="t('system.dict.tagType')" width="100" sortable>
             <template #default="{ row }">
               <el-tag v-if="row.tagType" :type="row.tagType" size="small">{{ row.tagType }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column v-if="isDataColVisible('sort')" prop="sort" :label="t('common.sort')" width="75" />
-          <el-table-column v-if="isDataColVisible('status')" :label="t('common.status')" width="95">
+          <el-table-column v-if="isDataColVisible('sort')" prop="sort" :label="t('common.sort')" width="75" sortable :sort-method="sortNumeric('sort')" />
+          <el-table-column v-if="isDataColVisible('status')" prop="status" :label="t('common.status')" width="95" sortable>
             <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
           </el-table-column>
           <AuditColumns :is-visible="isDataColVisible" />

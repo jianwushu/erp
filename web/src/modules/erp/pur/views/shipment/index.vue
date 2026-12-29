@@ -14,6 +14,7 @@ import {
   formatDate,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
@@ -268,24 +269,24 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('shipmentNo')" prop="shipmentNo" :label="t('pur.shipment.colShipmentNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('shipmentNo')" prop="shipmentNo" :label="t('pur.shipment.colShipmentNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.shipmentNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('orderNos')" prop="orderNos" :label="t('pur.shipment.colOrderNos')" min-width="180" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="150" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('orderNos')" prop="orderNos" :label="t('pur.shipment.colOrderNos')" min-width="180" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.orderNos || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('receiptNos')" prop="receiptNos" :label="t('pur.shipment.colReceiptNos')" min-width="160" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('receiptNos')" prop="receiptNos" :label="t('pur.shipment.colReceiptNos')" min-width="160" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.receiptNos || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('carrier')" prop="carrier" :label="t('pur.shipment.colCarrier')" min-width="110" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('trackingNo')" prop="trackingNo" :label="t('pur.shipment.colTrackingNo')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('expectedArrivalAt')" :label="t('pur.shipment.colExpectedArrivalAt')" width="110">
+      <el-table-column v-if="isListColVisible('carrier')" prop="carrier" :label="t('pur.shipment.colCarrier')" min-width="110" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('trackingNo')" prop="trackingNo" :label="t('pur.shipment.colTrackingNo')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('expectedArrivalAt')" prop="expectedArrivalAt" :label="t('pur.shipment.colExpectedArrivalAt')" width="110" sortable>
         <template #default="{ row }">{{ row.expectedArrivalAt ? formatDate(row.expectedArrivalAt) : '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('freightAmount')" :label="t('pur.shipment.colFreightAmount')" width="135" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('freightAmount')" prop="freightAmount" :label="t('pur.shipment.colFreightAmount')" width="135" align="right" sortable :sort-method="sortNumeric('freightAmount')">
         <template #default="{ row }">
           <span v-if="row.freightAmount !== null && row.freightAmount !== undefined">
             ¥{{ formatMoney(row.freightAmount) }}
@@ -294,14 +295,14 @@ onActivated(() => {
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('shipStatus')" :label="t('pur.common.fields.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('shipStatus')" prop="status" :label="t('pur.common.fields.status')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('shipDate')" :label="t('pur.shipment.colShipDate')" width="115">
+      <el-table-column v-if="isListColVisible('shipDate')" prop="shippedAt" :label="t('pur.shipment.colShipDate')" width="115" sortable>
         <template #default="{ row }">{{ formatDate(row.deliveredAt || row.shippedAt) }}</template>
       </el-table-column>
       <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">

@@ -4,7 +4,7 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import { useTable } from '@/kernel/composables/useTable'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { ListPageLayout, sortNumeric, useColumnConfig, type ColumnDef } from '@/kit'
 import { formatDateTimeMs } from '@/utils/time'
 import { listLoginLogs, listOperLogs } from '../../api/log'
 
@@ -129,36 +129,36 @@ onMounted(() => {
     </template>
 
     <el-table v-if="tab === 'oper'" key="oper" :data="operTbl.list.value" v-loading="operTbl.loading.value" height="100%" border stripe>
-      <el-table-column v-if="isOperColVisible('title')" prop="title" :label="t('system.log.module')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isOperColVisible('opType')" :label="t('system.log.type')" width="100">
+      <el-table-column v-if="isOperColVisible('title')" prop="title" :label="t('system.log.module')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isOperColVisible('opType')" prop="opType" :label="t('system.log.type')" width="100" sortable>
         <template #default="{ row }"><DictTag code="sys_oper_type" :value="row.opType" /></template>
       </el-table-column>
-      <el-table-column v-if="isOperColVisible('username')" prop="username" :label="t('system.log.operator')" width="120" show-overflow-tooltip />
-      <el-table-column v-if="isOperColVisible('method')" prop="method" :label="t('system.log.method')" width="85" />
-      <el-table-column v-if="isOperColVisible('path')" prop="path" :label="t('system.log.path')" min-width="200" show-overflow-tooltip />
-      <el-table-column v-if="isOperColVisible('ip')" prop="ip" :label="t('system.log.ip')" width="130" />
-      <el-table-column v-if="isOperColVisible('costMs')" prop="costMs" :label="t('system.log.costMs')" width="100" />
-      <el-table-column v-if="isOperColVisible('status')" :label="t('system.log.result')" width="90">
+      <el-table-column v-if="isOperColVisible('username')" prop="username" :label="t('system.log.operator')" width="120" show-overflow-tooltip sortable />
+      <el-table-column v-if="isOperColVisible('method')" prop="method" :label="t('system.log.method')" width="85" sortable />
+      <el-table-column v-if="isOperColVisible('path')" prop="path" :label="t('system.log.path')" min-width="200" show-overflow-tooltip sortable />
+      <el-table-column v-if="isOperColVisible('ip')" prop="ip" :label="t('system.log.ip')" width="130" sortable />
+      <el-table-column v-if="isOperColVisible('costMs')" prop="costMs" :label="t('system.log.costMs')" width="100" sortable :sort-method="sortNumeric('costMs')" />
+      <el-table-column v-if="isOperColVisible('status')" prop="status" :label="t('system.log.result')" width="90" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.status === 1 ? 'success' : 'danger'">{{ row.status === 1 ? t('common.success') : t('common.failed') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isOperColVisible('createdAt')" :label="t('system.log.time')" width="190">
+      <el-table-column v-if="isOperColVisible('createdAt')" prop="createdAt" :label="t('system.log.time')" width="190" sortable>
         <template #default="{ row }">{{ formatDateTimeMs(row.createdAt) }}</template>
       </el-table-column>
     </el-table>
 
     <el-table v-else key="login" :data="loginTbl.list.value" v-loading="loginTbl.loading.value" height="100%" border stripe>
-      <el-table-column v-if="isLoginColVisible('username')" prop="username" :label="t('system.log.username')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isLoginColVisible('ip')" prop="ip" :label="t('system.log.loginIp')" width="140" />
-      <el-table-column v-if="isLoginColVisible('status')" :label="t('system.log.result')" width="90">
+      <el-table-column v-if="isLoginColVisible('username')" prop="username" :label="t('system.log.username')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isLoginColVisible('ip')" prop="ip" :label="t('system.log.loginIp')" width="140" sortable />
+      <el-table-column v-if="isLoginColVisible('status')" prop="status" :label="t('system.log.result')" width="90" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.status === 1 ? 'success' : 'danger'">{{ row.status === 1 ? t('common.success') : t('common.failed') }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column v-if="isLoginColVisible('msg')" prop="msg" :label="t('system.log.message')" min-width="200" show-overflow-tooltip />
-      <el-table-column v-if="isLoginColVisible('userAgent')" prop="userAgent" :label="t('system.log.client')" min-width="220" show-overflow-tooltip />
-      <el-table-column v-if="isLoginColVisible('loginAt')" :label="t('system.log.loginAt')" width="190">
+      <el-table-column v-if="isLoginColVisible('userAgent')" prop="userAgent" :label="t('system.log.client')" min-width="220" show-overflow-tooltip sortable />
+      <el-table-column v-if="isLoginColVisible('loginAt')" prop="loginAt" :label="t('system.log.loginAt')" width="190" sortable>
         <template #default="{ row }">{{ formatDateTimeMs(row.loginAt) }}</template>
       </el-table-column>
     </el-table>

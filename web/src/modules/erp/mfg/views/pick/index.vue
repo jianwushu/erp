@@ -10,6 +10,7 @@ import {
   compactRowActions,
   DocTraceDrawer,
   ListPageLayout,
+  sortNumeric,
   TableRowActions,
   useColumnConfig,
   useFieldPerm,
@@ -262,29 +263,29 @@ function handleMoreCommand(row: MfgPickView, cmd: string | number | Record<strin
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('mfg.pick.columns.billNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" sortable :label="t('mfg.pick.columns.billNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('mfg.pick.columns.billDate')" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" sortable :label="t('mfg.pick.columns.billDate')" width="110">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" :label="t('mfg.common.fields.orderBillNo')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('pickType')" :label="t('mfg.pick.columns.pickType')" width="105" align="center">
+      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" sortable :label="t('mfg.common.fields.orderBillNo')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('pickType')" prop="pickType" sortable :label="t('mfg.pick.columns.pickType')" width="105" align="center">
         <template #default="{ row }">
           <el-tag :type="row.isOverPick ? 'danger' : metaOf(PICK_TYPE_OPTIONS, row.pickType).tagType" size="small">
             {{ row.isOverPick ? t('mfg.common.pickType.over') : metaOf(PICK_TYPE_OPTIONS, row.pickType).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" :label="t('mfg.pick.columns.totalQty')" width="105" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" prop="totalQty" sortable :sort-method="sortNumeric('totalQty')" :label="t('mfg.pick.columns.totalQty')" width="105" align="right">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" :label="t('mfg.pick.columns.totalCostAmount')" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" prop="totalCostAmount" sortable :sort-method="sortNumeric('totalCostAmount')" :label="t('mfg.pick.columns.totalCostAmount')" width="125" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.totalCostAmount) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('mfg.common.fields.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" prop="docStatus" sortable :label="t('mfg.common.fields.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
             {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}

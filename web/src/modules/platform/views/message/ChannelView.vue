@@ -216,14 +216,14 @@ function onTabChange(name: string | number) {
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('platform.message.channel.name')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('channelType')" :label="t('platform.message.channel.channelType')" width="150">
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('platform.message.channel.name')" min-width="180" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('channelType')" prop="channelType" :label="t('platform.message.channel.channelType')" width="150" sortable>
         <template #default="{ row }">
           <DictTag code="msg_channel_type" :value="row.channelType" />
         </template>
       </el-table-column>
       <el-table-column v-if="isColVisible('remark')" prop="remark" :label="t('platform.message.channel.remark')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="96">
+      <el-table-column v-if="isColVisible('status')" prop="status" :label="t('common.status')" width="96" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.status === 1 ? 'success' : 'info'">
             {{ row.status === 1 ? t('platform.message.channel.enabled') : t('platform.message.channel.disabled') }}

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Delete, Plus } from '@element-plus/icons-vue'
 import type {
   ApproverResolverMeta,
@@ -44,6 +45,8 @@ const emit = defineEmits<{
   (e: 'update-node', v: FlowNode): void
   (e: 'update-branch', branchId: string, patch: Partial<FlowBranch>): void
 }>()
+
+const { t } = useI18n()
 
 const activePreset = computed(() =>
   props.node?.presetKey ? props.presets.find((p) => p.key === props.node?.presetKey) || null : null,
@@ -137,19 +140,19 @@ function removeRule(idx: number) {
   <el-drawer
     :model-value="visible"
     size="420px"
-    :title="branch ? `分支配置 · ${branch.name}` : node ? `节点配置 · ${node.name}` : '属性配置'"
+    :title="branch ? t('workflow.flow.drawerBranchTitle', { name: branch.name }) : node ? t('workflow.flow.drawerNodeTitle', { name: node.name }) : t('workflow.flow.drawerDefaultTitle')"
     destroy-on-close
     @update:model-value="(v: boolean) => emit('update:visible', v)"
   >
     <!-- A. 分支配置 -->
     <template v-if="branch">
       <el-form label-position="top" :disabled="readonly">
-        <el-form-item label="分支名称">
+        <el-form-item :label="t('workflow.flow.branchName')">
           <el-input :model-value="branch.name" @update:model-value="(v: string) => updateBranchField({ name: v })" />
         </el-form-item>
 
         <template v-if="!isParallelBranch && !branch.isDefault">
-          <el-form-item label="求值优先级（数值越小越先匹配）">
+          <el-form-item :label="t('workflow.flow.branchPriority')">
             <el-input-number
               :model-value="branch.priority || 1"
               :min="1"
@@ -158,19 +161,19 @@ function removeRule(idx: number) {
             />
           </el-form-item>
 
-          <el-form-item label="条件逻辑">
+          <el-form-item :label="t('workflow.flow.condLogic')">
             <el-radio-group
               :model-value="branch.condition?.logic || 'and'"
               @update:model-value="(v: any) => updateBranchField({ condition: { ...(branch?.condition || {}), logic: v as 'and' | 'or' } })"
             >
-              <el-radio-button value="and">满足全部条件 (AND)</el-radio-button>
-              <el-radio-button value="or">满足任一条件 (OR)</el-radio-button>
+              <el-radio-button value="and">{{ t('workflow.flow.condAnd') }}</el-radio-button>
+              <el-radio-button value="or">{{ t('workflow.flow.condOr') }}</el-radio-button>
             </el-radio-group>
           </el-form-item>
 
           <div class="mb-2 flex items-center justify-between">
-            <span class="text-xs font-semibold text-slate-600">条件规则</span>
-            <el-button size="small" type="primary" link :icon="Plus" @click="addConditionRule">添加规则</el-button>
+            <span class="text-xs font-semibold text-slate-600">{{ t('workflow.flow.condRules') }}</span>
+            <el-button size="small" type="primary" link :icon="Plus" @click="addConditionRule">{{ t('workflow.flow.addRule') }}</el-button>
           </div>
           <div
             v-for="(r, idx) in branch.condition?.rules || []"
@@ -179,7 +182,7 @@ function removeRule(idx: number) {
           >
             <el-select
               :model-value="r.field"
-              placeholder="表单字段"
+              :placeholder="t('workflow.flow.formFieldPlaceholder')"
               size="small"
               class="w-32"
               filterable
@@ -194,19 +197,22 @@ function removeRule(idx: number) {
               class="w-24"
               @update:model-value="(v: any) => updateRule(idx, { operator: v })"
             >
-              <el-option label="等于" value="eq" />
-              <el-option label="不等于" value="ne" />
-              <el-option label="大于" value="gt" />
-              <el-option label="大于等于" value="gte" />
-              <el-option label="小于" value="lt" />
-              <el-option label="小于等于" value="lte" />
-              <el-option label="包含" value="contains" />
-              <el-option label="属于(逗号分隔)" value="in" />
+              <el-option :label="t('workflow.flow.opEq')" value="eq" />
+              <el-option :label="t('workflow.flow.opNe')" value="ne" />
+              <el-option :label="t('workflow.flow.opGt')" value="gt" />
+              <el-option :label="t('workflow.flow.opGte')" value="gte" />
+              <el-option :label="t('workflow.flow.opLt')" value="lt" />
+              <el-option :label="t('workflow.flow.opLte')" value="lte" />
+              <el-option :label="t('workflow.flow.opContainsLabel')" value="contains" />
+              <el-option :label="t('workflow.flow.opInLabel')" value="in" />
+              <el-option :label="t('workflow.flow.opNotInLabel')" value="not_in" />
+              <el-option :label="t('workflow.flow.opExistsLabel')" value="exists" />
             </el-select>
             <el-input
+              v-if="r.operator !== 'exists'"
               :model-value="String(r.value ?? '')"
               size="small"
-              placeholder="值"
+              :placeholder="t('workflow.flow.valuePlaceholder')"
               class="flex-1"
               @update:model-value="(v: string) => updateRule(idx, { value: v })"
             />
@@ -217,7 +223,7 @@ function removeRule(idx: number) {
           v-else-if="branch.isDefault"
           type="info"
           :closable="false"
-          title="默认兜底分支：当其他同级条件均不满足时自动进入此分支。"
+          :title="t('workflow.flow.defaultBranchAlert')"
         />
       </el-form>
     </template>
@@ -225,19 +231,19 @@ function removeRule(idx: number) {
     <!-- B. 节点配置 -->
     <template v-else-if="node">
       <el-form label-position="top" :disabled="readonly">
-        <el-form-item label="节点名称">
+        <el-form-item :label="t('workflow.flow.nodeName')">
           <el-input :model-value="node.name" @update:model-value="(v: string) => patchNode({ name: v })" />
         </el-form-item>
 
         <!-- 业务节点模板选择（approve / service） -->
         <el-form-item
           v-if="(node.type === 'approve' || node.type === 'service') && presets.length > 0"
-          label="业务节点模板（可选）"
+          :label="t('workflow.flow.presetLabel')"
         >
           <el-select
             :model-value="node.presetKey || ''"
             clearable
-            placeholder="普通节点（不绑定业务模板）"
+            :placeholder="t('workflow.flow.presetPlaceholder')"
             class="w-full"
             @update:model-value="(v: any) => patchNode({ presetKey: v || '', bizConfig: {} })"
           >
@@ -255,7 +261,7 @@ function removeRule(idx: number) {
           v-if="activePreset?.configSchema?.length"
           class="mb-4 rounded-lg border border-indigo-100 bg-indigo-50/50 p-3"
         >
-          <div class="mb-2 text-xs font-semibold text-indigo-700">业务节点自定义配置 · {{ activePreset.name }}</div>
+          <div class="mb-2 text-xs font-semibold text-indigo-700">{{ t('workflow.flow.presetConfigTitle', { name: activePreset.name }) }}</div>
           <el-form-item v-for="cf in activePreset.configSchema" :key="cf.key" :label="cf.label" class="!mb-2.5">
             <el-switch
               v-if="cf.type === 'switch'"
@@ -287,23 +293,23 @@ function removeRule(idx: number) {
 
         <!-- 审批人 / 抄送人配置 -->
         <template v-if="node.type === 'approve' || node.type === 'cc'">
-          <el-form-item :label="node.type === 'cc' ? '抄送对象类型' : '审批人类型'">
+          <el-form-item :label="node.type === 'cc' ? t('workflow.flow.ccTargetType') : t('workflow.flow.approverType')">
             <el-select
               :model-value="node.approver?.type || 'dept_leader'"
               class="w-full"
               @update:model-value="(v: any) => patchApprover({ type: v })"
             >
-              <el-option label="直属/上级部门主管" value="dept_leader" />
-              <el-option label="连续多级主管" value="multi_dept_leader" />
-              <el-option label="指定成员" value="user" />
-              <el-option label="指定角色" value="role" />
-              <el-option label="表单内人员字段" value="form_field" />
-              <el-option label="发起人自选" value="initiator_self" />
-              <el-option label="自定义业务解析器" value="custom_resolver" />
+              <el-option :label="t('workflow.flow.typeDeptLeader')" value="dept_leader" />
+              <el-option :label="t('workflow.flow.typeMultiDeptLeader')" value="multi_dept_leader" />
+              <el-option :label="t('workflow.flow.typeUser')" value="user" />
+              <el-option :label="t('workflow.flow.typeRole')" value="role" />
+              <el-option :label="t('workflow.flow.typeFormField')" value="form_field" />
+              <el-option :label="t('workflow.flow.typeInitiatorSelf')" value="initiator_self" />
+              <el-option :label="t('workflow.flow.typeCustomResolver')" value="custom_resolver" />
             </el-select>
           </el-form-item>
 
-          <el-form-item v-if="node.approver?.type === 'user'" label="选择成员">
+          <el-form-item v-if="node.approver?.type === 'user'" :label="t('workflow.flow.selectUsers')">
             <el-select
               :model-value="node.approver?.userIds || []"
               multiple
@@ -315,7 +321,7 @@ function removeRule(idx: number) {
             </el-select>
           </el-form-item>
 
-          <el-form-item v-if="node.approver?.type === 'role'" label="选择角色">
+          <el-form-item v-if="node.approver?.type === 'role'" :label="t('workflow.flow.selectRoles')">
             <el-select
               :model-value="node.approver?.roleIds || []"
               multiple
@@ -329,7 +335,7 @@ function removeRule(idx: number) {
 
           <el-form-item
             v-if="node.approver?.type === 'dept_leader' || node.approver?.type === 'multi_dept_leader'"
-            label="主管层级（1=直属主管）"
+            :label="t('workflow.flow.leaderLevel')"
           >
             <el-input-number
               :model-value="node.approver?.leaderLevel || 1"
@@ -339,7 +345,7 @@ function removeRule(idx: number) {
             />
           </el-form-item>
 
-          <el-form-item v-if="node.approver?.type === 'form_field'" label="关联表单字段">
+          <el-form-item v-if="node.approver?.type === 'form_field'" :label="t('workflow.flow.relatedFormField')">
             <el-select
               :model-value="node.approver?.formField || ''"
               class="w-full"
@@ -350,20 +356,20 @@ function removeRule(idx: number) {
           </el-form-item>
 
           <template v-if="node.approver?.type === 'custom_resolver'">
-            <el-form-item label="自定义解析器">
+            <el-form-item :label="t('workflow.flow.customResolver')">
               <el-select
                 :model-value="node.approver?.resolverKey || ''"
                 class="w-full"
                 filterable
                 allow-create
-                placeholder="选择已注册解析器"
+                :placeholder="t('workflow.flow.selectResolver')"
                 @update:model-value="(v: any) => patchApprover({ resolverKey: v, resolverParams: {} })"
               >
                 <el-option v-for="r in resolvers" :key="r.key" :label="`${r.name} (${r.key})`" :value="r.key" />
               </el-select>
             </el-form-item>
             <div v-if="activeResolver?.paramsSchema?.length" class="mb-3 rounded-lg bg-slate-50 p-3">
-              <div class="mb-2 text-xs font-semibold text-slate-600">解析器参数</div>
+              <div class="mb-2 text-xs font-semibold text-slate-600">{{ t('workflow.flow.resolverParams') }}</div>
               <el-form-item v-for="pf in activeResolver.paramsSchema" :key="pf.key" :label="pf.label" class="!mb-2">
                 <el-input
                   :model-value="String(node.approver?.resolverParams?.[pf.key] ?? '')"
@@ -377,20 +383,20 @@ function removeRule(idx: number) {
 
         <!-- 审批节点高级策略 -->
         <template v-if="node.type === 'approve'">
-          <el-divider content-position="left">审批策略</el-divider>
-          <el-form-item label="多人审批模式">
+          <el-divider content-position="left">{{ t('workflow.flow.approvePolicy') }}</el-divider>
+          <el-form-item :label="t('workflow.flow.multiModeLabel')">
             <el-radio-group
               :model-value="node.multiMode || 'any'"
               size="small"
               @update:model-value="(v: any) => patchNode({ multiMode: v })"
             >
-              <el-radio-button value="any">或签</el-radio-button>
-              <el-radio-button value="all">会签</el-radio-button>
-              <el-radio-button value="sequential">依次</el-radio-button>
-              <el-radio-button value="percent">比例</el-radio-button>
+              <el-radio-button value="any">{{ t('workflow.flow.multiAny') }}</el-radio-button>
+              <el-radio-button value="all">{{ t('workflow.flow.multiAll') }}</el-radio-button>
+              <el-radio-button value="sequential">{{ t('workflow.flow.multiSeq') }}</el-radio-button>
+              <el-radio-button value="percent">{{ t('workflow.flow.multiPercent') }}</el-radio-button>
             </el-radio-group>
           </el-form-item>
-          <el-form-item v-if="node.multiMode === 'percent'" label="通过比例 (%)">
+          <el-form-item v-if="node.multiMode === 'percent'" :label="t('workflow.flow.passThreshold')">
             <el-input-number
               :model-value="node.passThreshold || 60"
               :min="1"
@@ -398,18 +404,18 @@ function removeRule(idx: number) {
               @update:model-value="(v: number | undefined) => patchNode({ passThreshold: v || 60 })"
             />
           </el-form-item>
-          <el-form-item label="审批人为空时">
+          <el-form-item :label="t('workflow.flow.emptyActionLabel')">
             <el-select
               :model-value="node.emptyAction || 'assign_admin'"
               class="w-full"
               @update:model-value="(v: any) => patchNode({ emptyAction: v })"
             >
-              <el-option label="转交管理员" value="assign_admin" />
-              <el-option label="自动通过" value="auto_pass" />
-              <el-option label="自动驳回" value="reject" />
+              <el-option :label="t('workflow.flow.emptyAssignAdmin')" value="assign_admin" />
+              <el-option :label="t('workflow.flow.emptyAutoPass')" value="auto_pass" />
+              <el-option :label="t('workflow.flow.emptyReject')" value="reject" />
             </el-select>
           </el-form-item>
-          <el-form-item label="超时处理（0 表示不限时）">
+          <el-form-item :label="t('workflow.flow.timeoutLabel')">
             <div class="flex w-full gap-2">
               <el-input-number
                 :model-value="node.timeoutHours || 0"
@@ -423,9 +429,9 @@ function removeRule(idx: number) {
                 class="flex-1"
                 @update:model-value="(v: any) => patchNode({ timeoutAction: v })"
               >
-                <el-option label="发送提醒" value="remind" />
-                <el-option label="自动通过" value="auto_pass" />
-                <el-option label="自动驳回" value="auto_reject" />
+                <el-option :label="t('workflow.flow.timeoutRemind')" value="remind" />
+                <el-option :label="t('workflow.flow.timeoutAutoPass')" value="auto_pass" />
+                <el-option :label="t('workflow.flow.timeoutAutoReject')" value="auto_reject" />
               </el-select>
             </div>
           </el-form-item>
@@ -434,13 +440,13 @@ function removeRule(idx: number) {
               :model-value="Boolean(node.dedupeInitiator)"
               @update:model-value="(v: any) => patchNode({ dedupeInitiator: Boolean(v) })"
             >
-              审批人与发起人相同时自动跳过
+              {{ t('workflow.flow.dedupeInitiator') }}
             </el-checkbox>
           </el-form-item>
 
           <!-- 节点字段权限矩阵 -->
           <template v-if="formSchema.length > 0">
-            <el-divider content-position="left">表单字段权限</el-divider>
+            <el-divider content-position="left">{{ t('workflow.flow.fieldPermsTitle') }}</el-divider>
             <div class="space-y-1.5">
               <div
                 v-for="f in formSchema"
@@ -453,9 +459,9 @@ function removeRule(idx: number) {
                   size="small"
                   @update:model-value="(v: any) => setFieldPerm(f.key, v as FieldPerm)"
                 >
-                  <el-radio-button value="read">只读</el-radio-button>
-                  <el-radio-button value="edit">可编辑</el-radio-button>
-                  <el-radio-button value="hide">隐藏</el-radio-button>
+                  <el-radio-button value="read">{{ t('workflow.flow.permRead') }}</el-radio-button>
+                  <el-radio-button value="edit">{{ t('workflow.flow.permEdit') }}</el-radio-button>
+                  <el-radio-button value="hide">{{ t('workflow.flow.permHide') }}</el-radio-button>
                 </el-radio-group>
               </div>
             </div>

@@ -21,7 +21,7 @@ import {
   type PurItemOption,
   type PurSupplierOption,
 } from '@/modules/erp/pur/api'
-import { RemoteSelect, useFieldPerm } from '@/erp-kit'
+import { RemoteSelect, sortNumeric, useFieldPerm } from '@/erp-kit'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -525,18 +525,18 @@ onBeforeUnmount(() => {
           <div ref="trendChartEl" v-loading="trendLoading" class="h-72 w-full rounded border bg-white p-2" />
 
           <el-table v-loading="trendLoading" :data="trendData?.records || []" border stripe size="small" max-height="320">
-            <el-table-column prop="date" :label="t('pur.analytics.date')" width="110" align="center" />
-            <el-table-column prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="180" />
-            <el-table-column prop="sourceLabel" :label="t('pur.analytics.priceSource')" width="110" align="center" />
-            <el-table-column :label="t('pur.analytics.relatedBill')" width="170">
+            <el-table-column prop="date" :label="t('pur.analytics.date')" width="110" align="center" sortable />
+            <el-table-column prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="180" sortable />
+            <el-table-column prop="sourceLabel" :label="t('pur.analytics.priceSource')" width="110" align="center" sortable />
+            <el-table-column prop="billNo" :label="t('pur.analytics.relatedBill')" width="170" sortable>
               <template #default="{ row }">
                 <el-link type="primary" underline="never" @click="goBill(row.billType, row.billId)">{{ row.billNo }}</el-link>
               </template>
             </el-table-column>
-            <el-table-column :label="t(trendQuery.taxIncluded ? 'pur.analytics.unitPriceWithTaxBase' : 'pur.analytics.unitPriceExcludedBase')" width="140" align="right">
+            <el-table-column prop="price" :label="t(trendQuery.taxIncluded ? 'pur.analytics.unitPriceWithTaxBase' : 'pur.analytics.unitPriceExcludedBase')" width="140" align="right" sortable :sort-method="sortNumeric('price')">
               <template #default="{ row }"><span class="font-mono font-medium">{{ formatPrice(row.price) }}</span></template>
             </el-table-column>
-            <el-table-column :label="t('pur.analytics.momChange')" width="115" align="right">
+            <el-table-column prop="momPct" :label="t('pur.analytics.momChange')" width="115" align="right" sortable :sort-method="sortNumeric('momPct')">
               <template #default="{ row }">
                 <span v-if="row.momPct" :class="Number(row.momPct) > 0 ? 'text-red-500' : 'text-emerald-600'">
                   {{ Number(row.momPct) > 0 ? '+' : '' }}{{ row.momPct }}%
@@ -600,36 +600,36 @@ onBeforeUnmount(() => {
           <div ref="compareChartEl" v-loading="compareLoading" class="h-64 w-full rounded border bg-white p-2" />
 
           <el-table v-loading="compareLoading" :data="compareRows" border stripe size="small" max-height="380">
-            <el-table-column :label="t('pur.common.fields.item')" min-width="190" show-overflow-tooltip>
+            <el-table-column prop="itemCode" :label="t('pur.common.fields.item')" min-width="190" show-overflow-tooltip sortable>
               <template #default="{ row }">{{ row.itemCode }} {{ row.itemName }}</template>
             </el-table-column>
-            <el-table-column :label="t('pur.common.fields.supplier')" min-width="170" show-overflow-tooltip>
+            <el-table-column prop="supplierCode" :label="t('pur.common.fields.supplier')" min-width="170" show-overflow-tooltip sortable>
               <template #default="{ row }">{{ row.supplierCode }} {{ row.supplierName }}</template>
             </el-table-column>
-            <el-table-column :label="t('pur.analytics.currentListPriceCol', { mode: taxModeText(compareQuery.taxIncluded) })" width="128" align="right">
+            <el-table-column prop="currentListPrice" :label="t('pur.analytics.currentListPriceCol', { mode: taxModeText(compareQuery.taxIncluded) })" width="128" align="right" sortable :sort-method="sortNumeric('currentListPrice')">
               <template #default="{ row }"><span class="font-mono">{{ row.currentListPrice != null ? formatPrice(row.currentListPrice) : '-' }}</span></template>
             </el-table-column>
-            <el-table-column :label="t('pur.analytics.lastPoPriceCol', { mode: taxModeText(compareQuery.taxIncluded) })" width="120" align="right">
+            <el-table-column prop="lastPoPrice" :label="t('pur.analytics.lastPoPriceCol', { mode: taxModeText(compareQuery.taxIncluded) })" width="120" align="right" sortable :sort-method="sortNumeric('lastPoPrice')">
               <template #default="{ row }"><span class="font-mono">{{ row.lastPoPrice != null ? formatPrice(row.lastPoPrice) : '-' }}</span></template>
             </el-table-column>
-            <el-table-column :label="t('pur.analytics.weightedAvgPriceCol', { mode: taxModeText(compareQuery.taxIncluded) })" width="138" align="right">
+            <el-table-column prop="weightedAvgPrice" :label="t('pur.analytics.weightedAvgPriceCol', { mode: taxModeText(compareQuery.taxIncluded) })" width="138" align="right" sortable :sort-method="sortNumeric('weightedAvgPrice')">
               <template #default="{ row }"><span class="font-mono font-medium">{{ row.weightedAvgPrice != null ? formatPrice(row.weightedAvgPrice) : '-' }}</span></template>
             </el-table-column>
-            <el-table-column :label="t('pur.analytics.latestQuotePriceCol', { mode: taxModeText(compareQuery.taxIncluded) })" width="120" align="right">
+            <el-table-column prop="latestQuotePrice" :label="t('pur.analytics.latestQuotePriceCol', { mode: taxModeText(compareQuery.taxIncluded) })" width="120" align="right" sortable :sort-method="sortNumeric('latestQuotePrice')">
               <template #default="{ row }"><span class="font-mono">{{ row.latestQuotePrice != null ? formatPrice(row.latestQuotePrice) : '-' }}</span></template>
             </el-table-column>
-            <el-table-column :label="t('pur.analytics.benchmarkLowestCol', { mode: taxModeText(compareQuery.taxIncluded) })" width="142" align="right">
+            <el-table-column prop="benchmarkLowestPrice" :label="t('pur.analytics.benchmarkLowestCol', { mode: taxModeText(compareQuery.taxIncluded) })" width="142" align="right" sortable :sort-method="sortNumeric('benchmarkLowestPrice')">
               <template #default="{ row }"><span class="font-mono text-emerald-600">{{ row.benchmarkLowestPrice != null ? formatPrice(row.benchmarkLowestPrice) : '-' }}</span></template>
             </el-table-column>
-            <el-table-column :label="t('pur.analytics.diffPctCol')" width="105" align="right">
+            <el-table-column prop="diffPct" :label="t('pur.analytics.diffPctCol')" width="105" align="right" sortable :sort-method="sortNumeric('diffPct')">
               <template #default="{ row }">
                 <el-tag v-if="row.isHighWarning" type="danger" size="small">+{{ row.diffPct }}%</el-tag>
                 <span v-else-if="row.diffPct && Number(row.diffPct) > 0" class="text-orange-600">+{{ row.diffPct }}%</span>
                 <span v-else class="text-emerald-600">{{ t('pur.analytics.benchmarkTag') }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="poCount" :label="t('pur.analytics.poCount')" width="80" align="center" />
-            <el-table-column :label="t('pur.analytics.totalPurQty')" width="95" align="right">
+            <el-table-column prop="poCount" :label="t('pur.analytics.poCount')" width="80" align="center" sortable />
+            <el-table-column prop="totalQty" :label="t('pur.analytics.totalPurQty')" width="95" align="right" sortable :sort-method="sortNumeric('totalQty')">
               <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
             </el-table-column>
           </el-table>
@@ -716,19 +716,19 @@ onBeforeUnmount(() => {
               <div class="mb-2 text-sm font-medium text-gray-700">{{ t('pur.analytics.abcRankingTitle') }}</div>
               <el-table v-loading="costLoading" :data="costData?.breakdown || []" border stripe size="small" max-height="320">
                 <el-table-column type="index" label="#" width="45" align="center" />
-                <el-table-column :label="t('pur.analytics.nameCol')" min-width="170" show-overflow-tooltip>
+                <el-table-column prop="code" :label="t('pur.analytics.nameCol')" min-width="170" show-overflow-tooltip sortable>
                   <template #default="{ row }">{{ row.code }} {{ row.name }}</template>
                 </el-table-column>
-                <el-table-column :label="t('pur.analytics.netAmountCol', { mode: taxModeText(costQuery.taxIncluded) })" width="135" align="right">
+                <el-table-column prop="amount" :label="t('pur.analytics.netAmountCol', { mode: taxModeText(costQuery.taxIncluded) })" width="135" align="right" sortable :sort-method="sortNumeric('amount')">
                   <template #default="{ row }"><span class="font-mono">{{ formatMoney(row.amount) }}</span></template>
                 </el-table-column>
-                <el-table-column :label="t('pur.analytics.shareCol')" width="80" align="right">
+                <el-table-column prop="sharePct" :label="t('pur.analytics.shareCol')" width="80" align="right" sortable :sort-method="sortNumeric('sharePct')">
                   <template #default="{ row }">{{ row.sharePct }}%</template>
                 </el-table-column>
-                <el-table-column :label="t('pur.analytics.cumShareCol')" width="80" align="right">
+                <el-table-column prop="cumSharePct" :label="t('pur.analytics.cumShareCol')" width="80" align="right" sortable :sort-method="sortNumeric('cumSharePct')">
                   <template #default="{ row }">{{ row.cumSharePct }}%</template>
                 </el-table-column>
-                <el-table-column label="ABC" width="65" align="center">
+                <el-table-column prop="abcClass" label="ABC" width="65" align="center" sortable>
                   <template #default="{ row }">
                     <el-tag :type="row.abcClass === 'A' ? 'danger' : row.abcClass === 'B' ? 'warning' : 'info'" size="small">
                       {{ row.abcClass }}
@@ -741,19 +741,19 @@ onBeforeUnmount(() => {
             <div>
               <div class="mb-2 text-sm font-medium text-gray-700">{{ t('pur.analytics.ppvAttributionTitle') }}</div>
               <el-table v-loading="costLoading" :data="costData?.ppvItems || []" border stripe size="small" max-height="320">
-                <el-table-column :label="t('pur.common.fields.item')" min-width="160" show-overflow-tooltip>
+                <el-table-column prop="itemCode" :label="t('pur.common.fields.item')" min-width="160" show-overflow-tooltip sortable>
                   <template #default="{ row }">{{ row.itemCode }} {{ row.itemName }}</template>
                 </el-table-column>
-                <el-table-column :label="t('pur.common.fields.qty')" width="80" align="right">
+                <el-table-column prop="qty" :label="t('pur.common.fields.qty')" width="80" align="right" sortable :sort-method="sortNumeric('qty')">
                   <template #default="{ row }">{{ formatQty(row.qty) }}</template>
                 </el-table-column>
-                <el-table-column :label="t('pur.analytics.currentAvgPriceCol', { mode: taxModeText(costQuery.taxIncluded) })" width="115" align="right">
+                <el-table-column prop="currentAvgPrice" :label="t('pur.analytics.currentAvgPriceCol', { mode: taxModeText(costQuery.taxIncluded) })" width="115" align="right" sortable :sort-method="sortNumeric('currentAvgPrice')">
                   <template #default="{ row }"><span class="font-mono">{{ formatPrice(row.currentAvgPrice) }}</span></template>
                 </el-table-column>
-                <el-table-column :label="t('pur.analytics.baselinePriceCol', { mode: taxModeText(costQuery.taxIncluded) })" width="110" align="right">
+                <el-table-column prop="baselinePrice" :label="t('pur.analytics.baselinePriceCol', { mode: taxModeText(costQuery.taxIncluded) })" width="110" align="right" sortable :sort-method="sortNumeric('baselinePrice')">
                   <template #default="{ row }"><span class="font-mono text-gray-500">{{ formatPrice(row.baselinePrice) }}</span></template>
                 </el-table-column>
-                <el-table-column :label="t('pur.analytics.costImpactCol', { mode: taxModeText(costQuery.taxIncluded) })" width="125" align="right">
+                <el-table-column prop="costImpact" :label="t('pur.analytics.costImpactCol', { mode: taxModeText(costQuery.taxIncluded) })" width="125" align="right" sortable :sort-method="sortNumeric('costImpact')">
                   <template #default="{ row }">
                     <span class="font-mono font-medium" :class="Number(row.costImpact || 0) > 0 ? 'text-red-500' : 'text-emerald-600'">
                       {{ Number(row.costImpact || 0) > 0 ? '+' : '' }}{{ formatMoney(row.costImpact) }}

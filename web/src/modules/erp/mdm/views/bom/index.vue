@@ -12,6 +12,7 @@ import {
   ListPageLayout,
   PageTour,
   RemoteSelect,
+  sortNumeric,
   TableRowActions,
   useColumnConfig,
   useFieldPerm,
@@ -675,11 +676,14 @@ onMounted(async () => {
         :label="t('mdm.bom.bomCode')"
         width="150"
         fixed="left"
+        sortable
       />
       <el-table-column
         v-if="isListColVisible('bomName')"
+        prop="bomName"
         :label="t('mdm.bom.bomNameVersion')"
         min-width="190"
+        sortable
         show-overflow-tooltip
       >
         <template #default="{ row }">
@@ -692,8 +696,10 @@ onMounted(async () => {
       </el-table-column>
       <el-table-column
         v-if="isListColVisible('parentItem')"
+        prop="parentItemName"
         :label="t('mdm.bom.parentItemFull')"
         min-width="210"
+        sortable
         show-overflow-tooltip
       >
         <template #default="{ row }">
@@ -708,26 +714,29 @@ onMounted(async () => {
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('bomType')" :label="t('mdm.bom.typeShort')" width="115" align="center">
+      <el-table-column v-if="isListColVisible('bomType')" prop="bomType" :label="t('mdm.bom.typeShort')" width="115" align="center" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="bomTypeTag(row.bomType)">{{ labelOf(BOM_TYPE_OPTIONS, row.bomType) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('mdm.common.status')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" prop="docStatus" :label="t('mdm.common.status')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="docStatusTag(row.docStatus)">
             {{ labelOf(BOM_DOC_STATUS_OPTIONS, row.docStatus) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('counts')" :label="t('mdm.bom.countsCol')" width="110" align="center">
+      <el-table-column v-if="isListColVisible('counts')" prop="itemCount" :label="t('mdm.bom.countsCol')" width="110" align="center" sortable>
         <template #default="{ row }">{{ t('mdm.bom.countsFormat', { items: row.itemCount, images: row.imageCount }) }}</template>
       </el-table-column>
       <el-table-column
         v-if="canViewInvCost && isListColVisible('estCost')"
+        prop="estCostExclTax"
         :label="t('mdm.bom.estCostHeader')"
         width="185"
         align="right"
+        sortable
+        :sort-method="sortNumeric('estCostExclTax')"
       >
         <template #default="{ row }">
           <div class="text-xs">
@@ -778,26 +787,26 @@ onMounted(async () => {
         </div>
 
         <el-table v-loading="explodeLoading" :data="explodeLines" border stripe max-height="460" size="small">
-          <el-table-column prop="level" :label="t('mdm.bom.level')" width="60" align="center" />
-          <el-table-column prop="itemCode" :label="t('mdm.bom.childCode')" width="130" />
-          <el-table-column prop="itemName" :label="t('mdm.bom.childName')" min-width="160" />
-          <el-table-column prop="spec" :label="t('mdm.item.spec')" min-width="120" />
-          <el-table-column prop="unitName" :label="t('mdm.item.unitShort')" width="65" align="center" />
-          <el-table-column :label="t('mdm.bom.baseQty')" width="100" align="right">
+          <el-table-column prop="level" :label="t('mdm.bom.level')" width="60" align="center" sortable />
+          <el-table-column prop="itemCode" :label="t('mdm.bom.childCode')" width="130" sortable />
+          <el-table-column prop="itemName" :label="t('mdm.bom.childName')" min-width="160" sortable />
+          <el-table-column prop="spec" :label="t('mdm.item.spec')" min-width="120" sortable />
+          <el-table-column prop="unitName" :label="t('mdm.item.unitShort')" width="65" align="center" sortable />
+          <el-table-column prop="baseQty" :label="t('mdm.bom.baseQty')" width="100" align="right" sortable :sort-method="sortNumeric('baseQty')">
             <template #default="{ row }">{{ fmtNum(row.baseQty) }}</template>
           </el-table-column>
-          <el-table-column :label="t('mdm.bom.scrapRateShort')" width="80" align="right">
+          <el-table-column prop="scrapRate" :label="t('mdm.bom.scrapRateShort')" width="80" align="right" sortable :sort-method="sortNumeric('scrapRate')">
             <template #default="{ row }">{{ fmtNum(row.scrapRate) }}%</template>
           </el-table-column>
-          <el-table-column :label="t('mdm.bom.netQtyWithScrap')" width="115" align="right">
+          <el-table-column prop="netQty" :label="t('mdm.bom.netQtyWithScrap')" width="115" align="right" sortable :sort-method="sortNumeric('netQty')">
             <template #default="{ row }">
               <strong class="text-blue-600">{{ fmtNum(row.netQty) }}</strong>
             </template>
           </el-table-column>
-          <el-table-column v-if="canViewInvCost" :label="t('mdm.bom.refUnitCost')" width="95" align="right">
+          <el-table-column v-if="canViewInvCost" prop="refCost" :label="t('mdm.bom.refUnitCost')" width="95" align="right" sortable :sort-method="sortNumeric('refCost')">
             <template #default="{ row }">¥{{ fmtMoney(row.refCost) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewInvCost" :label="t('mdm.bom.estAmount')" width="110" align="right">
+          <el-table-column v-if="canViewInvCost" prop="refAmount" :label="t('mdm.bom.estAmount')" width="110" align="right" sortable :sort-method="sortNumeric('refAmount')">
             <template #default="{ row }">¥{{ fmtMoney(row.refAmount) }}</template>
           </el-table-column>
         </el-table>
@@ -824,30 +833,30 @@ onMounted(async () => {
         </div>
 
         <el-table v-loading="whereUsedLoading" :data="whereUsedList" border stripe max-height="420" size="small">
-          <el-table-column prop="bomCode" :label="t('mdm.bom.parentBomCode')" width="150" />
-          <el-table-column :label="t('mdm.bom.bomNameVersion')" min-width="180">
+          <el-table-column prop="bomCode" :label="t('mdm.bom.parentBomCode')" width="150" sortable />
+          <el-table-column prop="bomName" :label="t('mdm.bom.bomNameVersion')" min-width="180" sortable>
             <template #default="{ row }">
               <span>{{ row.bomName }}</span>
               <el-tag size="small" class="ml-1">{{ row.version }}</el-tag>
               <el-tag v-if="row.isDefault" size="small" type="success" class="ml-1">{{ t('mdm.common.default') }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column :label="t('mdm.bom.parentFinishedItem')" min-width="180">
+          <el-table-column prop="parentItemCode" :label="t('mdm.bom.parentFinishedItem')" min-width="180" sortable>
             <template #default="{ row }">{{ row.parentItemCode }} - {{ row.parentItemName }}</template>
           </el-table-column>
-          <el-table-column :label="t('mdm.common.status')" width="85" align="center">
+          <el-table-column prop="docStatus" :label="t('mdm.common.status')" width="85" align="center" sortable>
             <template #default="{ row }">
               <el-tag size="small" :type="docStatusTag(row.docStatus)">
                 {{ labelOf(BOM_DOC_STATUS_OPTIONS, row.docStatus) }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column :label="t('mdm.bom.qtyAndScrap')" width="130" align="right">
+          <el-table-column prop="qty" :label="t('mdm.bom.qtyAndScrap')" width="130" align="right" sortable :sort-method="sortNumeric('qty')">
             <template #default="{ row }">
               {{ fmtNum(row.qty) }} {{ row.unitName }} ({{ fmtNum(row.scrapRate) }}%)
             </template>
           </el-table-column>
-          <el-table-column prop="positionNo" :label="t('mdm.bom.positionNo')" width="90" />
+          <el-table-column prop="positionNo" :label="t('mdm.bom.positionNo')" width="90" sortable />
         </el-table>
       </el-dialog>
 

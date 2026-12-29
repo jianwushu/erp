@@ -317,19 +317,19 @@ function resetActiveColumns() {
 
     <!-- Tab 1: 批次效期台账 -->
     <el-table v-if="activeTab === 'batch'" v-loading="batchTable.loading.value" :data="batchTable.list.value" height="100%" border stripe>
-      <el-table-column v-if="batchCols.isVisible('batchNo')" prop="batchNo" :label="t('inv.common.batchNo')" min-width="160" fixed="left" show-overflow-tooltip />
-      <el-table-column v-if="batchCols.isVisible('item')" :label="t('inv.common.item')" min-width="210" show-overflow-tooltip>
+      <el-table-column v-if="batchCols.isVisible('batchNo')" prop="batchNo" sortable :label="t('inv.common.batchNo')" min-width="160" fixed="left" show-overflow-tooltip />
+      <el-table-column v-if="batchCols.isVisible('item')" prop="itemCode" sortable :label="t('inv.common.item')" min-width="210" show-overflow-tooltip>
         <template #default="{ row }">
           {{ itemLabel(row.itemId, row.itemCode, row.itemName) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="batchCols.isVisible('prodDate')" :label="t('inv.trace.prodDate')" width="120" align="center">
+      <el-table-column v-if="batchCols.isVisible('prodDate')" prop="prodDate" sortable :label="t('inv.trace.prodDate')" width="120" align="center">
         <template #default="{ row }">{{ formatDate(row.prodDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="batchCols.isVisible('expiryDate')" :label="t('inv.trace.expiryDate')" width="120" align="center">
+      <el-table-column v-if="batchCols.isVisible('expiryDate')" prop="expiryDate" sortable :label="t('inv.trace.expiryDate')" width="120" align="center">
         <template #default="{ row }">{{ formatDate(row.expiryDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="batchCols.isVisible('expiryStatus')" :label="t('inv.trace.expiryStatus')" width="130" align="center">
+      <el-table-column v-if="batchCols.isVisible('expiryStatus')" prop="expiryDate" sortable :label="t('inv.trace.expiryStatus')" width="130" align="center">
         <template #default="{ row }">
           <template v-if="expiryDaysLeft(row.expiryDate) === null">
             <span class="text-gray-400">{{ t('inv.trace.noExpiry') }}</span>
@@ -353,7 +353,7 @@ function resetActiveColumns() {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="batchCols.isVisible('status')" :label="t('inv.common.status')" width="95" align="center">
+      <el-table-column v-if="batchCols.isVisible('status')" prop="status" sortable :label="t('inv.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(BATCH_STATUS_OPTIONS, row.status).tagType" size="small">
             {{ metaOf(BATCH_STATUS_OPTIONS, row.status).label }}
@@ -365,25 +365,25 @@ function resetActiveColumns() {
 
     <!-- Tab 2: 序列号全链路追溯 -->
     <el-table v-else v-loading="serialTable.loading.value" :data="serialTable.list.value" height="100%" border stripe>
-      <el-table-column v-if="serialCols.isVisible('serialNo')" prop="serialNo" :label="t('inv.trace.serialNoCol')" width="180" fixed="left" show-overflow-tooltip />
-      <el-table-column v-if="serialCols.isVisible('item')" :label="t('inv.common.item')" min-width="200" show-overflow-tooltip>
+      <el-table-column v-if="serialCols.isVisible('serialNo')" prop="serialNo" sortable :label="t('inv.trace.serialNoCol')" width="180" fixed="left" show-overflow-tooltip />
+      <el-table-column v-if="serialCols.isVisible('item')" prop="itemCode" sortable :label="t('inv.common.item')" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">
           {{ itemLabel(row.itemId, row.itemCode, row.itemName) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="serialCols.isVisible('warehouse')" :label="t('inv.trace.currentWarehouse')" min-width="140" show-overflow-tooltip>
+      <el-table-column v-if="serialCols.isVisible('warehouse')" prop="whName" sortable :label="t('inv.trace.currentWarehouse')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">
           {{ whLabel(row.warehouseId, row.whName) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="serialCols.isVisible('status')" :label="t('inv.common.status')" width="95" align="center">
+      <el-table-column v-if="serialCols.isVisible('status')" prop="status" sortable :label="t('inv.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(SERIAL_STATUS_OPTIONS, row.status).tagType" size="small">
             {{ metaOf(SERIAL_STATUS_OPTIONS, row.status).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="serialCols.isVisible('lastBill')" :label="t('inv.trace.lastBill')" min-width="180" show-overflow-tooltip>
+      <el-table-column v-if="serialCols.isVisible('lastBill')" prop="lastBillNo" sortable :label="t('inv.trace.lastBill')" min-width="180" show-overflow-tooltip>
         <template #default="{ row }">
           <span v-if="row.lastBillNo">
             {{ metaOf(BILL_TYPE_OPTIONS, row.lastBillType).label }} · {{ row.lastBillNo }}
@@ -391,7 +391,7 @@ function resetActiveColumns() {
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="serialCols.isVisible('updatedAt')" :label="t('inv.common.updatedAt')" width="160" align="center">
+      <el-table-column v-if="serialCols.isVisible('updatedAt')" prop="updatedAt" sortable :label="t('inv.common.updatedAt')" width="160" align="center">
         <template #default="{ row }">{{ formatDateTime(row.updatedAt) }}</template>
       </el-table-column>
       <el-table-column :label="t('inv.common.actions')" width="115" fixed="right" align="center">

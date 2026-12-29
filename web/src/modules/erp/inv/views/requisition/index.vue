@@ -13,6 +13,7 @@ import {
   ERP_FIELD_PERMS,
   ListPageLayout,
   PageTour,
+  sortNumeric,
   TableRowActions,
   toRfc3339Date,
   unifiedStatusMeta,
@@ -517,17 +518,17 @@ onActivated(() => {
     </template>
 
     <el-table data-tour="req-list-table" v-loading="loading" :data="list" height="100%" border stripe style="width: 100%">
-      <el-table-column v-if="isVisible('billNo')" prop="billNo" :label="t('inv.requisition.colBillNo')" min-width="165">
+      <el-table-column v-if="isVisible('billNo')" prop="billNo" sortable :label="t('inv.requisition.colBillNo')" min-width="165">
         <template #default="{ row }">
-          <el-link type="primary" :underline="false" @click="openDetail(row, true)">{{ row.billNo }}</el-link>
+          <el-link type="primary" underline="never" @click="openDetail(row, true)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('billDate')" prop="billDate" :label="t('inv.requisition.colBillDate')" width="110">
+      <el-table-column v-if="isVisible('billDate')" prop="billDate" sortable :label="t('inv.requisition.colBillDate')" width="110">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('purposeCode')" prop="purposeCode" :label="t('inv.requisition.colPurpose')" width="110">
+      <el-table-column v-if="isVisible('purposeCode')" prop="purposeCode" sortable :label="t('inv.requisition.colPurpose')" width="110">
         <template #default="{ row }">
           <el-tag size="small" effect="light" :type="purposeMeta(row.purposeCode).tagType">
             {{ purposeMeta(row.purposeCode).label }}
@@ -535,23 +536,23 @@ onActivated(() => {
         </template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('applicantName')" prop="applicantName" :label="t('inv.requisition.colApplicant')" width="110">
+      <el-table-column v-if="isVisible('applicantName')" prop="applicantName" sortable :label="t('inv.requisition.colApplicant')" width="110">
         <template #default="{ row }">{{ row.applicantName || '-' }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('deptName')" prop="deptName" :label="t('inv.requisition.colDept')" min-width="120" show-overflow-tooltip>
+      <el-table-column v-if="isVisible('deptName')" prop="deptName" sortable :label="t('inv.requisition.colDept')" min-width="120" show-overflow-tooltip>
         <template #default="{ row }">{{ row.deptName || '-' }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('whName')" prop="whName" :label="t('inv.requisition.colWarehouse')" min-width="130" show-overflow-tooltip>
+      <el-table-column v-if="isVisible('whName')" prop="whName" sortable :label="t('inv.requisition.colWarehouse')" min-width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ row.whName || t('inv.requisition.warehouseAny') }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('requiredDate')" prop="requiredDate" :label="t('inv.requisition.colRequiredDate')" width="115">
+      <el-table-column v-if="isVisible('requiredDate')" prop="requiredDate" sortable :label="t('inv.requisition.colRequiredDate')" width="115">
         <template #default="{ row }">{{ row.requiredDate ? formatDate(row.requiredDate) : '-' }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('totalQty')" prop="totalQty" :label="t('inv.requisition.colTotalQty')" width="100" align="right">
+      <el-table-column v-if="isVisible('totalQty')" prop="totalQty" sortable :sort-method="sortNumeric('totalQty')" :label="t('inv.requisition.colTotalQty')" width="100" align="right">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
 
@@ -564,6 +565,8 @@ onActivated(() => {
       <el-table-column
         v-if="canViewInvCost && isVisible('estAmount')"
         prop="estAmount"
+        sortable
+        :sort-method="sortNumeric('estAmount')"
         :label="t('inv.requisition.colEstAmount')"
         width="120"
         align="right"
@@ -571,7 +574,7 @@ onActivated(() => {
         <template #default="{ row }">{{ formatMoney(row.estAmount) }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('status')" prop="status" :label="t('inv.requisition.colStatus')" width="105" align="center">
+      <el-table-column v-if="isVisible('status')" prop="status" sortable :label="t('inv.requisition.colStatus')" width="105" align="center">
         <template #default="{ row }">
           <el-tag
             size="small"

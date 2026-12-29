@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { useTable } from '@/kernel/composables/useTable'
-import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { AuditColumns, ListPageLayout, sortNumeric, useColumnConfig, type ColumnDef } from '@/kit'
 import {
   deleteFile,
   downloadFileBlob,
@@ -183,7 +183,7 @@ onBeforeUnmount(revokePreviewUrl)
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('origName')" :label="t('platform.file.origName')" min-width="220" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('origName')" prop="origName" :label="t('platform.file.origName')" min-width="220" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <el-link v-if="isImageMime(row.mimeType)" type="primary" underline="never" @click="openPreview(row)">
             {{ row.origName }}
@@ -191,16 +191,16 @@ onBeforeUnmount(revokePreviewUrl)
           <span v-else>{{ row.origName }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('bizType')" prop="bizType" :label="t('platform.file.bizType')" min-width="130" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('bizType')" prop="bizType" :label="t('platform.file.bizType')" min-width="130" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.bizType || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('tag')" prop="tag" :label="t('platform.file.tag')" width="110" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('tag')" prop="tag" :label="t('platform.file.tag')" width="110" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.tag || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('size')" :label="t('platform.file.size')" width="110" align="right">
+      <el-table-column v-if="isColVisible('size')" prop="sizeBytes" :label="t('platform.file.size')" width="110" align="right" sortable :sort-method="sortNumeric('sizeBytes')">
         <template #default="{ row }">{{ formatFileSize(row.sizeBytes) }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('mimeType')" :label="t('platform.file.mimeType')" min-width="170" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('mimeType')" prop="mimeType" :label="t('platform.file.mimeType')" min-width="170" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <span>{{ row.mimeType }}</span>
           <span v-if="row.width > 0 && row.height > 0" class="ml-1 text-xs text-slate-400">
@@ -208,7 +208,7 @@ onBeforeUnmount(revokePreviewUrl)
           </span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('isTemp')" :label="t('platform.file.tempFlag')" width="100" align="center">
+      <el-table-column v-if="isColVisible('isTemp')" prop="isTemp" :label="t('platform.file.tempFlag')" width="100" align="center" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.isTemp ? 'warning' : 'success'">
             {{ row.isTemp ? t('platform.file.temp') : t('platform.file.bound') }}

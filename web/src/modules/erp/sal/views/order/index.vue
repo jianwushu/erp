@@ -11,6 +11,7 @@ import {
   ImpExpDialog,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   SplitMergeWorkbench,
   TableRowActions,
   UNIFIED_STATUS_OPTIONS,
@@ -637,50 +638,50 @@ const {
 
     <el-table ref="salTableRef" v-loading="loading" :data="rows" height="100%" border stripe @selection-change="onSalSelectionChange">
       <el-table-column v-if="hasPerm('sal:order:push')" type="selection" width="44" fixed="left" :selectable="isSalRowSelectable" />
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.order.colBillNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.order.colBillNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('sal.order.colBillDate')" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" :label="t('sal.order.colBillDate')" width="110" sortable>
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('deptName')" prop="deptName" :label="t('sal.common.salesDept')" min-width="120" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('deptName')" prop="deptName" :label="t('sal.common.salesDept')" min-width="120" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.deptName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" :label="t('sal.order.colWarehouse')" min-width="120" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" :label="t('sal.order.colWarehouse')" min-width="120" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.warehouseName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" :label="t('sal.common.currency')" width="70" align="center" />
-      <el-table-column v-if="isListColVisible('totalQty')" :label="t('sal.common.totalQty')" width="95" align="right">
+      <el-table-column v-if="isListColVisible('currencyCode')" prop="currencyCode" :label="t('sal.common.currency')" width="70" align="center" sortable />
+      <el-table-column v-if="isListColVisible('totalQty')" prop="totalQty" :label="t('sal.common.totalQty')" width="95" align="right" sortable :sort-method="sortNumeric('totalQty')">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" :label="t('sal.common.totalAmountWithTax')" width="135" align="right">
+      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" prop="totalAmountWithTax" :label="t('sal.common.totalAmountWithTax')" width="135" align="right" sortable :sort-method="sortNumeric('totalAmountWithTax')">
         <template #default="{ row }">
           <span class="font-medium tabular-nums">¥{{ formatMoney(row.totalAmountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewMargin && isListColVisible('profit')" :label="t('sal.order.colProfit')" width="185" align="right">
+      <el-table-column v-if="canViewMargin && isListColVisible('profit')" prop="estProfit" :label="t('sal.order.colProfit')" width="185" align="right" sortable :sort-method="sortNumeric('estProfit')">
         <template #default="{ row }">
           <div class="tabular-nums">{{ t('sal.order.profitEstShort') }}: ¥{{ formatMoney(row.estProfit) }} ({{ Number(row.estMarginRate || 0).toFixed(1) }}%)</div>
           <div class="text-xs tabular-nums text-emerald-700">{{ t('sal.order.profitActualShort') }}: ¥{{ formatMoney(row.actualNetProfit) }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('risk')" :label="t('sal.order.colRisk')" width="150">
+      <el-table-column v-if="isListColVisible('risk')" prop="belowFloorPrice" :label="t('sal.order.colRisk')" width="150" sortable>
         <template #default="{ row }">
           <el-tag v-if="row.belowFloorPrice" type="danger" size="small" class="mr-1">{{ t('sal.order.riskBelowFloor') }}</el-tag>
           <el-tag v-if="row.lowMargin" type="warning" size="small" class="mr-1">{{ t('sal.order.riskLowMargin') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" :label="t('sal.common.status')" width="105" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('sal.common.status')" width="105" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('changed')" :label="t('sal.order.colChanged')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('changed')" prop="changed" :label="t('sal.order.colChanged')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tooltip v-if="row.changed" :content="t('sal.order.lastChangeTooltip', { billNo: row.lastChangeBillNo || '-' })" placement="top">
             <el-tag type="warning" size="small">{{ t('sal.order.changedTag') }}</el-tag>

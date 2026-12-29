@@ -9,6 +9,7 @@ import { useTable } from '@/kernel/composables/useTable'
 import {
   DocTraceDrawer,
   ListPageLayout,
+  sortNumeric,
   SplitMergeWorkbench,
   TableRowActions,
   toRfc3339Date,
@@ -608,46 +609,49 @@ onActivated(() => {
 
     <el-table ref="reqTableRef" v-loading="loading" :data="list" height="100%" border stripe @selection-change="onReqSelectionChange">
       <el-table-column v-if="hasPerm('pur:requisition:push')" type="selection" width="44" fixed="left" :selectable="isReqSelectable" />
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.requisition.colBillNo')" width="165" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.requisition.colBillNo')" width="165" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row, true)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('pur.requisition.colBillDate')" width="110" align="center">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" :label="t('pur.requisition.colBillDate')" width="110" align="center" sortable>
         <template #default="{ row }">{{ formatDate(row.billDate || row.bizDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('deptName')" prop="deptName" :label="t('pur.requisition.colDeptName')" min-width="120" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('deptName')" prop="deptName" :label="t('pur.requisition.colDeptName')" min-width="120" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.deptName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('applicantName')" prop="applicantName" :label="t('pur.requisition.colApplicantName')" min-width="110" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('applicantName')" prop="applicantName" :label="t('pur.requisition.colApplicantName')" min-width="110" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.applicantName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" :label="t('pur.requisition.colTotalQty')" width="105" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" prop="totalQty" :label="t('pur.requisition.colTotalQty')" width="105" align="right" sortable :sort-method="sortNumeric('totalQty')">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatQty(row.totalQty) }}</span>
         </template>
       </el-table-column>
       <el-table-column
         v-if="canViewPurEstPrice && isListColVisible('estAmountWithTax')"
+        prop="estAmountWithTax"
         :label="t('pur.requisition.colEstAmountWithTax')"
         width="130"
         align="right"
+        sortable
+        :sort-method="sortNumeric('estAmountWithTax')"
       >
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ row.estAmountWithTax !== null && row.estAmountWithTax !== undefined ? `¥${formatMoney(row.estAmountWithTax)}` : '-' }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('requiredDate')" :label="t('pur.requisition.colRequiredDate')" width="110" align="center">
+      <el-table-column v-if="isListColVisible('requiredDate')" prop="requiredDate" :label="t('pur.requisition.colRequiredDate')" width="110" align="center" sortable>
         <template #default="{ row }">{{ formatDate(row.requiredDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('sourceChannel')" :label="t('pur.requisition.colSourceChannel')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('sourceChannel')" prop="sourceChannel" :label="t('pur.requisition.colSourceChannel')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="metaOf(SOURCE_CHANNEL_OPTIONS, row.sourceChannel || 'manual').tagType" size="small">
             {{ metaOf(SOURCE_CHANNEL_OPTIONS, row.sourceChannel || 'manual').label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" :label="t('pur.common.fields.status')" width="110" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('pur.common.fields.status')" width="110" align="center" sortable>
         <template #default="{ row }">
           <el-tooltip
             :content="t('pur.requisition.statusTooltip', { total: formatQty(row.totalQty), linked: formatQty(row.linkedQty), remain: formatQty(row.remainQty) })"
@@ -662,7 +666,7 @@ onActivated(() => {
           </el-tooltip>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('changed')" :label="t('pur.requisition.colChanged')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('changed')" prop="changed" :label="t('pur.requisition.colChanged')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tooltip
             v-if="row.changed"
@@ -674,7 +678,7 @@ onActivated(() => {
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('approvedAt')" :label="t('pur.common.fields.approvedAt')" width="155">
+      <el-table-column v-if="isListColVisible('approvedAt')" prop="approvedAt" :label="t('pur.common.fields.approvedAt')" width="155" sortable>
         <template #default="{ row }">{{ formatDateTime(row.approvedAt) }}</template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('remark')" prop="remark" :label="t('pur.requisition.colRemark')" min-width="150" show-overflow-tooltip />

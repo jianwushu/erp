@@ -13,6 +13,7 @@ import {
   ERP_FIELD_PERMS,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
@@ -248,26 +249,26 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('shipmentNo')" prop="shipmentNo" :label="t('sal.shipment.colShipmentNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('shipmentNo')" prop="shipmentNo" :label="t('sal.shipment.colShipmentNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.shipmentNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('outboundNos')" prop="outboundNos" :label="t('sal.shipment.colOutboundNos')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('carrier')" prop="carrier" :label="t('sal.shipment.colCarrier')" min-width="110" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('trackingNo')" prop="trackingNo" :label="t('sal.shipment.colTrackingNo')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="canViewSalPrice && isListColVisible('freightAmount')" :label="t('sal.shipment.colFreight')" width="100" align="right">
+      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="150" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('outboundNos')" prop="outboundNos" :label="t('sal.shipment.colOutboundNos')" min-width="180" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('carrier')" prop="carrier" :label="t('sal.shipment.colCarrier')" min-width="110" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('trackingNo')" prop="trackingNo" :label="t('sal.shipment.colTrackingNo')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="canViewSalPrice && isListColVisible('freightAmount')" prop="freightAmount" :label="t('sal.shipment.colFreight')" width="100" align="right" sortable :sort-method="sortNumeric('freightAmount')">
         <template #default="{ row }">¥{{ formatMoney(row.freightAmount) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('shipStatus')" :label="t('sal.common.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('shipStatus')" prop="status" :label="t('sal.common.status')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('shipDate')" :label="t('sal.shipment.colShipDate')" width="115">
+      <el-table-column v-if="isListColVisible('shipDate')" prop="shippedAt" :label="t('sal.shipment.colShipDate')" width="115" sortable>
         <template #default="{ row }">{{ formatDate(row.deliveredAt || row.shippedAt) }}</template>
       </el-table-column>
       <el-table-column :label="t('sal.common.action')" width="135" fixed="right" align="center">

@@ -9,6 +9,7 @@ import { useTable } from '@/kernel/composables/useTable'
 import {
   compactRowActions,
   ListPageLayout,
+  sortNumeric,
   TableRowActions,
   useActionColWidth,
   useColumnConfig,
@@ -302,36 +303,36 @@ const actionColWidth = useActionColWidth(list, (row) => {
     </template>
 
     <el-table v-loading="loading" :data="list" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('inv.common.billNo')" min-width="165" fixed="left" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" sortable :label="t('inv.common.billNo')" min-width="165" fixed="left" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="primary" @click="openView(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('transferMode')" :label="t('inv.transfer.transferMode')" width="120" align="center">
+      <el-table-column v-if="isListColVisible('transferMode')" prop="transferMode" sortable :label="t('inv.transfer.transferMode')" width="120" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(TRANSFER_MODE_OPTIONS, row.transferMode).tagType" size="small">
             {{ metaOf(TRANSFER_MODE_OPTIONS, row.transferMode).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('warehouses')" :label="t('inv.transfer.warehousesCol')" min-width="220" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('warehouses')" prop="fromWhName" sortable :label="t('inv.transfer.warehousesCol')" min-width="220" show-overflow-tooltip>
         <template #default="{ row }">
           <span>{{ row.fromWhName || whMap.get(row.fromWhId || row.fromWarehouseId || '') || row.fromWhId || row.fromWarehouseId }}</span>
           <span class="mx-1.5 text-gray-400">→</span>
           <span class="font-medium">{{ row.toWhName || whMap.get(row.toWhId || row.toWarehouseId || '') || row.toWhId || row.toWarehouseId }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('bizDate')" :label="t('inv.common.bizDate')" width="115" align="center">
+      <el-table-column v-if="isListColVisible('bizDate')" prop="billDate" sortable :label="t('inv.common.bizDate')" width="115" align="center">
         <template #default="{ row }">{{ formatDate(row.billDate || row.bizDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('inv.common.docStatus')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" prop="docStatus" sortable :label="t('inv.common.docStatus')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
             {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('execStatus')" :label="t('inv.transfer.execStatusCol')" width="100" align="center">
+      <el-table-column v-if="isListColVisible('execStatus')" prop="inStatus" sortable :label="t('inv.transfer.execStatusCol')" width="100" align="center">
         <template #default="{ row }">
           <el-tag
             v-if="row.inStatus || row.execStatus"
@@ -343,12 +344,12 @@ const actionColWidth = useActionColWidth(list, (row) => {
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" :label="t('inv.common.totalQty')" width="100" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" prop="totalQty" sortable :sort-method="sortNumeric('totalQty')" :label="t('inv.common.totalQty')" width="100" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatQty(row.totalQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" :label="t('inv.transfer.totalAmountCol')" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalAmount')" prop="totalAmount" sortable :sort-method="sortNumeric('totalAmount')" :label="t('inv.transfer.totalAmountCol')" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.totalAmount) }}</span>
         </template>

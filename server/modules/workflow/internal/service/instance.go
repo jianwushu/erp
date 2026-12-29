@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // StartInput 手工发起 / 暂存草稿入参。
@@ -110,6 +111,12 @@ func (s *Service) StartInstance(ctx context.Context, ident *auth.Identity, in St
 	if def.Status != 1 || def.PublishedVersion <= 0 || def.PublishedFlow.Root == nil {
 		return nil, httpx.BadRequest("该流程尚未发布或已停用")
 	}
+	if def.BizType != "" {
+		return nil, httpx.BadRequest("业务单据审批请从对应业务单据页面发起")
+	}
+	if !s.canIdentityStart(ctx, ident, def.StartScope) {
+		return nil, httpx.Forbidden("您不在该流程的发起范围内")
+	}
 	return s.startForDefinition(ctx, ident, def, in.DraftID, nil, in.Title, in.Summary, in.FormData, in.SelfAssignees, in.SaveAsDraft)
 }
 
@@ -117,11 +124,14 @@ func (s *Service) ResubmitInstance(ctx context.Context, ident *auth.Identity, in
 	var out *model.WfInstance
 	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
 		var inst model.WfInstance
-		if err := pgdb.DB(txCtx).First(&inst, "id = ?", instID).Error; err != nil {
+		if err := pgdb.DB(txCtx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&inst, "id = ?", instID).Error; err != nil {
 			return httpx.NotFound("流程实例不存在")
 		}
 		if inst.InitiatorID != ident.UserID {
 			return httpx.Forbidden("仅发起人可重新提交")
+		}
+		if inst.BizType != "" || inst.BizID != nil {
+			return httpx.BadRequest("业务单据请返回原业务单据页面修改并重新提交")
 		}
 		if inst.Status != wfapi.StatusRejected && inst.Status != wfapi.StatusWithdrawn && inst.Status != wfapi.StatusDraft {
 			return httpx.BadRequest("当前状态不允许重新提交")
@@ -134,6 +144,12 @@ func (s *Service) ResubmitInstance(ctx context.Context, ident *auth.Identity, in
 			return err
 		}
 		now := time.Now()
+		// 清理可能残留的待办/等待任务，防止重提后出现重复待办
+		if err := pgdb.DB(txCtx).Model(&model.WfTask{}).
+			Where("instance_id = ? AND status IN ?", inst.ID, []string{wfapi.TaskPending, wfapi.TaskWaiting}).
+			Updates(map[string]any{"status": wfapi.TaskCancelled, "handled_at": now}).Error; err != nil {
+			return err
+		}
 		if strings.TrimSpace(title) != "" {
 			inst.Title = strings.TrimSpace(title)
 		}
@@ -169,6 +185,26 @@ func (s *Service) ResubmitInstance(ctx context.Context, ident *auth.Identity, in
 		return nil
 	})
 	return out, err
+}
+
+// DeleteDraftInstance 允许发起人删除自己暂存的草稿实例。
+func (s *Service) DeleteDraftInstance(ctx context.Context, ident *auth.Identity, instID uuid.UUID) error {
+	if ident == nil || ident.UserID == uuid.Nil {
+		return httpx.UnauthorizedKey("appkit.unauthorized")
+	}
+	return s.tx.InTx(ctx, func(txCtx context.Context) error {
+		var inst model.WfInstance
+		if err := pgdb.DB(txCtx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&inst, "id = ?", instID).Error; err != nil {
+			return httpx.NotFound("草稿不存在")
+		}
+		if inst.InitiatorID != ident.UserID && !ident.IsAdmin {
+			return httpx.Forbidden("仅发起人可删除该草稿")
+		}
+		if inst.Status != wfapi.StatusDraft {
+			return httpx.BadRequest("仅草稿状态可删除")
+		}
+		return pgdb.DB(txCtx).Delete(&inst).Error
+	})
 }
 
 func (s *Service) startForDefinition(
@@ -207,16 +243,17 @@ func (s *Service) startForDefinition(
 
 	var out *model.WfInstance
 	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
+		formSnapshot := s.resolveFormSchema(def.BizType, def.PublishedForm)
 		if formData == nil {
 			formData = map[string]any{}
 		}
 		if !saveAsDraft {
 			var rerr error
-			formData, rerr = engine.RecomputeFormData(def.PublishedForm, formData)
+			formData, rerr = engine.RecomputeFormData(formSnapshot, formData)
 			if rerr != nil {
 				return httpx.BadRequest(rerr.Error())
 			}
-			if err := s.snapshotPreloadFields(txCtx, ident.UserID, deptID, def.Code, def.BizType, def.PublishedForm, formData); err != nil {
+			if err := s.snapshotPreloadFields(txCtx, ident.UserID, deptID, def.Code, def.BizType, formSnapshot, formData); err != nil {
 				return err
 			}
 		}
@@ -243,7 +280,7 @@ func (s *Service) startForDefinition(
 		inst.Title = strings.TrimSpace(title)
 		inst.Summary = strings.TrimSpace(summary)
 		inst.FlowSnapshot = def.PublishedFlow
-		inst.FormSnapshot = def.PublishedForm
+		inst.FormSnapshot = model.FormSchema(formSnapshot)
 		inst.FormData = formData
 		inst.SelfAssignees = selfAssignees
 
@@ -306,15 +343,19 @@ func (s *Service) HandleTask(ctx context.Context, ident *auth.Identity, taskID u
 		if err := pgdb.DB(txCtx).First(&task, "id = ?", taskID).Error; err != nil {
 			return httpx.NotFound("审批任务不存在")
 		}
+		// 先锁实例行，串行化同一实例的并发审批/撤回/并行汇合，再在锁内重读任务校验状态。
+		var inst model.WfInstance
+		if err := pgdb.DB(txCtx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&inst, "id = ?", task.InstanceID).Error; err != nil {
+			return httpx.NotFound("流程实例不存在")
+		}
+		if err := pgdb.DB(txCtx).First(&task, "id = ?", taskID).Error; err != nil {
+			return httpx.NotFound("审批任务不存在")
+		}
 		if task.Status != wfapi.TaskPending {
 			return httpx.BadRequest("该任务已处理，请刷新")
 		}
 		if task.AssigneeID != ident.UserID && !ident.IsAdmin {
 			return httpx.Forbidden("您不是该任务的当前处理人")
-		}
-		var inst model.WfInstance
-		if err := pgdb.DB(txCtx).First(&inst, "id = ?", task.InstanceID).Error; err != nil {
-			return httpx.NotFound("流程实例不存在")
 		}
 		if inst.Status != wfapi.StatusRunning {
 			return httpx.BadRequest("流程实例已结束")
@@ -363,7 +404,7 @@ func (s *Service) HandleTask(ctx context.Context, ident *auth.Identity, taskID u
 				UserIDs:   []uuid.UUID{target.id},
 				Title:     fmt.Sprintf("转办待办：%s", inst.Title),
 				Content:   fmt.Sprintf("%s 将「%s」转办给您处理", opName, inst.DefName),
-				ActionURL: "/workflow/center?tab=todo",
+				ActionURL: fmt.Sprintf("/workflow/instances/detail?id=%s", inst.ID),
 				DedupKey:  fmt.Sprintf("wf:transfer:%s:%d", task.ID, now.Unix()),
 				BizID:     &inst.ID,
 			})
@@ -410,7 +451,7 @@ func (s *Service) HandleTask(ctx context.Context, ident *auth.Identity, taskID u
 						UserIDs:   []uuid.UUID{u.id},
 						Title:     fmt.Sprintf("加签待办：%s", inst.Title),
 						Content:   fmt.Sprintf("%s 邀请您加签审批「%s」", opName, inst.DefName),
-						ActionURL: "/workflow/center?tab=todo",
+						ActionURL: fmt.Sprintf("/workflow/instances/detail?id=%s", inst.ID),
 						DedupKey:  fmt.Sprintf("wf:addsign:%s", sub.ID),
 						BizID:     &inst.ID,
 					})
@@ -513,7 +554,7 @@ func (s *Service) HandleTask(ctx context.Context, ident *auth.Identity, taskID u
 				return err
 			}
 
-			// 1. 如果是前加签子任务：全部完成后恢复父任务
+			// 1. 如果是前加签子任务：全部完成后恢复父任务并刷新超时与通知
 			if task.TaskType == wfapi.TaskTypeAddSign && task.AddSignType == wfapi.AddSignBefore && task.ParentTaskID != nil {
 				var pendingSubs int64
 				if err := pgdb.DB(txCtx).Model(&model.WfTask{}).
@@ -522,10 +563,24 @@ func (s *Service) HandleTask(ctx context.Context, ident *auth.Identity, taskID u
 					return err
 				}
 				if pendingSubs == 0 {
-					if err := pgdb.DB(txCtx).Model(&model.WfTask{}).
-						Where("id = ? AND status = ?", *task.ParentTaskID, wfapi.TaskWaiting).
-						Update("status", wfapi.TaskPending).Error; err != nil {
-						return err
+					var parentTask model.WfTask
+					if err := pgdb.DB(txCtx).First(&parentTask, "id = ? AND status = ?", *task.ParentTaskID, wfapi.TaskWaiting).Error; err == nil {
+						upd := map[string]any{"status": wfapi.TaskPending}
+						if node != nil && node.TimeoutHours > 0 {
+							due := now.Add(time.Duration(node.TimeoutHours) * time.Hour)
+							upd["due_at"] = &due
+						}
+						if err := pgdb.DB(txCtx).Model(&model.WfTask{}).Where("id = ?", parentTask.ID).Updates(upd).Error; err != nil {
+							return err
+						}
+						s.publishNotify(txCtx, notifyEvent{
+							UserIDs:   []uuid.UUID{parentTask.AssigneeID},
+							Title:     fmt.Sprintf("前加签已完成，待您审批：%s", inst.Title),
+							Content:   fmt.Sprintf("「%s」前加签已全部通过，请继续处理「%s」", inst.DefName, parentTask.NodeName),
+							ActionURL: fmt.Sprintf("/workflow/instances/detail?id=%s", inst.ID),
+							DedupKey:  fmt.Sprintf("wf:addsign_resume:%s:%d", parentTask.ID, now.Unix()),
+							BizID:     &inst.ID,
+						})
 					}
 				}
 				out = &inst
@@ -548,7 +603,7 @@ func (s *Service) HandleTask(ctx context.Context, ident *auth.Identity, taskID u
 						UserIDs:   []uuid.UUID{sub.AssigneeID},
 						Title:     fmt.Sprintf("后加签待办：%s", inst.Title),
 						Content:   fmt.Sprintf("「%s」已流转至您的后加签审批", inst.DefName),
-						ActionURL: "/workflow/center?tab=todo",
+						ActionURL: fmt.Sprintf("/workflow/instances/detail?id=%s", inst.ID),
 						DedupKey:  fmt.Sprintf("wf:addsign:%s", sub.ID),
 						BizID:     &inst.ID,
 					})
@@ -557,7 +612,8 @@ func (s *Service) HandleTask(ctx context.Context, ident *auth.Identity, taskID u
 				return nil
 			}
 
-			// 3. 如果是后加签子任务：检查同父任务的其他后加签是否全完成
+			// 3. 如果是后加签子任务：检查同父任务的其他后加签是否全完成；完成后按父任务（原节点策略）做节点收敛判断
+			convergeTask := &task
 			if task.TaskType == wfapi.TaskTypeAddSign && task.AddSignType == wfapi.AddSignAfter && task.ParentTaskID != nil {
 				var pendingAfter int64
 				if err := pgdb.DB(txCtx).Model(&model.WfTask{}).
@@ -569,10 +625,14 @@ func (s *Service) HandleTask(ctx context.Context, ident *auth.Identity, taskID u
 					out = &inst
 					return nil
 				}
+				var parentTask model.WfTask
+				if err := pgdb.DB(txCtx).First(&parentTask, "id = ?", *task.ParentTaskID).Error; err == nil {
+					convergeTask = &parentTask
+				}
 			}
 
 			// 4. 多人审批收敛判断
-			completed, err := s.checkNodeConverged(txCtx, &task, now)
+			completed, err := s.checkNodeConverged(txCtx, &inst, node, convergeTask, now)
 			if err != nil {
 				return err
 			}
@@ -600,7 +660,7 @@ func (s *Service) HandleTask(ctx context.Context, ident *auth.Identity, taskID u
 	return out, err
 }
 
-func (s *Service) checkNodeConverged(txCtx context.Context, task *model.WfTask, now time.Time) (bool, error) {
+func (s *Service) checkNodeConverged(txCtx context.Context, inst *model.WfInstance, node *model.FlowNode, task *model.WfTask, now time.Time) (bool, error) {
 	var siblings []model.WfTask
 	if err := pgdb.DB(txCtx).
 		Where("instance_id = ? AND branch_path = ? AND node_id = ? AND task_type = ?", task.InstanceID, task.BranchPath, task.NodeID, wfapi.TaskTypeApprove).
@@ -637,11 +697,26 @@ func (s *Service) checkNodeConverged(txCtx context.Context, task *model.WfTask, 
 		}
 		return false, nil
 	case wfapi.ModeSequential:
-		// 激活下一位 waiting 任务
+		// 激活下一位 waiting 任务，刷新其超时截止时间并发送待办通知
 		for _, t := range siblings {
 			if t.Status == wfapi.TaskWaiting {
-				if err := pgdb.DB(txCtx).Model(&model.WfTask{}).Where("id = ?", t.ID).Update("status", wfapi.TaskPending).Error; err != nil {
+				upd := map[string]any{"status": wfapi.TaskPending}
+				if node != nil && node.TimeoutHours > 0 {
+					due := now.Add(time.Duration(node.TimeoutHours) * time.Hour)
+					upd["due_at"] = &due
+				}
+				if err := pgdb.DB(txCtx).Model(&model.WfTask{}).Where("id = ?", t.ID).Updates(upd).Error; err != nil {
 					return false, err
+				}
+				if inst != nil {
+					s.publishNotify(txCtx, notifyEvent{
+						UserIDs:   []uuid.UUID{t.AssigneeID},
+						Title:     fmt.Sprintf("待您审批：%s", inst.Title),
+						Content:   fmt.Sprintf("%s 发起的「%s」流转至「%s」", inst.InitiatorName, inst.DefName, t.NodeName),
+						ActionURL: fmt.Sprintf("/workflow/instances/detail?id=%s", inst.ID),
+						DedupKey:  fmt.Sprintf("wf:todo:%s", t.ID),
+						BizID:     &inst.ID,
+					})
 				}
 				return false, nil
 			}
@@ -663,7 +738,7 @@ func (s *Service) checkNodeConverged(txCtx context.Context, task *model.WfTask, 
 func (s *Service) WithdrawInstance(ctx context.Context, ident *auth.Identity, instID uuid.UUID, reason string) error {
 	return s.tx.InTx(ctx, func(txCtx context.Context) error {
 		var inst model.WfInstance
-		if err := pgdb.DB(txCtx).First(&inst, "id = ?", instID).Error; err != nil {
+		if err := pgdb.DB(txCtx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&inst, "id = ?", instID).Error; err != nil {
 			return httpx.NotFound("流程实例不存在")
 		}
 		if inst.InitiatorID != ident.UserID && !ident.IsAdmin {
@@ -671,6 +746,21 @@ func (s *Service) WithdrawInstance(ctx context.Context, ident *auth.Identity, in
 		}
 		if inst.Status != wfapi.StatusRunning {
 			return httpx.BadRequest("仅审批中流程可撤回")
+		}
+		// 校验首节点审批通过后是否允许撤回（默认不允许，除非流程定义显式开启 allowWithdrawAfterFirstApprove）
+		if !ident.IsAdmin {
+			var def model.WfDefinition
+			if err := pgdb.DB(txCtx).Select("settings").First(&def, "id = ?", inst.DefID).Error; err == nil {
+				if !def.Settings.AllowWithdrawAfterFirstApprove {
+					var approvedCnt int64
+					_ = pgdb.DB(txCtx).Model(&model.WfHistory{}).
+						Where("instance_id = ? AND action = ?", inst.ID, wfapi.ActionApprove).
+						Count(&approvedCnt).Error
+					if approvedCnt > 0 {
+						return httpx.BadRequest("已有审批人处理，当前流程不允许撤回")
+					}
+				}
+			}
 		}
 		if err := s.appendHistory(txCtx, model.WfHistory{
 			InstanceID: inst.ID, NodeID: "start", NodeName: "撤回",
@@ -685,7 +775,7 @@ func (s *Service) WithdrawInstance(ctx context.Context, ident *auth.Identity, in
 func (s *Service) TerminateInstance(ctx context.Context, ident *auth.Identity, instID uuid.UUID, reason string) error {
 	return s.tx.InTx(ctx, func(txCtx context.Context) error {
 		var inst model.WfInstance
-		if err := pgdb.DB(txCtx).First(&inst, "id = ?", instID).Error; err != nil {
+		if err := pgdb.DB(txCtx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&inst, "id = ?", instID).Error; err != nil {
 			return httpx.NotFound("流程实例不存在")
 		}
 		if inst.Status != wfapi.StatusRunning {
@@ -733,7 +823,7 @@ func (s *Service) RemindInstance(ctx context.Context, ident *auth.Identity, inst
 		UserIDs:   dedupeUUIDs(uids),
 		Title:     fmt.Sprintf("审批催办：%s", inst.Title),
 		Content:   fmt.Sprintf("%s 催办了「%s」，请尽快处理", ident.Username, inst.DefName),
-		ActionURL: "/workflow/center?tab=todo",
+		ActionURL: fmt.Sprintf("/workflow/instances/detail?id=%s", inst.ID),
 		DedupKey:  fmt.Sprintf("wf:remind:%s:%d", inst.ID, time.Now().Unix()/300),
 		BizID:     &inst.ID,
 	})
@@ -774,12 +864,35 @@ func (s *Service) PurgeInstances(ctx context.Context, ids []uuid.UUID) (int64, e
 // ==================== 查询与导出 ====================
 
 func (s *Service) GetInstanceDetail(ctx context.Context, ident *auth.Identity, instID uuid.UUID) (*InstanceDetailDTO, error) {
+	if ident == nil || ident.UserID == uuid.Nil {
+		return nil, httpx.UnauthorizedKey("appkit.unauthorized")
+	}
 	var inst model.WfInstance
 	if err := pgdb.DB(ctx).First(&inst, "id = ?", instID).Error; err != nil {
 		return nil, httpx.NotFound("流程实例不存在")
 	}
 	var tasks []model.WfTask
 	_ = pgdb.DB(ctx).Where("instance_id = ?", instID).Order("created_at ASC, seq_order ASC").Find(&tasks).Error
+
+	// 访问控制：仅发起人、任务相关处理人、抄送人或拥有流程监控权限（workflow:instance:list）的用户可查看
+	allowed := inst.InitiatorID == ident.UserID || hasWorkflowPerm(ctx, ident, "workflow:instance:list")
+	if !allowed {
+		for _, t := range tasks {
+			if t.AssigneeID == ident.UserID || (t.OriginalAssigneeID != nil && *t.OriginalAssigneeID == ident.UserID) {
+				allowed = true
+				break
+			}
+		}
+	}
+	if !allowed {
+		var ccCnt int64
+		_ = pgdb.DB(ctx).Model(&model.WfCC{}).Where("instance_id = ? AND user_id = ?", instID, ident.UserID).Count(&ccCnt).Error
+		allowed = ccCnt > 0
+	}
+	if !allowed {
+		return nil, httpx.Forbidden("无权查看该审批单")
+	}
+
 	var histories []model.WfHistory
 	_ = pgdb.DB(ctx).Where("instance_id = ?", instID).Order("created_at ASC").Find(&histories).Error
 
@@ -803,6 +916,24 @@ func (s *Service) GetInstanceDetail(ctx context.Context, ident *auth.Identity, i
 		if loader := s.getBizDataLoader(inst.BizType); loader != nil {
 			if d, err := loader(ctx, *inst.BizID); err == nil {
 				bizData = d
+			}
+		}
+	}
+
+	if len(inst.FormSnapshot) == 0 && inst.BizType != "" {
+		inst.FormSnapshot = model.FormSchema(s.resolveFormSchema(inst.BizType, inst.FormSnapshot))
+	}
+	// 仅补缺：历史在途实例在扩展展示字段/明细行前发起时，从实时 bizData 补齐缺失字段，不覆盖已固化快照。
+	if bizMap, ok := bizData.(map[string]any); ok && len(bizMap) > 0 && len(inst.FormSnapshot) > 0 {
+		if inst.FormData == nil {
+			inst.FormData = map[string]any{}
+		}
+		for _, f := range inst.FormSnapshot {
+			cur, exists := inst.FormData[f.Key]
+			if !exists || cur == nil || cur == "" {
+				if v, ok := bizMap[f.Key]; ok && v != nil {
+					inst.FormData[f.Key] = v
+				}
 			}
 		}
 	}

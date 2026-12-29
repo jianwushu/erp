@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { useTable } from '@/kernel/composables/useTable'
-import { ERP_FIELD_PERMS, ListPageLayout, RemoteSelect, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
+import { ERP_FIELD_PERMS, ListPageLayout, RemoteSelect, sortNumeric, useColumnConfig, useFieldPerm, type ColumnDef } from '@/erp-kit'
 import {
   formatLocationLabel,
   normalizeLocationId,
@@ -259,39 +259,39 @@ const {
     </template>
 
     <el-table v-loading="loading" :data="list" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('ledgerNo')" prop="ledgerNo" :label="t('inv.ledger.ledgerNo')" width="160" fixed="left" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('postedAt')" :label="t('inv.ledger.postedAt')" width="155" align="center">
+      <el-table-column v-if="isListColVisible('ledgerNo')" prop="ledgerNo" sortable :label="t('inv.ledger.ledgerNo')" width="160" fixed="left" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('postedAt')" prop="postedAt" sortable :label="t('inv.ledger.postedAt')" width="155" align="center">
         <template #default="{ row }">{{ formatDateTime(row.postedAt) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('postedByName')" :label="t('inv.ledger.postedBy')" width="110" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('postedByName')" prop="postedByName" sortable :label="t('inv.ledger.postedBy')" width="110" show-overflow-tooltip>
         <template #default="{ row }">{{ row.postedByName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="130" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('warehouse')" prop="whName" sortable :label="t('inv.common.warehouse')" min-width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ row.whName || row.warehouseId }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('location')" :label="t('inv.common.location')" min-width="140" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('location')" prop="locCode" sortable :label="t('inv.common.location')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">{{ formatLocation(row.locationId, row.locCode, row.locName) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('item')" :label="t('inv.common.item')" min-width="180" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('item')" prop="itemName" sortable :label="t('inv.common.item')" min-width="180" show-overflow-tooltip>
         <template #default="{ row }">
           <div class="font-medium">{{ row.itemName || row.itemId }}</div>
           <div v-if="row.itemCode" class="text-xs text-gray-400">{{ row.itemCode }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billType')" :label="t('inv.common.billType')" width="115">
+      <el-table-column v-if="isListColVisible('billType')" prop="billType" sortable :label="t('inv.common.billType')" width="115">
         <template #default="{ row }">
           {{ metaOf(BILL_TYPE_OPTIONS, row.billType).label }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('inv.common.billNo')" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('direction')" :label="t('inv.ledger.direction')" width="80" align="center">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" sortable :label="t('inv.common.billNo')" min-width="150" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('direction')" prop="direction" sortable :label="t('inv.ledger.direction')" width="80" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DIRECTION_OPTIONS, row.direction).tagType" size="small">
             {{ metaOf(DIRECTION_OPTIONS, row.direction).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('qty')" :label="t('inv.ledger.changeQty')" width="100" align="right">
+      <el-table-column v-if="isListColVisible('qty')" prop="qty" sortable :sort-method="sortNumeric('qty')" :label="t('inv.ledger.changeQty')" width="100" align="right">
         <template #default="{ row }">
           <span
             class="tabular-nums font-semibold"
@@ -301,47 +301,47 @@ const {
           </span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('beforeQty')" :label="t('inv.ledger.beforeQty')" width="90" align="right">
+      <el-table-column v-if="isListColVisible('beforeQty')" prop="beforeQty" sortable :sort-method="sortNumeric('beforeQty')" :label="t('inv.ledger.beforeQty')" width="90" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-gray-500">{{ formatQty(row.beforeQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('afterQty')" :label="t('inv.ledger.afterQty')" width="90" align="right">
+      <el-table-column v-if="isListColVisible('afterQty')" prop="afterQty" sortable :sort-method="sortNumeric('afterQty')" :label="t('inv.ledger.afterQty')" width="90" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatQty(row.afterQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('unitCost')" :label="t('inv.ledger.unitCostExclTax')" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('unitCost')" prop="unitCost" sortable :sort-method="sortNumeric('unitCost')" :label="t('inv.ledger.unitCostExclTax')" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.unitCost) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('amount')" :label="t('inv.ledger.changeAmountExclTax')" width="145" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('amount')" prop="amount" sortable :sort-method="sortNumeric('amount')" :label="t('inv.ledger.changeAmountExclTax')" width="145" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.amount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('taxRate')" :label="t('inv.common.taxRate')" width="85" align="right">
+      <el-table-column v-if="isListColVisible('taxRate')" prop="taxRate" sortable :sort-method="sortNumeric('taxRate')" :label="t('inv.common.taxRate')" width="85" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ row.taxRate != null ? `${Number(row.taxRate)}%` : '0%' }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('unitCostWithTax')" :label="t('inv.ledger.unitCostInclTax')" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('unitCostWithTax')" prop="unitCostWithTax" sortable :sort-method="sortNumeric('unitCostWithTax')" :label="t('inv.ledger.unitCostInclTax')" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.unitCostWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('taxAmount')" :label="t('inv.ledger.changeTaxAmount')" width="105" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('taxAmount')" prop="taxAmount" sortable :sort-method="sortNumeric('taxAmount')" :label="t('inv.ledger.changeTaxAmount')" width="105" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-gray-500">{{ formatMoney(row.taxAmount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('amountWithTax')" :label="t('inv.ledger.changeAmountInclTax')" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('amountWithTax')" prop="amountWithTax" sortable :sort-method="sortNumeric('amountWithTax')" :label="t('inv.ledger.changeAmountInclTax')" width="125" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatMoney(row.amountWithTax) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('reversal')" :label="t('inv.ledger.reversal')" width="70" align="center">
+      <el-table-column v-if="isListColVisible('reversal')" prop="reversalOf" sortable :label="t('inv.ledger.reversal')" width="70" align="center">
         <template #default="{ row }">
           <el-tag v-if="row.reversalOf" type="danger" size="small">{{ t('inv.ledger.reversedTag') }}</el-tag>
           <span v-else class="text-gray-300">-</span>

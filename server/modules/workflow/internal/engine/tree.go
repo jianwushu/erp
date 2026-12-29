@@ -57,9 +57,13 @@ func (idx *NodeIndex) walk(n *model.FlowNode, after *model.FlowNode, owner *mode
 			idx.OwnerBranch[cur.ID] = owner
 		}
 		if cur.Type == wfapi.NodeCondition || cur.Type == wfapi.NodeParallel {
-			joinNext := cur.Next
-			if joinNext == nil {
-				joinNext = after
+			// 并行子分支末尾必须先汇合（由 tryJoinParallel 推进 cur.Next），不可将 cur.Next 透传给子分支内嵌条件节点的 ParentAfter，否则汇合前后会重复执行两次。
+			var joinNext *model.FlowNode
+			if cur.Type == wfapi.NodeCondition {
+				joinNext = cur.Next
+				if joinNext == nil {
+					joinNext = after
+				}
 			}
 			for i := range cur.Branches {
 				idx.walk(cur.Branches[i].Next, joinNext, cur)

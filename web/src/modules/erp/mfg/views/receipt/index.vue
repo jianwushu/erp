@@ -10,6 +10,7 @@ import {
   compactRowActions,
   DocTraceDrawer,
   ListPageLayout,
+  sortNumeric,
   TableRowActions,
   useColumnConfig,
   useFieldPerm,
@@ -229,25 +230,25 @@ function handleMoreCommand(row: MfgReceiptView, cmd: string | number | Record<st
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('mfg.receipt.columns.billNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" sortable :label="t('mfg.receipt.columns.billNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('mfg.receipt.columns.billDate')" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" sortable :label="t('mfg.receipt.columns.billDate')" width="110">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" :label="t('mfg.common.fields.orderBillNo')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('totalGoodQty')" :label="t('mfg.receipt.columns.totalGoodQty')" width="110" align="right">
+      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" sortable :label="t('mfg.common.fields.orderBillNo')" min-width="160" show-overflow-tooltip />
+      <el-table-column v-if="isListColVisible('totalGoodQty')" prop="totalGoodQty" sortable :sort-method="sortNumeric('totalGoodQty')" :label="t('mfg.receipt.columns.totalGoodQty')" width="110" align="right">
         <template #default="{ row }">{{ formatQty(row.totalGoodQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalScrapQty')" :label="t('mfg.receipt.columns.totalScrapQty')" width="110" align="right">
+      <el-table-column v-if="isListColVisible('totalScrapQty')" prop="totalScrapQty" sortable :sort-method="sortNumeric('totalScrapQty')" :label="t('mfg.receipt.columns.totalScrapQty')" width="110" align="right">
         <template #default="{ row }">{{ formatQty(row.totalScrapQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" :label="t('mfg.receipt.columns.totalCostAmount')" width="125" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" prop="totalCostAmount" sortable :sort-method="sortNumeric('totalCostAmount')" :label="t('mfg.receipt.columns.totalCostAmount')" width="125" align="right">
         <template #default="{ row }">¥{{ formatMoney(row.totalCostAmount) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('mfg.common.fields.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" prop="docStatus" sortable :label="t('mfg.common.fields.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
             {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}

@@ -12,6 +12,7 @@ import {
   DocTraceDrawer,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
@@ -300,16 +301,16 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.return.colBillNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.return.colBillNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('pur.return.colBillDate')" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" :label="t('pur.return.colBillDate')" width="110" sortable>
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('warehouseName')" :label="t('pur.return.colWarehouse')" min-width="140">
+      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" :label="t('pur.common.fields.supplier')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" :label="t('pur.return.colWarehouse')" min-width="140" sortable>
         <template #default="{ row }">
           <el-tooltip
             v-if="(row.warehouseNames?.length || 0) > 1"
@@ -321,20 +322,20 @@ function handleMoreCommand(row: PurReturn, cmd: string | number | Record<string,
           <span v-else>{{ formatDocWarehouses(row).text }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" :label="t('pur.return.colTotalQty')" width="100" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" prop="totalQty" :label="t('pur.return.colTotalQty')" width="100" align="right" sortable :sort-method="sortNumeric('totalQty')">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('baseAmountWithTax')" :label="t('pur.return.colBaseAmountWithTax')" width="145" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('baseAmountWithTax')" prop="baseAmountWithTax" :label="t('pur.return.colBaseAmountWithTax')" width="145" align="right" sortable :sort-method="sortNumeric('baseAmountWithTax')">
         <template #default="{ row }">¥{{ formatMoney(row.baseAmountWithTax) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('isQualityIssue')" :label="t('pur.return.colIsQualityIssue')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('isQualityIssue')" prop="isQualityIssue" :label="t('pur.return.colIsQualityIssue')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tag v-if="row.isQualityIssue" type="danger" size="small">{{ t('pur.return.qualityIssueTag') }}</el-tag>
           <el-tag v-else type="info" size="small">{{ t('pur.return.normalReturnTag') }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('returnReason')" prop="returnReason" :label="t('pur.return.colReturnReason')" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('pur.common.fields.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" prop="status" :label="t('pur.common.fields.status')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}

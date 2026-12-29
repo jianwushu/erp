@@ -7,6 +7,7 @@ import { hasPerm, useTable } from '@/kernel'
 import {
   DocAuditInfo,
   ListPageLayout,
+  sortNumeric,
   useActionColWidth,
   useColumnConfig,
   useFieldPerm,
@@ -663,44 +664,44 @@ function resetActiveColumns() {
 
     <!-- Tab 1: 盘点方案 -->
     <el-table v-if="activeTab === 'plan'" v-loading="planTable.loading.value" :data="planTable.list.value" height="100%" border stripe>
-      <el-table-column v-if="planCols.isVisible('planNo')" prop="planNo" :label="t('inv.count.planNo')" width="165" fixed="left" show-overflow-tooltip />
-      <el-table-column v-if="planCols.isVisible('planName')" prop="planName" :label="t('inv.count.planName')" min-width="160" show-overflow-tooltip>
+      <el-table-column v-if="planCols.isVisible('planNo')" prop="planNo" sortable :label="t('inv.count.planNo')" width="165" fixed="left" show-overflow-tooltip />
+      <el-table-column v-if="planCols.isVisible('planName')" prop="planName" sortable :label="t('inv.count.planName')" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ row.planName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('warehouse')" :label="t('inv.count.countWarehouse')" min-width="150" show-overflow-tooltip>
+      <el-table-column v-if="planCols.isVisible('warehouse')" prop="whName" sortable :label="t('inv.count.countWarehouse')" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
           {{ row.whName || whMap.get(row.warehouseId) || row.warehouseId }}
         </template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('countType')" :label="t('inv.count.countType')" width="125" align="center">
+      <el-table-column v-if="planCols.isVisible('countType')" prop="countType" sortable :label="t('inv.count.countType')" width="125" align="center">
         <template #default="{ row }">
           <el-tag size="small" type="info">
             {{ metaOf(COUNT_TYPE_OPTIONS, row.countType).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('blindMode')" :label="t('inv.count.blindMode')" width="80" align="center">
+      <el-table-column v-if="planCols.isVisible('blindMode')" prop="blindMode" sortable :label="t('inv.count.blindMode')" width="80" align="center">
         <template #default="{ row }">
           <el-tag :type="row.blindMode ? 'warning' : 'info'" size="small">
             {{ row.blindMode ? t('inv.count.blindMode') : t('inv.count.openMode') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('freezeStock')" :label="t('inv.count.freezeStock')" width="90" align="center">
+      <el-table-column v-if="planCols.isVisible('freezeStock')" prop="freezeStock" sortable :label="t('inv.count.freezeStock')" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="row.freezeStock ? 'danger' : 'success'" size="small">
             {{ row.freezeStock ? t('inv.count.frozen') : t('inv.count.dynamic') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('status')" :label="t('inv.common.status')" width="95" align="center">
+      <el-table-column v-if="planCols.isVisible('status')" prop="status" sortable :label="t('inv.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(COUNT_PLAN_STATUS_OPTIONS, row.status).tagType" size="small">
             {{ metaOf(COUNT_PLAN_STATUS_OPTIONS, row.status).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="planCols.isVisible('createdAt')" :label="t('inv.common.createdAt')" width="160" align="center">
+      <el-table-column v-if="planCols.isVisible('createdAt')" prop="createdAt" sortable :label="t('inv.common.createdAt')" width="160" align="center">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
       <el-table-column :label="t('inv.common.actions')" :width="planActionColWidth" fixed="right" align="center">
@@ -732,13 +733,13 @@ function resetActiveColumns() {
 
     <!-- Tab 2: 盘点单 -->
     <el-table v-else-if="activeTab === 'count'" v-loading="countTable.loading.value" :data="countTable.list.value" height="100%" border stripe>
-      <el-table-column v-if="countCols.isVisible('billNo')" :label="t('inv.count.countBillNo')" width="170" fixed="left" show-overflow-tooltip>
+      <el-table-column v-if="countCols.isVisible('billNo')" prop="countNo" sortable :label="t('inv.count.countBillNo')" width="170" fixed="left" show-overflow-tooltip>
         <template #default="{ row }">{{ row.countNo || row.billNo || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="countCols.isVisible('planNo')" prop="planNo" :label="t('inv.count.sourcePlan')" min-width="160" show-overflow-tooltip>
+      <el-table-column v-if="countCols.isVisible('planNo')" prop="planNo" sortable :label="t('inv.count.sourcePlan')" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ row.planNo || row.planId }}</template>
       </el-table-column>
-      <el-table-column v-if="countCols.isVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="150" show-overflow-tooltip>
+      <el-table-column v-if="countCols.isVisible('warehouse')" prop="whName" sortable :label="t('inv.common.warehouse')" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
           {{ row.whName || whMap.get(row.warehouseId) || row.warehouseId }}
         </template>
@@ -751,10 +752,10 @@ function resetActiveColumns() {
           <el-tag v-if="row.freezeStock" type="danger" size="small">{{ t('inv.count.frozen') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="countCols.isVisible('snapshotAt')" :label="t('inv.count.snapshotAt')" width="160" align="center">
+      <el-table-column v-if="countCols.isVisible('snapshotAt')" prop="snapshotAt" sortable :label="t('inv.count.snapshotAt')" width="160" align="center">
         <template #default="{ row }">{{ formatDateTime(row.snapshotAt || row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column v-if="countCols.isVisible('status')" :label="t('inv.common.status')" width="120" align="center">
+      <el-table-column v-if="countCols.isVisible('status')" prop="status" sortable :label="t('inv.common.status')" width="120" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(COUNT_STATUS_OPTIONS, row.status).tagType" size="small">
             {{ metaOf(COUNT_STATUS_OPTIONS, row.status).label }}
@@ -788,38 +789,38 @@ function resetActiveColumns() {
 
     <!-- Tab 3: 盘盈盘亏单 -->
     <el-table v-else v-loading="diffTable.loading.value" :data="diffTable.list.value" height="100%" border stripe>
-      <el-table-column v-if="diffCols.isVisible('billNo')" prop="billNo" :label="t('inv.count.diffBillNo')" width="170" fixed="left" show-overflow-tooltip />
-      <el-table-column v-if="diffCols.isVisible('countBillNo')" :label="t('inv.count.sourceCountBill')" min-width="165" show-overflow-tooltip>
+      <el-table-column v-if="diffCols.isVisible('billNo')" prop="billNo" sortable :label="t('inv.count.diffBillNo')" width="170" fixed="left" show-overflow-tooltip />
+      <el-table-column v-if="diffCols.isVisible('countBillNo')" prop="countNo" sortable :label="t('inv.count.sourceCountBill')" min-width="165" show-overflow-tooltip>
         <template #default="{ row }">{{ row.countNo || row.countBillNo || row.countId }}</template>
       </el-table-column>
-      <el-table-column v-if="diffCols.isVisible('warehouse')" :label="t('inv.common.warehouse')" min-width="150" show-overflow-tooltip>
+      <el-table-column v-if="diffCols.isVisible('warehouse')" prop="whName" sortable :label="t('inv.common.warehouse')" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
           {{ row.whName || whMap.get(row.warehouseId) || row.warehouseId }}
         </template>
       </el-table-column>
-      <el-table-column v-if="diffCols.isVisible('docStatus')" :label="t('inv.common.status')" width="95" align="center">
+      <el-table-column v-if="diffCols.isVisible('docStatus')" prop="docStatus" sortable :label="t('inv.common.status')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
             {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="diffCols.isVisible('gainQty')" :label="t('inv.count.gainQty')" width="100" align="right">
+      <el-table-column v-if="diffCols.isVisible('gainQty')" prop="profitQty" sortable :sort-method="sortNumeric('profitQty')" :label="t('inv.count.gainQty')" width="100" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-emerald-700">+{{ formatQty(row.profitQty ?? row.gainQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="diffCols.isVisible('lossQty')" :label="t('inv.count.lossQty')" width="100" align="right">
+      <el-table-column v-if="diffCols.isVisible('lossQty')" prop="lossQty" sortable :sort-method="sortNumeric('lossQty')" :label="t('inv.count.lossQty')" width="100" align="right">
         <template #default="{ row }">
           <span class="tabular-nums text-red-600">-{{ formatQty(row.lossQty) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && diffCols.isVisible('netAmount')" :label="t('inv.count.netAmount')" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && diffCols.isVisible('netAmount')" prop="netAmount" sortable :sort-method="sortNumeric('netAmount')" :label="t('inv.count.netAmount')" width="120" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ formatMoney(row.netAmount) }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="diffCols.isVisible('createdAt')" :label="t('inv.common.createdAt')" width="160" align="center">
+      <el-table-column v-if="diffCols.isVisible('createdAt')" prop="createdAt" sortable :label="t('inv.common.createdAt')" width="160" align="center">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
       <el-table-column :label="t('inv.common.actions')" :width="diffActionColWidth" fixed="right" align="center">

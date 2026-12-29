@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onActivated, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Download, Search } from '@element-plus/icons-vue'
@@ -11,6 +12,7 @@ import {
   type WfInstance,
 } from '@/modules/workflow/api'
 
+const { t } = useI18n()
 const router = useRouter()
 
 const loading = ref(false)
@@ -22,13 +24,13 @@ const total = ref(0)
 const list = ref<WfInstance[]>([])
 const selectedIds = ref<string[]>([])
 
-const statusMap: Record<string, { label: string; type: 'info' | 'primary' | 'success' | 'danger' | 'warning' }> = {
-  running: { label: '审批中', type: 'primary' },
-  approved: { label: '已通过', type: 'success' },
-  rejected: { label: '已驳回', type: 'danger' },
-  withdrawn: { label: '已撤回', type: 'warning' },
-  terminated: { label: '已终止', type: 'info' },
-}
+const statusMap = computed<Record<string, { label: string; type: 'info' | 'primary' | 'success' | 'danger' | 'warning' }>>(() => ({
+  running: { label: t('workflow.status.running'), type: 'primary' },
+  approved: { label: t('workflow.status.approved'), type: 'success' },
+  rejected: { label: t('workflow.status.rejected'), type: 'danger' },
+  withdrawn: { label: t('workflow.status.withdrawn'), type: 'warning' },
+  terminated: { label: t('workflow.status.terminated'), type: 'info' },
+}))
 
 async function load() {
   loading.value = true
@@ -49,6 +51,10 @@ async function load() {
 onMounted(load)
 onActivated(load)
 
+function sortInstanceStartedAt(a: WfInstance, b: WfInstance): number {
+  return String(a.startedAt || a.createdAt || '').localeCompare(String(b.startedAt || b.createdAt || ''))
+}
+
 function openDetail(id: string) {
   router.push({
     path: '/workflow/instances/detail',
@@ -57,21 +63,21 @@ function openDetail(id: string) {
 }
 
 async function onTerminate(row: WfInstance) {
-  const { value } = await ElMessageBox.prompt('请输入强制终止原因', '强制终止审批', {
-    inputPlaceholder: '管理员手动终止',
+  const { value } = await ElMessageBox.prompt(t('workflow.monitor.terminatePrompt'), t('workflow.monitor.terminateTitle'), {
+    inputPlaceholder: t('workflow.monitor.terminatePlaceholder'),
   })
-  await terminateInstance(row.id, value || '管理员强制终止')
-  ElMessage.success('已终止')
+  await terminateInstance(row.id, value || t('workflow.monitor.terminateDefaultReason'))
+  ElMessage.success(t('workflow.monitor.terminatedMsg'))
   await load()
 }
 
 async function onPurge() {
   if (!selectedIds.value.length) return
-  await ElMessageBox.confirm(`确认永久清理选中的 ${selectedIds.value.length} 条终态实例？`, '实例清理', {
+  await ElMessageBox.confirm(t('workflow.monitor.purgeConfirm', { count: selectedIds.value.length }), t('workflow.monitor.purgeTitle'), {
     type: 'warning',
   })
   const res = await purgeInstances(selectedIds.value)
-  ElMessage.success(`已清理 ${res.deleted} 条实例`)
+  ElMessage.success(t('workflow.monitor.purgedMsg', { count: res.deleted }))
   selectedIds.value = []
   await load()
 }
@@ -96,25 +102,25 @@ async function onExportCSV() {
       <div class="flex items-center gap-2">
         <el-input
           v-model="keyword"
-          placeholder="搜索单号、标题、发起人..."
+          :placeholder="t('workflow.monitor.searchPlaceholder')"
           :prefix-icon="Search"
           clearable
           class="!w-60"
           @keyup.enter="load"
           @clear="load"
         />
-        <el-select v-model="status" clearable placeholder="全部状态" class="!w-32" @change="load">
-          <el-option label="审批中" value="running" />
-          <el-option label="已通过" value="approved" />
-          <el-option label="已驳回" value="rejected" />
-          <el-option label="已撤回" value="withdrawn" />
-          <el-option label="已终止" value="terminated" />
+        <el-select v-model="status" clearable :placeholder="t('workflow.monitor.allStatus')" class="!w-32" @change="load">
+          <el-option :label="t('workflow.status.running')" value="running" />
+          <el-option :label="t('workflow.status.approved')" value="approved" />
+          <el-option :label="t('workflow.status.rejected')" value="rejected" />
+          <el-option :label="t('workflow.status.withdrawn')" value="withdrawn" />
+          <el-option :label="t('workflow.status.terminated')" value="terminated" />
         </el-select>
       </div>
       <div class="flex items-center gap-2">
-        <el-button :icon="Download" @click="onExportCSV">导出 CSV</el-button>
-        <el-button type="danger" plain :icon="Delete" :disabled="!selectedIds.length" @click="onPurge">
-          清理选中
+        <el-button v-perm="'workflow:instance:export'" :icon="Download" @click="onExportCSV">{{ t('workflow.monitor.exportCSV') }}</el-button>
+        <el-button v-perm="'workflow:instance:remove'" type="danger" plain :icon="Delete" :disabled="!selectedIds.length" @click="onPurge">
+          {{ t('workflow.monitor.purgeSelected') }}
         </el-button>
       </div>
     </div>
@@ -127,36 +133,37 @@ async function onExportCSV() {
         @selection-change="(rows: WfInstance[]) => (selectedIds = rows.map((r) => r.id))"
       >
         <el-table-column type="selection" width="44" />
-        <el-table-column prop="instNo" label="单号" width="160" />
-        <el-table-column label="申请标题" min-width="200">
+        <el-table-column prop="instNo" :label="t('workflow.center.colInstNo')" width="160" sortable />
+        <el-table-column prop="title" :label="t('workflow.center.colTitle')" min-width="200" sortable>
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.id)">{{ row.title }}</el-button>
           </template>
         </el-table-column>
-        <el-table-column prop="defName" label="流程名称" width="140" />
-        <el-table-column prop="initiatorName" label="发起人" width="100" />
-        <el-table-column label="状态" width="95">
+        <el-table-column prop="defName" :label="t('workflow.center.colDefName')" width="140" sortable />
+        <el-table-column prop="initiatorName" :label="t('workflow.center.colInitiator')" width="100" sortable />
+        <el-table-column prop="status" :label="t('workflow.common.status')" width="95" sortable>
           <template #default="{ row }">
             <el-tag size="small" :type="statusMap[row.status]?.type || 'info'">
               {{ statusMap[row.status]?.label || row.status }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="currentNodeNames" label="当前节点" width="140" />
-        <el-table-column label="发起时间" width="165">
+        <el-table-column prop="currentNodeNames" :label="t('workflow.center.colCurrentNode')" width="140" sortable />
+        <el-table-column prop="startedAt" :label="t('workflow.center.colStartedAt')" width="165" sortable :sort-method="sortInstanceStartedAt">
           <template #default="{ row }">{{ (row.startedAt || row.createdAt)?.slice(0, 19).replace('T', ' ') }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="130" fixed="right">
+        <el-table-column :label="t('workflow.common.actions')" width="130" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" type="primary" link @click="openDetail(row.id)">详情</el-button>
+            <el-button size="small" type="primary" link @click="openDetail(row.id)">{{ t('workflow.common.detail') }}</el-button>
             <el-button
               v-if="row.status === 'running'"
+              v-perm="'workflow:instance:terminate'"
               size="small"
               type="danger"
               link
               @click="onTerminate(row)"
             >
-              终止
+              {{ t('workflow.monitor.terminateBtn') }}
             </el-button>
           </template>
         </el-table-column>

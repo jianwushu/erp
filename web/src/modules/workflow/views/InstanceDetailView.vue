@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Check, Close, Edit, Plus, RefreshRight, Switch } from '@element-plus/icons-vue'
@@ -19,6 +20,7 @@ import AttachmentField from '@/modules/workflow/components/doc/AttachmentField.v
 import ProcessTimeline from '@/modules/workflow/components/doc/ProcessTimeline.vue'
 import WorkflowDocument from '@/modules/workflow/components/doc/WorkflowDocument.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -39,14 +41,14 @@ const targetUserId = ref('')
 const addSignType = ref<'before' | 'after'>('before')
 const addSignUsers = ref<string[]>([])
 
-const statusMap: Record<string, { label: string; type: 'info' | 'primary' | 'success' | 'danger' | 'warning' }> = {
-  draft: { label: '草稿', type: 'info' },
-  running: { label: '审批中', type: 'primary' },
-  approved: { label: '已通过', type: 'success' },
-  rejected: { label: '已驳回', type: 'danger' },
-  withdrawn: { label: '已撤回', type: 'warning' },
-  terminated: { label: '已终止', type: 'info' },
-}
+const statusMap = computed<Record<string, { label: string; type: 'info' | 'primary' | 'success' | 'danger' | 'warning' }>>(() => ({
+  draft: { label: t('workflow.status.draft'), type: 'info' },
+  running: { label: t('workflow.status.running'), type: 'primary' },
+  approved: { label: t('workflow.status.approved'), type: 'success' },
+  rejected: { label: t('workflow.status.rejected'), type: 'danger' },
+  withdrawn: { label: t('workflow.status.withdrawn'), type: 'warning' },
+  terminated: { label: t('workflow.status.terminated'), type: 'info' },
+}))
 
 const canHandle = computed(() => Boolean(detail.value?.currentTask && detail.value?.instance.status === 'running'))
 const isInitiator = computed(() =>
@@ -55,6 +57,8 @@ const isInitiator = computed(() =>
 const canResubmit = computed(() =>
   Boolean(
     isInitiator.value &&
+      !detail.value?.instance.bizType &&
+      !detail.value?.instance.bizId &&
       (detail.value?.instance.status === 'rejected' || detail.value?.instance.status === 'withdrawn'),
   ),
 )
@@ -73,17 +77,22 @@ async function load() {
     detail.value = d
     org.value = o
     if (d.instance.instNo) {
-      tabActions?.setTabTitle(route.path, `审批详情 · ${d.instance.instNo}`)
+      tabActions?.setTabTitle(route.path, t('workflow.detail.tabTitle', { instNo: d.instance.instNo }))
     }
     formDraft.value = JSON.parse(JSON.stringify(d.instance.formData || {}))
     comment.value = ''
     commentFiles.value = []
+    extraMode.value = ''
+    targetUserId.value = ''
+    addSignType.value = 'before'
+    addSignUsers.value = []
   } finally {
     loading.value = false
   }
 }
 
 onMounted(load)
+onActivated(load)
 watch(instanceId, (id, prev) => {
   if (id && id !== prev) load()
 })
@@ -93,15 +102,35 @@ function buildEditablePatch(): Record<string, any> | undefined {
   if (!perms) return undefined
   const patch: Record<string, any> = {}
   for (const [k, p] of Object.entries(perms)) {
-    if (p === 'edit') patch[k] = formDraft.value[k]
+    if (p === 'edit') {
+      const val = formDraft.value[k]
+      // 将 undefined 规范化为 null，避免 JSON.stringify 丢弃被清空的数字/金额字段
+      patch[k] = val === undefined ? null : val
+    }
   }
   return Object.keys(patch).length ? patch : undefined
 }
 
+function validateEditableRequired(): boolean {
+  const perms = detail.value?.currentFieldPerms
+  const fields = detail.value?.instance.formSnapshot || []
+  if (!perms || !fields.length) return true
+  for (const f of fields) {
+    if (f.hidden || !f.required || f.readonly || perms[f.key] !== 'edit') continue
+    const v = formDraft.value[f.key]
+    if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) {
+      ElMessage.warning(t('workflow.apply.requiredTip', { label: f.label }))
+      return false
+    }
+  }
+  return true
+}
+
 async function doAction(action: 'approve' | 'reject') {
   if (!detail.value?.currentTask) return
+  if (action === 'approve' && !validateEditableRequired()) return
   if (action === 'reject' && !comment.value.trim()) {
-    ElMessage.warning('请填写驳回意见')
+    ElMessage.warning(t('workflow.detail.rejectCommentRequired'))
     return
   }
   submitting.value = true
@@ -112,7 +141,7 @@ async function doAction(action: 'approve' | 'reject') {
       attachments: commentFiles.value,
       formDataPatch: action === 'approve' ? buildEditablePatch() : undefined,
     })
-    ElMessage.success(action === 'approve' ? '已同意' : '已驳回')
+    ElMessage.success(action === 'approve' ? t('workflow.detail.approvedMsg') : t('workflow.detail.rejectedMsg'))
     await load()
   } finally {
     submitting.value = false
@@ -125,7 +154,7 @@ async function confirmExtra() {
   try {
     if (extraMode.value === 'transfer') {
       if (!targetUserId.value) {
-        ElMessage.warning('请选择转办人员')
+        ElMessage.warning(t('workflow.detail.transferTargetRequired'))
         return
       }
       await handleTask(detail.value.currentTask.id, {
@@ -133,10 +162,10 @@ async function confirmExtra() {
         comment: comment.value.trim(),
         targetUserId: targetUserId.value,
       })
-      ElMessage.success('已转办')
+      ElMessage.success(t('workflow.detail.transferredMsg'))
     } else if (extraMode.value === 'add_sign') {
       if (!addSignUsers.value.length) {
-        ElMessage.warning('请选择加签人员')
+        ElMessage.warning(t('workflow.detail.addSignUsersRequired'))
         return
       }
       await handleTask(detail.value.currentTask.id, {
@@ -145,7 +174,7 @@ async function confirmExtra() {
         addSignType: addSignType.value,
         addSignUsers: addSignUsers.value,
       })
-      ElMessage.success('已加签')
+      ElMessage.success(t('workflow.detail.addSignedMsg'))
     }
     extraMode.value = ''
     await load()
@@ -184,21 +213,32 @@ function onResubmit() {
 }
 
 async function onWithdraw() {
-  if (!detail.value) return
+  if (!detail.value || submitting.value) return
   try {
-    await ElMessageBox.confirm('确认撤回该审批申请？', '撤回确认', { type: 'warning' })
+    await ElMessageBox.confirm(t('workflow.detail.withdrawConfirm'), t('workflow.detail.withdrawTitle'), { type: 'warning' })
   } catch {
     return
   }
-  await withdrawInstance(detail.value.instance.id, '发起人主动撤回')
-  ElMessage.success('已撤回')
-  await load()
+  submitting.value = true
+  try {
+    await withdrawInstance(detail.value.instance.id, t('workflow.detail.withdrawReason'))
+    ElMessage.success(t('workflow.detail.withdrawn'))
+    await load()
+  } finally {
+    submitting.value = false
+  }
 }
 
 async function onRemind() {
-  if (!detail.value) return
-  await remindInstance(detail.value.instance.id)
-  ElMessage.success('已向当前审批人发送催办提醒')
+  if (!detail.value || submitting.value) return
+  submitting.value = true
+  try {
+    await remindInstance(detail.value.instance.id)
+    ElMessage.success(t('workflow.detail.reminded'))
+    await load()
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
@@ -207,7 +247,7 @@ async function onRemind() {
     <!-- 顶部吸顶标题与快捷操作栏 -->
     <div class="sticky top-0 z-10 -mx-3 sm:-mx-5 -mt-3 sm:-mt-5 mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 backdrop-blur px-3 sm:px-5 py-3">
       <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-        <el-button size="small" :icon="ArrowLeft" @click="goBack">返回</el-button>
+        <el-button size="small" :icon="ArrowLeft" @click="goBack">{{ t('workflow.common.back') }}</el-button>
         <template v-if="detail">
           <h2 class="text-base font-bold text-slate-800 truncate max-w-[260px] sm:max-w-[420px]">
             {{ detail.instance.title }}
@@ -222,25 +262,27 @@ async function onRemind() {
       <div v-if="detail" class="flex flex-wrap items-center gap-2 shrink-0">
         <el-button
           v-if="detail.instance.status === 'draft' && isInitiator"
+          v-perm="'workflow:instance:start'"
           size="small"
           type="primary"
           :icon="Edit"
           @click="onEditDraft"
         >
-          继续编辑
+          {{ t('workflow.detail.continueEdit') }}
         </el-button>
         <el-button
           v-if="canResubmit"
+          v-perm="'workflow:instance:start'"
           size="small"
           type="primary"
           :icon="RefreshRight"
           @click="onResubmit"
         >
-          重新发起
+          {{ t('workflow.detail.resubmit') }}
         </el-button>
         <template v-if="detail.instance.status === 'running' && isInitiator">
-          <el-button size="small" @click="onRemind">催办</el-button>
-          <el-button size="small" type="warning" plain @click="onWithdraw">撤回</el-button>
+          <el-button v-perm="'workflow:instance:remind'" size="small" :loading="submitting" @click="onRemind">{{ t('workflow.detail.remind') }}</el-button>
+          <el-button v-perm="'workflow:instance:withdraw'" size="small" type="warning" plain :loading="submitting" @click="onWithdraw">{{ t('workflow.detail.withdraw') }}</el-button>
         </template>
       </div>
     </div>
@@ -272,22 +314,22 @@ async function onRemind() {
           class="rounded-xl border border-[var(--el-color-primary-light-5)] bg-slate-50/70 dark:bg-slate-800/50 p-3.5 sm:p-4"
         >
           <div class="mb-2 text-sm font-semibold text-slate-800">
-            当前审批处理 · {{ detail.currentTask?.nodeName }}
+            {{ t('workflow.detail.handleTitle', { nodeName: detail.currentTask?.nodeName || '' }) }}
           </div>
           <el-input
             v-model="comment"
             type="textarea"
             :rows="3"
-            placeholder="请输入审批意见（驳回时必填）"
+            :placeholder="t('workflow.detail.commentPlaceholder')"
           />
           <div class="mt-3">
             <AttachmentField v-model="commentFiles" :max-count="3" />
           </div>
           <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
-            <el-button :icon="Switch" @click="extraMode = 'transfer'">转办</el-button>
-            <el-button :icon="Plus" @click="extraMode = 'add_sign'">加签</el-button>
-            <el-button type="danger" plain :icon="Close" :loading="submitting" @click="doAction('reject')">驳回</el-button>
-            <el-button type="primary" :icon="Check" :loading="submitting" @click="doAction('approve')">同意</el-button>
+            <el-button v-perm="'workflow:task:handle'" :icon="Switch" @click="extraMode = 'transfer'">{{ t('workflow.action.transfer') }}</el-button>
+            <el-button v-perm="'workflow:task:handle'" :icon="Plus" @click="extraMode = 'add_sign'">{{ t('workflow.action.add_sign') }}</el-button>
+            <el-button v-perm="'workflow:task:handle'" type="danger" plain :icon="Close" :loading="submitting" @click="doAction('reject')">{{ t('workflow.action.reject') }}</el-button>
+            <el-button v-perm="'workflow:task:handle'" type="primary" :icon="Check" :loading="submitting" @click="doAction('approve')">{{ t('workflow.action.approve') }}</el-button>
           </div>
         </section>
       </div>
@@ -311,25 +353,25 @@ async function onRemind() {
     <!-- 转办 / 加签弹窗 -->
     <el-dialog
       :model-value="Boolean(extraMode)"
-      :title="extraMode === 'transfer' ? '转办审批任务' : '加签审批人'"
+      :title="extraMode === 'transfer' ? t('workflow.detail.transferTitle') : t('workflow.detail.addSignTitle')"
       width="420px"
       append-to-body
       @update:model-value="extraMode = ''"
     >
       <el-form label-position="top">
-        <el-form-item v-if="extraMode === 'transfer'" label="选择转办目标人">
+        <el-form-item v-if="extraMode === 'transfer'" :label="t('workflow.detail.selectTransferTarget')">
           <el-select v-model="targetUserId" filterable class="w-full">
             <el-option v-for="u in org.users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
           </el-select>
         </el-form-item>
         <template v-else-if="extraMode === 'add_sign'">
-          <el-form-item label="加签方式">
+          <el-form-item :label="t('workflow.detail.addSignMode')">
             <el-radio-group v-model="addSignType">
-              <el-radio value="before">前加签（先由加签人审批再回到我）</el-radio>
-              <el-radio value="after">后加签（我通过后由加签人继续）</el-radio>
+              <el-radio value="before">{{ t('workflow.detail.addSignBefore') }}</el-radio>
+              <el-radio value="after">{{ t('workflow.detail.addSignAfter') }}</el-radio>
             </el-radio-group>
           </el-form-item>
-          <el-form-item label="选择加签人员">
+          <el-form-item :label="t('workflow.detail.selectAddSignUsers')">
             <el-select v-model="addSignUsers" multiple filterable class="w-full">
               <el-option v-for="u in org.users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
             </el-select>
@@ -337,8 +379,8 @@ async function onRemind() {
         </template>
       </el-form>
       <template #footer>
-        <el-button @click="extraMode = ''">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="confirmExtra">确定</el-button>
+        <el-button @click="extraMode = ''">{{ t('workflow.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="submitting" @click="confirmExtra">{{ t('workflow.common.confirm') }}</el-button>
       </template>
     </el-dialog>
   </div>

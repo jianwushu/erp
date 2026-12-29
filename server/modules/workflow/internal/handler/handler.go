@@ -110,12 +110,17 @@ func (h *Handler) ListDefinitions(c *gin.Context) {
 }
 
 func (h *Handler) GetDefinition(c *gin.Context) {
+	ident, ok := currentIdent(c)
+	if !ok {
+		httpx.Fail(c, httpx.UnauthorizedKey("appkit.unauthorized"))
+		return
+	}
 	id, err := parseID(c, "id")
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	def, err := h.svc.GetDefinition(c.Request.Context(), id)
+	def, err := h.svc.GetDefinitionForUser(c.Request.Context(), ident, id)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -289,12 +294,17 @@ func (h *Handler) ImportDefinition(c *gin.Context) {
 }
 
 func (h *Handler) PredictPath(c *gin.Context) {
+	ident, ok := currentIdent(c)
+	if !ok {
+		httpx.Fail(c, httpx.UnauthorizedKey("appkit.unauthorized"))
+		return
+	}
 	id, err := parseID(c, "id")
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	def, err := h.svc.GetDefinition(c.Request.Context(), id)
+	def, err := h.svc.GetDefinitionForUser(c.Request.Context(), ident, id)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -305,7 +315,7 @@ func (h *Handler) PredictPath(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 	root := def.PublishedFlow.Root
-	if body.UseDraft || root == nil {
+	if (body.UseDraft || root == nil) && def.DraftFlow.Root != nil {
 		root = def.DraftFlow.Root
 	}
 	httpx.OK(c, engine.PredictPath(root, body.FormData))
@@ -392,7 +402,11 @@ func (h *Handler) ResubmitInstance(c *gin.Context) {
 }
 
 func (h *Handler) GetInstanceDetail(c *gin.Context) {
-	ident, _ := currentIdent(c)
+	ident, ok := currentIdent(c)
+	if !ok {
+		httpx.Fail(c, httpx.UnauthorizedKey("appkit.unauthorized"))
+		return
+	}
 	id, err := parseID(c, "id")
 	if err != nil {
 		httpx.Fail(c, err)
@@ -404,6 +418,24 @@ func (h *Handler) GetInstanceDetail(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, dto)
+}
+
+func (h *Handler) DeleteDraftInstance(c *gin.Context) {
+	ident, ok := currentIdent(c)
+	if !ok {
+		httpx.Fail(c, httpx.UnauthorizedKey("appkit.unauthorized"))
+		return
+	}
+	id, err := parseID(c, "id")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.svc.DeleteDraftInstance(c.Request.Context(), ident, id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, nil)
 }
 
 func (h *Handler) DownloadAttachment(c *gin.Context) {

@@ -188,27 +188,29 @@ onMounted(loadList)
       height="100%"
       @row-dblclick="openDetail"
     >
-      <el-table-column prop="runNo" :label="t('bill.reconcile.runNo')" min-width="200" show-overflow-tooltip>
+      <el-table-column prop="runNo" :label="t('bill.reconcile.runNo')" min-width="200" sortable show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="primary" underline="never" @click="openDetail(row)">{{ row.runNo }}</el-link>
         </template>
       </el-table-column>
       <el-table-column
         v-if="isVisible('triggerType')"
+        prop="triggerType"
         :label="t('bill.reconcile.triggerType')"
         min-width="140"
+        sortable
         show-overflow-tooltip
       >
         <template #default="{ row }">{{ triggerLabels[row.triggerType] || row.triggerType }}</template>
       </el-table-column>
-      <el-table-column v-if="isVisible('status')" :label="t('bill.common.status')" width="110" align="center">
+      <el-table-column v-if="isVisible('status')" prop="status" :label="t('bill.common.status')" width="110" align="center" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.status === 'passed' ? 'success' : 'danger'">
             {{ row.status === 'passed' ? t('bill.reconcile.statusPassed') : t('bill.reconcile.statusFailed') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isVisible('passedChecks')" :label="t('bill.reconcile.passedChecks')" width="130" align="right">
+      <el-table-column v-if="isVisible('passedChecks')" prop="passedChecks" :label="t('bill.reconcile.passedChecks')" width="130" align="right" sortable>
         <template #default="{ row }">{{ row.passedChecks }} / {{ row.totalChecks }}</template>
       </el-table-column>
       <el-table-column
@@ -217,6 +219,7 @@ onMounted(loadList)
         :label="t('bill.reconcile.diffCount')"
         width="100"
         align="right"
+        sortable
       />
       <el-table-column
         v-if="isVisible('durationMs')"
@@ -224,8 +227,9 @@ onMounted(loadList)
         :label="t('bill.reconcile.durationMs')"
         width="110"
         align="right"
+        sortable
       />
-      <el-table-column v-if="isVisible('startedAt')" :label="t('bill.reconcile.startedAt')" min-width="170">
+      <el-table-column v-if="isVisible('startedAt')" prop="startedAt" :label="t('bill.reconcile.startedAt')" min-width="170" sortable>
         <template #default="{ row }">{{ formatDateTime(row.startedAt) }}</template>
       </el-table-column>
       <el-table-column :label="t('bill.common.actions')" width="100" fixed="right" align="center">
@@ -285,17 +289,17 @@ onMounted(loadList)
                 </div>
               </template>
             </el-table-column>
-            <el-table-column prop="code" :label="t('bill.reconcile.colCode')" width="110" />
-            <el-table-column prop="module" :label="t('bill.reconcile.colModule')" width="90" />
-            <el-table-column prop="name" :label="t('bill.reconcile.colCheckItem')" min-width="260" show-overflow-tooltip />
-            <el-table-column :label="t('bill.common.status')" width="100" align="center">
+            <el-table-column prop="code" :label="t('bill.reconcile.colCode')" width="110" sortable />
+            <el-table-column prop="module" :label="t('bill.reconcile.colModule')" width="90" sortable />
+            <el-table-column prop="name" :label="t('bill.reconcile.colCheckItem')" min-width="260" sortable show-overflow-tooltip />
+            <el-table-column prop="status" :label="t('bill.common.status')" width="100" align="center" sortable>
               <template #default="{ row }">
                 <el-tag size="small" :type="row.status === 'passed' ? 'success' : 'danger'">
                   {{ row.status === 'passed' ? t('bill.reconcile.statusPassed') : t('bill.reconcile.statusAbnormal') }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="diffCount" :label="t('bill.reconcile.colDiffCount')" width="90" align="right" />
+            <el-table-column prop="diffCount" :label="t('bill.reconcile.colDiffCount')" width="90" align="right" sortable />
           </el-table>
         </template>
       </el-drawer>

@@ -209,8 +209,8 @@ onMounted(load)
     </template>
 
     <el-table v-loading="loading" :data="rows" border stripe height="100%">
-      <el-table-column prop="billNo" :label="t('bill.aiDrafts.billNo')" min-width="175" show-overflow-tooltip />
-      <el-table-column v-if="isVisible('billType')" :label="t('bill.aiDrafts.billType')" width="120">
+      <el-table-column prop="billNo" :label="t('bill.aiDrafts.billNo')" min-width="175" sortable show-overflow-tooltip />
+      <el-table-column v-if="isVisible('billType')" prop="billType" :label="t('bill.aiDrafts.billType')" width="120" sortable>
         <template #default="{ row }">
           <el-tag size="small" effect="plain">{{ billTypeLabels[row.billType] || row.billType }}</el-tag>
         </template>
@@ -220,6 +220,7 @@ onMounted(load)
         prop="title"
         :label="t('bill.aiDrafts.title')"
         min-width="200"
+        sortable
         show-overflow-tooltip
       />
       <el-table-column
@@ -234,6 +235,7 @@ onMounted(load)
         prop="toolName"
         :label="t('bill.aiDrafts.toolName')"
         min-width="180"
+        sortable
         show-overflow-tooltip
       >
         <template #default="{ row }">
@@ -245,16 +247,17 @@ onMounted(load)
         prop="tokenName"
         :label="t('bill.aiDrafts.tokenName')"
         width="120"
+        sortable
         show-overflow-tooltip
       />
-      <el-table-column v-if="isVisible('status')" :label="t('bill.common.status')" width="110" align="center">
+      <el-table-column v-if="isVisible('status')" prop="status" :label="t('bill.common.status')" width="110" align="center" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="statusMap[row.status]?.type || 'info'">
             {{ statusMap[row.status]?.label || row.status }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isVisible('createdAt')" :label="t('bill.aiDrafts.createdAt')" width="165">
+      <el-table-column v-if="isVisible('createdAt')" prop="createdAt" :label="t('bill.aiDrafts.createdAt')" width="165" sortable>
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
       <el-table-column :label="t('bill.common.actions')" :width="actionColWidth" fixed="right">

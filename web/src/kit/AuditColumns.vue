@@ -23,11 +23,12 @@ const { t } = useI18n()
     prop="createdByName"
     :label="t('common.createdBy')"
     min-width="110"
+    sortable
     show-overflow-tooltip
   >
     <template #default="{ row }">{{ row.createdByName || '-' }}</template>
   </el-table-column>
-  <el-table-column v-if="isVisible('createdAt')" :label="t('common.createdAt')" width="170">
+  <el-table-column v-if="isVisible('createdAt')" prop="createdAt" :label="t('common.createdAt')" width="170" sortable>
     <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
   </el-table-column>
   <el-table-column
@@ -35,11 +36,12 @@ const { t } = useI18n()
     prop="updatedByName"
     :label="t('common.updatedBy')"
     min-width="110"
+    sortable
     show-overflow-tooltip
   >
     <template #default="{ row }">{{ row.updatedByName || '-' }}</template>
   </el-table-column>
-  <el-table-column v-if="isVisible('updatedAt')" :label="t('common.updatedAt')" width="170">
+  <el-table-column v-if="isVisible('updatedAt')" prop="updatedAt" :label="t('common.updatedAt')" width="170" sortable>
     <template #default="{ row }">{{ formatDateTime(row.updatedAt) }}</template>
   </el-table-column>
 </template>

@@ -7,7 +7,7 @@ import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { resolveDictLabel } from '@/kernel/i18n'
 import type { MenuNode } from '@/kernel/stores/auth'
-import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { AuditColumns, ListPageLayout, sortNumeric, useColumnConfig, type ColumnDef } from '@/kit'
 import {
   createRole,
   deleteRole,
@@ -263,13 +263,13 @@ onMounted(async () => {
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.role.name')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('code')" prop="code" :label="t('system.role.code')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('dataScope')" :label="t('system.role.dataScope')" width="160">
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.role.name')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('code')" prop="code" :label="t('system.role.code')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('dataScope')" prop="dataScope" :label="t('system.role.dataScope')" width="160" sortable :sort-method="sortNumeric('dataScope')">
         <template #default="{ row }"><DictTag code="sys_data_scope" :value="row.dataScope" /></template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('sort')" prop="sort" :label="t('common.sort')" width="80" />
-      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="95">
+      <el-table-column v-if="isColVisible('sort')" prop="sort" :label="t('common.sort')" width="80" sortable :sort-method="sortNumeric('sort')" />
+      <el-table-column v-if="isColVisible('status')" prop="status" :label="t('common.status')" width="95" sortable>
         <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
       </el-table-column>
       <el-table-column v-if="isColVisible('remark')" prop="remark" :label="t('common.remark')" min-width="200" show-overflow-tooltip />

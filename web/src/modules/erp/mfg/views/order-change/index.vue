@@ -10,6 +10,7 @@ import {
   compactRowActions,
   DocTraceDrawer,
   ListPageLayout,
+  sortNumeric,
   TableRowActions,
   useColumnConfig,
   type ColumnDef,
@@ -209,34 +210,34 @@ function handleMoreCommand(row: MfgOrderChange, cmd: string | number | Record<st
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('mfg.orderChange.columns.billNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" sortable :label="t('mfg.orderChange.columns.billNo')" width="170" fixed="left">
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" :label="t('mfg.orderChange.columns.orderBillNo')" min-width="160" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" sortable :label="t('mfg.orderChange.columns.orderBillNo')" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="info" @click="router.push({ path: '/mfg/order', query: { billNo: row.orderBillNo } })">
             {{ row.orderBillNo }}
           </el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('item')" :label="t('mfg.orderChange.columns.item')" min-width="180" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('item')" prop="itemCode" sortable :label="t('mfg.orderChange.columns.item')" min-width="180" show-overflow-tooltip>
         <template #default="{ row }">{{ row.itemCode }} {{ row.itemName }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('mfg.orderChange.columns.billDate')" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" sortable :label="t('mfg.orderChange.columns.billDate')" width="110">
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('changeSeq')" prop="changeSeq" :label="t('mfg.orderChange.columns.changeSeq')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('changeSeq')" prop="changeSeq" sortable :sort-method="sortNumeric('changeSeq')" :label="t('mfg.orderChange.columns.changeSeq')" width="90" align="center">
         <template #default="{ row }">{{ t('mfg.orderChange.changeSeqCell', { seq: row.changeSeq }) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('planQty')" :label="t('mfg.orderChange.columns.planQtyDiff')" width="145" align="right">
+      <el-table-column v-if="isListColVisible('planQty')" prop="newPlanQty" sortable :sort-method="sortNumeric('newPlanQty')" :label="t('mfg.orderChange.columns.planQtyDiff')" width="145" align="right">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatQty(row.oldPlanQty) }} → {{ formatQty(row.newPlanQty) }}</span>
         </template>
       </el-table-column>
       <el-table-column v-if="isListColVisible('changeReason')" prop="changeReason" :label="t('mfg.orderChange.columns.changeReason')" min-width="170" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('mfg.common.fields.approvalStatus')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" prop="docStatus" sortable :label="t('mfg.common.fields.approvalStatus')" width="95" align="center">
         <template #default="{ row }">
           <el-tag :type="metaOf(DOC_STATUS_OPTIONS, row.docStatus).tagType" size="small">
             {{ metaOf(DOC_STATUS_OPTIONS, row.docStatus).label }}

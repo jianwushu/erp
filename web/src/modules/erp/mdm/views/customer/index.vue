@@ -7,6 +7,7 @@ import { useTable } from '@/kernel/composables/useTable'
 import {
   ImpExpDialog,
   ListPageLayout,
+  sortNumeric,
   useColumnConfig,
   useFieldPerm,
   type ColumnDef,
@@ -341,12 +342,14 @@ onMounted(() => {
         :label="t('mdm.common.code')"
         width="135"
         fixed="left"
+        sortable
       />
       <el-table-column
         v-if="isListColVisible('customerName')"
         prop="customerName"
         :label="t('mdm.customer.name')"
         min-width="180"
+        sortable
         show-overflow-tooltip
       />
       <el-table-column
@@ -354,6 +357,7 @@ onMounted(() => {
         prop="shortName"
         :label="t('mdm.common.shortName')"
         min-width="110"
+        sortable
         show-overflow-tooltip
       />
       <el-table-column
@@ -362,6 +366,7 @@ onMounted(() => {
         :label="t('mdm.customer.priceLevelShort')"
         width="95"
         align="center"
+        sortable
       />
       <el-table-column
         v-if="isListColVisible('creditLimit')"
@@ -369,6 +374,8 @@ onMounted(() => {
         :label="t('mdm.customer.creditLimit')"
         width="120"
         align="right"
+        sortable
+        :sort-method="sortNumeric('creditLimit')"
       >
         <template #default="{ row }">
           <span class="tabular-nums">{{ row.creditLimit }}</span>
@@ -380,8 +387,9 @@ onMounted(() => {
         :label="t('mdm.customer.creditDaysShort')"
         width="90"
         align="center"
+        sortable
       />
-      <el-table-column v-if="isListColVisible('grade')" :label="t('mdm.common.grade')" width="75" align="center">
+      <el-table-column v-if="isListColVisible('grade')" prop="grade" :label="t('mdm.common.grade')" width="75" align="center" sortable>
         <template #default="{ row }">
           <el-tag
             size="small"
@@ -397,8 +405,10 @@ onMounted(() => {
         :label="t('mdm.common.creditScore')"
         width="80"
         align="right"
+        sortable
+        :sort-method="sortNumeric('creditScore')"
       />
-      <el-table-column v-if="isListColVisible('status')" :label="t('mdm.common.status')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('mdm.common.status')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="statusMeta(row.status).tagType as any" size="small">
             {{ statusMeta(row.status).label }}

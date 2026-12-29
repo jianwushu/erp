@@ -177,6 +177,22 @@ async function onReset(row: SceneView) {
   await load()
 }
 
+function sortInbox(a: SceneView, b: SceneView): number {
+  const va = Number(Boolean(a.configured ? a.route?.inboxEnabled : a.defaultInbox))
+  const vb = Number(Boolean(b.configured ? b.route?.inboxEnabled : b.defaultInbox))
+  return va - vb
+}
+
+function sceneStatusRank(row: SceneView): number {
+  if (!row.registered) return 0
+  if (!row.configured) return 1
+  return row.route?.enabled ? 3 : 2
+}
+
+function sortSceneStatus(a: SceneView, b: SceneView): number {
+  return sceneStatusRank(a) - sceneStatusRank(b)
+}
+
 defineExpose({ load })
 onMounted(load)
 </script>
@@ -191,20 +207,20 @@ onMounted(load)
     </div>
 
     <el-table :data="scenes" v-loading="loading" border stripe class="flex-1">
-      <el-table-column :label="t('platform.message.route.scene')" min-width="220">
+      <el-table-column prop="name" :label="t('platform.message.route.scene')" min-width="220" sortable>
         <template #default="{ row }">
           <div class="font-medium">{{ row.name }}</div>
           <div class="text-xs text-slate-400 font-mono">{{ row.code }}</div>
           <div v-if="row.description" class="text-xs text-slate-500 mt-0.5">{{ row.description }}</div>
         </template>
       </el-table-column>
-      <el-table-column prop="module" :label="t('platform.message.route.module')" width="110" />
-      <el-table-column :label="t('platform.message.inbox.category')" width="110">
+      <el-table-column prop="module" :label="t('platform.message.route.module')" width="110" sortable />
+      <el-table-column prop="category" :label="t('platform.message.inbox.category')" width="110" sortable>
         <template #default="{ row }">
           <DictTag code="msg_category" :value="row.category" />
         </template>
       </el-table-column>
-      <el-table-column :label="t('platform.message.route.inbox')" width="90" align="center">
+      <el-table-column prop="defaultInbox" :label="t('platform.message.route.inbox')" width="90" align="center" sortable :sort-method="sortInbox">
         <template #default="{ row }">
           <el-tag
             size="small"
@@ -228,7 +244,7 @@ onMounted(load)
           </span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('platform.message.route.status')" width="110" align="center">
+      <el-table-column prop="registered" :label="t('platform.message.route.status')" width="110" align="center" sortable :sort-method="sortSceneStatus">
         <template #default="{ row }">
           <el-tag v-if="!row.registered" size="small" type="warning">{{ t('platform.message.route.unregistered') }}</el-tag>
           <el-tag v-else-if="!row.configured" size="small" type="info">{{ t('platform.message.route.defaultFallback') }}</el-tag>

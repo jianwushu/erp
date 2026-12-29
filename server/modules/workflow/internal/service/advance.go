@@ -29,13 +29,16 @@ func (s *Service) advanceFrom(txCtx context.Context, inst *model.WfInstance, idx
 			if br != nil && br.Next != nil {
 				cur = br.Next
 			} else {
-				cur = cur.Next
+				cur = s.nextNode(idx, cur)
 			}
 
 		case wfapi.NodeParallel:
 			// 并行分叉：移除当前父分支，派生所有子分支
 			s.removeBranch(inst, branchPath)
 			for i := range cur.Branches {
+				if inst.Status != wfapi.StatusRunning {
+					return nil
+				}
 				br := &cur.Branches[i]
 				childPath := engine.ChildBranchPath(branchPath, cur.ID, br.ID)
 				if br.Next != nil {
@@ -46,6 +49,9 @@ func (s *Service) advanceFrom(txCtx context.Context, inst *model.WfInstance, idx
 				} else {
 					s.upsertBranch(inst, model.ActiveBranch{Path: childPath, NodeID: cur.ID, Status: "waiting_join"})
 				}
+			}
+			if inst.Status != wfapi.StatusRunning {
+				return nil
 			}
 			// 检查是否全部子分支已在本次推进中全部到达汇合点
 			return s.tryJoinParallel(txCtx, inst, idx, branchPath, cur, operatorID, operatorName)
@@ -72,7 +78,7 @@ func (s *Service) advanceFrom(txCtx context.Context, inst *model.WfInstance, idx
 					UserIDs:   []uuid.UUID{u.id},
 					Title:     fmt.Sprintf("收到抄送：%s", inst.Title),
 					Content:   fmt.Sprintf("%s 发起的「%s」已抄送给您", inst.InitiatorName, inst.DefName),
-					ActionURL: "/workflow/center?tab=cc",
+					ActionURL: fmt.Sprintf("/workflow/instances/detail?id=%s", inst.ID),
 					DedupKey:  fmt.Sprintf("wf:cc:%s", cc.ID),
 					BizID:     &inst.ID,
 				})
@@ -146,11 +152,17 @@ func (s *Service) advanceFrom(txCtx context.Context, inst *model.WfInstance, idx
 			if len(users) == 0 {
 				switch cur.EmptyAction {
 				case wfapi.EmptyReject:
+					if err := s.triggerNodeRejected(txCtx, inst, cur, operatorID, "系统", "节点无可用审批人，自动驳回"); err != nil {
+						return err
+					}
 					return s.finishInstance(txCtx, inst, wfapi.StatusRejected, operatorID, "系统", "节点无可用审批人，自动驳回")
 				case wfapi.EmptyAssignAdmin:
 					admins, aerr := s.resolveAdmins(txCtx)
 					if aerr != nil {
 						return aerr
+					}
+					if len(admins) == 0 {
+						return httpx.BadRequest(fmt.Sprintf("审批节点「%s」未找到可用审批人或兜底管理员", cur.Name))
 					}
 					users = admins
 				default:
@@ -186,8 +198,11 @@ func (s *Service) advanceFrom(txCtx context.Context, inst *model.WfInstance, idx
 			for i, u := range users {
 				actualID, actualName, origID, origName := s.applyDelegate(txCtx, u.id, u.name, inst.DefCode)
 				taskStatus := wfapi.TaskPending
+				taskDueAt := dueAt
 				if mode == wfapi.ModeSequential && i > 0 {
 					taskStatus = wfapi.TaskWaiting
+					// 依次审批的等待中任务不提前起算超时，待前序通过激活时再计算 due_at
+					taskDueAt = nil
 				}
 				task := model.WfTask{
 					InstanceID:           inst.ID,
@@ -204,7 +219,7 @@ func (s *Service) advanceFrom(txCtx context.Context, inst *model.WfInstance, idx
 					OriginalAssigneeID:   origID,
 					OriginalAssigneeName: origName,
 					Status:               taskStatus,
-					DueAt:                dueAt,
+					DueAt:                taskDueAt,
 				}
 				if err := pgdb.DB(txCtx).Create(&task).Error; err != nil {
 					return err
@@ -214,7 +229,7 @@ func (s *Service) advanceFrom(txCtx context.Context, inst *model.WfInstance, idx
 						UserIDs:   []uuid.UUID{actualID},
 						Title:     fmt.Sprintf("待您审批：%s", inst.Title),
 						Content:   fmt.Sprintf("%s 发起的「%s」流转至「%s」", inst.InitiatorName, inst.DefName, cur.Name),
-						ActionURL: "/workflow/center?tab=todo",
+						ActionURL: fmt.Sprintf("/workflow/instances/detail?id=%s", inst.ID),
 						DedupKey:  fmt.Sprintf("wf:todo:%s", task.ID),
 						BizID:     &inst.ID,
 					})
@@ -397,7 +412,7 @@ func (s *Service) finishInstance(txCtx context.Context, inst *model.WfInstance, 
 			UserIDs:   []uuid.UUID{inst.InitiatorID},
 			Title:     fmt.Sprintf("审批%s：%s", label, inst.Title),
 			Content:   fmt.Sprintf("您发起的「%s」%s", inst.DefName, label),
-			ActionURL: "/workflow/center?tab=mine",
+			ActionURL: fmt.Sprintf("/workflow/instances/detail?id=%s", inst.ID),
 			DedupKey:  fmt.Sprintf("wf:result:%s:%s", inst.ID, status),
 			BizID:     &inst.ID,
 		})

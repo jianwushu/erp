@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Search, Refresh } from '@element-plus/icons-vue'
-import { FieldLabel, ListPageLayout, PageTour, useColumnConfig, usePageTour } from '@/erp-kit'
+import { FieldLabel, ListPageLayout, PageTour, sortNumeric, useColumnConfig, usePageTour } from '@/erp-kit'
 import {
   listBillTypes,
   listConvertRules,
@@ -206,12 +206,13 @@ onMounted(async () => {
     </template>
 
     <el-table v-loading="loading" :data="rows" border stripe height="100%">
-      <el-table-column prop="ruleCode" :label="t('bill.convertRule.ruleCode')" min-width="180" show-overflow-tooltip />
+      <el-table-column prop="ruleCode" :label="t('bill.convertRule.ruleCode')" min-width="180" sortable show-overflow-tooltip />
       <el-table-column
         v-if="isVisible('name')"
         prop="name"
         :label="t('bill.convertRule.ruleName')"
         min-width="160"
+        sortable
         show-overflow-tooltip
       />
       <el-table-column
@@ -219,6 +220,7 @@ onMounted(async () => {
         prop="srcType"
         :label="t('bill.convertRule.srcType')"
         min-width="185"
+        sortable
         show-overflow-tooltip
       >
         <template #default="{ row }">{{ formatBillType(row.srcType) }}</template>
@@ -228,18 +230,19 @@ onMounted(async () => {
         prop="tgtType"
         :label="t('bill.convertRule.tgtType')"
         min-width="185"
+        sortable
         show-overflow-tooltip
       >
         <template #default="{ row }">{{ formatBillType(row.tgtType) }}</template>
       </el-table-column>
-      <el-table-column v-if="isVisible('enabled')" :label="t('bill.common.enabled')" width="85" align="center">
+      <el-table-column v-if="isVisible('enabled')" prop="enabled" :label="t('bill.common.enabled')" width="85" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="row.enabled ? 'success' : 'info'" size="small">
             {{ row.enabled ? t('bill.common.enabled') : t('bill.common.disabled') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isVisible('overTolerance')" :label="t('bill.convertRule.overTolerance')" width="115" align="right">
+      <el-table-column v-if="isVisible('overTolerance')" prop="overTolerance" :label="t('bill.convertRule.overTolerance')" width="115" align="right" sortable :sort-method="sortNumeric('overTolerance')">
         <template #default="{ row }">{{ formatTolerance(row) }}</template>
       </el-table-column>
       <el-table-column

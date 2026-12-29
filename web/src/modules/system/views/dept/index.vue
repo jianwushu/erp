@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
-import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { AuditColumns, ListPageLayout, sortNumeric, useColumnConfig, type ColumnDef } from '@/kit'
 import { createDept, deleteDept, listDepts, updateDept, type SysDept } from '../../api/dept'
 
 const { t } = useI18n()
@@ -115,11 +115,11 @@ onMounted(load)
     </template>
 
     <el-table :data="tree" v-loading="loading" height="100%" row-key="id" default-expand-all border>
-      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.dept.name')" min-width="220" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('leader')" prop="leader" :label="t('system.dept.leader')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('phone')" prop="phone" :label="t('system.dept.phone')" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('sort')" prop="sort" :label="t('common.sort')" width="80" />
-      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="95">
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.dept.name')" min-width="220" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('leader')" prop="leader" :label="t('system.dept.leader')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('phone')" prop="phone" :label="t('system.dept.phone')" min-width="150" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('sort')" prop="sort" :label="t('common.sort')" width="80" sortable :sort-method="sortNumeric('sort')" />
+      <el-table-column v-if="isColVisible('status')" prop="status" :label="t('common.status')" width="95" sortable>
         <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
       </el-table-column>
       <AuditColumns :is-visible="isColVisible" />

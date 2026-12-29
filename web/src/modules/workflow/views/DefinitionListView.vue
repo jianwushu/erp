@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onActivated, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Download, EditPen, MagicStick, Plus, Search } from '@element-plus/icons-vue'
+import { sortNumeric } from '@/kit'
 import {
   createDefinition,
   deleteDefinition,
@@ -15,6 +17,7 @@ import {
 } from '@/modules/workflow/api'
 import AiJsonImportDialog from '@/modules/workflow/components/AiJsonImportDialog.vue'
 
+const { t } = useI18n()
 const router = useRouter()
 const loading = ref(false)
 const keyword = ref('')
@@ -68,10 +71,11 @@ onMounted(async () => {
   await load()
   await loadBizObjects()
 })
+onActivated(load)
 
 async function submitCreate() {
   if (!createForm.value.code.trim() || !createForm.value.name.trim()) {
-    ElMessage.warning('请填写流程编码和名称')
+    ElMessage.warning(t('workflow.def.codeNameRequired'))
     return
   }
   creating.value = true
@@ -85,7 +89,7 @@ async function submitCreate() {
     })
     createVisible.value = false
     createForm.value = { code: '', name: '', bizType: '', category: 'general', description: '' }
-    ElMessage.success('已创建流程，正在打开设计器')
+    ElMessage.success(t('workflow.def.createdOpening'))
     router.push({ path: '/workflow/definitions/design', query: { id: def.id } })
   } finally {
     creating.value = false
@@ -98,7 +102,7 @@ function openDesign(def: WfDefinition) {
 
 async function toggleStatus(def: WfDefinition, val: boolean) {
   await setDefinitionStatus(def.id, val ? 1 : 0)
-  ElMessage.success(val ? '已启用' : '已停用')
+  ElMessage.success(val ? t('workflow.common.enabled') : t('workflow.common.disabled'))
   await load()
 }
 
@@ -114,9 +118,9 @@ async function handleExport(def: WfDefinition) {
 }
 
 async function handleDelete(def: WfDefinition) {
-  await ElMessageBox.confirm(`确认删除流程「${def.name}」？`, '删除确认', { type: 'warning' })
+  await ElMessageBox.confirm(t('workflow.def.deleteConfirm', { name: def.name }), t('workflow.def.deleteTitle'), { type: 'warning' })
   await deleteDefinition(def.id)
-  ElMessage.success('已删除')
+  ElMessage.success(t('workflow.common.deleted'))
   await load()
 }
 </script>
@@ -126,7 +130,7 @@ async function handleDelete(def: WfDefinition) {
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <el-input
         v-model="keyword"
-        placeholder="搜索流程编码或名称..."
+        :placeholder="t('workflow.def.searchPlaceholder')"
         :prefix-icon="Search"
         clearable
         class="!w-64"
@@ -134,43 +138,44 @@ async function handleDelete(def: WfDefinition) {
         @clear="load"
       />
       <div class="flex items-center gap-2">
-        <el-button :icon="MagicStick" @click="importVisible = true">AI 规范 / JSON 导入</el-button>
-        <el-button type="primary" :icon="Plus" @click="openCreateDialog">新建流程</el-button>
+        <el-button v-perm="'workflow:definition:io'" :icon="MagicStick" @click="importVisible = true">{{ t('workflow.def.aiImportBtn') }}</el-button>
+        <el-button v-perm="'workflow:definition:add'" type="primary" :icon="Plus" @click="openCreateDialog">{{ t('workflow.def.createBtn') }}</el-button>
       </div>
     </div>
 
     <div class="rounded-xl border border-slate-200 bg-white p-4">
       <el-table v-loading="loading" :data="list" stripe>
-        <el-table-column prop="name" label="流程名称" min-width="160" />
-        <el-table-column prop="code" label="编码" width="160" />
-        <el-table-column label="业务对象" width="130">
+        <el-table-column prop="name" :label="t('workflow.def.colName')" min-width="160" sortable />
+        <el-table-column prop="code" :label="t('workflow.def.colCode')" width="160" sortable />
+        <el-table-column prop="bizType" :label="t('workflow.def.colBizObject')" width="130" sortable>
           <template #default="{ row }">
             <el-tag v-if="row.bizType" size="small" type="info" effect="plain">{{ row.bizType }}</el-tag>
-            <span v-else class="text-xs text-slate-400">通用手工发起</span>
+            <span v-else class="text-xs text-slate-400">{{ t('workflow.def.generalManual') }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="已发布版本" width="110" align="center">
+        <el-table-column prop="publishedVersion" :label="t('workflow.def.colPublishedVersion')" width="110" align="center" sortable :sort-method="sortNumeric('publishedVersion')">
           <template #default="{ row }">
             <el-tag v-if="row.publishedVersion > 0" size="small" type="success">v{{ row.publishedVersion }}</el-tag>
-            <el-tag v-else size="small" type="warning">未发布</el-tag>
+            <el-tag v-else size="small" type="warning">{{ t('workflow.def.unpublished') }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="启用状态" width="100" align="center">
+        <el-table-column prop="status" :label="t('workflow.def.colEnabled')" width="100" align="center" sortable>
           <template #default="{ row }">
             <el-switch
+              v-perm="'workflow:definition:publish'"
               :model-value="row.status === 1"
               @change="(v: any) => toggleStatus(row, Boolean(v))"
             />
           </template>
         </el-table-column>
-        <el-table-column label="更新时间" width="165">
+        <el-table-column prop="updatedAt" :label="t('workflow.def.colUpdatedAt')" width="165" sortable>
           <template #default="{ row }">{{ row.updatedAt?.slice(0, 19).replace('T', ' ') }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column :label="t('workflow.common.actions')" width="210" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" type="primary" link :icon="EditPen" @click="openDesign(row)">设计</el-button>
-            <el-button size="small" link :icon="Download" @click="handleExport(row)">导出</el-button>
-            <el-button size="small" type="danger" link :icon="Delete" @click="handleDelete(row)">删除</el-button>
+            <el-button v-perm="'workflow:definition:edit'" size="small" type="primary" link :icon="EditPen" @click="openDesign(row)">{{ t('workflow.def.designBtn') }}</el-button>
+            <el-button v-perm="'workflow:definition:io'" size="small" link :icon="Download" @click="handleExport(row)">{{ t('workflow.def.exportBtn') }}</el-button>
+            <el-button v-perm="'workflow:definition:remove'" size="small" type="danger" link :icon="Delete" @click="handleDelete(row)">{{ t('workflow.common.delete') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -187,35 +192,35 @@ async function handleDelete(def: WfDefinition) {
     </div>
 
     <!-- 新建流程弹窗 -->
-    <el-dialog v-model="createVisible" title="新建审批流程" width="460px" destroy-on-close>
+    <el-dialog v-model="createVisible" :title="t('workflow.def.createDialogTitle')" width="460px" destroy-on-close>
       <el-form label-position="top">
-        <el-form-item label="流程名称" required>
-          <el-input v-model="createForm.name" placeholder="如：员工请假申请 / 采购申请单" />
+        <el-form-item :label="t('workflow.def.colName')" required>
+          <el-input v-model="createForm.name" :placeholder="t('workflow.def.namePlaceholder')" />
         </el-form-item>
-        <el-form-item label="流程编码" required>
-          <el-input v-model="createForm.code" placeholder="唯一英文编码，如 oa_leave_request" />
+        <el-form-item :label="t('workflow.def.codeLabel')" required>
+          <el-input v-model="createForm.code" :placeholder="t('workflow.def.codePlaceholder')" />
         </el-form-item>
-        <el-form-item label="分类">
+        <el-form-item :label="t('workflow.def.categoryLabel')">
           <el-select v-model="createForm.category" class="w-full">
-            <el-option label="通用" value="general" />
-            <el-option label="人事" value="hr" />
-            <el-option label="财务" value="finance" />
-            <el-option label="采购" value="purchase" />
-            <el-option label="其他" value="other" />
+            <el-option :label="t('workflow.category.shortGeneral')" value="general" />
+            <el-option :label="t('workflow.category.shortHr')" value="hr" />
+            <el-option :label="t('workflow.category.shortFinance')" value="finance" />
+            <el-option :label="t('workflow.category.shortPurchase')" value="purchase" />
+            <el-option :label="t('workflow.category.shortOther')" value="other" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="bizObjects.length > 0" label="绑定业务对象（可选）">
-          <el-select v-model="createForm.bizType" clearable placeholder="留空表示通用手工发起流程" class="w-full">
+        <el-form-item v-if="bizObjects.length > 0" :label="t('workflow.def.bizObjectLabel')">
+          <el-select v-model="createForm.bizType" clearable :placeholder="t('workflow.def.bizObjectPlaceholder')" class="w-full">
             <el-option v-for="b in bizObjects" :key="b.code" :label="`${b.name} (${b.code})`" :value="b.code" />
           </el-select>
         </el-form-item>
-        <el-form-item label="说明">
+        <el-form-item :label="t('workflow.def.descLabel')">
           <el-input v-model="createForm.description" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="submitCreate">创建并设计</el-button>
+        <el-button @click="createVisible = false">{{ t('workflow.common.cancel') }}</el-button>
+        <el-button type="primary" :loading="creating" @click="submitCreate">{{ t('workflow.def.createAndDesign') }}</el-button>
       </template>
     </el-dialog>
 

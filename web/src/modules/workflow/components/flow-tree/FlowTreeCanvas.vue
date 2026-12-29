@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Minus, Plus, Refresh } from '@element-plus/icons-vue'
 import type {
   ApproverResolverMeta,
@@ -55,18 +56,157 @@ const emit = defineEmits<{
   (e: 'clear-select'): void
 }>()
 
+const { t } = useI18n()
+
+const MIN_ZOOM = 30
+const MAX_ZOOM = 200
+const INTERACTIVE_SELECTOR =
+  '.wf-node-card, .wf-cond-card, .wf-add-btn, .wf-branch-add-btn, .wf-drop-slot, .wf-zoom-bar, button, a, input, textarea, select'
+
+const shellRef = ref<HTMLElement | null>(null)
 const zoom = ref(100)
+const panX = ref(0)
+const panY = ref(0)
+const isPanning = ref(false)
 const draggingNodeId = ref('')
+const zoomBarVisible = ref(false)
+const zoomBarHovered = ref(false)
+
+let panStartX = 0
+let panStartY = 0
+let panOriginX = 0
+let panOriginY = 0
+let panMoved = false
+let hideZoomBarTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearHideZoomBarTimer() {
+  if (hideZoomBarTimer) {
+    clearTimeout(hideZoomBarTimer)
+    hideZoomBarTimer = null
+  }
+}
+
+function scheduleHideZoomBar() {
+  clearHideZoomBarTimer()
+  if (zoomBarHovered.value || isPanning.value) return
+  hideZoomBarTimer = setTimeout(() => {
+    zoomBarVisible.value = false
+    hideZoomBarTimer = null
+  }, 1800)
+}
+
+function revealZoomBar() {
+  zoomBarVisible.value = true
+  scheduleHideZoomBar()
+}
+
+function onZoomBarEnter() {
+  zoomBarHovered.value = true
+  clearHideZoomBarTimer()
+}
+
+function onZoomBarLeave() {
+  zoomBarHovered.value = false
+  if (zoomBarVisible.value) scheduleHideZoomBar()
+}
+
+const shellBgStyle = computed(() => {
+  const step = Math.max(8, 20 * (zoom.value / 100))
+  return {
+    backgroundSize: `${step}px ${step}px`,
+    backgroundPosition: `${panX.value}px ${panY.value}px`,
+  }
+})
+
+const stageStyle = computed(() => ({
+  transform: `translate3d(${panX.value}px, ${panY.value}px, 0) scale(${zoom.value / 100})`,
+}))
 
 function zoomIn() {
-  zoom.value = Math.min(150, zoom.value + 10)
+  zoom.value = Math.min(MAX_ZOOM, zoom.value + 10)
+  revealZoomBar()
 }
 function zoomOut() {
-  zoom.value = Math.max(50, zoom.value - 10)
+  zoom.value = Math.max(MIN_ZOOM, zoom.value - 10)
+  revealZoomBar()
 }
 function zoomReset() {
   zoom.value = 100
+  panX.value = 0
+  panY.value = 0
+  revealZoomBar()
 }
+
+function onCanvasMouseDown(ev: MouseEvent) {
+  if (ev.button !== 0) return
+  const target = ev.target as HTMLElement | null
+  if (target?.closest(INTERACTIVE_SELECTOR)) return
+
+  isPanning.value = true
+  panMoved = false
+  panStartX = ev.clientX
+  panStartY = ev.clientY
+  panOriginX = panX.value
+  panOriginY = panY.value
+
+  window.addEventListener('mousemove', onWindowMouseMove)
+  window.addEventListener('mouseup', onWindowMouseUp)
+}
+
+function onWindowMouseMove(ev: MouseEvent) {
+  if (!isPanning.value) return
+  const dx = ev.clientX - panStartX
+  const dy = ev.clientY - panStartY
+  if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+    panMoved = true
+    zoomBarVisible.value = true
+    clearHideZoomBarTimer()
+  }
+  panX.value = panOriginX + dx
+  panY.value = panOriginY + dy
+}
+
+function onWindowMouseUp() {
+  isPanning.value = false
+  window.removeEventListener('mousemove', onWindowMouseMove)
+  window.removeEventListener('mouseup', onWindowMouseUp)
+  if (zoomBarVisible.value) scheduleHideZoomBar()
+}
+
+function onCanvasClick() {
+  if (panMoved) {
+    panMoved = false
+    return
+  }
+  emit('clear-select')
+}
+
+function onCanvasWheel(ev: WheelEvent) {
+  const shell = shellRef.value
+  if (!shell) return
+  const rect = shell.getBoundingClientRect()
+  const cursorX = ev.clientX - rect.left - rect.width / 2
+  const cursorY = ev.clientY - rect.top - 32
+
+  const prevScale = zoom.value / 100
+  const step = ev.ctrlKey ? 8 : 10
+  const delta = ev.deltaY < 0 ? step : -step
+  const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom.value + delta))
+  if (nextZoom === zoom.value) return
+
+  const nextScale = nextZoom / 100
+  const ratio = nextScale / prevScale
+  panX.value = cursorX - (cursorX - panX.value) * ratio
+  panY.value = cursorY - (cursorY - panY.value) * ratio
+  zoom.value = nextZoom
+  revealZoomBar()
+}
+
+onBeforeUnmount(() => {
+  clearHideZoomBarTimer()
+  window.removeEventListener('mousemove', onWindowMouseMove)
+  window.removeEventListener('mouseup', onWindowMouseUp)
+})
 
 function onAddAfter(nodeId: string, type: NodeType, preset?: NodePresetMeta) {
   const created = createNodeByType(type, preset)
@@ -112,17 +252,32 @@ function onMoveInBranch(dragNodeId: string, targetBranchId: string) {
 </script>
 
 <template>
-  <div class="wf-canvas-shell" @click="emit('clear-select')">
-    <!-- 顶部浮动缩放控制条 -->
-    <div class="wf-zoom-bar" @click.stop>
+  <div
+    ref="shellRef"
+    class="wf-canvas-shell"
+    :class="{ 'is-panning': isPanning }"
+    :style="shellBgStyle"
+    @mousedown="onCanvasMouseDown"
+    @click="onCanvasClick"
+    @wheel.prevent="onCanvasWheel"
+  >
+    <!-- 顶部浮动缩放控制条（默认隐藏，缩放/拖拽变动时浮现，静止片刻后淡出） -->
+    <div
+      class="wf-zoom-bar"
+      :class="{ 'is-visible': zoomBarVisible }"
+      @click.stop
+      @mousedown.stop
+      @mouseenter="onZoomBarEnter"
+      @mouseleave="onZoomBarLeave"
+    >
       <el-button size="small" text :icon="Minus" @click="zoomOut" />
       <span class="wf-zoom-text">{{ zoom }}%</span>
       <el-button size="small" text :icon="Plus" @click="zoomIn" />
-      <el-button size="small" text :icon="Refresh" title="重置缩放" @click="zoomReset" />
+      <el-button size="small" text :icon="Refresh" :title="t('workflow.flow.resetZoom')" @click="zoomReset" />
     </div>
 
-    <div class="wf-canvas-scroll">
-      <div class="wf-canvas-stage" :style="{ transform: `scale(${zoom / 100})` }">
+    <div class="wf-canvas-viewport">
+      <div class="wf-canvas-stage" :class="{ 'is-panning': isPanning }" :style="stageStyle">
         <FlowNodeBranch
           :node="modelValue"
           :selected-id="selectedId"
@@ -148,7 +303,7 @@ function onMoveInBranch(dragNodeId: string, targetBranchId: string) {
         />
 
         <!-- 流程结束节点 -->
-        <div class="wf-end-pill">流程结束</div>
+        <div class="wf-end-pill">{{ t('workflow.flow.endPill') }}</div>
       </div>
     </div>
   </div>
@@ -161,9 +316,12 @@ function onMoveInBranch(dragNodeId: string, targetBranchId: string) {
   height: 100%;
   background-color: #f6f8fb;
   background-image: radial-gradient(#d5dde8 1px, transparent 1px);
-  background-size: 20px 20px;
   overflow: hidden;
   user-select: none;
+  cursor: grab;
+}
+.wf-canvas-shell.is-panning {
+  cursor: grabbing;
 }
 .wf-zoom-bar {
   position: absolute;
@@ -179,6 +337,16 @@ function onMoveInBranch(dragNodeId: string, targetBranchId: string) {
   border: 1px solid #e2e8f0;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
   backdrop-filter: blur(6px);
+  cursor: default;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.wf-zoom-bar.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
 }
 .wf-zoom-text {
   font-size: 12px;
@@ -187,19 +355,26 @@ function onMoveInBranch(dragNodeId: string, targetBranchId: string) {
   min-width: 38px;
   text-align: center;
 }
-.wf-canvas-scroll {
+.wf-canvas-viewport {
   width: 100%;
   height: 100%;
-  overflow: auto;
-  padding: 40px 48px 80px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 32px;
+  overflow: hidden;
 }
 .wf-canvas-stage {
   display: flex;
   flex-direction: column;
   align-items: center;
   transform-origin: top center;
-  transition: transform 0.15s ease;
+  transition: transform 0.12s ease-out;
+  will-change: transform;
   min-width: max-content;
+}
+.wf-canvas-stage.is-panning {
+  transition: none;
 }
 .wf-end-pill {
   padding: 6px 20px;

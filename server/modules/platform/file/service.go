@@ -181,14 +181,16 @@ func (s *Service) GetThumb(ctx context.Context, id uuid.UUID) ([]byte, *fileapi.
 }
 
 // Bind 将临时附件绑定到业务对象并清除临时与过期标记（实现 file/api.Service）。
+// 仅允许绑定临时文件、未归属文件或已归属同一业务对象的文件，防止越权覆盖其他业务单据的文件归属。
 func (s *Service) Bind(ctx context.Context, bizType string, bizID uuid.UUID, fileIDs []uuid.UUID) error {
 	if len(fileIDs) == 0 {
 		return nil
 	}
+	bt := strings.TrimSpace(bizType)
 	return pgdb.DB(ctx).Model(&FileObject{}).
-		Where("id IN ?", fileIDs).
+		Where("id IN ? AND (is_temp = true OR biz_type = '' OR (biz_type = ? AND biz_id = ?))", fileIDs, bt, bizID).
 		Updates(map[string]any{
-			"biz_type":   strings.TrimSpace(bizType),
+			"biz_type":   bt,
 			"biz_id":     bizID,
 			"is_temp":    false,
 			"expires_at": nil,

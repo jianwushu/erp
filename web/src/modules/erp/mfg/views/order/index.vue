@@ -11,6 +11,7 @@ import {
   ImpExpDialog,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   SplitMergeWorkbench,
   TableRowActions,
   UNIFIED_STATUS_OPTIONS,
@@ -769,22 +770,22 @@ const {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('mfg.order.columns.billNo')" width="165" fixed="left" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" sortable :label="t('mfg.order.columns.billNo')" width="165" fixed="left" show-overflow-tooltip>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('mfg.order.columns.billDate')" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" sortable :label="t('mfg.order.columns.billDate')" width="110">
         <template #default="{ row }">{{ fmtDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('item')" :label="t('mfg.order.columns.item')" min-width="200" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('item')" prop="itemCode" sortable :label="t('mfg.order.columns.item')" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">
           <div>{{ row.itemCode }} {{ row.itemName }}</div>
           <div v-if="row.spec" class="text-xs text-gray-400">{{ row.spec }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('bomVersion')" prop="bomVersion" :label="t('mfg.order.columns.bomVersion')" width="90" align="center" />
-      <el-table-column v-if="isListColVisible('qty')" :label="t('mfg.order.columns.qty')" width="130" align="right">
+      <el-table-column v-if="isListColVisible('bomVersion')" prop="bomVersion" sortable :label="t('mfg.order.columns.bomVersion')" width="90" align="center" />
+      <el-table-column v-if="isListColVisible('qty')" prop="planQty" sortable :sort-method="sortNumeric('planQty')" :label="t('mfg.order.columns.qty')" width="130" align="right">
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ fmtQty(row.planQty) }}</span>
           <span class="mx-1 text-gray-400">/</span>
@@ -804,7 +805,7 @@ const {
           <span v-else class="text-gray-400">—</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" :label="t('mfg.order.columns.status')" width="105" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" sortable :label="t('mfg.order.columns.status')" width="105" align="center">
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}

@@ -76,14 +76,14 @@ onMounted(load)
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('username')" prop="username" :label="t('system.online.username')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('nickname')" prop="nickname" :label="t('system.online.nickname')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('deptName')" prop="deptName" :label="t('system.online.dept')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('ip')" prop="ip" :label="t('system.online.loginIp')" width="140" />
-      <el-table-column v-if="isColVisible('loginAt')" :label="t('system.online.loginAt')" width="180">
+      <el-table-column v-if="isColVisible('username')" prop="username" :label="t('system.online.username')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('nickname')" prop="nickname" :label="t('system.online.nickname')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('deptName')" prop="deptName" :label="t('system.online.dept')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('ip')" prop="ip" :label="t('system.online.loginIp')" width="140" sortable />
+      <el-table-column v-if="isColVisible('loginAt')" prop="loginAt" :label="t('system.online.loginAt')" width="180" sortable>
         <template #default="{ row }">{{ formatDateTime(row.loginAt) }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('userAgent')" prop="userAgent" :label="t('system.online.client')" min-width="220" show-overflow-tooltip />
+      <el-table-column v-if="isColVisible('userAgent')" prop="userAgent" :label="t('system.online.client')" min-width="220" show-overflow-tooltip sortable />
       <el-table-column :label="t('common.actions')" width="120" fixed="right">
         <template #default="{ row }">
           <div class="ba-row-actions">

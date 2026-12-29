@@ -190,24 +190,24 @@ onMounted(load)
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe @selection-change="onSelectionChange">
       <el-table-column type="selection" width="44" fixed="left" />
-      <el-table-column v-if="isColVisible('isRead')" :label="t('platform.message.inbox.readStatus')" width="84">
+      <el-table-column v-if="isColVisible('isRead')" prop="isRead" :label="t('platform.message.inbox.readStatus')" width="84" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.isRead ? 'info' : 'danger'">
             {{ row.isRead ? t('platform.message.inbox.read') : t('platform.message.inbox.unread') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('category')" :label="t('platform.message.inbox.category')" width="110">
+      <el-table-column v-if="isColVisible('category')" prop="category" :label="t('platform.message.inbox.category')" width="110" sortable>
         <template #default="{ row }">
           <DictTag code="msg_category" :value="row.category" />
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('level')" :label="t('platform.message.inbox.level')" width="96">
+      <el-table-column v-if="isColVisible('level')" prop="level" :label="t('platform.message.inbox.level')" width="96" sortable>
         <template #default="{ row }">
           <DictTag code="msg_level" :value="row.level" />
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('title')" :label="t('platform.message.inbox.title')" min-width="220" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('title')" prop="title" :label="t('platform.message.inbox.title')" min-width="220" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <el-link
             type="primary"
@@ -222,7 +222,7 @@ onMounted(load)
       <el-table-column v-if="isColVisible('content')" :label="t('platform.message.inbox.content')" min-width="240" show-overflow-tooltip>
         <template #default="{ row }">{{ formatPlainContent(row.content) || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('createdAt')" :label="t('common.createdAt')" width="175">
+      <el-table-column v-if="isColVisible('createdAt')" prop="createdAt" :label="t('common.createdAt')" width="175" sortable>
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
       <el-table-column :label="t('common.actions')" width="200" fixed="right">

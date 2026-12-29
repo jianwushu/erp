@@ -116,4 +116,25 @@ func TestExtensionRegistriesAndPreloadSnapshot(t *testing.T) {
 	if len(gotIDs) != 1 || gotIDs[0] != roleID.String() {
 		t.Fatalf("expected resolved roleID %s, got %+v", roleID, gotIDs)
 	}
+
+	// 验证 bizType 表单 Schema 自动回退（当定义未持久化表单时回退到业务对象注册的默认表单）
+	wfapi.RegisterBizObject(svc, wfapi.BizObjectOption{
+		Code: "pur_requisition",
+		Name: "采购申请单",
+		FormSchema: []wfapi.FormField{
+			{Key: "billNo", Label: "单据编号", Type: "text", Readonly: true},
+			{
+				Key: "items", Label: "申请明细", Type: "subtable", Readonly: true,
+				Columns: []wfapi.SubTableColumn{{Key: "itemName", Label: "物料名称", Type: "text", Readonly: true}},
+			},
+		},
+	})
+	fallback := svc.resolveFormSchema("pur_requisition", nil)
+	if len(fallback) != 2 || fallback[1].Type != "subtable" || len(fallback[1].Columns) != 1 {
+		t.Fatalf("expected fallback biz FormSchema with subtable, got %+v", fallback)
+	}
+	custom := []wfapi.FormField{{Key: "custom", Label: "自定义", Type: "text"}}
+	if got := svc.resolveFormSchema("pur_requisition", custom); len(got) != 1 || got[0].Key != "custom" {
+		t.Fatalf("expected stored FormSchema to take precedence, got %+v", got)
+	}
 }

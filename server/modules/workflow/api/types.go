@@ -195,6 +195,7 @@ type FormField struct {
 	Span         int               `json:"span,omitempty"` // 1 | 2 | 3（占列数，默认 1）
 	Format       string            `json:"format,omitempty"`
 	Readonly     bool              `json:"readonly,omitempty"`
+	Hidden       bool              `json:"hidden,omitempty"` // 隐藏渲染（仍保留在 Schema 中供条件分支引用）
 	Sort         int               `json:"sort,omitempty"`
 	// attachment 专属配置
 	MaxCount  int    `json:"maxCount,omitempty"`

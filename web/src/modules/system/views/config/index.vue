@@ -113,10 +113,10 @@ onMounted(load)
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.config.name')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('key')" prop="key" :label="t('system.config.key')" min-width="200" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('value')" prop="value" :label="t('system.config.value')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('isBuiltin')" :label="t('system.config.builtin')" width="100">
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.config.name')" min-width="180" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('key')" prop="key" :label="t('system.config.key')" min-width="200" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('value')" prop="value" :label="t('system.config.value')" min-width="180" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('isBuiltin')" prop="isBuiltin" :label="t('system.config.builtin')" width="100" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.isBuiltin ? 'warning' : 'info'">{{ row.isBuiltin ? t('common.yes') : t('common.no') }}</el-tag>
         </template>

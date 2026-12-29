@@ -144,7 +144,8 @@ func extractMapPath(data map[string]any, path string) (any, bool) {
 	return cur, true
 }
 
-// bindFormAttachments 提取表单中的 attachment 字段文件 ID，并绑定到 platform/file 归属该流程实例。
+// bindFormAttachments 提取表单中可编辑的 attachment 字段文件 ID，并绑定到 platform/file 归属该流程实例。
+// 只读附件字段（如来自 ERP 业务单据的只读引用附件）不改写原文件归属，防止覆盖原业务单据的 biz_type/biz_id。
 func (s *Service) bindFormAttachments(ctx context.Context, instanceID uuid.UUID, schema []wfapi.FormField, formData map[string]any) error {
 	if s.files == nil || formData == nil {
 		return nil
@@ -152,7 +153,7 @@ func (s *Service) bindFormAttachments(ctx context.Context, instanceID uuid.UUID,
 	var fileIDs []uuid.UUID
 	seen := make(map[uuid.UUID]bool)
 	for _, f := range schema {
-		if f.Type != "attachment" {
+		if f.Type != "attachment" || f.Readonly {
 			continue
 		}
 		refs := parseAttachmentRefs(formData[f.Key])
@@ -201,19 +202,46 @@ func parseAttachmentRefs(v any) []wfapi.AttachmentRef {
 }
 
 // ReadInstanceAttachment 校验当前用户有权访问流程实例后，读取对应附件字节流（解决跨部门审批人下载 403 问题）。
+// 仅放行归属本实例的文件或明确被本实例表单/审批历史引用的业务单据附件，严防越权下载任意临时文件或跨单据文件。
 func (s *Service) ReadInstanceAttachment(ctx context.Context, ident *auth.Identity, instanceID, fileID uuid.UUID) ([]byte, string, string, error) {
 	if s.files == nil {
 		return nil, "", "", httpx.BadRequest("系统未启用附件服务")
 	}
-	if _, err := s.GetInstanceDetail(ctx, ident, instanceID); err != nil {
+	dto, err := s.GetInstanceDetail(ctx, ident, instanceID)
+	if err != nil {
 		return nil, "", "", err
 	}
 	data, meta, err := s.files.ReadBytes(ctx, fileID)
 	if err != nil {
 		return nil, "", "", err
 	}
-	if meta.BizType != "" && (meta.BizType != "workflow_instance" || meta.BizID == nil || *meta.BizID != instanceID) {
+	ownedByInst := meta.BizType == "workflow_instance" && meta.BizID != nil && *meta.BizID == instanceID
+	if !ownedByInst && !isFileReferencedByInstance(dto, fileID) {
 		return nil, "", "", httpx.Forbidden("该附件不属于当前审批单")
 	}
 	return data, meta.OrigName, meta.MimeType, nil
+}
+
+func isFileReferencedByInstance(dto *InstanceDetailDTO, fileID uuid.UUID) bool {
+	if dto == nil || fileID == uuid.Nil {
+		return false
+	}
+	for _, f := range dto.Instance.FormSnapshot {
+		if f.Type != "attachment" {
+			continue
+		}
+		for _, ref := range parseAttachmentRefs(dto.Instance.FormData[f.Key]) {
+			if ref.FileID == fileID {
+				return true
+			}
+		}
+	}
+	for _, h := range dto.Histories {
+		for _, ref := range h.Attachments {
+			if ref.FileID == fileID {
+				return true
+			}
+		}
+	}
+	return false
 }

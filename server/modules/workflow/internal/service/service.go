@@ -274,6 +274,31 @@ func (s *Service) getBizDataLoader(bizType string) wfapi.BizDataLoaderFunc {
 	return s.bizDataLoaders[bizType]
 }
 
+// bizFormSchema 返回指定 bizType 已注册的业务对象默认表单定义副本。
+func (s *Service) bizFormSchema(bizType string) []wfapi.FormField {
+	bt := strings.TrimSpace(bizType)
+	if bt == "" {
+		return nil
+	}
+	s.mu.RLock()
+	bo, ok := s.bizObjects[bt]
+	s.mu.RUnlock()
+	if !ok || len(bo.FormSchema) == 0 {
+		return nil
+	}
+	out := make([]wfapi.FormField, len(bo.FormSchema))
+	copy(out, bo.FormSchema)
+	return out
+}
+
+// resolveFormSchema 当流程定义或实例快照未配置表单字段时，按 bizType 回退到业务对象注册的默认表单。
+func (s *Service) resolveFormSchema(bizType string, stored []wfapi.FormField) []wfapi.FormField {
+	if len(stored) > 0 {
+		return stored
+	}
+	return s.bizFormSchema(bizType)
+}
+
 // ListOrgOptions 聚合组织架构下拉选项（跨模块精简只读选项，避免前端直接调 core 列表接口触发 403）。
 type OrgOptionsDTO struct {
 	Users []coreapi.UserBrief  `json:"users"`

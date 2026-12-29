@@ -168,19 +168,19 @@ onMounted(async () => {
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('code')" prop="code" :label="t('tenant.list.code')" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('tenant.list.name')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('domain')" prop="domain" :label="t('tenant.list.domain')" min-width="160" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('code')" prop="code" :label="t('tenant.list.code')" min-width="150" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('tenant.list.name')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('domain')" prop="domain" :label="t('tenant.list.domain')" min-width="160" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.domain || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('packageName')" :label="t('tenant.list.package')" min-width="140" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('packageName')" prop="packageName" :label="t('tenant.list.package')" min-width="140" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.packageName || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('contactName')" prop="contactName" :label="t('tenant.list.contactName')" width="110" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('expireAt')" :label="t('tenant.list.expireAt')" width="170">
+      <el-table-column v-if="isColVisible('contactName')" prop="contactName" :label="t('tenant.list.contactName')" width="110" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('expireAt')" prop="expireAt" :label="t('tenant.list.expireAt')" width="170" sortable>
         <template #default="{ row }">{{ row.expireAt ? formatDateTime(row.expireAt) : t('tenant.list.neverExpire') }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="95">
+      <el-table-column v-if="isColVisible('status')" prop="status" :label="t('common.status')" width="95" sortable>
         <template #default="{ row }">
           <DictTag code="sys_common_status" :value="String(row.status)" />
         </template>

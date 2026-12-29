@@ -12,6 +12,7 @@ import {
   DocTraceDrawer,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
@@ -305,36 +306,36 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.quote.colBillNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.quote.colBillNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('sal.quote.colBillDate')" width="105">
+      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" :label="t('sal.quote.colBillDate')" width="105" sortable>
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('validRange')" :label="t('sal.quote.colValidRange')" min-width="190">
+      <el-table-column v-if="isListColVisible('validRange')" prop="validFrom" :label="t('sal.quote.colValidRange')" min-width="190" sortable>
         <template #default="{ row }">{{ formatDate(row.validFrom) }} ~ {{ formatDate(row.validTo) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" :label="t('sal.common.qty')" width="90" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" prop="totalQty" :label="t('sal.common.qty')" width="90" align="right" sortable :sort-method="sortNumeric('totalQty')">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" :label="t('sal.common.totalAmountWithTax')" width="135" align="right">
+      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" prop="totalAmountWithTax" :label="t('sal.common.totalAmountWithTax')" width="135" align="right" sortable :sort-method="sortNumeric('totalAmountWithTax')">
         <template #default="{ row }"><span class="font-medium tabular-nums">¥{{ formatMoney(row.totalAmountWithTax) }}</span></template>
       </el-table-column>
-      <el-table-column v-if="canViewMargin && isListColVisible('estProfit')" :label="t('sal.quote.colEstProfit')" min-width="150" align="right">
+      <el-table-column v-if="canViewMargin && isListColVisible('estProfit')" prop="estProfit" :label="t('sal.quote.colEstProfit')" min-width="150" align="right" sortable :sort-method="sortNumeric('estProfit')">
         <template #default="{ row }">
           ¥{{ formatMoney(row.estProfit) }} ({{ Number(row.estMarginRate || 0).toFixed(1) }}%)
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('risk')" :label="t('sal.quote.colRisk')" width="110">
+      <el-table-column v-if="isListColVisible('risk')" prop="belowFloorPrice" :label="t('sal.quote.colRisk')" width="110" sortable>
         <template #default="{ row }">
           <el-tag v-if="row.belowFloorPrice" type="danger" size="small" class="mr-1">{{ t('sal.quote.riskBelowFloor') }}</el-tag>
           <el-tag v-if="row.lowMargin" type="warning" size="small">{{ t('sal.quote.riskLowMargin') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" :label="t('sal.common.status')" width="110" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('sal.common.status')" width="110" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}

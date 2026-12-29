@@ -198,12 +198,13 @@ onMounted(load)
     </template>
 
     <el-table v-loading="loading" :data="filtered" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('termCode')" prop="termCode" :label="t('mdm.common.code')" width="140" />
+      <el-table-column v-if="isListColVisible('termCode')" prop="termCode" :label="t('mdm.common.code')" width="140" sortable />
       <el-table-column
         v-if="isListColVisible('termName')"
         prop="termName"
         :label="t('mdm.common.name')"
         min-width="180"
+        sortable
         show-overflow-tooltip
       />
       <el-table-column
@@ -212,6 +213,7 @@ onMounted(load)
         :label="t('mdm.paymentTerm.creditDaysCol')"
         width="110"
         align="center"
+        sortable
       />
       <el-table-column
         v-if="isListColVisible('stages')"

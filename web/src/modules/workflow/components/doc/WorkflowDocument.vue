@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Refresh } from '@element-plus/icons-vue'
 import {
   executePreload,
@@ -50,14 +51,25 @@ const emit = defineEmits<{
   (e: 'update:modelValue', v: Record<string, any>): void
 }>()
 
+const { t } = useI18n()
+
 const preloadLoading = ref<Record<string, boolean>>({})
 const preloadErrors = ref<Record<string, string>>({})
 
 function isFieldHidden(f: FormField): boolean {
+  if (f.hidden) return true
   if (props.mode === 'approve' && props.fieldPerms?.[f.key] === 'hide') return true
   if (f.visibleWhen) {
     const cur = props.modelValue?.[f.visibleWhen.field]
     const target = f.visibleWhen.value
+    const curEmpty = cur === undefined || cur === null || cur === ''
+    const toList = (v: any) =>
+      Array.isArray(v)
+        ? v.map((x) => String(x).trim())
+        : String(v ?? '')
+            .split(',')
+            .map((x) => x.trim())
+            .filter(Boolean)
     switch (f.visibleWhen.operator) {
       case 'eq':
       case '==':
@@ -67,16 +79,22 @@ function isFieldHidden(f: FormField): boolean {
         return String(cur ?? '') === String(target ?? '')
       case 'gt':
       case '>':
-        return !(Number(cur) > Number(target))
+        return curEmpty || !(Number(cur) > Number(target))
       case 'gte':
       case '>=':
-        return !(Number(cur) >= Number(target))
+        return curEmpty || !(Number(cur) >= Number(target))
       case 'lt':
       case '<':
-        return !(Number(cur) < Number(target))
+        return curEmpty || !(Number(cur) < Number(target))
       case 'lte':
       case '<=':
-        return !(Number(cur) <= Number(target))
+        return curEmpty || !(Number(cur) <= Number(target))
+      case 'in':
+        return !toList(target).includes(String(cur ?? ''))
+      case 'not_in':
+        return toList(target).includes(String(cur ?? ''))
+      case 'contains':
+        return !String(cur ?? '').includes(String(target ?? ''))
     }
   }
   return false
@@ -93,19 +111,49 @@ function isFieldReadonly(f: FormField): boolean {
 const visibleFields = computed(() => props.fields.filter((f) => !isFieldHidden(f)))
 const metricFields = computed(() => visibleFields.value.filter((f) => f.type === 'metric'))
 const subtableFields = computed(() => visibleFields.value.filter((f) => f.type === 'subtable'))
-const attachmentFields = computed(() => visibleFields.value.filter((f) => f.type === 'attachment'))
+const attachmentFields = computed(() =>
+  visibleFields.value.filter((f) => {
+    if (f.type !== 'attachment') return false
+    // 只读态下若无附件则不展示空卡片（例如未上传凭证附件的业务单据）
+    if (isFieldReadonly(f)) {
+      const list = props.modelValue?.[f.key]
+      return Array.isArray(list) && list.length > 0
+    }
+    return true
+  }),
+)
 const headerGroups = computed(() => {
   const normals = visibleFields.value.filter(
     (f) => f.type !== 'metric' && f.type !== 'subtable' && f.type !== 'attachment',
   )
   const groups: { title: string; fields: FormField[] }[] = []
   for (const f of normals) {
-    const title = (f.group || '业务表单信息').trim()
+    const title = (f.group || t('workflow.doc.defaultGroup')).trim()
     const hit = groups.find((g) => g.title === title)
     if (hit) hit.fields.push(f)
     else groups.push({ title, fields: [f] })
   }
   return groups
+})
+
+const fallbackEntries = computed(() => {
+  if (props.mode === 'create' || visibleFields.value.length > 0) return []
+  const data = props.modelValue || {}
+  const ignore = new Set(['billType'])
+  return Object.entries(data)
+    .filter(
+      ([k, v]) =>
+        !ignore.has(k) &&
+        v !== undefined &&
+        v !== null &&
+        v !== '' &&
+        !Array.isArray(v) &&
+        typeof v !== 'object',
+    )
+    .map(([key, value]) => ({
+      key,
+      value: typeof value === 'boolean' ? (value ? t('workflow.common.yes') : t('workflow.common.no')) : String(value),
+    }))
 })
 
 function setVal(key: string, val: any) {
@@ -179,7 +227,7 @@ async function loadPreloads(keys: string[], formDataSnapshot?: Record<string, an
   } catch (e: any) {
     for (const k of keys) {
       preloadLoading.value[k] = false
-      preloadErrors.value[k] = e?.message || '预加载失败'
+      preloadErrors.value[k] = e?.message || t('workflow.doc.preloadFailed')
     }
   }
 }
@@ -200,7 +248,7 @@ function isUnregisteredPreloadError(msg?: string): boolean {
 function displayText(f: FormField): string {
   const v = props.modelValue?.[f.key]
   if (v === undefined || v === null || v === '') return '-'
-  if (f.type === 'switch') return v ? '是' : '否'
+  if (f.type === 'switch') return v ? t('workflow.common.yes') : t('workflow.common.no')
   if (f.type === 'money') return `${f.unit || '¥'} ${v}`
   if (f.type === 'select' || f.type === 'radio') {
     return f.options?.find((o) => o.value === String(v))?.label || String(v)
@@ -222,20 +270,20 @@ function displayText(f: FormField): string {
     <!-- 区块 1：申请人信息（标准化固定卡片） -->
     <section v-if="applicant" class="rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-2xs">
       <div class="mb-3 flex items-center justify-between">
-        <span class="text-xs font-semibold tracking-wide text-slate-500 uppercase">申请人信息</span>
-        <span v-if="applicant.instNo" class="font-mono text-xs text-slate-400">单号：{{ applicant.instNo }}</span>
+        <span class="text-xs font-semibold tracking-wide text-slate-500 uppercase">{{ t('workflow.doc.applicantInfo') }}</span>
+        <span v-if="applicant.instNo" class="font-mono text-xs text-slate-400">{{ t('workflow.doc.instNo', { instNo: applicant.instNo }) }}</span>
       </div>
       <div class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
         <div>
-          <span class="text-xs text-slate-400">申请人</span>
+          <span class="text-xs text-slate-400">{{ t('workflow.doc.applicant') }}</span>
           <div class="mt-0.5 font-medium text-slate-800">{{ applicant.name || '-' }}</div>
         </div>
         <div>
-          <span class="text-xs text-slate-400">所属部门</span>
+          <span class="text-xs text-slate-400">{{ t('workflow.doc.department') }}</span>
           <div class="mt-0.5 font-medium text-slate-800">{{ applicant.deptName || '-' }}</div>
         </div>
         <div v-if="applicant.startedAt">
-          <span class="text-xs text-slate-400">发起时间</span>
+          <span class="text-xs text-slate-400">{{ t('workflow.doc.startedAt') }}</span>
           <div class="mt-0.5 font-medium text-slate-800">{{ formatDateTime(applicant.startedAt) }}</div>
         </div>
       </div>
@@ -251,13 +299,13 @@ function displayText(f: FormField): string {
         <div>
           <div class="text-xs text-slate-500">{{ m.label }}</div>
           <div class="mt-1 flex items-baseline gap-1">
-            <span v-if="m.preload?.key && preloadLoading[m.preload.key]" class="text-sm text-slate-400">加载中...</span>
+            <span v-if="m.preload?.key && preloadLoading[m.preload.key]" class="text-sm text-slate-400">{{ t('workflow.common.loading') }}</span>
             <span
               v-else-if="m.preload?.key && isUnregisteredPreloadError(preloadErrors[m.preload.key])"
               class="text-xs text-slate-400"
               :title="preloadErrors[m.preload.key]"
             >
-              数据源暂未接入
+              {{ t('workflow.doc.preloadUnavailable') }}
             </span>
             <span v-else-if="m.preload?.key && preloadErrors[m.preload.key]" class="text-xs text-red-500">
               {{ preloadErrors[m.preload.key] }}
@@ -305,7 +353,7 @@ function displayText(f: FormField): string {
             <span v-if="f.required && !isFieldReadonly(f)" class="text-red-500">*</span>
             <span>{{ f.label }}</span>
             <span v-if="mode === 'approve' && fieldPerms?.[f.key] === 'edit'" class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
-              当前节点可编辑
+              {{ t('workflow.doc.editableAtNode') }}
             </span>
           </label>
 
@@ -321,7 +369,7 @@ function displayText(f: FormField): string {
               type="textarea"
               :rows="3"
               :model-value="String(modelValue?.[f.key] ?? '')"
-              :placeholder="f.placeholder || `请输入${f.label}`"
+              :placeholder="f.placeholder || t('workflow.common.pleaseInput', { label: f.label })"
               @update:model-value="(v: string) => setVal(f.key, v)"
             />
             <el-input-number
@@ -355,17 +403,18 @@ function displayText(f: FormField): string {
               :model-value="modelValue?.[f.key]"
               type="daterange"
               value-format="YYYY-MM-DD"
-              range-separator="至"
-              start-placeholder="开始日期"
-              end-placeholder="结束日期"
+              :range-separator="t('workflow.common.to')"
+              :start-placeholder="t('workflow.common.startDate')"
+              :end-placeholder="t('workflow.common.endDate')"
               class="!w-full"
               @update:model-value="(v: any) => setVal(f.key, v)"
             />
             <el-select
               v-else-if="f.type === 'select'"
               :model-value="modelValue?.[f.key]"
+              :clearable="!f.required"
               class="w-full"
-              :placeholder="f.placeholder || `请选择${f.label}`"
+              :placeholder="f.placeholder || t('workflow.common.pleaseSelect', { label: f.label })"
               @update:model-value="(v: any) => setVal(f.key, v)"
             >
               <el-option v-for="o in f.options || []" :key="o.value" :label="o.label" :value="o.value" />
@@ -392,6 +441,7 @@ function displayText(f: FormField): string {
             <el-select
               v-else-if="f.type === 'user'"
               :model-value="modelValue?.[f.key]"
+              :clearable="!f.required"
               filterable
               class="w-full"
               @update:model-value="(v: any) => setVal(f.key, v)"
@@ -401,6 +451,7 @@ function displayText(f: FormField): string {
             <el-select
               v-else-if="f.type === 'dept'"
               :model-value="modelValue?.[f.key]"
+              :clearable="!f.required"
               filterable
               class="w-full"
               @update:model-value="(v: any) => setVal(f.key, v)"
@@ -410,12 +461,31 @@ function displayText(f: FormField): string {
             <el-input
               v-else
               :model-value="String(modelValue?.[f.key] ?? '')"
-              :placeholder="f.placeholder || `请输入${f.label}`"
+              :placeholder="f.placeholder || t('workflow.common.pleaseInput', { label: f.label })"
               @update:model-value="(v: string) => setVal(f.key, v)"
             >
               <template v-if="f.unit" #append>{{ f.unit }}</template>
             </el-input>
           </template>
+        </div>
+      </div>
+    </section>
+
+    <!-- 区块 3.5：无表单 Schema 时的只读兜底展示 -->
+    <section
+      v-if="fallbackEntries.length > 0"
+      class="rounded-xl border border-slate-200 dark:border-slate-700 bg-white px-3.5 sm:px-5 py-4 shadow-2xs"
+    >
+      <div class="mb-3.5 flex items-center gap-2 border-b border-slate-100 pb-2">
+        <span class="h-3.5 w-1 rounded-full bg-[var(--el-color-primary)]" />
+        <span class="text-sm font-semibold text-slate-800">{{ t('workflow.doc.bizDocInfo') }}</span>
+      </div>
+      <div class="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+        <div v-for="item in fallbackEntries" :key="item.key">
+          <div class="mb-1 text-xs font-medium text-slate-500">{{ item.key }}</div>
+          <div class="min-h-[32px] rounded-md bg-slate-50/70 dark:bg-slate-800/60 px-3 py-1.5 text-sm text-slate-800">
+            {{ item.value }}
+          </div>
         </div>
       </div>
     </section>
@@ -438,7 +508,9 @@ function displayText(f: FormField): string {
     >
       <div class="mb-3 flex items-center gap-2">
         <span class="h-3.5 w-1 rounded-full bg-indigo-500" />
-        <span class="text-sm font-semibold text-slate-800">{{ af.label }}</span>
+        <span class="text-sm font-semibold text-slate-800">
+          <span v-if="af.required && !isFieldReadonly(af)" class="mr-0.5 text-red-500">*</span>{{ af.label }}
+        </span>
       </div>
       <AttachmentField
         :model-value="modelValue?.[af.key]"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ArrowDown, ArrowUp, Delete, Plus, View } from '@element-plus/icons-vue'
 import type { DataLoaderMeta, FormField, SubTableColumn } from '@/modules/workflow/api'
 import WorkflowDocument from '@/modules/workflow/components/doc/WorkflowDocument.vue'
@@ -20,6 +21,8 @@ const emit = defineEmits<{
   (e: 'update:modelValue', v: FormField[]): void
 }>()
 
+const { t } = useI18n()
+
 const selectedIdx = ref(0)
 const previewMode = ref(false)
 const previewData = ref<Record<string, any>>({})
@@ -27,49 +30,72 @@ const previewData = ref<Record<string, any>>({})
 const fields = computed(() => props.modelValue || [])
 const current = computed<FormField | null>(() => fields.value[selectedIdx.value] || null)
 
-const fieldTemplates: Array<{ label: string; type: FormField['type']; extra?: Partial<FormField> }> = [
-  { label: '单行文本', type: 'text' },
-  { label: '多行文本', type: 'textarea', extra: { span: 2 } },
-  { label: '数字', type: 'number', extra: { precision: 2 } },
-  { label: '金额', type: 'money', extra: { unit: '¥', precision: 2 } },
-  { label: '预加载指标', type: 'metric', extra: { readonly: true } },
-  { label: '日期', type: 'date' },
-  { label: '日期范围', type: 'daterange', extra: { span: 2 } },
-  { label: '下拉选择', type: 'select', extra: { options: [{ label: '选项1', value: 'opt1' }] } },
-  { label: '单选', type: 'radio', extra: { options: [{ label: '是', value: 'yes' }, { label: '否', value: 'no' }] } },
-  { label: '开关', type: 'switch' },
-  { label: '人员选择', type: 'user' },
-  { label: '部门选择', type: 'dept' },
-  { label: '附件上传', type: 'attachment', extra: { maxCount: 5, maxSizeMB: 20, group: '附件材料' } },
+const fieldTemplates = computed<Array<{ label: string; type: FormField['type']; extra?: Partial<FormField> }>>(() => [
+  { label: t('workflow.formBuilder.tplText'), type: 'text' },
+  { label: t('workflow.formBuilder.tplTextarea'), type: 'textarea', extra: { span: 2 } },
+  { label: t('workflow.formBuilder.tplNumber'), type: 'number', extra: { precision: 2 } },
+  { label: t('workflow.formBuilder.tplMoney'), type: 'money', extra: { unit: '¥', precision: 2 } },
+  { label: t('workflow.formBuilder.tplMetric'), type: 'metric', extra: { readonly: true } },
+  { label: t('workflow.formBuilder.tplDate'), type: 'date' },
+  { label: t('workflow.formBuilder.tplDateRange'), type: 'daterange', extra: { span: 2 } },
+  { label: t('workflow.formBuilder.tplSelect'), type: 'select', extra: { options: [{ label: t('workflow.formBuilder.tplOption1'), value: 'opt1' }] } },
+  { label: t('workflow.formBuilder.tplRadio'), type: 'radio', extra: { options: [{ label: t('workflow.common.yes'), value: 'yes' }, { label: t('workflow.common.no'), value: 'no' }] } },
+  { label: t('workflow.formBuilder.tplSwitch'), type: 'switch' },
+  { label: t('workflow.formBuilder.tplUser'), type: 'user' },
+  { label: t('workflow.formBuilder.tplDept'), type: 'dept' },
+  { label: t('workflow.formBuilder.tplAttachment'), type: 'attachment', extra: { maxCount: 5, maxSizeMB: 20, group: t('workflow.formBuilder.tplAttachGroup') } },
   {
-    label: '明细子表',
+    label: t('workflow.formBuilder.tplSubtable'),
     type: 'subtable',
     extra: {
       minRows: 1,
       maxRows: 100,
       columns: [
-        { key: 'name', label: '名称', type: 'text', required: true },
-        { key: 'qty', label: '数量', type: 'number', required: true, precision: 2 },
-        { key: 'price', label: '单价', type: 'money', required: true, precision: 2 },
-        { key: 'subtotal', label: '小计', type: 'money', readonly: true, formula: 'qty * price', precision: 2 },
+        { key: 'name', label: t('workflow.formBuilder.tplColName'), type: 'text', required: true },
+        { key: 'qty', label: t('workflow.formBuilder.tplColQty'), type: 'number', required: true, precision: 2 },
+        { key: 'price', label: t('workflow.formBuilder.tplColPrice'), type: 'money', required: true, precision: 2 },
+        { key: 'subtotal', label: t('workflow.formBuilder.tplColSubtotal'), type: 'money', readonly: true, formula: 'qty * price', precision: 2 },
       ],
     },
   },
-]
+])
 
-function addField(tpl: (typeof fieldTemplates)[number]) {
+function addField(tpl: { label: string; type: FormField['type']; extra?: Partial<FormField> }) {
   const next = [...fields.value]
-  const idx = next.length + 1
+  const usedKeys = new Set(next.map((f) => f.key))
+  let idx = next.length + 1
+  while (usedKeys.has(`${tpl.type}_${idx}`)) idx += 1
   next.push({
     key: `${tpl.type}_${idx}`,
     label: tpl.label,
     type: tpl.type,
-    group: tpl.extra?.group || '业务表单信息',
+    group: tpl.extra?.group || t('workflow.doc.defaultGroup'),
     span: tpl.extra?.span || 1,
     ...JSON.parse(JSON.stringify(tpl.extra || {})),
   })
   emit('update:modelValue', next)
   selectedIdx.value = next.length - 1
+}
+
+function addOptionItem() {
+  if (!current.value) return
+  const opts = [...(current.value.options || [])]
+  const n = opts.length + 1
+  opts.push({ label: `${t('workflow.formBuilder.optionLabelPlaceholder')} ${n}`, value: `opt${n}` })
+  patchCurrent({ options: opts })
+}
+
+function updateOptionItem(idx: number, patch: { label?: string; value?: string }) {
+  if (!current.value) return
+  const opts = (current.value.options || []).map((o, i) => (i === idx ? { ...o, ...patch } : o))
+  patchCurrent({ options: opts })
+}
+
+function removeOptionItem(idx: number) {
+  if (!current.value) return
+  const opts = [...(current.value.options || [])]
+  opts.splice(idx, 1)
+  patchCurrent({ options: opts })
 }
 
 function patchCurrent(patch: Partial<FormField>) {
@@ -98,7 +124,7 @@ function moveField(idx: number, delta: -1 | 1) {
 function addSubCol() {
   if (!current.value) return
   const cols: SubTableColumn[] = [...(current.value.columns || [])]
-  cols.push({ key: `col_${cols.length + 1}`, label: `列 ${cols.length + 1}`, type: 'text' })
+  cols.push({ key: `col_${cols.length + 1}`, label: t('workflow.formBuilder.newColLabel', { n: cols.length + 1 }), type: 'text' })
   patchCurrent({ columns: cols })
 }
 
@@ -126,7 +152,7 @@ const activeLoader = computed(() =>
   <div class="flex h-full overflow-hidden bg-slate-50">
     <!-- 左栏：轻量控件库 -->
     <aside v-if="!readonly" class="w-56 shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-3">
-      <div class="mb-2 text-xs font-semibold text-slate-500">点击添加表单控件</div>
+      <div class="mb-2 text-xs font-semibold text-slate-500">{{ t('workflow.formBuilder.paletteTitle') }}</div>
       <div class="grid grid-cols-2 gap-1.5">
         <button
           v-for="tpl in fieldTemplates"
@@ -144,9 +170,9 @@ const activeLoader = computed(() =>
     <main class="flex-1 overflow-y-auto p-5">
       <div class="mx-auto max-w-3xl">
         <div class="mb-3 flex items-center justify-between">
-          <span class="text-xs font-medium text-slate-500">共 {{ fields.length }} 个表单字段（支持表头分区、明细子表、附件与预加载指标）</span>
+          <span class="text-xs font-medium text-slate-500">{{ t('workflow.formBuilder.fieldCount', { count: fields.length }) }}</span>
           <el-button size="small" :type="previewMode ? 'primary' : 'default'" :icon="View" @click="previewMode = !previewMode">
-            {{ previewMode ? '返回编排' : '单据预览' }}
+            {{ previewMode ? t('workflow.formBuilder.backToEdit') : t('workflow.formBuilder.previewDoc') }}
           </el-button>
         </div>
 
@@ -155,11 +181,11 @@ const activeLoader = computed(() =>
           v-model="previewData"
           :fields="fields"
           mode="create"
-          :applicant="{ name: '示例申请人', deptName: '研发中心' }"
+          :applicant="{ name: t('workflow.formBuilder.sampleApplicant'), deptName: t('workflow.formBuilder.sampleDept') }"
         />
 
         <div v-else class="space-y-2">
-          <el-empty v-if="fields.length === 0" description="点击左侧控件或使用顶部「AI JSON 导入」快速生成表单" />
+          <el-empty v-if="fields.length === 0" :description="t('workflow.formBuilder.emptyFields')" />
           <div
             v-for="(f, idx) in fields"
             :key="f.key + '_' + idx"
@@ -172,11 +198,11 @@ const activeLoader = computed(() =>
                 <span class="text-sm font-semibold text-slate-800">{{ f.label }}</span>
                 <el-tag size="small" effect="plain">{{ f.type }}</el-tag>
                 <span class="font-mono text-xs text-slate-400">{{ f.key }}</span>
-                <el-tag v-if="f.preload?.key" size="small" type="success" effect="plain">预加载</el-tag>
-                <el-tag v-if="f.sumFrom" size="small" type="warning" effect="plain">自动汇总</el-tag>
+                <el-tag v-if="f.preload?.key" size="small" type="success" effect="plain">{{ t('workflow.formBuilder.tagPreload') }}</el-tag>
+                <el-tag v-if="f.sumFrom" size="small" type="warning" effect="plain">{{ t('workflow.formBuilder.tagSum') }}</el-tag>
               </div>
               <div class="mt-0.5 text-xs text-slate-400">
-                分组：{{ f.group || '业务表单信息' }} · {{ f.required ? '必填' : '选填' }}
+                {{ t('workflow.formBuilder.groupMeta', { group: f.group || t('workflow.doc.defaultGroup'), req: f.required ? t('workflow.formBuilder.required') : t('workflow.formBuilder.optional') }) }}
               </div>
             </div>
             <div v-if="!readonly" class="flex items-center gap-1" @click.stop>
@@ -191,51 +217,79 @@ const activeLoader = computed(() =>
 
     <!-- 右栏：当前字段属性面板 -->
     <aside v-if="current" class="w-80 shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-4">
-      <div class="mb-3 text-sm font-semibold text-slate-800">字段属性</div>
+      <div class="mb-3 text-sm font-semibold text-slate-800">{{ t('workflow.formBuilder.propsTitle') }}</div>
       <el-form label-position="top" size="small" :disabled="readonly">
-        <el-form-item label="字段键 (key)">
+        <el-form-item :label="t('workflow.formBuilder.fieldKey')">
           <el-input :model-value="current.key" @update:model-value="(v: string) => patchCurrent({ key: v })" />
         </el-form-item>
-        <el-form-item label="显示标题 (label)">
+        <el-form-item :label="t('workflow.formBuilder.fieldLabel')">
           <el-input :model-value="current.label" @update:model-value="(v: string) => patchCurrent({ label: v })" />
         </el-form-item>
         <div class="grid grid-cols-2 gap-2">
-          <el-form-item label="表头分组">
+          <el-form-item :label="t('workflow.formBuilder.headerGroup')">
             <el-input :model-value="current.group || ''" @update:model-value="(v: string) => patchCurrent({ group: v })" />
           </el-form-item>
-          <el-form-item label="占列宽度">
+          <el-form-item :label="t('workflow.formBuilder.colSpan')">
             <el-select :model-value="current.span || 1" @update:model-value="(v: any) => patchCurrent({ span: v })">
-              <el-option label="半行 (1列)" :value="1" />
-              <el-option label="整行 (2列)" :value="2" />
+              <el-option :label="t('workflow.formBuilder.halfRow')" :value="1" />
+              <el-option :label="t('workflow.formBuilder.fullRow')" :value="2" />
             </el-select>
           </el-form-item>
         </div>
-        <div class="mb-3 flex gap-4">
+        <div class="mb-3 flex flex-wrap gap-4">
           <el-checkbox :model-value="Boolean(current.required)" @update:model-value="(v: any) => patchCurrent({ required: Boolean(v) })">
-            必填
+            {{ t('workflow.formBuilder.required') }}
           </el-checkbox>
           <el-checkbox :model-value="Boolean(current.readonly)" @update:model-value="(v: any) => patchCurrent({ readonly: Boolean(v) })">
-            只读
+            {{ t('workflow.formBuilder.readonly') }}
+          </el-checkbox>
+          <el-checkbox :model-value="Boolean(current.hidden)" @update:model-value="(v: any) => patchCurrent({ hidden: Boolean(v) })">
+            {{ t('workflow.formBuilder.hidden') }}
           </el-checkbox>
         </div>
 
-        <el-form-item v-if="current.type === 'number' || current.type === 'money' || current.type === 'metric'" label="单位 (如 天 / ¥)">
+        <!-- 下拉 / 单选 / 多选的可选项配置 -->
+        <template v-if="current.type === 'select' || current.type === 'radio' || current.type === 'checkbox'">
+          <el-divider content-position="left">{{ t('workflow.formBuilder.optionsTitle') }}</el-divider>
+          <div class="mb-2 flex justify-end">
+            <el-button size="small" type="primary" link :icon="Plus" @click="addOptionItem">{{ t('workflow.formBuilder.addOption') }}</el-button>
+          </div>
+          <div
+            v-for="(opt, oIdx) in current.options || []"
+            :key="oIdx"
+            class="mb-1.5 flex items-center gap-1.5"
+          >
+            <el-input
+              :model-value="opt.label"
+              :placeholder="t('workflow.formBuilder.optionLabelPlaceholder')"
+              @update:model-value="(v: string) => updateOptionItem(oIdx, { label: v })"
+            />
+            <el-input
+              :model-value="opt.value"
+              :placeholder="t('workflow.formBuilder.optionValuePlaceholder')"
+              @update:model-value="(v: string) => updateOptionItem(oIdx, { value: v })"
+            />
+            <el-button text type="danger" :icon="Delete" @click="removeOptionItem(oIdx)" />
+          </div>
+        </template>
+
+        <el-form-item v-if="current.type === 'number' || current.type === 'money' || current.type === 'metric'" :label="t('workflow.formBuilder.unitLabel')">
           <el-input :model-value="current.unit || ''" @update:model-value="(v: string) => patchCurrent({ unit: v })" />
         </el-form-item>
 
-        <el-form-item v-if="current.type === 'number' || current.type === 'money'" label="汇总来源 (sumFrom，如 items.subtotal)">
-          <el-input :model-value="current.sumFrom || ''" placeholder="子表key.列key" @update:model-value="(v: string) => patchCurrent({ sumFrom: v })" />
+        <el-form-item v-if="current.type === 'number' || current.type === 'money'" :label="t('workflow.formBuilder.sumFromLabel')">
+          <el-input :model-value="current.sumFrom || ''" :placeholder="t('workflow.formBuilder.sumFromPlaceholder')" @update:model-value="(v: string) => patchCurrent({ sumFrom: v })" />
         </el-form-item>
 
         <!-- 预加载数据绑定 -->
-        <el-divider content-position="left">预加载数据绑定</el-divider>
-        <el-form-item label="数据源 (DataLoader)">
+        <el-divider content-position="left">{{ t('workflow.formBuilder.preloadSection') }}</el-divider>
+        <el-form-item :label="t('workflow.formBuilder.dataLoaderLabel')">
           <el-select
             :model-value="current.preload?.key || ''"
             clearable
             filterable
             allow-create
-            placeholder="不绑定预加载"
+            :placeholder="t('workflow.formBuilder.noPreload')"
             class="w-full"
             @update:model-value="(v: any) => patchCurrent({ preload: v ? { key: v, snapshotOnSubmit: true } : undefined })"
           >
@@ -243,7 +297,7 @@ const activeLoader = computed(() =>
           </el-select>
         </el-form-item>
         <template v-if="current.preload?.key">
-          <el-form-item label="提取字段路径 (path)">
+          <el-form-item :label="t('workflow.formBuilder.extractPathLabel')">
             <el-select
               v-if="activeLoader?.outputFields?.length"
               :model-value="current.preload.path || ''"
@@ -258,7 +312,7 @@ const activeLoader = computed(() =>
             <el-input
               v-else
               :model-value="current.preload.path || ''"
-              placeholder="如 remainingDays"
+              :placeholder="t('workflow.formBuilder.extractPathPlaceholder')"
               @update:model-value="(v: string) => patchCurrent({ preload: { ...current!.preload!, path: v } })"
             />
           </el-form-item>
@@ -266,15 +320,15 @@ const activeLoader = computed(() =>
             :model-value="Boolean(current.preload.snapshotOnSubmit)"
             @update:model-value="(v: any) => patchCurrent({ preload: { ...current!.preload!, snapshotOnSubmit: Boolean(v) } })"
           >
-            提交时服务端二次拉取固化快照
+            {{ t('workflow.formBuilder.snapshotOnSubmit') }}
           </el-checkbox>
         </template>
 
         <!-- 明细子表列配置 -->
         <template v-if="current.type === 'subtable'">
-          <el-divider content-position="left">明细列配置</el-divider>
+          <el-divider content-position="left">{{ t('workflow.formBuilder.subtableColsTitle') }}</el-divider>
           <div class="mb-2 flex justify-end">
-            <el-button size="small" type="primary" link :icon="Plus" @click="addSubCol">新增列</el-button>
+            <el-button size="small" type="primary" link :icon="Plus" @click="addSubCol">{{ t('workflow.formBuilder.addCol') }}</el-button>
           </div>
           <div
             v-for="(col, cIdx) in current.columns || []"
@@ -283,20 +337,20 @@ const activeLoader = computed(() =>
           >
             <div class="flex gap-1.5">
               <el-input :model-value="col.key" placeholder="key" @update:model-value="(v: string) => updateSubCol(cIdx, { key: v })" />
-              <el-input :model-value="col.label" placeholder="列名" @update:model-value="(v: string) => updateSubCol(cIdx, { label: v })" />
+              <el-input :model-value="col.label" :placeholder="t('workflow.formBuilder.colLabelPlaceholder')" @update:model-value="(v: string) => updateSubCol(cIdx, { label: v })" />
               <el-button text type="danger" :icon="Delete" @click="removeSubCol(cIdx)" />
             </div>
             <div class="flex gap-1.5">
               <el-select :model-value="col.type" class="w-28" @update:model-value="(v: any) => updateSubCol(cIdx, { type: v })">
-                <el-option label="文本" value="text" />
-                <el-option label="数字" value="number" />
-                <el-option label="金额" value="money" />
-                <el-option label="日期" value="date" />
-                <el-option label="下拉" value="select" />
+                <el-option :label="t('workflow.formBuilder.colTypeText')" value="text" />
+                <el-option :label="t('workflow.formBuilder.colTypeNumber')" value="number" />
+                <el-option :label="t('workflow.formBuilder.colTypeMoney')" value="money" />
+                <el-option :label="t('workflow.formBuilder.colTypeDate')" value="date" />
+                <el-option :label="t('workflow.formBuilder.colTypeSelect')" value="select" />
               </el-select>
               <el-input
                 :model-value="col.formula || ''"
-                placeholder="公式如 qty * price"
+                :placeholder="t('workflow.formBuilder.formulaPlaceholder')"
                 class="flex-1"
                 @update:model-value="(v: string) => updateSubCol(cIdx, { formula: v })"
               />

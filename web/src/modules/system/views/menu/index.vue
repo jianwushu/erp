@@ -5,7 +5,7 @@ import { Expand, Fold, Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import DictTag from '@/kernel/components/DictTag.vue'
 import type { MenuNode } from '@/kernel/stores/auth'
-import { AuditColumns, ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { AuditColumns, ListPageLayout, sortNumeric, useColumnConfig, type ColumnDef } from '@/kit'
 import { createMenu, deleteMenu, listMenus, updateMenu } from '../../api/menu'
 
 const { t } = useI18n()
@@ -216,20 +216,20 @@ onMounted(load)
       border
       @expand-change="onExpandChange"
     >
-      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.menu.name')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('menuType')" prop="menuType" :label="t('system.menu.type')" width="100">
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('system.menu.name')" min-width="180" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('menuType')" prop="menuType" :label="t('system.menu.type')" width="100" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.menuType === 'D' ? 'warning' : row.menuType === 'M' ? 'primary' : 'info'">
             {{ row.menuType === 'D' ? t('system.menu.typeDir') : row.menuType === 'M' ? t('system.menu.typeMenu') : t('system.menu.typeButton') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('module')" prop="module" :label="t('system.menu.module')" width="100" />
-      <el-table-column v-if="isColVisible('path')" prop="path" :label="t('system.menu.path')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('component')" prop="component" :label="t('system.menu.component')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('perms')" prop="perms" :label="t('system.menu.perms')" min-width="170" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('sort')" prop="sort" :label="t('common.sort')" width="75" />
-      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="95">
+      <el-table-column v-if="isColVisible('module')" prop="module" :label="t('system.menu.module')" width="100" sortable />
+      <el-table-column v-if="isColVisible('path')" prop="path" :label="t('system.menu.path')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('component')" prop="component" :label="t('system.menu.component')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('perms')" prop="perms" :label="t('system.menu.perms')" min-width="170" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('sort')" prop="sort" :label="t('common.sort')" width="75" sortable :sort-method="sortNumeric('sort')" />
+      <el-table-column v-if="isColVisible('status')" prop="status" :label="t('common.status')" width="95" sortable>
         <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
       </el-table-column>
       <AuditColumns :is-visible="isColVisible" />

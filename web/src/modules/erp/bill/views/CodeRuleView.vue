@@ -150,25 +150,27 @@ onMounted(load)
     </template>
 
     <el-table v-loading="loading" :data="rows" border stripe height="100%">
-      <el-table-column prop="billType" :label="t('bill.codeRule.billType')" min-width="170" show-overflow-tooltip />
+      <el-table-column prop="billType" :label="t('bill.codeRule.billType')" min-width="170" sortable show-overflow-tooltip />
       <el-table-column
         v-if="isVisible('name')"
         prop="name"
         :label="t('bill.codeRule.billName')"
         min-width="150"
+        sortable
         show-overflow-tooltip
       />
-      <el-table-column v-if="isVisible('prefix')" prop="prefix" :label="t('bill.codeRule.prefix')" width="100" />
-      <el-table-column v-if="isVisible('dateFmt')" prop="dateFmt" :label="t('bill.codeRule.dateFmt')" width="120" />
-      <el-table-column v-if="isVisible('seqLen')" prop="seqLen" :label="t('bill.codeRule.seqLen')" width="95" align="center" />
+      <el-table-column v-if="isVisible('prefix')" prop="prefix" :label="t('bill.codeRule.prefix')" width="100" sortable />
+      <el-table-column v-if="isVisible('dateFmt')" prop="dateFmt" :label="t('bill.codeRule.dateFmt')" width="120" sortable />
+      <el-table-column v-if="isVisible('seqLen')" prop="seqLen" :label="t('bill.codeRule.seqLen')" width="95" align="center" sortable />
       <el-table-column
         v-if="isVisible('resetPolicy')"
         prop="resetPolicy"
         :label="t('bill.codeRule.resetPolicy')"
         width="110"
         align="center"
+        sortable
       />
-      <el-table-column v-if="isVisible('allowGap')" :label="t('bill.codeRule.allowGap')" width="95" align="center">
+      <el-table-column v-if="isVisible('allowGap')" prop="allowGap" :label="t('bill.codeRule.allowGap')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="row.allowGap ? 'warning' : 'success'" size="small">
             {{ row.allowGap ? t('bill.common.yes') : t('bill.common.no') }}

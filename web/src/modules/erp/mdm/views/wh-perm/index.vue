@@ -166,6 +166,7 @@ onMounted(init)
             prop="name"
             :label="t('mdm.whPerm.roleName')"
             min-width="130"
+            sortable
             show-overflow-tooltip
           />
           <el-table-column
@@ -173,6 +174,7 @@ onMounted(init)
             prop="code"
             :label="t('mdm.whPerm.roleCode')"
             min-width="110"
+            sortable
             show-overflow-tooltip
           />
         </el-table>

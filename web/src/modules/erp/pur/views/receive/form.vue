@@ -913,7 +913,7 @@ defineExpose({ handleSave, isDirty, reload, saving })
         <el-table-column v-if="isSporadic || isColVisible('productUrl')" :label="t('pur.receive.colProductUrl')" min-width="140">
           <template #default="{ row }">
             <el-input v-if="!readonly" v-model="row.productUrl" size="small" :placeholder="t('pur.receive.productUrlPlaceholder')" class="erp-cell-input" />
-            <el-link v-else-if="row.productUrl" :href="row.productUrl" target="_blank" type="primary" :underline="false">{{ t('pur.receive.viewProductLink') }}</el-link>
+            <el-link v-else-if="row.productUrl" :href="row.productUrl" target="_blank" type="primary" underline="never">{{ t('pur.receive.viewProductLink') }}</el-link>
             <span v-else class="text-slate-400">—</span>
           </template>
         </el-table-column>

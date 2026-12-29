@@ -1,5 +1,6 @@
 export * from './useColumnConfig'
 export * from './usePageTour'
+export * from './tableSort'
 
 export { default as ListPageLayout } from './ListPageLayout.vue'
 export { default as ListRightToolbar } from './ListRightToolbar.vue'

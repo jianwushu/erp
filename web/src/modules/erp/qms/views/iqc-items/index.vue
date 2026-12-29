@@ -24,27 +24,33 @@
           <template #default="{ row }">
             <el-table :data="row.items" border size="small" class="item-preview">
               <el-table-column type="index" :label="t('qms.iqcItems.seq')" width="70" />
-              <el-table-column prop="category" :label="t('qms.iqcItems.category')" width="110">
+              <el-table-column prop="category" :label="t('qms.iqcItems.category')" width="110" sortable>
                 <template #default="{ row: item }">{{ categoryLabel(item.category) }}</template>
               </el-table-column>
-              <el-table-column prop="itemName" :label="t('qms.iqcItems.itemName')" min-width="150" />
+              <el-table-column prop="itemName" :label="t('qms.iqcItems.itemName')" min-width="150" sortable />
               <el-table-column prop="standard" :label="t('qms.iqcItems.standard')" min-width="240" />
-              <el-table-column prop="lowerLimit" :label="t('qms.iqcItems.lowerLimit')" min-width="95" />
-              <el-table-column prop="upperLimit" :label="t('qms.iqcItems.upperLimit')" min-width="95" />
-              <el-table-column prop="fixedValue" :label="t('qms.iqcItems.fixedValue')" min-width="95" />
-              <el-table-column prop="method" :label="t('qms.iqcItems.method')" min-width="140" />
-              <el-table-column prop="tool" :label="t('qms.iqcItems.tool')" min-width="120" />
-              <el-table-column prop="suggestedSampleSize" :label="t('qms.iqcItems.suggestedSampleSize')" min-width="130" />
+              <el-table-column prop="lowerLimit" :label="t('qms.iqcItems.lowerLimit')" min-width="95" sortable :sort-method="sortNumeric('lowerLimit')" />
+              <el-table-column prop="upperLimit" :label="t('qms.iqcItems.upperLimit')" min-width="95" sortable :sort-method="sortNumeric('upperLimit')" />
+              <el-table-column prop="fixedValue" :label="t('qms.iqcItems.fixedValue')" min-width="95" sortable />
+              <el-table-column prop="method" :label="t('qms.iqcItems.method')" min-width="140" sortable />
+              <el-table-column prop="tool" :label="t('qms.iqcItems.tool')" min-width="120" sortable />
+              <el-table-column prop="suggestedSampleSize" :label="t('qms.iqcItems.suggestedSampleSize')" min-width="130" sortable :sort-method="sortNumeric('suggestedSampleSize')" />
             </el-table>
           </template>
         </el-table-column>
-        <el-table-column prop="itemCode" :label="t('qms.iqcItems.itemCode')" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="itemName" :label="t('qms.iqcItems.materialName')" min-width="180" show-overflow-tooltip />
-        <el-table-column :label="t('qms.iqcItems.itemCount')" width="100" align="center">
+        <el-table-column prop="itemCode" :label="t('qms.iqcItems.itemCode')" min-width="180" sortable show-overflow-tooltip />
+        <el-table-column prop="itemName" :label="t('qms.iqcItems.materialName')" min-width="180" sortable show-overflow-tooltip />
+        <el-table-column
+          :label="t('qms.iqcItems.itemCount')"
+          width="100"
+          align="center"
+          sortable
+          :sort-method="(a: IqcInspectionTemplate, b: IqcInspectionTemplate) => (a.items?.length ?? 0) - (b.items?.length ?? 0)"
+        >
           <template #default="{ row }">{{ row.items.length }}</template>
         </el-table-column>
-        <el-table-column prop="updateEmp" :label="t('qms.iqcItems.updatedBy')" width="130" />
-        <el-table-column :label="t('qms.iqcItems.updatedAt')" width="180">
+        <el-table-column prop="updateEmp" :label="t('qms.iqcItems.updatedBy')" width="130" sortable />
+        <el-table-column prop="updatedAt" :label="t('qms.iqcItems.updatedAt')" width="180" sortable>
           <template #default="{ row }">{{ formatDateTime(row.updatedAt) }}</template>
         </el-table-column>
         <el-table-column :label="t('qms.common.actions')" width="150" fixed="right" align="center">
@@ -190,7 +196,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { currentLocale } from '@/kernel/i18n'
-import { RemoteSelect } from '@/erp-kit'
+import { RemoteSelect, sortNumeric } from '@/erp-kit'
 import {
   deleteIqcTemplate,
   downloadIqcTemplateFile,

@@ -268,27 +268,36 @@ export function addBranchToContainer(root: FlowNode, containerId: string): FlowN
   return tree
 }
 
-/** 删除分支（若剩余分支不足 2 条则连同容器一起移除） */
+/** 删除分支（若剩余分支不足 2 条则移除容器，同时保留剩余分支内已编排的节点链） */
 export function removeBranchFromContainer(root: FlowNode, containerId: string, branchId: string): FlowNode {
   const tree = cloneTree(root)
-  let removeContainer = false
-  const walk = (n: FlowNode | null | undefined): boolean => {
-    for (let cur: FlowNode | null | undefined = n; cur; cur = cur.next) {
-      if (cur.id === containerId && cur.branches) {
-        cur.branches = cur.branches.filter((b) => b.id !== branchId)
-        if (cur.branches.length < 2) removeContainer = true
-        return true
+  const spliceChain = (head: FlowNode | null | undefined, tail: FlowNode | null | undefined): FlowNode | null => {
+    if (!head) return tail || null
+    let end: FlowNode = head
+    while (end.next) end = end.next
+    end.next = tail || null
+    return head
+  }
+  const transform = (head: FlowNode | null | undefined): FlowNode | null => {
+    if (!head) return null
+    if (head.id === containerId && head.branches) {
+      const remain = head.branches.filter((b) => b.id !== branchId)
+      if (remain.length < 2) {
+        const keptHead = remain[0]?.next || null
+        return spliceChain(keptHead, head.next)
       }
-      if (cur.branches) {
-        for (const br of cur.branches) {
-          if (walk(br.next)) return true
-        }
+      head.branches = remain
+      return head
+    }
+    head.next = transform(head.next)
+    if (head.branches) {
+      for (const br of head.branches) {
+        br.next = transform(br.next)
       }
     }
-    return false
+    return head
   }
-  walk(tree)
-  return removeContainer ? removeNode(tree, containerId) : tree
+  return transform(tree) || tree
 }
 
 /** 结构化槽位移动：将单个业务节点（approve/cc/service）移动到指定节点之后 */
@@ -348,40 +357,53 @@ export function summarizeApprover(
   users: UserOption[] = [],
   roles: RoleOption[] = [],
   resolvers: ApproverResolverMeta[] = [],
+  t?: (key: string, params?: Record<string, any>) => string,
 ): string {
-  if (!a || !a.type) return '请配置处理人'
+  const tr = (key: string, fallback: string, params?: Record<string, any>) => (t ? t(key, params) : fallback)
+  if (!a || !a.type) return tr('workflow.flow.summaryUnconfigured', '请配置处理人')
   switch (a.type) {
     case 'user': {
       const ids = a.userIds || []
-      if (!ids.length) return '指定成员（未选择）'
+      if (!ids.length) return tr('workflow.flow.summaryUserEmpty', '指定成员（未选择）')
       const names = ids.map((id) => {
         const u = users.find((x) => x.id === id)
         return u ? u.nickname || u.username : id.slice(0, 6)
       })
-      return names.slice(0, 3).join('、') + (names.length > 3 ? ` 等${names.length}人` : '')
+      return (
+        names.slice(0, 3).join('、') +
+        (names.length > 3 ? tr('workflow.flow.summaryMoreUsers', ` 等${names.length}人`, { count: names.length }) : '')
+      )
     }
     case 'role': {
       const ids = a.roleIds || []
       const codes = a.roleCodes || []
-      if (!ids.length && !codes.length) return '指定角色（未选择）'
+      if (!ids.length && !codes.length) return tr('workflow.flow.summaryRoleEmpty', '指定角色（未选择）')
       const names = ids.length
         ? ids.map((id) => roles.find((r) => r.id === id)?.name || id.slice(0, 6))
         : codes
-      return `角色：${names.join('、')}`
+      return tr('workflow.flow.summaryRolePrefix', `角色：${names.join('、')}`, { names: names.join('、') })
     }
     case 'dept_leader':
-      return a.leaderLevel && a.leaderLevel > 1 ? `第 ${a.leaderLevel} 级部门主管` : '直属部门主管'
+      return a.leaderLevel && a.leaderLevel > 1
+        ? tr('workflow.flow.summaryDeptLeaderN', `第 ${a.leaderLevel} 级部门主管`, { level: a.leaderLevel })
+        : tr('workflow.flow.summaryDeptLeader1', '直属部门主管')
     case 'multi_dept_leader':
-      return `多级部门主管（从第 ${a.leaderLevel || 1} 级起）`
+      return tr('workflow.flow.summaryMultiDeptLeader', `多级部门主管（从第 ${a.leaderLevel || 1} 级起）`, {
+        level: a.leaderLevel || 1,
+      })
     case 'form_field':
-      return a.formField ? `表单字段：${a.formField}` : '表单内人员字段（未选）'
+      return a.formField
+        ? tr('workflow.flow.summaryFormField', `表单字段：${a.formField}`, { field: a.formField })
+        : tr('workflow.flow.summaryFormFieldEmpty', '表单内人员字段（未选）')
     case 'custom_resolver': {
-      if (!a.resolverKey) return '自定义解析器（未选）'
+      if (!a.resolverKey) return tr('workflow.flow.summaryResolverEmpty', '自定义解析器（未选）')
       const r = resolvers.find((x) => x.key === a.resolverKey)
-      return `解析器：${r ? r.name : a.resolverKey}`
+      return tr('workflow.flow.summaryResolverPrefix', `解析器：${r ? r.name : a.resolverKey}`, {
+        name: r ? r.name : a.resolverKey,
+      })
     }
     case 'initiator_self':
-      return '发起人自选'
+      return tr('workflow.flow.summaryInitiatorSelf', '发起人自选')
     default:
       return a.type
   }

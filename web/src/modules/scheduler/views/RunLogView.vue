@@ -6,7 +6,7 @@ import DictTag from '@/kernel/components/DictTag.vue'
 import { useDict } from '@/kernel/composables/useDict'
 import { useTable } from '@/kernel/composables/useTable'
 import { resolveDictLabel } from '@/kernel/i18n'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/kit'
+import { ListPageLayout, sortNumeric, useColumnConfig, type ColumnDef } from '@/kit'
 import { formatDateTime } from '@/utils/time'
 import { listJobLogs } from '../api'
 
@@ -75,34 +75,34 @@ onMounted(load)
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('jobKey')" prop="jobKey" :label="t('scheduler.jobKey')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('jobName')" prop="jobName" :label="t('scheduler.jobName')" min-width="150" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('triggerType')" :label="t('scheduler.triggerType')" width="110">
+      <el-table-column v-if="isColVisible('jobKey')" prop="jobKey" :label="t('scheduler.jobKey')" min-width="180" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('jobName')" prop="jobName" :label="t('scheduler.jobName')" min-width="150" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('triggerType')" prop="triggerType" :label="t('scheduler.triggerType')" width="110" sortable>
         <template #default="{ row }">
           <DictTag code="job_trigger_type" :value="row.triggerType" />
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="100">
+      <el-table-column v-if="isColVisible('status')" prop="status" :label="t('common.status')" width="100" sortable>
         <template #default="{ row }">
           <DictTag code="job_run_status" :value="row.status" />
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('triggeredBy')" :label="t('scheduler.triggeredBy')" width="120" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('triggeredBy')" prop="triggeredByName" :label="t('scheduler.triggeredBy')" width="120" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.triggeredByName || '-' }}</template>
       </el-table-column>
       <el-table-column v-if="isColVisible('params')" :label="t('scheduler.params')" min-width="180" show-overflow-tooltip>
         <template #default="{ row }">{{ formatParams(row.params) }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('timeoutSec')" :label="t('scheduler.timeoutSec')" width="100">
+      <el-table-column v-if="isColVisible('timeoutSec')" prop="timeoutSec" :label="t('scheduler.timeoutSec')" width="100" sortable :sort-method="sortNumeric('timeoutSec')">
         <template #default="{ row }">{{ row.timeoutSec ? `${row.timeoutSec} s` : '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('startedAt')" :label="t('scheduler.startedAt')" width="175">
+      <el-table-column v-if="isColVisible('startedAt')" prop="startedAt" :label="t('scheduler.startedAt')" width="175" sortable>
         <template #default="{ row }">{{ formatDateTime(row.startedAt) }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('finishedAt')" :label="t('scheduler.finishedAt')" width="175">
+      <el-table-column v-if="isColVisible('finishedAt')" prop="finishedAt" :label="t('scheduler.finishedAt')" width="175" sortable>
         <template #default="{ row }">{{ row.finishedAt ? formatDateTime(row.finishedAt) : '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('duration')" :label="t('scheduler.duration')" width="100">
+      <el-table-column v-if="isColVisible('duration')" prop="durationMs" :label="t('scheduler.duration')" width="100" sortable :sort-method="sortNumeric('durationMs')">
         <template #default="{ row }">{{ `${row.durationMs} ms` }}</template>
       </el-table-column>
       <el-table-column v-if="isColVisible('errorMsg')" prop="errorMsg" :label="t('scheduler.errorMsg')" min-width="220" show-overflow-tooltip>

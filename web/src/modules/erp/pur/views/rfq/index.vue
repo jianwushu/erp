@@ -400,31 +400,31 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.rfq.colBillNo')" width="180" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.rfq.colBillNo')" width="180" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" underline="never" @click="openDetailById(row.id)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('title')" prop="title" :label="t('pur.rfq.colTitle')" min-width="200" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('title')" prop="title" :label="t('pur.rfq.colTitle')" min-width="200" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <span class="font-medium">{{ row.title || '-' }}</span>
           <div v-if="row.sourcePrNo" class="text-xs text-gray-400">{{ t('pur.rfq.sourcePrPrefix', { billNo: row.sourcePrNo }) }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('pur.rfq.colBillDate')" width="110" align="center">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" :label="t('pur.rfq.colBillDate')" width="110" align="center" sortable>
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('deadlineAt')" :label="t('pur.rfq.colDeadlineAt')" width="140" align="center">
+      <el-table-column v-if="isListColVisible('deadlineAt')" prop="deadlineAt" :label="t('pur.rfq.colDeadlineAt')" width="140" align="center" sortable>
         <template #default="{ row }">{{ row.deadlineAt ? row.deadlineAt.slice(0, 16).replace('T', ' ') : '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('progress')" :label="t('pur.rfq.colProgress')" width="105" align="center">
+      <el-table-column v-if="isListColVisible('progress')" prop="quotedCount" :label="t('pur.rfq.colProgress')" width="105" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="(row.quotedCount || 0) >= (row.supplierCount || 0) && (row.supplierCount || 0) > 0 ? 'success' : 'info'" size="small">
             {{ t('pur.rfq.quotedSuppliersCount', { quoted: row.quotedCount || 0, total: row.supplierCount || 0 }) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" :label="t('pur.common.fields.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('pur.common.fields.status')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
@@ -448,7 +448,7 @@ onActivated(() => {
           <span v-else class="text-xs text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" :label="t('pur.rfq.colItemCount')" width="85" align="center" />
+      <el-table-column v-if="isListColVisible('itemCount')" prop="itemCount" :label="t('pur.rfq.colItemCount')" width="85" align="center" sortable />
       <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions

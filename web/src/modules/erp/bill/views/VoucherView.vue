@@ -18,7 +18,7 @@ import {
   UploadFilled,
   View,
 } from '@element-plus/icons-vue'
-import { formatDate, formatDateTime, ListPageLayout, useColumnConfig } from '@/erp-kit'
+import { formatDate, formatDateTime, ListPageLayout, sortNumeric, useColumnConfig } from '@/erp-kit'
 import { currentLocale } from '@/kernel/i18n'
 import { hasPerm } from '@/kernel/directives/perm'
 import {
@@ -677,7 +677,7 @@ onMounted(load)
         align="center"
         :selectable="(row: BillVoucher) => Boolean(row.canDelete)"
       />
-      <el-table-column :label="t('bill.voucher.colCategory')" width="115">
+      <el-table-column prop="category" :label="t('bill.voucher.colCategory')" width="115" sortable>
         <template #default="{ row }">
           <el-tag :type="categoryMeta(row.category).tagType" size="small" effect="light">
             {{ categoryMeta(row.category).label }}
@@ -685,7 +685,7 @@ onMounted(load)
         </template>
       </el-table-column>
 
-      <el-table-column :label="t('bill.voucher.colDocNo')" min-width="170" show-overflow-tooltip>
+      <el-table-column prop="docNo" :label="t('bill.voucher.colDocNo')" min-width="170" sortable show-overflow-tooltip>
         <template #default="{ row }">
           <div v-if="row.docNo" class="flex items-center gap-1">
             <span class="font-mono text-xs font-medium text-slate-800">{{ row.docNo }}</span>
@@ -702,7 +702,7 @@ onMounted(load)
         </template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('status')" :label="t('bill.voucher.colStatus')" width="95" align="center">
+      <el-table-column v-if="isVisible('status')" prop="status" :label="t('bill.voucher.colStatus')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="statusMeta(row.status).tagType" size="small" effect="light">
             {{ statusMeta(row.status).label }}
@@ -710,7 +710,7 @@ onMounted(load)
         </template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('file')" :label="t('bill.voucher.colFile')" min-width="210">
+      <el-table-column v-if="isVisible('file')" prop="fileName" :label="t('bill.voucher.colFile')" min-width="210" sortable>
         <template #default="{ row }">
           <div v-if="row.fileId" class="flex items-center gap-2">
             <el-icon class="shrink-0 text-base text-slate-400">
@@ -766,11 +766,11 @@ onMounted(load)
         </template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('docDate')" :label="t('bill.voucher.colDocDate')" width="110">
+      <el-table-column v-if="isVisible('docDate')" prop="docDate" :label="t('bill.voucher.colDocDate')" width="110" sortable>
         <template #default="{ row }">{{ row.docDate ? formatDate(row.docDate) : '-' }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('amount')" :label="t('bill.voucher.colAmount')" width="120" align="right">
+      <el-table-column v-if="isVisible('amount')" prop="amount" :label="t('bill.voucher.colAmount')" width="120" align="right" sortable :sort-method="sortNumeric('amount')">
         <template #default="{ row }">
           <span class="tabular-nums">{{ formatAmount(row.amount) }}</span>
         </template>
@@ -780,7 +780,7 @@ onMounted(load)
         <template #default="{ row }">{{ row.remark || '-' }}</template>
       </el-table-column>
 
-      <el-table-column v-if="isVisible('uploadedBy')" :label="t('bill.voucher.colUploadedBy')" width="160">
+      <el-table-column v-if="isVisible('uploadedBy')" prop="uploadedByName" :label="t('bill.voucher.colUploadedBy')" width="160" sortable>
         <template #default="{ row }">
           <div class="text-xs text-gray-700">{{ row.uploadedByName || '-' }}</div>
           <div class="text-[11px] text-gray-400 tabular-nums">{{ formatDateTime(row.createdAt) }}</div>

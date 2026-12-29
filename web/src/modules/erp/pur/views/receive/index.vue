@@ -11,6 +11,7 @@ import {
   DocTraceDrawer,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   SplitMergeWorkbench,
   TableRowActions,
   unifiedStatusMeta,
@@ -515,22 +516,22 @@ function triggerRowAction(row: PurReceive, key: RowActionKey) {
 
     <el-table ref="recvTableRef" :data="rows" v-loading="loading" border stripe height="100%" @selection-change="onReceiveSelectionChange" @row-dblclick="(r: PurReceive) => openDetail(r, 'view')">
       <el-table-column v-if="hasPerm('pur:receive:push')" type="selection" width="44" fixed="left" :selectable="isReceiveSelectable" />
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.receive.colBillNo')" min-width="155" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('pur.receive.colBillNo')" min-width="155" show-overflow-tooltip sortable>
         <template #default="{ row }">
-          <el-link type="primary" :underline="false" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
+          <el-link type="primary" underline="never" @click="openDetail(row, 'view')">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('purchaseMode')" :label="t('pur.receive.colPurchaseMode')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('purchaseMode')" prop="purchaseMode" :label="t('pur.receive.colPurchaseMode')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="purchaseModeMeta(row.purchaseMode).tagType" effect="light">
             {{ purchaseModeMeta(row.purchaseMode).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('pur.receive.colBillDate')" width="110">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" :label="t('pur.receive.colBillDate')" width="110" sortable>
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplierName')" :label="t('pur.receive.colSupplierOrChannel')" min-width="180" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('supplierName')" prop="supplierName" :label="t('pur.receive.colSupplierOrChannel')" min-width="180" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <template v-if="row.supplierName">{{ row.supplierName }}</template>
           <template v-else-if="row.purchaseMode === 'sporadic'">
@@ -541,10 +542,10 @@ function triggerRowAction(row: PurReceive, key: RowActionKey) {
           <template v-else>-</template>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" :label="t('pur.receive.colOrderBillNo')" min-width="135" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('orderBillNo')" prop="orderBillNo" :label="t('pur.receive.colOrderBillNo')" min-width="135" show-overflow-tooltip sortable>
         <template #default="{ row }">{{ row.orderBillNo || '-' }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('stockQty')" :label="t('pur.receive.colStockSplit')" min-width="150" align="right">
+      <el-table-column v-if="isListColVisible('stockQty')" prop="stockQty" :label="t('pur.receive.colStockSplit')" min-width="150" align="right" sortable :sort-method="sortNumeric('stockQty')">
         <template #default="{ row }">
           <div class="text-xs leading-5">
             <span class="text-blue-600">{{ t('pur.receive.stockPrefix') }} {{ formatQty(row.stockQty) }}</span>
@@ -556,15 +557,15 @@ function triggerRowAction(row: PurReceive, key: RowActionKey) {
           </div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('receiveDeptName')" :label="t('pur.receive.colReceiveDeptReceiver')" min-width="130" show-overflow-tooltip>
+      <el-table-column v-if="isListColVisible('receiveDeptName')" prop="receiveDeptName" :label="t('pur.receive.colReceiveDeptReceiver')" min-width="130" show-overflow-tooltip sortable>
         <template #default="{ row }">
           {{ [row.receiveDeptName, row.receiverName].filter(Boolean).join(' / ') || '-' }}
         </template>
       </el-table-column>
-      <el-table-column v-if="canViewPurPrice && isListColVisible('totalAmountWithTax')" :label="t('pur.receive.colTotalAmountWithTax')" width="120" align="right">
+      <el-table-column v-if="canViewPurPrice && isListColVisible('totalAmountWithTax')" prop="totalAmountWithTax" :label="t('pur.receive.colTotalAmountWithTax')" width="120" align="right" sortable :sort-method="sortNumeric('totalAmountWithTax')">
         <template #default="{ row }">{{ formatMoney(row.totalAmountWithTax) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" :label="t('pur.common.fields.status')" width="105" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('pur.common.fields.status')" width="105" align="center" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" effect="light">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}

@@ -2,7 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Refresh, Search } from '@element-plus/icons-vue'
-import { RemoteSelect, useFieldPerm } from '@/erp-kit'
+import { RemoteSelect, sortNumeric, useFieldPerm } from '@/erp-kit'
 import {
   formatMoney,
   formatPrice,
@@ -189,25 +189,25 @@ onMounted(async () => {
         </div>
 
         <el-table v-loading="marginLoading" :data="marginResp?.rows || []" border stripe size="small">
-          <el-table-column prop="keyCode" :label="marginQuery.groupBy === 'item' ? t('sal.common.itemCode') : t('sal.analytics.customerCode')" width="140" />
-          <el-table-column prop="keyName" :label="marginQuery.groupBy === 'item' ? t('sal.common.itemName') : t('sal.analytics.customerName')" min-width="180" show-overflow-tooltip />
-          <el-table-column prop="docCount" :label="t('sal.analytics.docCount')" width="85" align="right" />
-          <el-table-column :label="t('sal.analytics.netQty')" width="110" align="right">
+          <el-table-column prop="keyCode" :label="marginQuery.groupBy === 'item' ? t('sal.common.itemCode') : t('sal.analytics.customerCode')" width="140" sortable />
+          <el-table-column prop="keyName" :label="marginQuery.groupBy === 'item' ? t('sal.common.itemName') : t('sal.analytics.customerName')" min-width="180" show-overflow-tooltip sortable />
+          <el-table-column prop="docCount" :label="t('sal.analytics.docCount')" width="85" align="right" sortable />
+          <el-table-column prop="totalQty" :label="t('sal.analytics.netQty')" width="110" align="right" sortable :sort-method="sortNumeric('totalQty')">
             <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewSalPrice" :label="t('sal.analytics.revenue')" width="130" align="right">
+          <el-table-column v-if="canViewSalPrice" prop="revenue" :label="t('sal.analytics.revenue')" width="130" align="right" sortable :sort-method="sortNumeric('revenue')">
             <template #default="{ row }">¥{{ formatMoney(row.revenue) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewInvCost" :label="t('sal.analytics.cost')" width="130" align="right">
+          <el-table-column v-if="canViewInvCost" prop="cost" :label="t('sal.analytics.cost')" width="130" align="right" sortable :sort-method="sortNumeric('cost')">
             <template #default="{ row }">¥{{ formatMoney(row.cost) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewMargin" :label="t('sal.analytics.profit')" width="130" align="right">
+          <el-table-column v-if="canViewMargin" prop="profit" :label="t('sal.analytics.profit')" width="130" align="right" sortable :sort-method="sortNumeric('profit')">
             <template #default="{ row }">¥{{ formatMoney(row.profit) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewMargin" :label="t('sal.analytics.marginRate')" width="95" align="right">
+          <el-table-column v-if="canViewMargin" prop="marginRate" :label="t('sal.analytics.marginRate')" width="95" align="right" sortable :sort-method="sortNumeric('marginRate')">
             <template #default="{ row }">{{ Number(row.marginRate || 0).toFixed(2) }}%</template>
           </el-table-column>
-          <el-table-column :label="t('sal.analytics.sharePct')" width="90" align="right">
+          <el-table-column prop="sharePct" :label="t('sal.analytics.sharePct')" width="90" align="right" sortable :sort-method="sortNumeric('sharePct')">
             <template #default="{ row }">{{ Number(row.sharePct || 0).toFixed(2) }}%</template>
           </el-table-column>
         </el-table>
@@ -248,26 +248,26 @@ onMounted(async () => {
         </el-form>
 
         <el-table v-loading="compareLoading" :data="compareRows" border stripe size="small">
-          <el-table-column prop="itemCode" :label="t('sal.common.itemCode')" width="130" />
-          <el-table-column prop="itemName" :label="t('sal.common.itemName')" min-width="160" show-overflow-tooltip />
-          <el-table-column prop="customerName" :label="t('sal.common.customer')" min-width="150" show-overflow-tooltip />
-          <el-table-column prop="orderCount" :label="t('sal.analytics.orderCount')" width="80" align="right" />
-          <el-table-column :label="t('sal.common.totalQty')" width="100" align="right">
+          <el-table-column prop="itemCode" :label="t('sal.common.itemCode')" width="130" sortable />
+          <el-table-column prop="itemName" :label="t('sal.common.itemName')" min-width="160" show-overflow-tooltip sortable />
+          <el-table-column prop="customerName" :label="t('sal.common.customer')" min-width="150" show-overflow-tooltip sortable />
+          <el-table-column prop="orderCount" :label="t('sal.analytics.orderCount')" width="80" align="right" sortable />
+          <el-table-column prop="totalQty" :label="t('sal.common.totalQty')" width="100" align="right" sortable :sort-method="sortNumeric('totalQty')">
             <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewSalPrice" :label="t('sal.analytics.avgPrice')" width="110" align="right">
+          <el-table-column v-if="canViewSalPrice" prop="avgPrice" :label="t('sal.analytics.avgPrice')" width="110" align="right" sortable :sort-method="sortNumeric('avgPrice')">
             <template #default="{ row }">{{ formatPrice(row.avgPrice) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewSalPrice" :label="t('sal.analytics.minPrice')" width="105" align="right">
+          <el-table-column v-if="canViewSalPrice" prop="minPrice" :label="t('sal.analytics.minPrice')" width="105" align="right" sortable :sort-method="sortNumeric('minPrice')">
             <template #default="{ row }">{{ formatPrice(row.minPrice) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewSalPrice" :label="t('sal.analytics.maxPrice')" width="105" align="right">
+          <el-table-column v-if="canViewSalPrice" prop="maxPrice" :label="t('sal.analytics.maxPrice')" width="105" align="right" sortable :sort-method="sortNumeric('maxPrice')">
             <template #default="{ row }">{{ formatPrice(row.maxPrice) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewSalPrice" :label="t('sal.analytics.lastPrice')" width="110" align="right">
+          <el-table-column v-if="canViewSalPrice" prop="lastPrice" :label="t('sal.analytics.lastPrice')" width="110" align="right" sortable :sort-method="sortNumeric('lastPrice')">
             <template #default="{ row }">{{ formatPrice(row.lastPrice) }}</template>
           </el-table-column>
-          <el-table-column prop="lastBillDate" :label="t('sal.analytics.lastBillDate')" width="110" />
+          <el-table-column prop="lastBillDate" :label="t('sal.analytics.lastBillDate')" width="110" sortable />
         </el-table>
       </el-tab-pane>
 
@@ -316,21 +316,21 @@ onMounted(async () => {
         </el-form>
 
         <el-table v-loading="trendLoading" :data="trendResp?.points || []" border stripe size="small">
-          <el-table-column prop="period" :label="t('sal.analytics.period')" width="120" />
-          <el-table-column prop="orderCount" :label="t('sal.analytics.orderCount')" width="90" align="right" />
-          <el-table-column :label="t('sal.common.totalQty')" width="110" align="right">
+          <el-table-column prop="period" :label="t('sal.analytics.period')" width="120" sortable />
+          <el-table-column prop="orderCount" :label="t('sal.analytics.orderCount')" width="90" align="right" sortable />
+          <el-table-column prop="totalQty" :label="t('sal.common.totalQty')" width="110" align="right" sortable :sort-method="sortNumeric('totalQty')">
             <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewSalPrice" :label="t('sal.analytics.avgSalPrice')" width="130" align="right">
+          <el-table-column v-if="canViewSalPrice" prop="avgPrice" :label="t('sal.analytics.avgSalPrice')" width="130" align="right" sortable :sort-method="sortNumeric('avgPrice')">
             <template #default="{ row }">{{ formatPrice(row.avgPrice) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewSalPrice" :label="t('sal.analytics.minSalPrice')" width="115" align="right">
+          <el-table-column v-if="canViewSalPrice" prop="minPrice" :label="t('sal.analytics.minSalPrice')" width="115" align="right" sortable :sort-method="sortNumeric('minPrice')">
             <template #default="{ row }">{{ formatPrice(row.minPrice) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewSalPrice" :label="t('sal.analytics.maxSalPrice')" width="115" align="right">
+          <el-table-column v-if="canViewSalPrice" prop="maxPrice" :label="t('sal.analytics.maxSalPrice')" width="115" align="right" sortable :sort-method="sortNumeric('maxPrice')">
             <template #default="{ row }">{{ formatPrice(row.maxPrice) }}</template>
           </el-table-column>
-          <el-table-column v-if="canViewSalPrice" :label="t('sal.analytics.totalSalAmount')" width="140" align="right">
+          <el-table-column v-if="canViewSalPrice" prop="totalAmount" :label="t('sal.analytics.totalSalAmount')" width="140" align="right" sortable :sort-method="sortNumeric('totalAmount')">
             <template #default="{ row }">¥{{ formatMoney(row.totalAmount) }}</template>
           </el-table-column>
         </el-table>

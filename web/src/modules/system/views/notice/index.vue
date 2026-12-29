@@ -123,15 +123,15 @@ onMounted(load)
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('title')" :label="t('system.notice.title')" min-width="240" show-overflow-tooltip>
+      <el-table-column v-if="isColVisible('title')" prop="title" :label="t('system.notice.title')" min-width="240" show-overflow-tooltip sortable>
         <template #default="{ row }">
           <el-link type="primary" underline="never" @click="openDetail(row)">{{ row.title }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('type')" :label="t('system.notice.type')" min-width="120">
+      <el-table-column v-if="isColVisible('type')" prop="type" :label="t('system.notice.type')" min-width="120" sortable>
         <template #default="{ row }"><DictTag code="notice_type" :value="row.type" /></template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="100">
+      <el-table-column v-if="isColVisible('status')" prop="status" :label="t('common.status')" width="100" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? t('system.notice.published') : t('system.notice.draft') }}</el-tag>
         </template>

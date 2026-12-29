@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"sort"
+	"strings"
 
 	"base-admin/modules/core/model"
 	"base-admin/pkg/appkit/ext"
@@ -9,6 +11,8 @@ import (
 	"base-admin/pkg/appkit/pgdb"
 	"github.com/google/uuid"
 )
+
+const hiddenEditComponentSuffix = "/edit/index"
 
 func (s *Service) GetUserMenuTree(ctx context.Context, userID uuid.UUID, isAdmin bool) ([]*model.SysMenu, error) {
 	db := pgdb.DB(ctx)
@@ -31,7 +35,122 @@ func (s *Service) GetUserMenuTree(ctx context.Context, userID uuid.UUID, isAdmin
 	if err != nil {
 		return nil, err
 	}
+	menus, err = s.completeUserMenus(ctx, menus, regMods)
+	if err != nil {
+		return nil, err
+	}
 	return buildMenuTree(menus), nil
+}
+
+// completeUserMenus 在权限与套餐过滤之后，为已授权页面补齐：
+//  1. 关联的隐藏编辑页路由（visible=false、perms=''、component 为 <list>/edit/index），避免因角色或套餐漏勾隐藏页导致编辑/新建页 404；
+//  2. 缺失的祖先目录节点（menu_type='D'），避免父目录缺失导致子菜单平铺并丢失父路径前缀（如 /pur -> /pur/receipt/edit）。
+func (s *Service) completeUserMenus(ctx context.Context, menus []model.SysMenu, regMods []string) ([]model.SysMenu, error) {
+	if len(menus) == 0 {
+		return menus, nil
+	}
+	db := pgdb.DB(ctx)
+	haveIDs := make(map[uuid.UUID]bool, len(menus))
+	for _, m := range menus {
+		haveIDs[m.ID] = true
+	}
+
+	// 1. 补齐已授权列表页对应的隐藏编辑页路由
+	needEditComponents := missingHiddenEditComponents(menus)
+	if len(needEditComponents) > 0 {
+		var hiddenEdits []model.SysMenu
+		if err := db.Model(&model.SysMenu{}).
+			Where("status = 1 AND menu_type = 'M' AND visible = false AND perms = '' AND module IN ? AND component IN ?", regMods, needEditComponents).
+			Find(&hiddenEdits).Error; err != nil {
+			return nil, err
+		}
+		for _, hm := range hiddenEdits {
+			if !haveIDs[hm.ID] {
+				haveIDs[hm.ID] = true
+				menus = append(menus, hm)
+			}
+		}
+	}
+
+	// 2. 沿 parent_id 向上补齐缺失的启用祖先目录
+	visited := make(map[uuid.UUID]bool, len(menus))
+	for id := range haveIDs {
+		visited[id] = true
+	}
+	for {
+		missingParents := missingParentIDs(menus, visited)
+		if len(missingParents) == 0 {
+			break
+		}
+		for _, pid := range missingParents {
+			visited[pid] = true
+		}
+		var dirs []model.SysMenu
+		if err := db.Model(&model.SysMenu{}).
+			Where("id IN ? AND status = 1 AND menu_type = 'D' AND module IN ?", missingParents, regMods).
+			Find(&dirs).Error; err != nil {
+			return nil, err
+		}
+		if len(dirs) == 0 {
+			break
+		}
+		for _, d := range dirs {
+			if !haveIDs[d.ID] {
+				haveIDs[d.ID] = true
+				menus = append(menus, d)
+			}
+		}
+	}
+
+	sortMenus(menus)
+	return menus, nil
+}
+
+func missingHiddenEditComponents(menus []model.SysMenu) []string {
+	existingComps := make(map[string]bool, len(menus))
+	for _, m := range menus {
+		if m.Component != "" {
+			existingComps[m.Component] = true
+		}
+	}
+	seen := make(map[string]bool)
+	out := make([]string, 0)
+	for _, m := range menus {
+		if m.MenuType != "M" || !strings.HasSuffix(m.Component, "/index") || strings.HasSuffix(m.Component, hiddenEditComponentSuffix) {
+			continue
+		}
+		editComp := strings.TrimSuffix(m.Component, "/index") + hiddenEditComponentSuffix
+		if !existingComps[editComp] && !seen[editComp] {
+			seen[editComp] = true
+			out = append(out, editComp)
+		}
+	}
+	return out
+}
+
+func missingParentIDs(menus []model.SysMenu, visited map[uuid.UUID]bool) []uuid.UUID {
+	seen := make(map[uuid.UUID]bool)
+	out := make([]uuid.UUID, 0)
+	for _, m := range menus {
+		if m.ParentID == nil || *m.ParentID == uuid.Nil {
+			continue
+		}
+		pid := *m.ParentID
+		if !visited[pid] && !seen[pid] {
+			seen[pid] = true
+			out = append(out, pid)
+		}
+	}
+	return out
+}
+
+func sortMenus(menus []model.SysMenu) {
+	sort.SliceStable(menus, func(i, j int) bool {
+		if menus[i].Sort != menus[j].Sort {
+			return menus[i].Sort < menus[j].Sort
+		}
+		return menus[i].CreatedAt.Before(menus[j].CreatedAt)
+	})
 }
 
 func (s *Service) ListMenuTree(ctx context.Context) ([]*model.SysMenu, error) {

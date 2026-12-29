@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, type UploadRequestOptions } from 'element-plus'
 import { Delete, Document, Download, UploadFilled, View } from '@element-plus/icons-vue'
 import { fetchAttachmentBlob, uploadWorkflowFile, type AttachmentRef } from '@/modules/workflow/api'
@@ -28,6 +29,8 @@ const emit = defineEmits<{
   (e: 'update:modelValue', v: AttachmentRef[]): void
 }>()
 
+const { t } = useI18n()
+
 const uploadingCount = ref(0)
 const previewVisible = ref(false)
 const previewUrl = ref('')
@@ -44,11 +47,11 @@ onBeforeUnmount(() => {
 function beforeUpload(file: File): boolean {
   const currentLen = (props.modelValue || []).length + uploadingCount.value
   if (currentLen >= props.maxCount) {
-    ElMessage.warning(`最多只能上传 ${props.maxCount} 个附件`)
+    ElMessage.warning(t('workflow.doc.uploadMaxCount', { count: props.maxCount }))
     return false
   }
   if (props.maxSizeMB > 0 && file.size > props.maxSizeMB * 1024 * 1024) {
-    ElMessage.warning(`文件「${file.name}」超过 ${props.maxSizeMB}MB 限制`)
+    ElMessage.warning(t('workflow.doc.uploadMaxSize', { name: file.name, size: props.maxSizeMB }))
     return false
   }
   return true
@@ -113,7 +116,7 @@ async function resolveFileUrl(item: AttachmentRef, inline: boolean): Promise<{ u
 async function openFile(item: AttachmentRef, inline: boolean) {
   const { url, shouldRevoke } = await resolveFileUrl(item, inline)
   if (inline && isImage(item.mime)) {
-    previewName.value = item.name || '图片预览'
+    previewName.value = item.name || t('workflow.doc.imagePreview')
     previewUrl.value = url
     previewVisible.value = true
     if (shouldRevoke) {
@@ -154,18 +157,18 @@ async function openFile(item: AttachmentRef, inline: boolean) {
           <UploadFilled />
         </el-icon>
         <div class="text-xs text-slate-600 dark:text-slate-300">
-          将文件拖到此处，或<span class="text-[var(--el-color-primary)] font-medium">点击上传</span>
+          {{ t('workflow.doc.uploadDragPrefix') }}<span class="text-[var(--el-color-primary)] font-medium">{{ t('workflow.doc.uploadClick') }}</span>
           <span v-if="uploadingCount > 0" class="ml-1.5 text-[var(--el-color-primary)]">
-            （正在上传 {{ uploadingCount }} 个...）
+            {{ t('workflow.doc.uploadingCount', { count: uploadingCount }) }}
           </span>
         </div>
         <div class="mt-1 text-[11px] text-slate-400">
-          最多 {{ maxCount }} 个，单个 ≤ {{ maxSizeMB }}MB{{ accept ? `（${accept}）` : '' }}
+          {{ t('workflow.doc.uploadHint', { maxCount, maxSizeMB }) }}{{ accept ? ` (${accept})` : '' }}
         </div>
       </div>
     </el-upload>
 
-    <div v-if="(modelValue || []).length === 0 && readonly" class="text-xs text-slate-400">无附件</div>
+    <div v-if="(modelValue || []).length === 0 && readonly" class="text-xs text-slate-400">{{ t('workflow.doc.noAttachment') }}</div>
 
     <div v-else class="space-y-1.5">
       <div
@@ -178,7 +181,7 @@ async function openFile(item: AttachmentRef, inline: boolean) {
           <span class="truncate font-medium text-slate-700 dark:text-slate-200">{{ item.name }}</span>
           <span v-if="item.size" class="shrink-0 text-slate-400">{{ formatSize(item.size) }}</span>
           <el-tag v-if="!instanceId" size="small" type="info" effect="plain" class="!h-4 !px-1 !text-[10px]">
-            待提交
+            {{ t('workflow.doc.pendingSubmit') }}
           </el-tag>
         </div>
         <div class="flex shrink-0 items-center gap-0.5 sm:gap-1">
@@ -190,7 +193,7 @@ async function openFile(item: AttachmentRef, inline: boolean) {
             :icon="View"
             @click="openFile(item, true)"
           >
-            <span class="hidden sm:inline">预览</span>
+            <span class="hidden sm:inline">{{ t('workflow.doc.preview') }}</span>
           </el-button>
           <el-button
             size="small"
@@ -199,7 +202,7 @@ async function openFile(item: AttachmentRef, inline: boolean) {
             :icon="Download"
             @click="openFile(item, false)"
           >
-            <span class="hidden sm:inline">下载</span>
+            <span class="hidden sm:inline">{{ t('workflow.doc.download') }}</span>
           </el-button>
           <el-button
             v-if="!readonly"

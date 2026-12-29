@@ -371,15 +371,16 @@ onMounted(loadWarehouses)
           stripe
           @current-change="handleSelectWarehouse"
         >
-          <el-table-column v-if="isListColVisible('whCode')" prop="whCode" :label="t('mdm.common.code')" width="110" />
+          <el-table-column v-if="isListColVisible('whCode')" prop="whCode" :label="t('mdm.common.code')" width="110" sortable />
           <el-table-column
             v-if="isListColVisible('whName')"
             prop="whName"
             :label="t('mdm.warehouse.whName')"
             min-width="140"
+            sortable
             show-overflow-tooltip
           />
-          <el-table-column v-if="isListColVisible('whType')" :label="t('mdm.warehouse.typeShort')" width="90" align="center">
+          <el-table-column v-if="isListColVisible('whType')" prop="whType" :label="t('mdm.warehouse.typeShort')" width="90" align="center" sortable>
             <template #default="{ row }">
               <el-tag :type="(whTypeMeta(row.whType).tagType || undefined) as any" size="small">
                 {{ whTypeMeta(row.whType).label }}
@@ -388,9 +389,11 @@ onMounted(loadWarehouses)
           </el-table-column>
           <el-table-column
             v-if="isListColVisible('allowNegative')"
+            prop="allowNegative"
             :label="t('mdm.warehouse.allowNegativeShort')"
             width="75"
             align="center"
+            sortable
           >
             <template #default="{ row }">
               <el-tag :type="row.allowNegative ? 'danger' : 'info'" size="small">
@@ -400,9 +403,11 @@ onMounted(loadWarehouses)
           </el-table-column>
           <el-table-column
             v-if="isListColVisible('enableLocation')"
+            prop="enableLocation"
             :label="t('mdm.warehouse.locationShort')"
             width="75"
             align="center"
+            sortable
           >
             <template #default="{ row }">
               <el-tag :type="row.enableLocation ? 'success' : 'info'" size="small">
@@ -410,7 +415,7 @@ onMounted(loadWarehouses)
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column v-if="isListColVisible('status')" :label="t('mdm.common.status')" width="75" align="center">
+          <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('mdm.common.status')" width="75" align="center" sortable>
             <template #default="{ row }">
               <el-tag :type="row.status === 'active' ? 'success' : 'info'" size="small">
                 {{ row.status === 'active' ? t('mdm.common.enabled') : t('mdm.common.disabled') }}
@@ -484,15 +489,16 @@ onMounted(loadWarehouses)
         <div class="min-h-0 flex-1">
           <el-empty v-if="!selectedWh" :description="t('mdm.warehouse.locEmptyHint')" :image-size="60" />
           <el-table v-else v-loading="locLoading" :data="filteredLocations" height="100%" border stripe>
-            <el-table-column prop="locCode" :label="t('mdm.warehouse.locCode')" width="110" />
+            <el-table-column prop="locCode" :label="t('mdm.warehouse.locCode')" width="110" sortable />
             <el-table-column
               prop="locName"
               :label="t('mdm.warehouse.locName')"
               min-width="120"
+              sortable
               show-overflow-tooltip
             />
-            <el-table-column prop="zone" :label="t('mdm.warehouse.zone')" width="85" show-overflow-tooltip />
-            <el-table-column :label="t('mdm.common.status')" width="75" align="center">
+            <el-table-column prop="zone" :label="t('mdm.warehouse.zone')" width="85" sortable show-overflow-tooltip />
+            <el-table-column prop="status" :label="t('mdm.common.status')" width="75" align="center" sortable>
               <template #default="{ row }">
                 <el-tag :type="row.status === 'active' ? 'success' : 'info'" size="small">
                   {{ row.status === 'active' ? t('mdm.common.enabled') : t('mdm.common.disabled') }}

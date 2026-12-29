@@ -11,6 +11,7 @@ import {
   ImageGallery,
   ImpExpDialog,
   ListPageLayout,
+  sortNumeric,
   useColumnConfig,
   useFieldPerm,
   type ColumnDef,
@@ -602,12 +603,14 @@ onMounted(() => {
         :label="t('mdm.item.code')"
         width="135"
         fixed="left"
+        sortable
       />
       <el-table-column
         v-if="isListColVisible('itemName')"
         prop="itemName"
         :label="t('mdm.item.name')"
         min-width="170"
+        sortable
         show-overflow-tooltip
       />
       <el-table-column
@@ -615,6 +618,7 @@ onMounted(() => {
         prop="spec"
         :label="t('mdm.item.spec')"
         min-width="130"
+        sortable
         show-overflow-tooltip
       >
         <template #default="{ row }">
@@ -626,6 +630,7 @@ onMounted(() => {
         prop="model"
         :label="t('mdm.item.model')"
         min-width="120"
+        sortable
         show-overflow-tooltip
       >
         <template #default="{ row }">
@@ -634,30 +639,32 @@ onMounted(() => {
       </el-table-column>
       <el-table-column
         v-if="isListColVisible('category')"
+        prop="categoryName"
         :label="t('mdm.common.category')"
         min-width="110"
+        sortable
         show-overflow-tooltip
       >
         <template #default="{ row }">
           {{ row.categoryName || (row.categoryId ? categoryNameMap.get(row.categoryId) : '-') || '-' }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('itemType')" :label="t('mdm.item.itemTypeShort')" width="85" align="center">
+      <el-table-column v-if="isListColVisible('itemType')" prop="itemType" :label="t('mdm.item.itemTypeShort')" width="85" align="center" sortable>
         <template #default="{ row }">
           <el-tag size="small" type="info">{{ labelOf(ITEM_TYPE_OPTIONS, row.itemType) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('supplyType')" :label="t('mdm.item.supplyTypeShort')" width="75" align="center">
+      <el-table-column v-if="isListColVisible('supplyType')" prop="supplyType" :label="t('mdm.item.supplyTypeShort')" width="75" align="center" sortable>
         <template #default="{ row }">
           {{ labelOf(SUPPLY_TYPE_OPTIONS, row.supplyType) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('baseUnit')" :label="t('mdm.item.unitShort')" width="75" align="center">
+      <el-table-column v-if="isListColVisible('baseUnit')" prop="baseUnitName" :label="t('mdm.item.unitShort')" width="75" align="center" sortable>
         <template #default="{ row }">
           {{ row.baseUnitName || unitNameMap.get(row.baseUnitId) || '-' }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('bom')" :label="t('mdm.item.bomConfig')" width="138" align="center">
+      <el-table-column v-if="isListColVisible('bom')" prop="bomCount" :label="t('mdm.item.bomConfig')" width="138" align="center" sortable>
         <template #default="{ row }">
           <template v-if="canHaveBom(row)">
             <el-button
@@ -677,12 +684,12 @@ onMounted(() => {
           <span v-else class="text-xs text-gray-300">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('trackMode')" :label="t('mdm.item.trackShort')" width="85" align="center">
+      <el-table-column v-if="isListColVisible('trackMode')" prop="trackMode" :label="t('mdm.item.trackShort')" width="85" align="center" sortable>
         <template #default="{ row }">
           {{ labelOf(TRACK_MODE_OPTIONS, row.trackMode) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('needInspect')" :label="t('mdm.item.needInspect')" width="85" align="center">
+      <el-table-column v-if="isListColVisible('needInspect')" prop="needInspect" :label="t('mdm.item.needInspect')" width="85" align="center" sortable>
         <template #default="{ row }">
           <el-tag size="small" :type="row.needInspect ? 'warning' : 'info'">
             {{ row.needInspect ? t('mdm.item.inspectRequired') : t('mdm.item.inspectExempt') }}
@@ -691,9 +698,12 @@ onMounted(() => {
       </el-table-column>
       <el-table-column
         v-if="canViewPurPrice && isListColVisible('refPurPrice')"
+        prop="refPurPrice"
         :label="t('mdm.item.refPurPrice')"
         width="105"
         align="right"
+        sortable
+        :sort-method="sortNumeric('refPurPrice')"
       >
         <template #default="{ row }">
           <span class="tabular-nums">{{ row.refPurPrice ?? '-' }}</span>
@@ -701,9 +711,12 @@ onMounted(() => {
       </el-table-column>
       <el-table-column
         v-if="canViewSalPrice && isListColVisible('refSalPrice')"
+        prop="refSalPrice"
         :label="t('mdm.item.refSalPrice')"
         width="105"
         align="right"
+        sortable
+        :sort-method="sortNumeric('refSalPrice')"
       >
         <template #default="{ row }">
           <span class="tabular-nums">{{ row.refSalPrice ?? '-' }}</span>
@@ -711,15 +724,18 @@ onMounted(() => {
       </el-table-column>
       <el-table-column
         v-if="canViewInvCost && isListColVisible('stdCost')"
+        prop="stdCost"
         :label="t('mdm.item.stdCost')"
         width="100"
         align="right"
+        sortable
+        :sort-method="sortNumeric('stdCost')"
       >
         <template #default="{ row }">
           <span class="tabular-nums">{{ row.stdCost ?? '-' }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('status')" :label="t('mdm.common.status')" width="80" align="center">
+      <el-table-column v-if="isListColVisible('status')" prop="status" :label="t('mdm.common.status')" width="80" align="center" sortable>
         <template #default="{ row }">
           <el-tag
             v-if="hasPerm('mdm:item:edit')"

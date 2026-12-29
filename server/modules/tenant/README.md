@@ -47,7 +47,7 @@ psql "$DB_DSN" -f server/modules/tenant/sql/seed.sql
 
 - **权限码（共 8 个）**：`tenant:{list,add,edit,remove}`、`tenant:package:{list,add,edit,remove}`。
 - **HTTP 路由（`/api/v1/tenant`）**：公开 `GET /public/options`、`POST /platform/auth/login`；平台专属鉴权 `/tenants` CRUD、`/packages` CRUD + `GET /packages/options`。
-- **前端（`web/src/modules/tenant`）**：视图 `tenant/list`、`tenant/package`；插槽 `login:form-prepend`（`TenantLoginInput.vue`）；公开路由 `/platform/auth/login`（`PlatformLoginView.vue`）。
+- **前端（`web/src/modules/tenant`）**：视图 `tenant/list`、`tenant/package`；插槽 `login:form-prepend`（`TenantLoginInput.vue`）、`header:right`（`TenantPackageBadge.vue`）；公开路由 `/platform/auth/login`（`PlatformLoginView.vue`）。
 
 ## 注意事项
 

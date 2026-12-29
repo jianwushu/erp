@@ -783,7 +783,7 @@ defineExpose({
         <el-table v-else :data="currentDetail.downstreamDocs" border size="small">
           <el-table-column prop="tgtBillNo" :label="t('inv.requisition.downstreamBillNo')" min-width="180">
             <template #default="{ row }">
-              <el-link type="primary" :underline="false" @click="openOtherOut(row.tgtId)">{{ row.tgtBillNo }}</el-link>
+              <el-link type="primary" underline="never" @click="openOtherOut(row.tgtId)">{{ row.tgtBillNo }}</el-link>
             </template>
           </el-table-column>
           <el-table-column prop="qty" :label="t('inv.requisition.downstreamQty')" width="120" align="right">

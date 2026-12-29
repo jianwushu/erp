@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Bell, Plus, Refresh, Check, Setting, Delete, Edit } from '@element-plus/icons-vue'
-import { ListPageLayout, useColumnConfig } from '@/kit'
+import { ListPageLayout, sortNumeric, useColumnConfig } from '@/kit'
 import { RemoteSelect, type RemoteSelectFallback } from '@/erp-kit'
 import { formatDate, formatDateTime } from '@/utils/time'
 import {
@@ -446,36 +446,36 @@ onMounted(() => {
             @selection-change="onLogSelectionChange"
           >
             <el-table-column type="selection" width="42" :selectable="(row: InvAlertLog) => row.status === 'active'" />
-            <el-table-column v-if="isLogColVisible('level')" :label="t('inv.alert.colLevel')" width="84" align="center">
+            <el-table-column v-if="isLogColVisible('level')" prop="level" sortable :label="t('inv.alert.colLevel')" width="84" align="center">
               <template #default="{ row }">
                 <el-tag size="small" :type="row.level === 'urgent' ? 'danger' : 'warning'">
                   {{ row.level === 'urgent' ? t('inv.alert.levelUrgent') : t('inv.alert.levelWarn') }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="isLogColVisible('alertType')" :label="t('inv.alert.colType')" width="130">
+            <el-table-column v-if="isLogColVisible('alertType')" prop="alertType" sortable :label="t('inv.alert.colType')" width="130">
               <template #default="{ row }">
                 <el-tag size="small" :type="alertTypeMeta(row.alertType).tagType" effect="plain">
                   {{ alertTypeMeta(row.alertType).label }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="isLogColVisible('status')" :label="t('inv.alert.colStatus')" width="86" align="center">
+            <el-table-column v-if="isLogColVisible('status')" prop="status" sortable :label="t('inv.alert.colStatus')" width="86" align="center">
               <template #default="{ row }">
                 <el-tag size="small" :type="row.status === 'active' ? 'danger' : 'success'">
                   {{ row.status === 'active' ? t('inv.alert.statusActive') : t('inv.alert.statusResolved') }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="isLogColVisible('warehouseName')" prop="warehouseName" :label="t('inv.alert.colWarehouse')" width="130" show-overflow-tooltip />
-            <el-table-column v-if="isLogColVisible('item')" :label="t('inv.alert.colItem')" min-width="180" show-overflow-tooltip>
+            <el-table-column v-if="isLogColVisible('warehouseName')" prop="warehouseName" sortable :label="t('inv.alert.colWarehouse')" width="130" show-overflow-tooltip />
+            <el-table-column v-if="isLogColVisible('item')" prop="itemCode" sortable :label="t('inv.alert.colItem')" min-width="180" show-overflow-tooltip>
               <template #default="{ row }">
                 <span class="font-medium">{{ row.itemCode }}</span>
                 <span class="ml-1 text-slate-600">{{ row.itemName }}</span>
                 <span v-if="row.spec" class="ml-1 text-xs text-slate-400">({{ row.spec }})</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="isLogColVisible('batchNo')" :label="t('inv.alert.colBatch')" width="140" show-overflow-tooltip>
+            <el-table-column v-if="isLogColVisible('batchNo')" prop="batchNo" sortable :label="t('inv.alert.colBatch')" width="140" show-overflow-tooltip>
               <template #default="{ row }">
                 <span v-if="row.batchNo">
                   {{ row.batchNo }}
@@ -484,26 +484,26 @@ onMounted(() => {
                 <span v-else class="text-slate-400">-</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="isLogColVisible('currentQty')" :label="t('inv.alert.colCurrentQty')" width="100" align="right">
+            <el-table-column v-if="isLogColVisible('currentQty')" prop="currentQty" sortable :sort-method="sortNumeric('currentQty')" :label="t('inv.alert.colCurrentQty')" width="100" align="right">
               <template #default="{ row }">
                 <span class="tabular-nums font-medium">{{ fmtNum(row.currentQty) }}</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="isLogColVisible('thresholdQty')" :label="t('inv.alert.colThreshold')" width="100" align="right">
+            <el-table-column v-if="isLogColVisible('thresholdQty')" prop="thresholdQty" sortable :sort-method="sortNumeric('thresholdQty')" :label="t('inv.alert.colThreshold')" width="100" align="right">
               <template #default="{ row }">
                 <span class="tabular-nums">{{ fmtNum(row.thresholdQty) }}</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="isLogColVisible('suggestQty')" :label="t('inv.alert.colSuggestQty')" width="100" align="right">
+            <el-table-column v-if="isLogColVisible('suggestQty')" prop="suggestQty" sortable :sort-method="sortNumeric('suggestQty')" :label="t('inv.alert.colSuggestQty')" width="100" align="right">
               <template #default="{ row }">
                 <span class="tabular-nums text-blue-600">{{ fmtNum(row.suggestQty) }}</span>
               </template>
             </el-table-column>
             <el-table-column v-if="isLogColVisible('message')" prop="message" :label="t('inv.alert.colMessage')" min-width="240" show-overflow-tooltip />
-            <el-table-column v-if="isLogColVisible('firstRaisedAt')" :label="t('inv.alert.colFirstRaised')" width="160">
+            <el-table-column v-if="isLogColVisible('firstRaisedAt')" prop="firstRaisedAt" sortable :label="t('inv.alert.colFirstRaised')" width="160">
               <template #default="{ row }">{{ formatDateTime(row.firstRaisedAt) }}</template>
             </el-table-column>
-            <el-table-column v-if="isLogColVisible('lastCheckedAt')" :label="t('inv.alert.colLastChecked')" width="160">
+            <el-table-column v-if="isLogColVisible('lastCheckedAt')" prop="lastCheckedAt" sortable :label="t('inv.alert.colLastChecked')" width="160">
               <template #default="{ row }">{{ formatDateTime(row.lastCheckedAt) }}</template>
             </el-table-column>
             <el-table-column :label="t('inv.alert.colActions')" width="150" fixed="right">
@@ -547,8 +547,8 @@ onMounted(() => {
         </div>
 
         <el-table v-loading="ruleLoading" :data="ruleList" border stripe size="small">
-          <el-table-column prop="ruleName" :label="t('inv.alert.ruleName')" min-width="180" show-overflow-tooltip />
-          <el-table-column :label="t('inv.alert.colType')" width="130">
+          <el-table-column prop="ruleName" sortable :label="t('inv.alert.ruleName')" min-width="180" show-overflow-tooltip />
+          <el-table-column prop="alertType" sortable :label="t('inv.alert.colType')" width="130">
             <template #default="{ row }">
               <el-tag size="small" :type="alertTypeMeta(row.alertType).tagType" effect="plain">
                 {{ alertTypeMeta(row.alertType).label }}
@@ -580,7 +580,7 @@ onMounted(() => {
               </span>
             </template>
           </el-table-column>
-          <el-table-column :label="t('inv.alert.enabled')" width="90" align="center">
+          <el-table-column prop="enabled" sortable :label="t('inv.alert.enabled')" width="90" align="center">
             <template #default="{ row }">
               <el-switch
                 :model-value="row.enabled"

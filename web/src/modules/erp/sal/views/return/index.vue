@@ -12,6 +12,7 @@ import {
   DocTraceDrawer,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
@@ -262,39 +263,39 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.return.colBillNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.return.colBillNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('sal.return.colBillDate')" width="105">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" :label="t('sal.return.colBillDate')" width="105" sortable>
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" :label="t('sal.return.colWarehouse')" min-width="130" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('returnType')" :label="t('sal.return.colReturnType')" min-width="125">
+      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" :label="t('sal.return.colWarehouse')" min-width="130" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('returnType')" prop="returnType" :label="t('sal.return.colReturnType')" min-width="125" sortable>
         <template #default="{ row }">
           <el-tag :type="metaOf(RETURN_TYPE_OPTIONS, row.returnType).type" size="small">
             {{ metaOf(RETURN_TYPE_OPTIONS, row.returnType).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('totalQty')" :label="t('sal.common.qty')" width="90" align="right">
+      <el-table-column v-if="isListColVisible('totalQty')" prop="totalQty" :label="t('sal.common.qty')" width="90" align="right" sortable :sort-method="sortNumeric('totalQty')">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" :label="t('sal.common.amountWithTax')" width="130" align="right">
+      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" prop="totalAmountWithTax" :label="t('sal.common.amountWithTax')" width="130" align="right" sortable :sort-method="sortNumeric('totalAmountWithTax')">
         <template #default="{ row }"><span class="font-medium tabular-nums">¥{{ formatMoney(row.totalAmountWithTax) }}</span></template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" :label="t('sal.return.colCostAmount')" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" prop="totalCostAmount" :label="t('sal.return.colCostAmount')" width="120" align="right" sortable :sort-method="sortNumeric('totalCostAmount')">
         <template #default="{ row }">{{ formatMoney(row.totalCostAmount) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('isQualityIssue')" :label="t('sal.return.colQualityIssue')" width="90" align="center">
+      <el-table-column v-if="isListColVisible('isQualityIssue')" prop="isQualityIssue" :label="t('sal.return.colQualityIssue')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tag v-if="row.isQualityIssue" type="danger" size="small">{{ t('sal.return.qualityTag') }}</el-tag>
           <span v-else class="text-gray-400">-</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('sal.common.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" prop="status" :label="t('sal.common.status')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}

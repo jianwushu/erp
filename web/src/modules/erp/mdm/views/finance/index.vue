@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
-import { ListPageLayout, useColumnConfig, type ColumnDef } from '@/erp-kit'
+import { ListPageLayout, sortNumeric, useColumnConfig, type ColumnDef } from '@/erp-kit'
 import {
   createCurrency,
   createTaxRate,
@@ -285,12 +285,13 @@ onMounted(() => {
     </template>
 
     <el-table v-if="activeTab === 'tax'" v-loading="taxLoading" :data="taxList" height="100%" border stripe>
-      <el-table-column v-if="isTaxColVisible('taxCode')" prop="taxCode" :label="t('mdm.finance.taxCode')" width="150" />
+      <el-table-column v-if="isTaxColVisible('taxCode')" prop="taxCode" :label="t('mdm.finance.taxCode')" width="150" sortable />
       <el-table-column
         v-if="isTaxColVisible('taxName')"
         prop="taxName"
         :label="t('mdm.finance.taxName')"
         min-width="180"
+        sortable
         show-overflow-tooltip
       />
       <el-table-column
@@ -299,12 +300,14 @@ onMounted(() => {
         :label="t('mdm.finance.taxRate')"
         width="130"
         align="right"
+        sortable
+        :sort-method="sortNumeric('rate')"
       >
         <template #default="{ row }">
           <span class="tabular-nums font-medium">{{ row.rate }}%</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isTaxColVisible('isDefault')" :label="t('mdm.common.default')" width="90" align="center">
+      <el-table-column v-if="isTaxColVisible('isDefault')" prop="isDefault" :label="t('mdm.common.default')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tag v-if="row.isDefault" type="success" size="small">{{ t('mdm.common.default') }}</el-tag>
           <span v-else class="text-gray-400">-</span>
@@ -347,12 +350,14 @@ onMounted(() => {
         prop="currencyCode"
         :label="t('mdm.finance.curCode')"
         width="120"
+        sortable
       />
       <el-table-column
         v-if="isCurColVisible('currencyName')"
         prop="currencyName"
         :label="t('mdm.finance.curName')"
         min-width="160"
+        sortable
         show-overflow-tooltip
       />
       <el-table-column
@@ -361,6 +366,7 @@ onMounted(() => {
         :label="t('mdm.finance.symbol')"
         width="80"
         align="center"
+        sortable
       />
       <el-table-column
         v-if="isCurColVisible('exchangeRate')"
@@ -368,12 +374,14 @@ onMounted(() => {
         :label="t('mdm.finance.exchangeRate')"
         width="160"
         align="right"
+        sortable
+        :sort-method="sortNumeric('exchangeRate')"
       >
         <template #default="{ row }">
           <span class="tabular-nums">{{ row.exchangeRate }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isCurColVisible('isBase')" :label="t('mdm.finance.isBase')" width="90" align="center">
+      <el-table-column v-if="isCurColVisible('isBase')" prop="isBase" :label="t('mdm.finance.isBase')" width="90" align="center" sortable>
         <template #default="{ row }">
           <el-tag v-if="row.isBase" type="success" size="small">{{ t('mdm.finance.isBase') }}</el-tag>
           <span v-else class="text-gray-400">-</span>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, Check, DocumentAdd } from '@element-plus/icons-vue'
@@ -21,14 +22,15 @@ import { useTabActions } from '@/kernel/composables/useTabs'
 import ProcessTimeline from '@/modules/workflow/components/doc/ProcessTimeline.vue'
 import WorkflowDocument from '@/modules/workflow/components/doc/WorkflowDocument.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const tabActions = useTabActions()
-const defId = String(route.query.defId || '')
-const draftId = String(route.query.draftId || '')
-const resubmitId = String(route.query.resubmitId || '')
-const editingDraftId = ref(draftId)
+const defId = computed(() => String(route.query.defId || ''))
+const draftId = computed(() => String(route.query.draftId || ''))
+const resubmitId = computed(() => String(route.query.resubmitId || ''))
+const editingDraftId = ref('')
 const sourceInstanceId = ref('')
 
 const loading = ref(false)
@@ -46,8 +48,27 @@ const activeFlowTree = computed<FlowNode | null>(() =>
 const title = ref('')
 const summary = ref('')
 const formData = ref<Record<string, any>>({})
+const selfAssignees = ref<Record<string, string[]>>({})
 const predicted = ref<PredictedStep[]>([])
 const org = ref<OrgOptions>({ users: [], roles: [], depts: [] })
+
+const selfSelectNodes = computed(() => {
+  const result: Array<{ id: string; name: string }> = []
+  const seen = new Set<string>()
+  const walk = (n: FlowNode | null | undefined) => {
+    for (let cur = n; cur; cur = cur.next) {
+      if ((cur.type === 'approve' || cur.type === 'cc') && cur.approver?.type === 'initiator_self' && !seen.has(cur.id)) {
+        seen.add(cur.id)
+        result.push({ id: cur.id, name: cur.name })
+      }
+      if (cur.branches) {
+        for (const br of cur.branches) walk(br.next)
+      }
+    }
+  }
+  walk(activeFlowTree.value)
+  return result
+})
 
 let predictTimer: number | null = null
 function schedulePredict() {
@@ -68,23 +89,33 @@ function schedulePredict() {
 
 watch(formData, schedulePredict, { deep: true })
 
-onMounted(async () => {
-  if (!defId && !draftId && !resubmitId) {
+async function loadPage() {
+  if (!defId.value && !draftId.value && !resubmitId.value) {
     router.replace('/workflow/apply')
     return
   }
   loading.value = true
+  snapshotForm.value = null
+  snapshotFlow.value = null
+  editingDraftId.value = ''
+  sourceInstanceId.value = ''
+  selfAssignees.value = {}
   try {
-    const existingId = resubmitId || draftId
+    const existingId = resubmitId.value || draftId.value
     if (existingId) {
       const [detail, o] = await Promise.all([getInstanceDetail(existingId), getOrgOptions()])
       const inst = detail.instance
+      if (inst.bizType || inst.bizId) {
+        ElMessage.warning(t('workflow.apply.bizResubmitNotAllowed'))
+        router.replace({ path: '/workflow/instances/detail', query: { id: inst.id } })
+        return
+      }
       const d = await getDefinition(inst.defId)
       def.value = d
       org.value = o
-      if (draftId && !resubmitId) editingDraftId.value = inst.id
+      if (draftId.value && !resubmitId.value) editingDraftId.value = inst.id
       sourceInstanceId.value = inst.id
-      if (resubmitId) {
+      if (resubmitId.value) {
         snapshotForm.value = inst.formSnapshot || d.publishedForm || []
         snapshotFlow.value = inst.flowSnapshot || d.publishedFlow || null
       }
@@ -100,10 +131,11 @@ onMounted(async () => {
       schedulePredict()
       return
     }
-    const [d, o] = await Promise.all([getDefinition(defId), getOrgOptions()])
+    const [d, o] = await Promise.all([getDefinition(defId.value), getOrgOptions()])
     def.value = d
     org.value = o
     title.value = d.name
+    summary.value = ''
     const init: Record<string, any> = {}
     for (const f of d.publishedForm || []) {
       if (f.defaultValue !== undefined) init[f.key] = f.defaultValue
@@ -115,14 +147,22 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
+
+watch([defId, draftId, resubmitId], loadPage, { immediate: true })
 
 function validateRequired(): boolean {
   for (const f of activeFormFields.value) {
-    if (!f.required || f.readonly) continue
+    if (!f.required || f.readonly || f.hidden) continue
     const v = formData.value[f.key]
     if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) {
-      ElMessage.warning(`请填写必填项「${f.label}」`)
+      ElMessage.warning(t('workflow.apply.requiredTip', { label: f.label }))
+      return false
+    }
+  }
+  for (const n of selfSelectNodes.value) {
+    if (!selfAssignees.value[n.id]?.length) {
+      ElMessage.warning(t('workflow.apply.selfAssigneesRequired', { nodeName: n.name }))
       return false
     }
   }
@@ -130,7 +170,7 @@ function validateRequired(): boolean {
 }
 
 function goBack() {
-  const target = draftId || resubmitId ? '/workflow/center?tab=mine' : '/workflow/apply'
+  const target = draftId.value || resubmitId.value ? '/workflow/center?tab=mine' : '/workflow/apply'
   if (tabActions) {
     tabActions.closeRouteTab(route.path, target)
   } else {
@@ -151,14 +191,16 @@ async function submit(saveAsDraft: boolean) {
   if (!def.value) return
   if (!saveAsDraft && !validateRequired()) return
   submitting.value = true
+  const assigneesPayload = Object.keys(selfAssignees.value).length ? selfAssignees.value : undefined
   try {
-    if (resubmitId && !saveAsDraft) {
-      await resubmitInstance(resubmitId, {
+    if (resubmitId.value && !saveAsDraft) {
+      await resubmitInstance(resubmitId.value, {
         title: title.value.trim() || def.value.name,
         summary: summary.value.trim(),
         formData: formData.value,
+        selfAssignees: assigneesPayload,
       })
-      ElMessage.success('已重新提交审批')
+      ElMessage.success(t('workflow.apply.resubmitted'))
       exitToCenter()
       return
     }
@@ -168,9 +210,10 @@ async function submit(saveAsDraft: boolean) {
       title: title.value.trim() || def.value.name,
       summary: summary.value.trim(),
       formData: formData.value,
+      selfAssignees: assigneesPayload,
       saveAsDraft,
     })
-    ElMessage.success(saveAsDraft ? '已暂存草稿' : '审批申请已提交')
+    ElMessage.success(saveAsDraft ? t('workflow.apply.draftSaved') : t('workflow.apply.submitted'))
     exitToCenter()
   } finally {
     submitting.value = false
@@ -182,16 +225,16 @@ async function submit(saveAsDraft: boolean) {
   <div v-loading="loading" class="p-3 sm:p-5">
     <div class="sticky top-0 z-10 -mx-3 sm:-mx-5 -mt-3 sm:-mt-5 mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 backdrop-blur px-3 sm:px-5 py-3">
       <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
-        <el-button size="small" :icon="ArrowLeft" @click="goBack">返回</el-button>
+        <el-button size="small" :icon="ArrowLeft" @click="goBack">{{ t('workflow.common.back') }}</el-button>
         <div class="min-w-0">
-          <h2 class="text-base font-bold text-slate-800 truncate">{{ def?.name || '填写申请' }}</h2>
+          <h2 class="text-base font-bold text-slate-800 truncate">{{ def?.name || t('workflow.apply.createTitle') }}</h2>
           <p v-if="def?.description" class="text-xs text-slate-400 truncate">{{ def.description }}</p>
         </div>
       </div>
       <div class="flex items-center gap-2 shrink-0">
-        <el-button v-if="!resubmitId" :icon="DocumentAdd" :loading="submitting" @click="submit(true)">暂存草稿</el-button>
+        <el-button v-if="!resubmitId" :icon="DocumentAdd" :loading="submitting" @click="submit(true)">{{ t('workflow.apply.saveDraft') }}</el-button>
         <el-button type="primary" :icon="Check" :loading="submitting" @click="submit(false)">
-          {{ resubmitId ? '重新提交' : '提交申请' }}
+          {{ resubmitId ? t('workflow.apply.resubmitApply') : t('workflow.apply.submitApply') }}
         </el-button>
       </div>
     </div>
@@ -202,12 +245,12 @@ async function submit(saveAsDraft: boolean) {
         <section class="rounded-xl border border-slate-200 bg-white px-3.5 sm:px-5 py-4 shadow-2xs">
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label class="mb-1 block text-xs font-medium text-slate-500">申请标题</label>
-              <el-input v-model="title" placeholder="请输入申请标题" />
+              <label class="mb-1 block text-xs font-medium text-slate-500">{{ t('workflow.apply.applyTitle') }}</label>
+              <el-input v-model="title" :placeholder="t('workflow.apply.applyTitlePlaceholder')" />
             </div>
             <div>
-              <label class="mb-1 block text-xs font-medium text-slate-500">简要说明（可选）</label>
-              <el-input v-model="summary" placeholder="列表摘要展示用" />
+              <label class="mb-1 block text-xs font-medium text-slate-500">{{ t('workflow.apply.summary') }}</label>
+              <el-input v-model="summary" :placeholder="t('workflow.apply.summaryPlaceholder')" />
             </div>
           </div>
         </section>
@@ -222,6 +265,34 @@ async function submit(saveAsDraft: boolean) {
           :users="org.users"
           :depts="org.depts"
         />
+
+        <!-- 发起人自选审批人区块 -->
+        <section
+          v-if="selfSelectNodes.length > 0"
+          class="rounded-xl border border-slate-200 bg-white px-3.5 sm:px-5 py-4 shadow-2xs"
+        >
+          <div class="mb-3 flex items-center gap-2 border-b border-slate-100 pb-2">
+            <span class="h-3.5 w-1 rounded-full bg-[var(--el-color-primary)]" />
+            <span class="text-sm font-semibold text-slate-800">{{ t('workflow.apply.selfAssigneesTitle') }}</span>
+          </div>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div v-for="node in selfSelectNodes" :key="node.id">
+              <label class="mb-1 flex items-center gap-1 text-xs font-medium text-slate-500">
+                <span class="text-red-500">*</span>
+                <span>{{ node.name }}</span>
+              </label>
+              <el-select
+                v-model="selfAssignees[node.id]"
+                multiple
+                filterable
+                :placeholder="t('workflow.apply.selfAssigneesPlaceholder')"
+                class="w-full"
+              >
+                <el-option v-for="u in org.users" :key="u.id" :label="u.nickname || u.username" :value="u.id" />
+              </el-select>
+            </div>
+          </div>
+        </section>
       </div>
 
       <!-- 右侧：实时预测审批流程明细（大屏吸顶跟随） -->

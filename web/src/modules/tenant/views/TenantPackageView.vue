@@ -121,6 +121,10 @@ async function onDelete(row: SysTenantPackage) {
   await load()
 }
 
+function sortMenuCount(a: SysTenantPackage, b: SysTenantPackage): number {
+  return (a.menuIds?.length || 0) - (b.menuIds?.length || 0)
+}
+
 onMounted(async () => {
   const rawMenus = await listSystemMenus().catch(() => [])
   menus.value = filterNonTenantMenus(rawMenus || [])
@@ -162,11 +166,11 @@ onMounted(async () => {
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('tenant.pkg.name')" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('menuCount')" :label="t('tenant.pkg.menuCount')" width="120">
+      <el-table-column v-if="isColVisible('name')" prop="name" :label="t('tenant.pkg.name')" min-width="180" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('menuCount')" prop="menuIds" :label="t('tenant.pkg.menuCount')" width="120" sortable :sort-method="sortMenuCount">
         <template #default="{ row }">{{ row.menuIds?.length || 0 }}</template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="100">
+      <el-table-column v-if="isColVisible('status')" prop="status" :label="t('common.status')" width="100" sortable>
         <template #default="{ row }">
           <DictTag code="sys_common_status" :value="String(row.status)" />
         </template>

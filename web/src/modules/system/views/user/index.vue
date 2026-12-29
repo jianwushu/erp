@@ -249,14 +249,14 @@ onMounted(() => {
     </template>
 
     <el-table :data="list" v-loading="loading" height="100%" border stripe>
-      <el-table-column v-if="isColVisible('username')" prop="username" :label="t('system.user.username')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('nickname')" prop="nickname" :label="t('system.user.nickname')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('deptName')" prop="deptName" :label="t('system.user.dept')" min-width="140" show-overflow-tooltip />
-      <el-table-column v-if="isColVisible('phone')" prop="phone" :label="t('system.user.phone')" width="140" />
-      <el-table-column v-if="isColVisible('gender')" :label="t('system.user.gender')" width="90">
+      <el-table-column v-if="isColVisible('username')" prop="username" :label="t('system.user.username')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('nickname')" prop="nickname" :label="t('system.user.nickname')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('deptName')" prop="deptName" :label="t('system.user.dept')" min-width="140" show-overflow-tooltip sortable />
+      <el-table-column v-if="isColVisible('phone')" prop="phone" :label="t('system.user.phone')" width="140" sortable />
+      <el-table-column v-if="isColVisible('gender')" prop="gender" :label="t('system.user.gender')" width="90" sortable>
         <template #default="{ row }"><DictTag code="sys_user_gender" :value="row.gender" /></template>
       </el-table-column>
-      <el-table-column v-if="isColVisible('status')" :label="t('common.status')" width="95">
+      <el-table-column v-if="isColVisible('status')" prop="status" :label="t('common.status')" width="95" sortable>
         <template #default="{ row }"><DictTag code="sys_common_status" :value="row.status" /></template>
       </el-table-column>
       <AuditColumns :is-visible="isColVisible" />

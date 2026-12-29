@@ -12,6 +12,7 @@ import {
   DocTraceDrawer,
   ListPageLayout,
   RemoteSelect,
+  sortNumeric,
   TableRowActions,
   unifiedStatusMeta,
   useColumnConfig,
@@ -363,32 +364,32 @@ onActivated(() => {
     </template>
 
     <el-table v-loading="loading" :data="rows" height="100%" border stripe>
-      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.outbound.colBillNo')" width="170" fixed="left">
+      <el-table-column v-if="isListColVisible('billNo')" prop="billNo" :label="t('sal.outbound.colBillNo')" width="170" fixed="left" sortable>
         <template #default="{ row }">
           <el-link type="primary" @click="openDetail(row)">{{ row.billNo }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('billDate')" :label="t('sal.outbound.colBillDate')" width="105">
+      <el-table-column v-if="isListColVisible('billDate')" prop="billDate" :label="t('sal.outbound.colBillDate')" width="105" sortable>
         <template #default="{ row }">{{ formatDate(row.billDate) }}</template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="160" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" :label="t('sal.outbound.colWarehouse')" min-width="130" show-overflow-tooltip />
-      <el-table-column v-if="isListColVisible('totalQty')" :label="t('sal.common.qty')" width="90" align="right">
+      <el-table-column v-if="isListColVisible('customerName')" prop="customerName" :label="t('sal.common.customer')" min-width="160" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('warehouseName')" prop="warehouseName" :label="t('sal.outbound.colWarehouse')" min-width="130" show-overflow-tooltip sortable />
+      <el-table-column v-if="isListColVisible('totalQty')" prop="totalQty" :label="t('sal.common.qty')" width="90" align="right" sortable :sort-method="sortNumeric('totalQty')">
         <template #default="{ row }">{{ formatQty(row.totalQty) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" :label="t('sal.common.totalAmountWithTax')" width="130" align="right">
+      <el-table-column v-if="canViewSalPrice && isListColVisible('totalAmountWithTax')" prop="totalAmountWithTax" :label="t('sal.common.totalAmountWithTax')" width="130" align="right" sortable :sort-method="sortNumeric('totalAmountWithTax')">
         <template #default="{ row }"><span class="font-medium tabular-nums">¥{{ formatMoney(row.totalAmountWithTax) }}</span></template>
       </el-table-column>
-      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" :label="t('sal.outbound.colCostAmountShort')" width="120" align="right">
+      <el-table-column v-if="canViewInvCost && isListColVisible('totalCostAmount')" prop="totalCostAmount" :label="t('sal.outbound.colCostAmountShort')" width="120" align="right" sortable :sort-method="sortNumeric('totalCostAmount')">
         <template #default="{ row }">{{ formatMoney(row.totalCostAmount) }}</template>
       </el-table-column>
-      <el-table-column v-if="canViewMargin && isListColVisible('actualProfit')" :label="t('sal.outbound.colActualProfit')" min-width="150" align="right">
+      <el-table-column v-if="canViewMargin && isListColVisible('actualProfit')" prop="actualProfit" :label="t('sal.outbound.colActualProfit')" min-width="150" align="right" sortable :sort-method="sortNumeric('actualProfit')">
         <template #default="{ row }">
           <div class="tabular-nums text-emerald-700">¥{{ formatMoney(row.actualProfit) }}</div>
           <div class="text-xs text-gray-500">{{ Number(row.actualMarginRate || 0).toFixed(2) }}%</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="isListColVisible('docStatus')" :label="t('sal.common.status')" width="95" align="center">
+      <el-table-column v-if="isListColVisible('docStatus')" prop="status" :label="t('sal.common.status')" width="95" align="center" sortable>
         <template #default="{ row }">
           <el-tag :type="unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).tagType" size="small">
             {{ unifiedStatusMeta(row.status, row.statusLabel, row.statusTag).label }}
