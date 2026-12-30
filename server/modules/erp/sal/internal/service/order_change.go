@@ -55,7 +55,7 @@ func (s *Service) ListOrderChanges(ctx context.Context, q saltypes.OrderChangeQu
 	if err := db.Select(
 		"id", "bill_no", "bill_date", "order_id", "order_bill_no", "customer_id",
 		"change_seq", "change_reason", "doc_status",
-		"old_total_qty", "new_total_qty", "old_amount_tax", "new_amount_tax",
+		"old_total_qty", "new_total_qty", "old_amount_with_tax", "new_amount_with_tax",
 		"approved_at", "created_at",
 	).Order("created_at DESC").Offset((page - 1) * size).Limit(size).Find(&rows).Error; err != nil {
 		return nil, 0, err
