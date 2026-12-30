@@ -780,7 +780,10 @@ onMounted(() => {
         <el-tab-pane :label="t('mdm.item.tabBasic')" name="basic">
           <el-form label-width="100px" size="small">
             <div class="grid grid-cols-2 gap-x-4">
-              <el-form-item :label="t('mdm.item.code')" :required="isEdit || !form.categoryId">
+              <el-form-item :required="isEdit || !form.categoryId">
+                <template #label>
+                  <FieldLabel :label="t('mdm.item.code')" :hint="t('mdm.item.codeHint')" />
+                </template>
                 <el-input v-model="form.itemCode" :disabled="isEdit" :placeholder="itemCodePlaceholder" />
               </el-form-item>
               <el-form-item :label="t('mdm.item.name')" required>

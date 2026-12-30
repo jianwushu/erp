@@ -19,7 +19,7 @@ import (
 type traceToolIn struct {
 	BillType string `json:"billType" desc:"单据类型编码，例如 pur_order / sal_order / mfg_order"`
 	BillID   string `json:"billId" desc:"单据 UUID"`
-	MaxHops  int    `json:"maxHops,omitempty" desc:"最大追溯跳数，默认 6，最大 10"`
+	MaxHops  int    `json:"maxHops,omitempty" desc:"最大追溯跳数，默认 10，最大 12"`
 }
 
 type traceNodeSafe struct {
@@ -99,8 +99,10 @@ func (m *Module) registerMCPTools(k *boot.Kernel) {
 				return nil, httpx.BadRequest("billId 必须是合法 UUID")
 			}
 			maxHops := in.MaxHops
-			if maxHops <= 0 || maxHops > 10 {
-				maxHops = 6
+			if maxHops <= 0 {
+				maxHops = 10
+			} else if maxHops > 12 {
+				maxHops = 12
 			}
 			graph, err := m.svc.Trace(ctx, strings.TrimSpace(in.BillType), uid, maxHops)
 			if err != nil {

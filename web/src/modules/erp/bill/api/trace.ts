@@ -68,7 +68,7 @@ export interface TraceDetail {
   remark?: string
 }
 
-export const traceBill = (billType: string, billId: string, maxHops = 6) =>
+export const traceBill = (billType: string, billId: string, maxHops = 10) =>
   request<TraceGraph>({ url: '/bill/trace', method: 'GET', params: { billType, billId, maxHops } })
 
 export const getTraceNodeDetail = (billType: string, billId: string, maxLines = 5) =>

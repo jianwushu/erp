@@ -773,8 +773,6 @@ func (s *Service) CreateOrder(ctx context.Context, req purtypes.SaveOrderReq) (*
 	head.BaseAmountWithTax = totals.AmountWithTaxLocal
 
 	// 构建上游单据关联（支持采购申请计入型关联与供应商报价仅追溯关联）
-	links := buildOrderBillLinks(items, false)
-
 	if err := s.inTx(ctx, func(txCtx context.Context) error {
 		if err := s.validateOrderSourceConsistency(txCtx, head.SourcePrID, items); err != nil {
 			return err
@@ -786,9 +784,15 @@ func (s *Service) CreateOrder(ctx context.Context, req purtypes.SaveOrderReq) (*
 		if err := db.Create(&items).Error; err != nil {
 			return err
 		}
-		if len(links) > 0 && s.bill != nil {
-			if err := s.bill.Link(txCtx, billtype.PurOrder, head.ID, head.DocStatus, links); err != nil {
+		if s.bill != nil {
+			links, err := s.buildOrderBillLinksWithQuotePR(txCtx, items, false)
+			if err != nil {
 				return err
+			}
+			if len(links) > 0 {
+				if err := s.bill.Link(txCtx, billtype.PurOrder, head.ID, head.DocStatus, links); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -824,8 +828,6 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req purtypes.Sa
 	if err != nil {
 		return nil, err
 	}
-
-	links := buildOrderBillLinks(items, false)
 
 	buyerID := req.BuyerID
 	if buyerID == nil {
@@ -866,6 +868,10 @@ func (s *Service) UpdateOrder(ctx context.Context, id uuid.UUID, req purtypes.Sa
 			if !mergedLineSet[it.ID] {
 				checkItems = append(checkItems, it)
 			}
+		}
+		links, err := s.buildOrderBillLinksWithQuotePR(txCtx, items, false)
+		if err != nil {
+			return err
 		}
 		allLinks := append(append([]billapi.LinkInput(nil), links...), mergedLinks...)
 
@@ -1557,6 +1563,83 @@ func (p *poSourceProvider) Summary(ctx context.Context, billID uuid.UUID) (*bill
 		Remark:        head.Remark,
 		Extra:         extra,
 	}, nil
+}
+
+type prLineRef struct {
+	PRID     uuid.UUID
+	PRLineID uuid.UUID
+}
+
+// resolveQuoteSourcePRLines 回溯来源为报价单（pur_quote）的采购订单行对应的源采购申请行（pur_quote_item -> pur_rfq_item -> pur_requisition_item）。
+func (s *Service) resolveQuoteSourcePRLines(ctx context.Context, items []model.PurOrderItem) (map[uuid.UUID]prLineRef, error) {
+	qiIDs := make([]uuid.UUID, 0)
+	seen := make(map[uuid.UUID]struct{})
+	for _, it := range items {
+		if it.SrcType == billtype.PurQuote && it.SrcLineID != nil && *it.SrcLineID != uuid.Nil {
+			if _, ok := seen[*it.SrcLineID]; !ok {
+				seen[*it.SrcLineID] = struct{}{}
+				qiIDs = append(qiIDs, *it.SrcLineID)
+			}
+		}
+	}
+	if len(qiIDs) == 0 {
+		return nil, nil
+	}
+	type row struct {
+		QuoteItemID uuid.UUID  `gorm:"column:quote_item_id"`
+		SrcID       *uuid.UUID `gorm:"column:src_id"`
+		SrcLineID   *uuid.UUID `gorm:"column:src_line_id"`
+	}
+	var rows []row
+	if err := pgdb.DB(ctx).
+		Table("pur_quote_item AS qi").
+		Select("qi.id AS quote_item_id, ri.src_id, ri.src_line_id").
+		Joins("JOIN pur_rfq_item AS ri ON ri.id = qi.rfq_item_id").
+		Where("qi.id IN ? AND ri.src_type = ? AND ri.src_id IS NOT NULL AND ri.src_line_id IS NOT NULL", qiIDs, billtype.PurRequisition).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]prLineRef, len(rows))
+	for _, r := range rows {
+		if r.SrcID != nil && *r.SrcID != uuid.Nil && r.SrcLineID != nil && *r.SrcLineID != uuid.Nil {
+			out[r.QuoteItemID] = prLineRef{PRID: *r.SrcID, PRLineID: *r.SrcLineID}
+		}
+	}
+	return out, nil
+}
+
+// buildOrderBillLinksWithQuotePR 在 buildOrderBillLinks 基础上，为源自报价单且可追溯到采购申请的订单行补写非 TraceOnly 的 pur_req_to_po 链接，
+// 保证经由「采购申请 → 询价单 → 报价单 → 采购订单」下单后，申请单的 linked_qty / executed_qty / exec_status 也能正常反写。
+func (s *Service) buildOrderBillLinksWithQuotePR(ctx context.Context, items []model.PurOrderItem, keepClosedTraceOnly bool) ([]billapi.LinkInput, error) {
+	links := buildOrderBillLinks(items, keepClosedTraceOnly)
+	prByQI, err := s.resolveQuoteSourcePRLines(ctx, items)
+	if err != nil {
+		return nil, err
+	}
+	if len(prByQI) == 0 {
+		return links, nil
+	}
+	for _, it := range items {
+		if it.SrcType != billtype.PurQuote || it.SrcLineID == nil || *it.SrcLineID == uuid.Nil || !it.Qty.IsPositive() {
+			continue
+		}
+		ref, ok := prByQI[*it.SrcLineID]
+		if !ok {
+			continue
+		}
+		links = append(links, billapi.LinkInput{
+			SrcType:   billtype.PurRequisition,
+			SrcID:     ref.PRID,
+			SrcLineID: ref.PRLineID,
+			TgtLineID: it.ID,
+			ItemID:    it.ItemID,
+			UnitID:    it.UnitID,
+			Qty:       it.Qty,
+			RuleCode:  "pur_req_to_po",
+			TraceOnly: keepClosedTraceOnly && it.Closed,
+		})
+	}
+	return links, nil
 }
 
 // buildOrderBillLinks 按采购订单明细来源构建上游 bill_link：

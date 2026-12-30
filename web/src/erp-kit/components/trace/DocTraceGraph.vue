@@ -42,7 +42,7 @@ const props = withDefaults(
     embedded?: boolean
   }>(),
   {
-    maxHops: 6,
+    maxHops: 10,
     embedded: false,
   },
 )

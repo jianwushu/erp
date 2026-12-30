@@ -67,7 +67,13 @@ func (c *Checker) Check(ctx context.Context, reqs []Requirement, permsByModule m
 	type tableKey struct{ source, name string }
 	existingTables := make(map[tableKey]map[string]bool)
 
-	// 1. 检查所有模块声明的表与列（支持多数据源）
+	type sourceMeta struct {
+		tables map[string]map[string]bool
+		err    error
+	}
+	sourceCache := make(map[string]*sourceMeta)
+
+	// 1. 按数据源批量加载表元信息并检查所有模块声明的表与列（支持多数据源）
 	for _, req := range reqs {
 		for _, tbl := range req.Tables {
 			src := tbl.Source
@@ -79,11 +85,19 @@ func (c *Checker) Check(ctx context.Context, reqs []Requirement, permsByModule m
 				report.Add("[%s] 表 %s 依赖的数据源 %q 未在 database.extras 中配置", req.Module, tbl.Name, src)
 				continue
 			}
-			cols, err := tableColumns(ctx, db, tbl.Name)
-			if err != nil {
-				report.Add("[%s] 查询数据源 %q 表 %s 元信息失败: %v", req.Module, src, tbl.Name, err)
+			meta, cached := sourceCache[src]
+			if !cached {
+				tables, err := loadSchemaTables(ctx, db)
+				meta = &sourceMeta{tables: tables, err: err}
+				sourceCache[src] = meta
+				if err != nil {
+					report.Add("[%s] 查询数据源 %q 元信息失败: %v", req.Module, src, err)
+				}
+			}
+			if meta.err != nil {
 				continue
 			}
+			cols := meta.tables[tbl.Name]
 			if len(cols) == 0 {
 				report.Add("[%s] 数据源 %q 缺少表 %s，请人工执行 %s", req.Module, src, tbl.Name, req.SchemaFile)
 				continue
@@ -156,24 +170,36 @@ func (c *Checker) Check(ctx context.Context, reqs []Requirement, permsByModule m
 	return report
 }
 
-func tableColumns(ctx context.Context, db *sql.DB, table string) (map[string]bool, error) {
+// loadSchemaTables 一次性从 pg_catalog 拉取当前 schema 下所有表及列元信息，
+// 避免逐表串行查询 information_schema 造成 N 次网络往返与超时。
+func loadSchemaTables(ctx context.Context, db *sql.DB) (map[string]map[string]bool, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT column_name
-		FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = $1`, table)
+		SELECT c.relname, a.attname
+		FROM pg_catalog.pg_class c
+		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+		WHERE n.nspname = current_schema()
+		  AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+		  AND a.attnum > 0
+		  AND NOT a.attisdropped`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	cols := make(map[string]bool)
+	tables := make(map[string]map[string]bool)
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var tbl, col string
+		if err := rows.Scan(&tbl, &col); err != nil {
 			return nil, err
 		}
-		cols[name] = true
+		cols := tables[tbl]
+		if cols == nil {
+			cols = make(map[string]bool)
+			tables[tbl] = cols
+		}
+		cols[col] = true
 	}
-	return cols, rows.Err()
+	return tables, rows.Err()
 }
 
 func loadMenuPerms(ctx context.Context, db *sql.DB) (map[string]bool, error) {

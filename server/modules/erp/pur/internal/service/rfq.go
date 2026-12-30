@@ -1549,11 +1549,16 @@ func (s *Service) AwardRFQ(ctx context.Context, rfqID uuid.UUID, req purtypes.Aw
 		}
 
 		hasNonLowest := false
+		seenRFQItem := make(map[uuid.UUID]struct{}, len(req.Lines))
 		for _, ln := range req.Lines {
 			ri, ok := rfqItemMap[ln.RFQItemID]
 			if !ok {
 				return httpx.BadRequest("询价明细行不存在")
 			}
+			if _, dup := seenRFQItem[ln.RFQItemID]; dup {
+				return httpx.BadRequest(fmt.Sprintf("询价明细行 %d 不能重复定标", ri.LineNo))
+			}
+			seenRFQItem[ln.RFQItemID] = struct{}{}
 			qi, ok := qiMap[ln.QuoteItemID]
 			if !ok {
 				return httpx.BadRequest("所选报价明细行不存在或不属于当前询价单")
@@ -1565,6 +1570,9 @@ func (s *Service) AwardRFQ(ctx context.Context, rfqID uuid.UUID, req purtypes.Aw
 			}
 			if qi.MinQty.IsPositive() && winQty.LessThan(qi.MinQty) {
 				return httpx.BadRequest(fmt.Sprintf("所选报价阶梯起订量为 %s，中标数量 %s 不能低于起订量", qi.MinQty.String(), winQty.String()))
+			}
+			if ri.Qty.IsPositive() && winQty.GreaterThan(ri.Qty) && (!qi.MinQty.IsPositive() || !qi.MinQty.GreaterThan(ri.Qty)) {
+				return httpx.BadRequestKey("pur.error.award_qty_exceeded")
 			}
 			if low, ok := lowestByItem[qi.ItemID]; ok && qi.PriceWithTax.GreaterThan(low) {
 				hasNonLowest = true

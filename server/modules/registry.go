@@ -6,7 +6,6 @@ import (
 	"base-admin/modules/mcp"
 	"base-admin/modules/platform"
 	"base-admin/modules/scheduler"
-	"base-admin/modules/tenant"
 	"base-admin/modules/workflow"
 	"base-admin/pkg/appkit/boot"
 )
@@ -27,7 +26,6 @@ func All() []boot.Module {
 		coreMod,
 		platformMod,
 		mcp.New(coreMod.API()),
-		tenant.New(coreMod.API()).WithAuthAPI(coreMod.AuthAPI()),
 		workflow.New(coreMod.OrgAPI(), platformMod.Sender(), platformMod.FileAPI()),
 		scheduler.New(coreMod.API()),
 		erpMod,

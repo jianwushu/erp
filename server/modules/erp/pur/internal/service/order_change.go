@@ -502,6 +502,24 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 
 		links := make([]billapi.LinkInput, 0, len(chgItems))
 		// 上游采购申请行数量增量（变更后反写申请单明细，保持申请单与订单一致）
+		quotePRByQI, err := s.resolveQuoteSourcePRLines(txCtx, poItems)
+		if err != nil {
+			return err
+		}
+		prLineOf := func(orig *model.PurOrderItem) uuid.UUID {
+			if orig == nil || orig.SrcLineID == nil || *orig.SrcLineID == uuid.Nil {
+				return uuid.Nil
+			}
+			if orig.SrcType == billtype.PurRequisition {
+				return *orig.SrcLineID
+			}
+			if orig.SrcType == billtype.PurQuote {
+				if ref, ok := quotePRByQI[*orig.SrcLineID]; ok {
+					return ref.PRLineID
+				}
+			}
+			return uuid.Nil
+		}
 		prAdjust := make(map[uuid.UUID]*prLineAdjust)
 		for _, ci := range chgItems {
 			switch ci.ChangeType {
@@ -523,8 +541,8 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 				if err := db.Save(orig).Error; err != nil {
 					return err
 				}
-				if orig.SrcType == billtype.PurRequisition && orig.SrcLineID != nil {
-					addPRLineDelta(prAdjust, *orig.SrcLineID, orig.Qty.Neg(), false)
+				if prLineID := prLineOf(orig); prLineID != uuid.Nil {
+					addPRLineDelta(prAdjust, prLineID, orig.Qty.Neg(), false)
 				}
 				links = append(links, billapi.LinkInput{
 					SrcType:   billtype.PurOrder,
@@ -591,8 +609,8 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 				if err := db.Save(orig).Error; err != nil {
 					return err
 				}
-				if orig.SrcType == billtype.PurRequisition && orig.SrcLineID != nil {
-					addPRLineDelta(prAdjust, *orig.SrcLineID, newEff.Sub(oldEff), reopen)
+				if prLineID := prLineOf(orig); prLineID != uuid.Nil {
+					addPRLineDelta(prAdjust, prLineID, newEff.Sub(oldEff), reopen)
 				}
 				links = append(links, billapi.LinkInput{
 					SrcType:   billtype.PurOrder,
@@ -721,7 +739,10 @@ func (s *Service) onOrderChangeApprove(txCtx context.Context, id uuid.UUID) erro
 		// 重建上游单据 bill_link：采购申请行按新数量计入关联量并受超额容差校验（关闭行转为仅追溯）；
 		// 供应商报价来源行保留仅追溯关系，避免变更后丢失询比价链路。
 		if s.bill != nil {
-			orderLinks := buildOrderBillLinks(poItems, true)
+			orderLinks, err := s.buildOrderBillLinksWithQuotePR(txCtx, poItems, true)
+			if err != nil {
+				return err
+			}
 			if len(orderLinks) > 0 {
 				if err := s.bill.Link(txCtx, billtype.PurOrder, po.ID, po.DocStatus, orderLinks); err != nil {
 					return err

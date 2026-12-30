@@ -102,6 +102,37 @@ func TestLoadActiveSummaryFiltersDeletedAndVoided(t *testing.T) {
 	}
 }
 
+func TestPruneRedundantTraceEdges(t *testing.T) {
+	edges := []api.TraceEdge{
+		{From: "pur_requisition:pr1", To: "pur_rfq:rfq1", RuleCode: "pur_pr_to_rfq", CountQty: false},
+		{From: "pur_rfq:rfq1", To: "pur_quote:pq1", RuleCode: "pur_rfq_to_quote", CountQty: false},
+		{From: "pur_quote:pq1", To: "pur_order:po1", RuleCode: "pur_quote_to_po", CountQty: false},
+		// 经询价→报价生成的订单，其反写捷径边应被隐藏
+		{From: "pur_requisition:pr1", To: "pur_order:po1", RuleCode: "pur_req_to_po", CountQty: true},
+		// 直接下推生成的订单（无中间询报价链路），直连边应保留
+		{From: "pur_requisition:pr2", To: "pur_order:po2", RuleCode: "pur_req_to_po", CountQty: true},
+	}
+
+	got := pruneRedundantTraceEdges(edges)
+	if len(got) != 4 {
+		t.Fatalf("expected 4 edges after pruning, got %d: %+v", len(got), got)
+	}
+	for _, e := range got {
+		if e.From == "pur_requisition:pr1" && e.To == "pur_order:po1" {
+			t.Fatalf("expected redundant shortcut pr1->po1 to be pruned")
+		}
+	}
+	foundDirect := false
+	for _, e := range got {
+		if e.From == "pur_requisition:pr2" && e.To == "pur_order:po2" && e.RuleCode == "pur_req_to_po" {
+			foundDirect = true
+		}
+	}
+	if !foundDirect {
+		t.Fatalf("expected direct pr2->po2 edge to be preserved")
+	}
+}
+
 func TestValidateLinkQty(t *testing.T) {
 	if err := validateLinkQty(api.LinkInput{Qty: decimal.Zero, TraceOnly: true}); err != nil {
 		t.Fatalf("expected TraceOnly with zero qty to be valid, got %v", err)

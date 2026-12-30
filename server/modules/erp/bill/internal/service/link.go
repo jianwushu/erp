@@ -843,10 +843,18 @@ func (s *Service) ListTargetLinks(ctx context.Context, tgtType string, tgtID uui
 	return out, nil
 }
 
-// Trace 沿 bill_link 双向 BFS 追溯全链路上下游（最多 maxHops 跳，默认 6 跳，防环，并过滤已删除/作废的关联节点）。
+const (
+	defaultTraceMaxHops = 10
+	maxTraceMaxHops     = 12
+	maxTraceNodes       = 200
+)
+
+// Trace 沿 bill_link 双向 BFS 追溯全链路上下游（默认 10 跳，上限 12 跳，最多 200 个节点，防环，并过滤已删除/作废的关联节点）。
 func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHops int) (*api.TraceGraph, error) {
-	if maxHops <= 0 || maxHops > 6 {
-		maxHops = 6
+	if maxHops <= 0 {
+		maxHops = defaultTraceMaxHops
+	} else if maxHops > maxTraceMaxHops {
+		maxHops = maxTraceMaxHops
 	}
 	db := pgdb.DB(ctx)
 	centerKey := traceNodeKey(bt, billID)
@@ -914,6 +922,12 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 				}
 			}
 
+			if _, ok := visited[fk]; !ok && len(visited) >= maxTraceNodes {
+				continue
+			}
+			if _, ok := visited[tk]; !ok && len(visited) >= maxTraceNodes {
+				continue
+			}
 			ek := edgeKey{from: fk, to: tk, ruleCode: l.RuleCode, countQty: l.CountQty}
 			agg, exists := edgeMap[ek]
 			if !exists {
@@ -1001,6 +1015,7 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 			TgtStatus: agg.tgtStatus,
 		})
 	}
+	edges = pruneRedundantTraceEdges(edges)
 	sort.Slice(edges, func(i, j int) bool {
 		if edges[i].From != edges[j].From {
 			return edges[i].From < edges[j].From
@@ -1012,6 +1027,48 @@ func (s *Service) Trace(ctx context.Context, bt string, billID uuid.UUID, maxHop
 	})
 
 	return &api.TraceGraph{Nodes: nodes, Edges: edges}, nil
+}
+
+// pruneRedundantTraceEdges 过滤追溯图中的跨阶段反写捷径边：
+// 当「采购申请 → 询价单 → 报价单 → 采购订单」已存在完整多跳链路时，隐藏用于数量反写的直连 pur_req_to_po 捷径边，
+// 避免图中同时出现「申请→询价→报价→订单」与「申请→订单」两条并行连线；直接下推（无中间询报价）时保留原边。
+func pruneRedundantTraceEdges(edges []api.TraceEdge) []api.TraceEdge {
+	if len(edges) == 0 {
+		return edges
+	}
+	adj := make(map[string][]string, len(edges))
+	for _, e := range edges {
+		if e.RuleCode == "pur_req_to_po" {
+			continue
+		}
+		adj[e.From] = append(adj[e.From], e.To)
+	}
+	hasIndirectPath := func(start, target string) bool {
+		visited := map[string]struct{}{start: {}}
+		queue := []string{start}
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			for _, nxt := range adj[cur] {
+				if nxt == target {
+					return true
+				}
+				if _, seen := visited[nxt]; !seen {
+					visited[nxt] = struct{}{}
+					queue = append(queue, nxt)
+				}
+			}
+		}
+		return false
+	}
+	out := make([]api.TraceEdge, 0, len(edges))
+	for _, e := range edges {
+		if e.RuleCode == "pur_req_to_po" && hasIndirectPath(e.From, e.To) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // TraceDetail 按需查询单张单据的追溯速览概览与精简明细行（已执行字段权限脱敏）。

@@ -25,7 +25,6 @@ const (
 
 var moduleOrder = []string{
 	"core",
-	"tenant",
 	"mcp",
 	"workflow",
 	"scheduler",
@@ -154,7 +153,7 @@ func ensureSearchPathSchema(ctx context.Context, dsn string) error {
 }
 
 func runInit(ctx context.Context, db *sql.DB) error {
-	fmt.Println("==> [1/3] 执行全部模块 schema.sql ...")
+	fmt.Println("==> [1/2] 执行全部模块 schema.sql ...")
 	for _, mod := range moduleOrder {
 		p := filepath.Join("modules", mod, "sql", "schema.sql")
 		if _, err := os.Stat(p); os.IsNotExist(err) {
@@ -166,19 +165,7 @@ func runInit(ctx context.Context, db *sql.DB) error {
 		fmt.Printf("  ✓ %s\n", p)
 	}
 
-	fmt.Println("==> [2/3] 执行全部模块 tenant.sql ...")
-	for _, mod := range moduleOrder {
-		p := filepath.Join("modules", mod, "sql", "tenant.sql")
-		if _, err := os.Stat(p); os.IsNotExist(err) {
-			continue
-		}
-		if err := execSQLFile(ctx, db, p); err != nil {
-			return fmt.Errorf("%s: %w", p, err)
-		}
-		fmt.Printf("  ✓ %s\n", p)
-	}
-
-	fmt.Println("==> [3/4] 执行全部模块 seed.sql ...")
+	fmt.Println("==> [2/2] 执行全部模块 seed.sql ...")
 	for _, mod := range moduleOrder {
 		p := filepath.Join("modules", mod, "sql", "seed.sql")
 		if _, err := os.Stat(p); os.IsNotExist(err) {
@@ -190,16 +177,7 @@ func runInit(ctx context.Context, db *sql.DB) error {
 		fmt.Printf("  ✓ %s\n", p)
 	}
 
-	commonSeedSQL := "scripts/tenant_seed/seed_tenant_common.sql"
-	if _, err := os.Stat(commonSeedSQL); err == nil {
-		fmt.Println("==> [4/4] 安装租户共有预设初始化函数 ...")
-		if err := execSQLFile(ctx, db, commonSeedSQL); err != nil {
-			return fmt.Errorf("%s: %w", commonSeedSQL, err)
-		}
-		fmt.Printf("  ✓ %s\n", commonSeedSQL)
-	}
-
-	fmt.Println("✓ 数据库表结构、多租户隔离与基础种子初始化完成！")
+	fmt.Println("✓ 数据库表结构与基础种子初始化完成（单体无租户模式）！")
 	return nil
 }
 
@@ -299,12 +277,12 @@ func runReconcile(ctx context.Context, db *sql.DB) error {
 			query: `
 WITH s AS (
   SELECT warehouse_id, location_id, item_id, batch_id, stock_status, on_hand_qty
-  FROM inv_stock WHERE tenant_id = $1
+  FROM inv_stock
 ),
 l AS (
   SELECT warehouse_id, location_id, item_id, batch_id, stock_status,
          COALESCE(SUM(CASE WHEN direction = 'in' THEN qty ELSE -qty END), 0) AS net_qty
-  FROM inv_ledger WHERE tenant_id = $1
+  FROM inv_ledger
   GROUP BY warehouse_id, location_id, item_id, batch_id, stock_status
 )
 SELECT COUNT(*) FROM (
@@ -320,13 +298,13 @@ SELECT COUNT(*) FROM (
 			query: `
 WITH s AS (
   SELECT warehouse_id, location_id, item_id, batch_id, stock_status, reserved_qty
-  FROM inv_stock WHERE tenant_id = $1 AND reserved_qty <> 0
+  FROM inv_stock WHERE reserved_qty <> 0
 ),
 r AS (
   SELECT warehouse_id, location_id, item_id, batch_id, stock_status,
          COALESCE(SUM(qty - consumed_qty - released_qty), 0) AS open_qty
   FROM inv_reserve
-  WHERE tenant_id = $1 AND reserve_type = 'hard' AND status IN ('active', 'partial')
+  WHERE reserve_type = 'hard' AND status IN ('active', 'partial')
   GROUP BY warehouse_id, location_id, item_id, batch_id, stock_status
   HAVING COALESCE(SUM(qty - consumed_qty - released_qty), 0) <> 0
 )
@@ -342,13 +320,13 @@ SELECT COUNT(*) FROM (
 			name: "存货成本一致 (inv_cost vs inv_ledger)",
 			query: `
 WITH c AS (
-  SELECT scope_id, item_id, qty, amount FROM inv_cost WHERE tenant_id = $1
+  SELECT scope_id, item_id, qty, amount FROM inv_cost
 ),
 l AS (
   SELECT cost_scope_id AS scope_id, item_id,
          COALESCE(SUM(CASE WHEN direction = 'in' THEN qty ELSE -qty END), 0) AS net_qty,
          COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0) AS net_amt
-  FROM inv_ledger WHERE tenant_id = $1
+  FROM inv_ledger
   GROUP BY cost_scope_id, item_id
 )
 SELECT COUNT(*) FROM (
@@ -365,13 +343,13 @@ WITH agg AS (
   SELECT src_type, src_line_id,
          COALESCE(SUM(CASE WHEN tgt_status <> 'voided' THEN qty ELSE 0 END), 0) AS lq,
          COALESCE(SUM(CASE WHEN tgt_status = 'approved' THEN qty ELSE 0 END), 0) AS eq
-  FROM bill_link WHERE tenant_id = $1 AND count_qty = true AND src_type IN ('pur_requisition', 'pur_order')
+  FROM bill_link WHERE count_qty = true AND src_type IN ('pur_requisition', 'pur_order')
   GROUP BY src_type, src_line_id
 ),
 lines AS (
-  SELECT 'pur_requisition' AS src_type, id, linked_qty, executed_qty FROM pur_requisition_item WHERE tenant_id = $1
+  SELECT 'pur_requisition' AS src_type, id, linked_qty, executed_qty FROM pur_requisition_item
   UNION ALL
-  SELECT 'pur_order' AS src_type, id, linked_qty, executed_qty FROM pur_order_item WHERE tenant_id = $1
+  SELECT 'pur_order' AS src_type, id, linked_qty, executed_qty FROM pur_order_item
 )
 SELECT COUNT(*) FROM lines ln
 LEFT JOIN agg a ON a.src_type = ln.src_type AND a.src_line_id = ln.id
@@ -385,13 +363,13 @@ WITH agg AS (
   SELECT src_type, src_line_id,
          COALESCE(SUM(CASE WHEN tgt_status <> 'voided' THEN qty ELSE 0 END), 0) AS lq,
          COALESCE(SUM(CASE WHEN tgt_status = 'approved' THEN qty ELSE 0 END), 0) AS eq
-  FROM bill_link WHERE tenant_id = $1 AND count_qty = true AND src_type IN ('sal_quotation', 'sal_order')
+  FROM bill_link WHERE count_qty = true AND src_type IN ('sal_quotation', 'sal_order')
   GROUP BY src_type, src_line_id
 ),
 lines AS (
-  SELECT 'sal_quotation' AS src_type, id, linked_qty, executed_qty FROM sal_quotation_item WHERE tenant_id = $1
+  SELECT 'sal_quotation' AS src_type, id, linked_qty, executed_qty FROM sal_quotation_item
   UNION ALL
-  SELECT 'sal_order' AS src_type, id, linked_qty, executed_qty FROM sal_order_item WHERE tenant_id = $1
+  SELECT 'sal_order' AS src_type, id, linked_qty, executed_qty FROM sal_order_item
 )
 SELECT COUNT(*) FROM lines ln
 LEFT JOIN agg a ON a.src_type = ln.src_type AND a.src_line_id = ln.id
@@ -404,24 +382,24 @@ WHERE ln.linked_qty <> COALESCE(a.lq, 0) OR ln.executed_qty <> COALESCE(a.eq, 0)
 WITH active_ldg AS (
   SELECT DISTINCT l.bill_type, l.bill_id
   FROM inv_ledger l
-  WHERE l.tenant_id = $1 AND l.reversal_of IS NULL
+  WHERE l.reversal_of IS NULL
     AND NOT EXISTS (
-      SELECT 1 FROM inv_ledger r WHERE r.tenant_id = $1 AND r.reversal_of = l.id
+      SELECT 1 FROM inv_ledger r WHERE r.reversal_of = l.id
     )
 ),
 docs AS (
-  SELECT 'inv_init' AS bt, id, doc_status FROM inv_init WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'inv_other_in', id, doc_status FROM inv_other_in WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'inv_other_out', id, doc_status FROM inv_other_out WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'inv_transfer', id, doc_status FROM inv_transfer WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'inv_count_diff', id, doc_status FROM inv_count_diff WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'pur_receipt', id, doc_status FROM pur_receipt WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'pur_return', id, doc_status FROM pur_return WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'sal_outbound', id, doc_status FROM sal_outbound WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'sal_return', id, doc_status FROM sal_return WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'mfg_pick', id, doc_status FROM mfg_pick WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'mfg_return', id, doc_status FROM mfg_return WHERE tenant_id = $1 AND deleted_at IS NULL
-  UNION ALL SELECT 'mfg_receipt', id, doc_status FROM mfg_receipt WHERE tenant_id = $1 AND deleted_at IS NULL
+  SELECT 'inv_init' AS bt, id, doc_status FROM inv_init WHERE deleted_at IS NULL
+  UNION ALL SELECT 'inv_other_in', id, doc_status FROM inv_other_in WHERE deleted_at IS NULL
+  UNION ALL SELECT 'inv_other_out', id, doc_status FROM inv_other_out WHERE deleted_at IS NULL
+  UNION ALL SELECT 'inv_transfer', id, doc_status FROM inv_transfer WHERE deleted_at IS NULL
+  UNION ALL SELECT 'inv_count_diff', id, doc_status FROM inv_count_diff WHERE deleted_at IS NULL
+  UNION ALL SELECT 'pur_receipt', id, doc_status FROM pur_receipt WHERE deleted_at IS NULL
+  UNION ALL SELECT 'pur_return', id, doc_status FROM pur_return WHERE deleted_at IS NULL
+  UNION ALL SELECT 'sal_outbound', id, doc_status FROM sal_outbound WHERE deleted_at IS NULL
+  UNION ALL SELECT 'sal_return', id, doc_status FROM sal_return WHERE deleted_at IS NULL
+  UNION ALL SELECT 'mfg_pick', id, doc_status FROM mfg_pick WHERE deleted_at IS NULL
+  UNION ALL SELECT 'mfg_return', id, doc_status FROM mfg_return WHERE deleted_at IS NULL
+  UNION ALL SELECT 'mfg_receipt', id, doc_status FROM mfg_receipt WHERE deleted_at IS NULL
 )
 SELECT COUNT(*) FROM docs d
 LEFT JOIN active_ldg a ON a.bill_type = d.bt AND a.bill_id = d.id
@@ -433,7 +411,7 @@ WHERE (d.doc_status = 'approved' AND a.bill_id IS NULL)
 	totalDiffs := 0
 	for _, c := range checks {
 		var diff int
-		if err := db.QueryRowContext(ctx, c.query, demoTenantID).Scan(&diff); err != nil {
+		if err := db.QueryRowContext(ctx, c.query).Scan(&diff); err != nil {
 			return fmt.Errorf("[%s] 查询失败: %w", c.code, err)
 		}
 		status := "PASS"
@@ -446,7 +424,7 @@ WHERE (d.doc_status = 'approved' AND a.bill_id IS NULL)
 	if totalDiffs > 0 {
 		return fmt.Errorf("对账发现 %d 项差异", totalDiffs)
 	}
-	fmt.Println("✓ 演示租户全部不变式对账通过（0 差异）！")
+	fmt.Println("✓ 全库不变式对账通过（0 差异）！")
 	return nil
 }
 

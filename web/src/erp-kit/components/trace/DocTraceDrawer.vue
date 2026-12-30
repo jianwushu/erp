@@ -13,7 +13,7 @@ const props = withDefaults(
     maxHops?: number
   }>(),
   {
-    maxHops: 6,
+    maxHops: 10,
   },
 )
 

@@ -53,7 +53,7 @@ erp/
 | 模块 | 文档 | 主要能力 |
 |---|---|---|
 | `core` | [`core/README.md`](server/modules/core/README.md) | 登录（图形验证码、失败锁定）、JWT 轮换、用户/角色（菜单 + 5 档数据权限）/菜单/部门/字典/参数、登录与操作日志、在线用户、通知公告（[`internal/notice`](server/modules/core/internal/notice/README.md)） |
-| `tenant` | [`tenant/README.md`](server/modules/tenant/README.md) | 多租户管理、租户套餐（菜单裁剪）、基于 GORM 全局回调的自动 `tenant_id` 隔离（不依赖 RLS）、租户与平台双登录入口隔离 |
+| `tenant`（未启用） | [`tenant/README.md`](server/modules/tenant/README.md) | 可选多租户模块（当前已从 `registry.go` 移除，以单体无租户模式运行） |
 | `platform` | [`platform/README.md`](server/modules/platform/README.md) | 平台能力聚合模块：[`file`](server/modules/platform/file/README.md)（local/S3 附件与缩略图、临时文件清理）、[`impexp`](server/modules/platform/impexp/README.md)（Excel 模板/分组解析/两阶段导入/异步导出）、[`message`](server/modules/platform/message/README.md)（可拆卸：站内信、企微/钉钉/飞书/SMTP 渠道、场景路由与邮箱身份解析）、[`watermark`](server/modules/platform/watermark/README.md)（可拆卸：全局防泄密水印配置与登录态生效下发） |
 | `workflow` | [`workflow/README.md`](server/modules/workflow/README.md) | 树形工作流 V3 审批引擎：飞书式结构化节点树、表单与公式引擎、多维审批人解析、或签/会签/依次审批、退回/加签/转办/抄送/代理、AI JSON 导入、模拟试跑、**同事务同步业务回调 `BizHandler`** |
 | `scheduler` | [`scheduler/README.md`](server/modules/scheduler/README.md) | 5 段 Cron 定时任务、PG Advisory Lock 多实例防重、租户级与平台级任务、超时控制、手动触发与执行日志 |
@@ -98,9 +98,11 @@ cd server
 # 1. 复制配置并按本机环境修改 database.dsn 等
 copy config\config.example.yaml config\config.yaml
 
-# 2. 初始化全部模块表结构、多租户隔离、系统种子与租户共有预设函数
-#    依次执行各模块 sql/schema.sql → sql/tenant.sql → sql/seed.sql → scripts/tenant_seed/seed_tenant_common.sql
+# 2. 初始化全部模块表结构与系统种子（单体无租户模式）
+#    依次执行各模块 sql/schema.sql → sql/seed.sql
 go run ./cmd/dbinit -mode init
+# 若是从旧的多租户库迁移为单体模式，请先备份数据库并人工执行：
+# psql "$DB_DSN" -f scripts/remove_tenant.sql
 
 # 3. 只读自检（表/列/权限码/租户一致性）
 go run ./cmd/server --check
@@ -122,23 +124,9 @@ pnpm install
 pnpm dev        # http://localhost:5173
 ```
 
-### 4.4 登录与演示账号
+### 4.4 登录与默认账号
 
-- **租户登录入口**（`/login`）：仅用于普通业务租户登录，不展示也不允许登录平台租户。演示租户 `demo_mfg`（星辰智能制造有限公司），统一初始密码 `Admin@123`：
-
-| 账号 | 角色 | 说明 |
-|---|---|---|
-| `demo_admin` | 租户管理员 | 全模块全权限 |
-| `pur_buyer` | 采购专员 | 采购申请/询价/订单制单（收发分离，无定标/关闭/入库制单权） |
-| `pur_mgr` | 采购经理 | 采购定标/审批/反审/关闭与凭证强删 |
-| `sal_rep` | 销售专员 | 仅本人数据权限，销售报价/订单制单与客户维护 |
-| `sal_mgr` | 销售经理 | 本部门及以下数据权限，销售价目/审批/关闭/分析 |
-| `wh_keeper` | 仓管员 | 仅成品仓 `WH-FG` 权限，价/成本/毛利全量脱敏 |
-| `wh_mgr` | 仓库主管 | 全仓权限，承接订单下推收料/入库/退料/出库/发运审核过账 |
-| `mfg_lead` | 生产主管 | BOM、生产工单、替代料、领退料与完工入库 |
-| `staff` | 普通员工 | 仅基础权限，用于验证首页/审批中心/站内信零 403 报警 |
-
-- **平台管理登录入口**（`/platform/auth/login`）：独立后台管理入口，与租户登录页无互相跳转链接；默认平台管理员 `admin` / `Admin@123`（首次登录后请立即修改）。
+- **单体登录入口**（`/login`）：默认内置管理员账号 `admin` / `Admin@123`（首次登录后请立即修改）。
 
 ### 4.5 租户预设、演示数据与清理
 
