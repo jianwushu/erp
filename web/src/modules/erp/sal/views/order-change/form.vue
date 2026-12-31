@@ -15,6 +15,7 @@ import {
   DocBodyCard,
   DocColumnSelector,
   RemoteSelect,
+  TaxRateSelect,
   useColumnConfig,
   useFieldPerm,
   type DocTotalItem,
@@ -29,11 +30,13 @@ import {
   getOrder,
   getOrderChange,
   listOrders,
+  listSalOrgOptions,
   pageSalItemOptions,
   todayStr,
   type SalItemOption,
   type SalOrder,
   type SalOrderChange,
+  type SalTaxRateOption,
 } from '@/modules/erp/sal/api'
 
 const props = withDefaults(
@@ -62,6 +65,7 @@ const { canViewSalPrice } = useFieldPerm()
 const loading = ref(false)
 const saving = ref(false)
 const approvedOrders = ref<SalOrder[]>([])
+const taxRates = ref<SalTaxRateOption[]>([])
 
 function fetchItemPage(params: { keyword: string; page: number; pageSize: number }) {
   return pageSalItemOptions(params)
@@ -172,9 +176,14 @@ const createTotals = computed<DocTotalItem[]>(() => {
 })
 
 async function loadRefs() {
-  if (!hasPerm('sal:order:list')) return
-  const ordRes = await listOrders({ docStatus: 'approved', page: 1, pageSize: 200 }).catch(() => ({ list: [] as SalOrder[] }))
+  const [ordRes, orgRes] = await Promise.all([
+    hasPerm('sal:order:list')
+      ? listOrders({ docStatus: 'approved', page: 1, pageSize: 200 }).catch(() => ({ list: [] as SalOrder[] }))
+      : Promise.resolve({ list: [] as SalOrder[] }),
+    listSalOrgOptions(['taxRates']).catch(() => ({ taxRates: [] as SalTaxRateOption[] })),
+  ])
   approvedOrders.value = (ordRes.list || []).filter((o: SalOrder) => !o.closed)
+  taxRates.value = orgRes?.taxRates || []
 }
 
 async function onSelectOrder(orderId: string) {
@@ -563,9 +572,9 @@ defineExpose({ handleSave, isDirty, reload, saving })
             <span v-else class="tabular-nums text-gray-600">{{ formatPrice(createPricing?.lines[$index]?.priceWithTax ?? row.newPriceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('sal.orderChange.colNewTaxRate')" width="90" align="right">
+        <el-table-column :label="t('sal.orderChange.colNewTaxRate')" width="92" align="right">
           <template #default="{ row }">
-            <el-input v-model="row.newTaxRate" size="small" />
+            <TaxRateSelect v-model="row.newTaxRate" :options="taxRates" />
           </template>
         </el-table-column>
         <el-table-column v-if="isColVisible('newExpectedDate')" :label="t('sal.orderChange.colNewExpectedDate')" width="135">

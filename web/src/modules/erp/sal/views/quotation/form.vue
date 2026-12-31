@@ -16,6 +16,7 @@ import {
   RemoteSelect,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  TaxRateSelect,
   useColumnConfig,
   useFieldPerm,
   type DocTotalItem,
@@ -730,10 +731,10 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
             <span v-else class="tabular-nums">{{ formatPrice(localPricing?.lines[$index]?.priceWithTax ?? row.priceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('taxRate')" :label="t('sal.common.taxRateShort')" width="80" align="right">
+        <el-table-column v-if="isColVisible('taxRate')" :label="t('sal.common.taxRateShort')" width="92" align="right">
           <template #default="{ row }">
             <span v-if="readonly" class="tabular-nums">{{ row.taxRate }}%</span>
-            <el-input v-else v-model="row.taxRate" size="small" />
+            <TaxRateSelect v-else v-model="row.taxRate" :options="taxRates" />
           </template>
         </el-table-column>
         <el-table-column v-if="isColVisible('discountRate')" :label="t('sal.common.discountRateShort')" width="75" align="right">

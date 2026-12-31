@@ -35,8 +35,9 @@ erp/
 │   │   ├── appkit/               # 底座内核与通用能力（boot/auth/authz/pgdb/tenant/ext/impexp 等）
 │   │   └── erpkit/               # ERP 纯函数库（billtype/docstate/money/pricing/uom/mask 等）
 │   └── scripts/
-│       ├── tenant_seed/          # 租户共有预设初始化函数（新建业务租户通用）
-│       └── demo_seed/            # 演示租户 demo_mfg 专属种子、清理脚本与演示图片
+│       ├── migrate_super_admin.sql # 存量库角色升级：新增 admin/super_admin 并降级 demo_admin
+│       ├── remove_tenant.sql     # 存量多租户库迁移为单体无租户模式的 SQL 脚本
+│       └── demo_seed/            # 演示环境基础资料种子（01~03）、业务清理脚本与演示图片
 └── web/
     └── src/
         ├── modules/              # 前端模块（与后端模块一一对应，统一使用 api/ 目录聚合导出）
@@ -126,27 +127,29 @@ pnpm dev        # http://localhost:5173
 
 ### 4.4 登录与默认账号
 
-- **单体登录入口**（`/login`）：默认内置管理员账号 `admin` / `Admin@123`（首次登录后请立即修改）。
+- **单体登录入口**（`/login`）：
+  - 内置超级管理员 `super_admin` / `Admin@123`（内置最高权限，不可删除、不可修改，首次登录后请立即修改）；
+  - 默认普通管理员 `admin` / `Admin@123`（受 RBAC 角色 `admin` 控制，首次登录后请立即修改）。
 
-### 4.5 租户预设、演示数据与清理
+### 4.5 演示数据与清理
 
 ```powershell
 cd server
-# 1. 导入演示租户基础资料（01~03 SQL）与演示图片
+# 1. 初始化全量表结构与模块基础种子（内置角色/账号、菜单/权限/字典/编码规则/业务参数/通用基础档案）
+go run ./cmd/dbinit -mode init
+
+# 2. 导入演示基础资料（01~03 SQL）与演示图片，并执行对账校验
 .\scripts\demo_seed\seed_all.ps1
 # 或：go run ./cmd/dbinit -mode demo-seed
-
-# 2.（可选）为新建业务租户一键补齐共有预设（编码/转换规则/业务参数/常用基础档案）
-# psql "$DB_DSN" -c "SELECT erp_seed_tenant_common_by_code('test_tenant');"
 
 # 3. 仅清理业务单据/库存账实/日志（保留系统配置与 MDM 基础资料）
 go run ./cmd/dbinit -mode cleanup-biz
 
-# 4. 彻底移除演示租户数据与演示图片（零残留）
-.\scripts\demo_seed\cleanup_demo_tenant.ps1
+# 4. 仅清理演示图片目录 data/files/demo（演示数据清空仍使用 cleanup-biz）
+go run ./cmd/dbinit -mode demo-cleanup
 ```
 
-`cmd/dbinit` 支持的 `-mode`：`init` | `demo-seed` | `demo-cleanup` | `cleanup-biz` | `reconcile` | `gen-assets`；也可用 `-file <path>` 执行单个 SQL 文件。详见 [`server/scripts/tenant_seed/README.md`](server/scripts/tenant_seed/README.md) 与 [`server/scripts/demo_seed/README.md`](server/scripts/demo_seed/README.md)。
+`cmd/dbinit` 支持的 `-mode`：`init` | `demo-seed` | `demo-cleanup` | `cleanup-biz` | `reconcile` | `gen-assets`；也可用 `-file <path>` 执行单个 SQL 文件。详见 [`server/scripts/demo_seed/README.md`](server/scripts/demo_seed/README.md)。
 
 ## 5. 常用命令
 
@@ -179,6 +182,7 @@ pnpm verify:pricing      # 前后端价税共享向量校验
 | [`docs/03-租户隔离设计.md`](docs/03-租户隔离设计.md) | 多租户隔离机制与非 HTTP 场景用法 |
 | [`docs/04-基础技术规范.md`](docs/04-基础技术规范.md) | 认证、缓存、权限、数据、接口、日志与前端约定 |
 | [`docs/05-AI与MCP接入设计.md`](docs/05-AI与MCP接入设计.md) | AI Agent 与 MCP 协议接入规范 |
-| [`server/scripts/tenant_seed/README.md`](server/scripts/tenant_seed/README.md) | 租户共有预设种子与新租户初始化手册 |
-| [`server/scripts/demo_seed/README.md`](server/scripts/demo_seed/README.md) | 演示租户账号、物料/BOM 清单、MCP 令牌与清理手册 |
+| [`server/scripts/migrate_super_admin.sql`](server/scripts/migrate_super_admin.sql) | 存量库升级普通管理员角色、内置超级管理员角色与账号 |
+| [`server/scripts/remove_tenant.sql`](server/scripts/remove_tenant.sql) | 存量多租户库迁移为单体无租户模式的 SQL 脚本 |
+| [`server/scripts/demo_seed/README.md`](server/scripts/demo_seed/README.md) | 演示账号、物料/BOM 清单、MCP 令牌与初始化/清理手册 |
 | 各模块 `README.md` | 见上文第 3 节表格中各模块与子域文档链接 |

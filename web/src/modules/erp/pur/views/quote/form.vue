@@ -33,6 +33,7 @@ import {
   DocKvField,
   ERP_FIELD_PERMS,
   TaxModeSwitch,
+  TaxRateSelect,
   calcDocPricing,
   roundPrice,
   syncPricesOnTaxModeChange,
@@ -597,9 +598,9 @@ defineExpose({ handleSave, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceList.colTaxRate')" width="76" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceList.colTaxRate')" width="92" align="right">
           <template #default="{ row }">
-            <el-input v-if="!readonly" v-model="row.taxRate" size="small" class="erp-cell-input is-num" @change="recalcLine(row, form.taxIncluded)" />
+            <TaxRateSelect v-if="!readonly" v-model="row.taxRate" :options="taxRates" @change="recalcLine(row, form.taxIncluded)" />
             <span v-else class="erp-num text-slate-500">{{ row.taxRate }}%</span>
           </template>
         </el-table-column>

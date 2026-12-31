@@ -25,12 +25,14 @@ import {
   type PurPriceChange,
   type PurPriceChangeItem,
   type PurPriceList,
+  type PurTaxRateOption,
 } from '@/modules/erp/pur/api'
 import { type MdmItem } from '@/modules/erp/mdm/api'
 import {
   DocBodyCard,
   DocHeaderCard,
   DocKvField,
+  TaxRateSelect,
   roundPrice,
   toDecimal,
   useFieldPerm,
@@ -87,6 +89,7 @@ const saving = ref(false)
 const activeTab = ref('items')
 
 const items = ref<MdmItem[]>([])
+const taxRates = ref<PurTaxRateOption[]>([])
 const approvedPriceLists = ref<PurPriceList[]>([])
 const currentDetail = ref<PurPriceChange | null>(null)
 const selectedPriceList = ref<PurPriceList | null>(null)
@@ -372,12 +375,13 @@ function applyDetailView(d: PurPriceChange) {
 
 async function loadMaster() {
   const [orgRes, plRes] = await Promise.all([
-    listPurOrgOptions(['items']).catch(() => ({ items: [] })),
+    listPurOrgOptions(['items', 'taxRates']).catch(() => ({ items: [], taxRates: [] as PurTaxRateOption[] })),
     hasPerm('pur:price_list:list')
       ? listPriceLists({ docStatus: 'approved', pageSize: 200 }).catch(() => ({ list: [] as PurPriceList[] }))
       : Promise.resolve({ list: [] as PurPriceList[] }),
   ])
   items.value = (orgRes?.items || []) as unknown as MdmItem[]
+  taxRates.value = orgRes?.taxRates || []
   approvedPriceLists.value = (plRes.list || []).filter((p: PurPriceList) => !p.closed)
 }
 
@@ -701,13 +705,12 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload: loadDoc })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceList.colTaxRate')" width="76" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.priceList.colTaxRate')" width="92" align="right">
           <template #default="{ row }">
-            <el-input
+            <TaxRateSelect
               v-if="!readonly"
               v-model="row.newTaxRate"
-              size="small"
-              class="erp-cell-input is-num"
+              :options="taxRates"
               :disabled="row.changeType === 'cancel'"
               @change="recalcNewPrice(row, form.taxIncluded)"
             />

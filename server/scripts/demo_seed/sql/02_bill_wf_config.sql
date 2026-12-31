@@ -1,41 +1,33 @@
 -- ============================================================================
--- ERP 演示租户种子数据 02：演示租户个性化流程管控与 V3 结构化审批流定义
--- 租户 ID: 00000000-0000-7000-8000-000000000099
+-- ERP 演示种子数据 02：演示环境个性化流程管控与 V3 结构化审批流定义
 -- 说明：编码规则（bill_code_rule）、业务参数（bill_param）与基础转换规则（bill_convert_rule）
---       已收口为系统预设种子（modules/erp/bill/sql/seed.sql），并由 erp_seed_tenant_common 自动补齐；
---       本文件仅保留演示租户个性化超收容差覆盖及绑定演示角色的 11 条 V3 树形审批流定义。
+--       已收口为系统预设种子（modules/erp/bill/sql/seed.sql），随 dbinit -mode init 初始化；
+--       本文件仅保留演示环境个性化超收容差覆盖及绑定演示角色的 11 条 V3 树形审批流定义。
 -- ============================================================================
 
--- 确保租户共有预设已就绪（幂等）
-SELECT erp_seed_tenant_common('00000000-0000-7000-8000-000000000099');
-
--- 1. 演示租户个性化转换规则覆盖（采购订单收料/入库允许 5% 超收容差，预设默认为 0%）
+-- 1. 演示环境个性化转换规则覆盖（采购订单收料/入库允许 5% 超收容差，预设默认为 0%）
 UPDATE bill_convert_rule
 SET over_tolerance = 5,
-    remark         = '允许 5% 超收容差（演示租户定制）',
+    remark         = '允许 5% 超收容差（演示环境定制）',
     updated_at     = now()
-WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
-  AND rule_code IN ('pur_po_to_receive', 'pur_po_to_receipt')
+WHERE rule_code IN ('pur_po_to_receive', 'pur_po_to_receipt')
   AND over_tolerance = 0
   AND deleted_at IS NULL;
 
--- 幂等清理演示租户历史残留的已下线配置
+-- 幂等清理演示环境历史残留的已下线配置
 DELETE FROM bill_code_rule
-WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
-  AND bill_type IN ('mdm_item', 'mdm_supplier', 'mdm_customer', 'mdm_bom', 'pur_rfq_award');
+WHERE bill_type IN ('mdm_item', 'mdm_supplier', 'mdm_customer', 'mdm_bom', 'pur_rfq_award');
 
 DELETE FROM bill_convert_rule
-WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
-  AND rule_code NOT IN (
+WHERE rule_code NOT IN (
     'pur_req_to_po', 'pur_po_to_receive', 'pur_receive_to_receipt', 'pur_po_to_receipt'
   );
 
 DELETE FROM bill_param
-WHERE tenant_id = '00000000-0000-7000-8000-000000000099'
-  AND param_key IN ('erp.mcp.max_sensitivity', 'mfg.shortage.action');
+WHERE param_key IN ('erp.mcp.max_sensitivity', 'mfg.shortage.action');
 
--- 2. 11 条 V3 飞书式结构化审批流定义（wf_definition，绑定演示租户角色，直接发布生效）
---    角色口径：总经理/租户管理员=000100010001、采购经理=000100010003、销售经理=000100010005、仓库主管=000100010008。
+-- 2. 11 条 V3 飞书式结构化审批流定义（wf_definition，绑定演示环境角色，直接发布生效）
+--    角色口径：普通管理员(admin，按 code 动态解析基础角色 ID)、采购经理=000100010003、销售经理=000100010005、仓库主管=000100010008。
 --    审批节点统一开启 dedupeInitiator：审批人与制单人相同时自动跳过，杜绝自审自批。
 WITH wf_rows(id, code, biz_type, name, category, description, flow_tree) AS (
   VALUES
@@ -76,7 +68,7 @@ WITH wf_rows(id, code, biz_type, name, category, description, flow_tree) AS (
                     "next":{
                       "id":"n_countersign","type":"approve","name":"采购经理+总经理会签",
                       "multiMode":"all","emptyAction":"auto_pass","dedupeInitiator":true,
-                      "approver":{"type":"role","roleIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
+                      "approver":{"type":"role","roleIds":["00000099-0000-7000-8000-000100010003","__ADMIN_ROLE_ID__"]}
                     }
                   },
                   {
@@ -119,7 +111,7 @@ WITH wf_rows(id, code, biz_type, name, category, description, flow_tree) AS (
                 "next":{
                   "id":"n_ceo","type":"approve","name":"总经理特批",
                   "multiMode":"any","emptyAction":"auto_pass","dedupeInitiator":true,
-                  "approver":{"type":"role","roleIds":["00000099-0000-7000-8000-000100010001"]}
+                  "approver":{"type":"role","roleIds":["__ADMIN_ROLE_ID__"]}
                 }
               },
               {
@@ -198,7 +190,7 @@ WITH wf_rows(id, code, biz_type, name, category, description, flow_tree) AS (
               "next":{
                 "id":"n_countersign","type":"approve","name":"采购经理+总经理会签",
                 "multiMode":"all","emptyAction":"auto_pass","dedupeInitiator":true,
-                "approver":{"type":"role","roleIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
+                "approver":{"type":"role","roleIds":["00000099-0000-7000-8000-000100010003","__ADMIN_ROLE_ID__"]}
               }
             },
             {
@@ -250,7 +242,7 @@ WITH wf_rows(id, code, biz_type, name, category, description, flow_tree) AS (
               "next":{
                 "id":"n_countersign","type":"approve","name":"采购经理+总经理会签",
                 "multiMode":"all","emptyAction":"auto_pass","dedupeInitiator":true,
-                "approver":{"type":"role","roleIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
+                "approver":{"type":"role","roleIds":["00000099-0000-7000-8000-000100010003","__ADMIN_ROLE_ID__"]}
               }
             },
             {
@@ -302,7 +294,7 @@ WITH wf_rows(id, code, biz_type, name, category, description, flow_tree) AS (
               "next":{
                 "id":"n_countersign","type":"approve","name":"采购经理+总经理会签",
                 "multiMode":"all","emptyAction":"auto_pass","dedupeInitiator":true,
-                "approver":{"type":"role","roleIds":["00000099-0000-7000-8000-000100010003","00000099-0000-7000-8000-000100010001"]}
+                "approver":{"type":"role","roleIds":["00000099-0000-7000-8000-000100010003","__ADMIN_ROLE_ID__"]}
               }
             },
             {
@@ -341,7 +333,7 @@ WITH wf_rows(id, code, biz_type, name, category, description, flow_tree) AS (
                 "next":{
                   "id":"n_ceo","type":"approve","name":"总经理审批",
                   "multiMode":"any","emptyAction":"auto_pass","dedupeInitiator":true,
-                  "approver":{"type":"role","roleIds":["00000099-0000-7000-8000-000100010001"]}
+                  "approver":{"type":"role","roleIds":["__ADMIN_ROLE_ID__"]}
                 }
               },
               {
@@ -354,13 +346,12 @@ WITH wf_rows(id, code, biz_type, name, category, description, flow_tree) AS (
     )
 )
 INSERT INTO wf_definition (
-  id, tenant_id, code, biz_type, name, category, description,
+  id, code, biz_type, name, category, description,
   start_scope, settings, draft_flow, draft_form, published_flow, published_form,
   published_version, published_at, status, version, created_by
 )
 SELECT
   id,
-  '00000000-0000-7000-8000-000000000099'::uuid,
   code,
   biz_type,
   name,
@@ -368,9 +359,17 @@ SELECT
   description,
   '{"mode":"all"}'::jsonb,
   '{"allowWithdrawAfterFirstApprove":true}'::jsonb,
-  flow_tree,
+  replace(
+    flow_tree::text,
+    '__ADMIN_ROLE_ID__',
+    COALESCE((SELECT id::text FROM sys_role WHERE code = 'admin' AND deleted_at IS NULL LIMIT 1), '')
+  )::jsonb,
   '[]'::jsonb,
-  flow_tree,
+  replace(
+    flow_tree::text,
+    '__ADMIN_ROLE_ID__',
+    COALESCE((SELECT id::text FROM sys_role WHERE code = 'admin' AND deleted_at IS NULL LIMIT 1), '')
+  )::jsonb,
   '[]'::jsonb,
   1,
   now(),
@@ -390,3 +389,4 @@ SET biz_type          = EXCLUDED.biz_type,
     published_at      = COALESCE(wf_definition.published_at, now()),
     status            = 1,
     updated_at        = now();
+

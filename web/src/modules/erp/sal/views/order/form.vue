@@ -14,6 +14,7 @@ import {
   calcDocPricing,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  TaxRateSelect,
   DocHeaderCard,
   DocKvField,
   DocBodyCard,
@@ -1703,10 +1704,10 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
             </div>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewSalPrice && isColVisible('taxRate')" :label="t('sal.common.taxRate')" width="76" align="right">
+        <el-table-column v-if="canViewSalPrice && isColVisible('taxRate')" :label="t('sal.common.taxRate')" width="92" align="right">
           <template #default="{ row }">
             <span v-if="readonly" class="erp-num text-slate-500">{{ row.taxRate }}%</span>
-            <el-input v-else v-model="row.taxRate" size="small" class="erp-cell-input is-num" />
+            <TaxRateSelect v-else v-model="row.taxRate" :options="taxRates" />
           </template>
         </el-table-column>
         <el-table-column v-if="canViewSalPrice && isColVisible('discountRate')" :label="t('sal.common.discountRate')" width="74" align="right">

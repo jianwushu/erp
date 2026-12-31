@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 
+	coreapi "base-admin/modules/core/api"
 	"base-admin/modules/core/model"
+	"base-admin/pkg/appkit/authz"
 	"base-admin/pkg/appkit/pgdb"
 	"github.com/google/uuid"
 )
@@ -31,9 +33,14 @@ func (s *Service) GetSystemOptions(ctx context.Context) (*SystemOptionsResult, e
 		return nil, err
 	}
 	var roles []RoleOption
-	if err := pgdb.DB(ctx).Model(&model.SysRole{}).
+	roleDB := pgdb.DB(ctx).Model(&model.SysRole{}).
 		Select("id, name, code, sort, status, is_builtin").
-		Where("status = 1").
+		Where("status = 1")
+	// 非超级管理员不可在下拉选项中看到内置 super_admin 角色，防止误选或越权分配。
+	if sc, ok := authz.FromCtx(ctx); !ok || sc == nil || !sc.IsAdmin {
+		roleDB = roleDB.Where("NOT (is_builtin = true AND code = ?)", coreapi.RoleCodeSuperAdmin)
+	}
+	if err := roleDB.
 		Order("sort ASC, created_at ASC").
 		Scan(&roles).Error; err != nil {
 		return nil, err

@@ -39,6 +39,7 @@ func (s *Service) GetInvOptions(ctx context.Context, warehouseID *uuid.UUID, ite
 		Locations:  []mdmapi.LocationOption{},
 		Users:      []auditmeta.UserOption{},
 		Depts:      []auditmeta.DeptOption{},
+		TaxRates:   []mdmapi.TaxRateInfo{},
 	}
 
 	var (
@@ -148,6 +149,20 @@ func (s *Service) GetInvOptions(ctx context.Context, warehouseID *uuid.UUID, ite
 				}
 				if locs != nil {
 					out.Locations = locs
+				}
+			}()
+		}
+		if need("taxRates") {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				rates, err := s.mdm.ListActiveTaxRates(ctx)
+				if err != nil {
+					recordErr(err)
+					return
+				}
+				if rates != nil {
+					out.TaxRates = rates
 				}
 			}()
 		}

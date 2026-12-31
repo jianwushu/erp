@@ -135,6 +135,29 @@ async function onTest(row: ChannelConfig) {
     } catch {
       return
     }
+  } else if (row.channelType === 'smtp') {
+    try {
+      const res = await ElMessageBox.prompt(
+        t('platform.message.channel.testReceiverSmtpTip'),
+        t('platform.message.channel.sendTest'),
+        {
+          confirmButtonText: t('common.confirm'),
+          cancelButtonText: t('common.cancel'),
+          inputPlaceholder: t('platform.message.channel.testReceiverSmtpPlaceholder'),
+          inputValidator: (v: string) => {
+            const raw = (v || '').trim()
+            if (!raw) return true
+            const parts = raw.split(/[,，;；\s]+/).filter(Boolean)
+            if (parts.length === 0) return true
+            const valid = parts.every((item) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item))
+            return valid || t('platform.message.channel.testReceiverSmtpInvalid')
+          },
+        },
+      )
+      receiver = (res.value || '').trim()
+    } catch {
+      return
+    }
   }
   testingId.value = row.id
   try {

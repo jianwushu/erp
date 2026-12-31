@@ -159,7 +159,7 @@ VALUES
   ('00000000-0000-7000-8000-000000002184', 'mdm_bom_image_tag', '包装标签',   '{"en-US":"Label"}'::jsonb,     'label',     'success', 4, 1)
 ON CONFLICT (id) DO NOTHING;
 
--- 3. 通用基础主数据预设（不区分租户的通用预设；启用多租户时默认归属平台租户，新租户可通过 erp_seed_tenant_common 复制后按需修改）
+-- 3. 通用基础主数据预设（不区分租户的通用预设，随 dbinit -mode init 初始化）
 INSERT INTO mdm_unit (id, unit_code, unit_name, precision, status, remark)
 VALUES
   ('00000000-0000-7000-8000-000000002201', 'PCS', '个',   0, 'active', '系统预置常用计量单位'),

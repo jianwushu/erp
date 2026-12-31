@@ -17,6 +17,7 @@ import {
   RemoteSelect,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  TaxRateSelect,
   useColumnConfig,
   useFieldPerm,
 } from '@/erp-kit'
@@ -41,6 +42,7 @@ import {
   type PurOrgUser,
   type PurReceive,
   type PurSupplierOption,
+  type PurTaxRateOption,
   type PurWarehouseOption,
 } from '@/modules/erp/pur/api'
 
@@ -70,6 +72,7 @@ const activeTab = ref('items')
 
 const suppliers = ref<PurSupplierOption[]>([])
 const warehouses = ref<PurWarehouseOption[]>([])
+const taxRates = ref<PurTaxRateOption[]>([])
 const items = ref<PurItemOption[]>([])
 const users = ref<PurOrgUser[]>([])
 const depts = ref<PurOrgDept[]>([])
@@ -422,10 +425,12 @@ function resetCreateForm() {
 
 async function loadRefs() {
   if (refsLoaded.value) return
-  const orgRes = await listPurOrgOptions(['warehouses']).catch(() => ({
+  const orgRes = await listPurOrgOptions(['warehouses', 'taxRates']).catch(() => ({
     warehouses: [] as PurWarehouseOption[],
+    taxRates: [] as PurTaxRateOption[],
   }))
   warehouses.value = orgRes?.warehouses || []
+  taxRates.value = orgRes?.taxRates || []
   refsLoaded.value = true
 }
 
@@ -897,9 +902,9 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" :label="t('pur.receive.colTaxRate')" width="76" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" :label="t('pur.receive.colTaxRate')" width="92" align="right">
           <template #default="{ row }">
-            <el-input v-if="!readonly" v-model="row.taxRate" size="small" class="erp-cell-input is-num" />
+            <TaxRateSelect v-if="!readonly" v-model="row.taxRate" :options="taxRates" />
             <span v-else class="erp-num text-slate-500">{{ row.taxRate }}%</span>
           </template>
         </el-table-column>

@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	demoTenantID = "00000000-0000-7000-8000-000000000099"
+	// demoAssetsDir 是演示图片相对于 data/files 的存储目录（与 03_mdm_master_bom.sql 的 storage_key 前缀一致）
+	demoAssetsDir = "demo"
 )
 
 var moduleOrder = []string{
@@ -39,8 +40,7 @@ var moduleOrder = []string{
 }
 
 var demoSQLFiles = []string{
-	"scripts/tenant_seed/seed_tenant_common.sql",
-	"scripts/demo_seed/sql/01_tenant_org_rbac.sql",
+	"scripts/demo_seed/sql/01_org_rbac.sql",
 	"scripts/demo_seed/sql/02_bill_wf_config.sql",
 	"scripts/demo_seed/sql/03_mdm_master_bom.sql",
 }
@@ -177,6 +177,30 @@ func runInit(ctx context.Context, db *sql.DB) error {
 		fmt.Printf("  ✓ %s\n", p)
 	}
 
+	// 为普通管理员角色（admin）授予初始全量菜单与全仓权限：
+	// 按角色 code 关联（兼容旧库角色 ID 与固定 ID 不一致），且仅在角色尚无菜单授权时补齐，避免覆盖人工调整。
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO sys_role_menu (role_id, menu_id)
+		SELECT r.id, m.id
+		FROM sys_role r
+		CROSS JOIN sys_menu m
+		WHERE r.code = 'admin'
+		  AND r.deleted_at IS NULL
+		  AND m.deleted_at IS NULL
+		  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = r.id)
+		ON CONFLICT (role_id, menu_id) DO NOTHING;
+
+		INSERT INTO mdm_role_ext (id, role_id, all_warehouse)
+		SELECT gen_random_uuid(), r.id, true
+		FROM sys_role r
+		WHERE r.code = 'admin'
+		  AND r.deleted_at IS NULL
+		  AND NOT EXISTS (SELECT 1 FROM mdm_role_ext e WHERE e.role_id = r.id)
+		ON CONFLICT (role_id) DO NOTHING;
+	`); err != nil {
+		return fmt.Errorf("初始化普通管理员角色权限失败: %w", err)
+	}
+
 	fmt.Println("✓ 数据库表结构与基础种子初始化完成（单体无租户模式）！")
 	return nil
 }
@@ -194,20 +218,17 @@ func runDemoSeed(ctx context.Context, db *sql.DB) error {
 		}
 		fmt.Printf("  ✓ %s\n", p)
 	}
-	fmt.Println("✓ 演示租户基础资料种子数据 (01~03) 与演示图片导入完成！")
+	fmt.Println("✓ 演示基础资料种子数据 (01~03) 与演示图片导入完成！")
 	return nil
 }
 
 func runDemoCleanup(ctx context.Context, db *sql.DB) error {
-	p := "scripts/demo_seed/cleanup_demo_tenant.sql"
-	if err := execSQLFile(ctx, db, p); err != nil {
-		return err
-	}
-	demoDir := filepath.Join("data", "files", demoTenantID)
+	// 清理演示附件目录（预置演示图片仅演示环境使用）
+	demoDir := filepath.Join("data", "files", demoAssetsDir)
 	if err := os.RemoveAll(demoDir); err != nil {
 		return fmt.Errorf("删除演示附件目录 %s 失败: %w", demoDir, err)
 	}
-	fmt.Printf("  ✓ 已清理演示租户数据并移除目录 %s\n", demoDir)
+	fmt.Printf("  ✓ 已移除演示附件目录 %s\n", demoDir)
 	return nil
 }
 
@@ -508,7 +529,7 @@ func minInt(a, b int) int {
 
 func copyDemoAssets() error {
 	srcDir := filepath.Join("scripts", "demo_seed", "assets")
-	dstDir := filepath.Join("data", "files", demoTenantID, "demo")
+	dstDir := filepath.Join("data", "files", demoAssetsDir)
 	if err := os.MkdirAll(dstDir, 0o755); err != nil {
 		return err
 	}

@@ -62,3 +62,5 @@ export type {
   RemoteSelectFetcher,
   RemoteSelectPageResult,
 } from './components/common/RemoteSelect.vue'
+export { default as TaxRateSelect, normalizeTaxRate } from './components/common/TaxRateSelect.vue'
+export type { TaxRateOption } from './components/common/TaxRateSelect.vue'

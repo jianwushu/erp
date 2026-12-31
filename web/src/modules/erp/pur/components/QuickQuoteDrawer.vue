@@ -24,7 +24,7 @@ import {
   type PurTaxRateOption,
 } from '@/modules/erp/pur/api'
 import type { MdmItem } from '@/modules/erp/mdm/api'
-import { ERP_FIELD_PERMS, TaxModeSwitch, calcDocPricing, roundPrice, syncPricesOnTaxModeChange, toDecimal, useFieldPerm } from '@/erp-kit'
+import { ERP_FIELD_PERMS, TaxModeSwitch, TaxRateSelect, calcDocPricing, roundPrice, syncPricesOnTaxModeChange, toDecimal, useFieldPerm } from '@/erp-kit'
 
 interface EditableQuoteLine {
   rfqItemId?: string | null
@@ -533,9 +533,9 @@ function handleGoCompare() {
             <span v-else class="font-mono text-gray-600">{{ formatPrice(linePricing.lines[$index]?.price ?? row.price) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.taxRate')" width="72" align="right">
+        <el-table-column v-if="canViewPurPrice" :label="t('pur.common.fields.taxRate')" width="92" align="right">
           <template #default="{ row }">
-            <el-input v-if="!readonlyMode" v-model="row.taxRate" size="small" @change="recalcLine(row, form.taxIncluded)" />
+            <TaxRateSelect v-if="!readonlyMode" v-model="row.taxRate" :options="taxRates" @change="recalcLine(row, form.taxIncluded)" />
             <span v-else>{{ row.taxRate }}%</span>
           </template>
         </el-table-column>

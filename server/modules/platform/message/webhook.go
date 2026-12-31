@@ -517,7 +517,7 @@ func uploadWeComWebhookFile(ctx context.Context, client *http.Client, webhookURL
 }
 
 // dispatchExternal 兼容旧签名（供 TestChannel 等简单调用复用）。
-func dispatchExternal(ctx context.Context, client *http.Client, ch ChannelConfig, title, content, category, level, actionURL string) error {
+func dispatchExternal(ctx context.Context, client *http.Client, ch ChannelConfig, title, content, category, level, actionURL string, smtpRecipients []string) error {
 	return dispatchExternalPayload(ctx, client, ch, deliveryPayload{
 		Title:     title,
 		Content:   content,
@@ -525,7 +525,7 @@ func dispatchExternal(ctx context.Context, client *http.Client, ch ChannelConfig
 		Level:     level,
 		Format:    msgapi.FormatAuto,
 		ActionURL: actionURL,
-	}, false, nil, nil)
+	}, false, nil, smtpRecipients)
 }
 
 // dispatchExternalPayload 按渠道类型执行群机器人/SMTP 外部推送（支持 @人、富文本降级与文件消息）。
@@ -736,26 +736,11 @@ func sendSMTP(ctx context.Context, ch ChannelConfig, title, content, category, l
 		rawBuf.WriteString(fmt.Sprintf("--%s--\r\n", boundary))
 	}
 
-	dialer := &net.Dialer{Timeout: externalPushTimeout}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	client, err := dialSMTPClient(ctx, addr, host, port)
 	if err != nil {
-		return err
-	}
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
-	}
-	client, err := smtp.NewClient(conn, host)
-	if err != nil {
-		_ = conn.Close()
 		return err
 	}
 	defer func() { _ = client.Close() }()
-
-	if ok, _ := client.Extension("STARTTLS"); ok {
-		if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
-			return err
-		}
-	}
 	if auth != nil {
 		if ok, _ := client.Extension("AUTH"); ok {
 			if err := client.Auth(auth); err != nil {
@@ -783,4 +768,44 @@ func sendSMTP(ctx context.Context, ch ChannelConfig, title, content, category, l
 	}
 	_ = client.Quit()
 	return nil
+}
+
+// dialSMTPClient 建立 SMTP 连接：465 端口走隐式 SSL/TLS，其余端口走明文建连并按需 STARTTLS 升级。
+func dialSMTPClient(ctx context.Context, addr, host string, port int) (*smtp.Client, error) {
+	dialer := &net.Dialer{Timeout: externalPushTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	if port == 465 {
+		tlsConn := tls.Client(conn, &tls.Config{
+			ServerName: host,
+			MinVersion: tls.VersionTLS12,
+		})
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		conn = tlsConn
+	}
+	client, err := smtp.NewClient(conn, host)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if port != 465 {
+		if ok, _ := client.Extension("STARTTLS"); ok {
+			if err := client.StartTLS(&tls.Config{
+				ServerName: host,
+				MinVersion: tls.VersionTLS12,
+			}); err != nil {
+				_ = client.Close()
+				return nil, err
+			}
+		}
+	}
+	return client, nil
 }

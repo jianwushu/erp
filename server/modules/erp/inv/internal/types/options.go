@@ -9,7 +9,7 @@ import (
 // ==================== 出参 ====================
 
 // InvOptionsResp 库存业务页面下拉精简聚合选项（避免前端直接调用受权限码保护的 mdm 列表接口）。
-// 支持通过 ?include=warehouses,locations,items,categories,users,depts 按需裁剪；不传时默认返回全量。
+// 支持通过 ?include=warehouses,locations,items,categories,users,depts,taxRates 按需裁剪；不传时默认返回全量。
 type InvOptionsResp struct {
 	Items      []mdmapi.ItemOption     `json:"items"`
 	Warehouses []mdmapi.WarehouseInfo  `json:"warehouses"`
@@ -17,6 +17,7 @@ type InvOptionsResp struct {
 	Locations  []mdmapi.LocationOption `json:"locations"`
 	Users      []auditmeta.UserOption  `json:"users"`
 	Depts      []auditmeta.DeptOption  `json:"depts"`
+	TaxRates   []mdmapi.TaxRateInfo    `json:"taxRates"`
 }
 
 // BatchStockOption 选批辅助选项（不含单价成本，严格受 L4 仓库过滤）。

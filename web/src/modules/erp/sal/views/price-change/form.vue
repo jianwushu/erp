@@ -13,6 +13,7 @@ import {
   DocKvField,
   DocBodyCard,
   RemoteSelect,
+  TaxRateSelect,
   useFieldPerm,
   type RemoteSelectFallback,
 } from '@/erp-kit'
@@ -24,6 +25,7 @@ import {
   getPriceChange,
   getPriceList,
   listPriceLists,
+  listSalOrgOptions,
   pageSalItemOptions,
   submitPriceChange,
   todayStr,
@@ -31,6 +33,7 @@ import {
   type SalItemOption,
   type SalPriceChange,
   type SalPriceList,
+  type SalTaxRateOption,
 } from '@/modules/erp/sal/api'
 
 const props = withDefaults(
@@ -60,6 +63,7 @@ const saving = ref(false)
 const activeTab = ref('items')
 
 const activePriceLists = ref<SalPriceList[]>([])
+const taxRates = ref<SalTaxRateOption[]>([])
 const currentDetail = ref<SalPriceChange | null>(null)
 const selectedPriceList = ref<SalPriceList | null>(null)
 
@@ -113,10 +117,14 @@ function snapshot(): string {
 
 async function loadRefs() {
   if (props.readonly || refsLoaded) return
-  if (hasPerm('sal:price_list:list')) {
-    const plRes = await listPriceLists({ status: 'approved', page: 1, pageSize: 200 }).catch(() => ({ list: [] as SalPriceList[] }))
-    activePriceLists.value = (plRes.list || []).filter((p: SalPriceList) => !p.closed)
-  }
+  const [plRes, orgRes] = await Promise.all([
+    hasPerm('sal:price_list:list')
+      ? listPriceLists({ status: 'approved', page: 1, pageSize: 200 }).catch(() => ({ list: [] as SalPriceList[] }))
+      : Promise.resolve({ list: [] as SalPriceList[] }),
+    listSalOrgOptions(['taxRates']).catch(() => ({ taxRates: [] as SalTaxRateOption[] })),
+  ])
+  activePriceLists.value = (plRes.list || []).filter((p: SalPriceList) => !p.closed)
+  taxRates.value = orgRes?.taxRates || []
   refsLoaded = true
 }
 
@@ -503,9 +511,9 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
             <span v-else class="tabular-nums">{{ formatPrice(row.newFloorPriceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('sal.common.taxRatePct')" width="85" align="right">
+        <el-table-column :label="t('sal.common.taxRatePct')" width="92" align="right">
           <template #default="{ row }">
-            <el-input v-if="!readonly" v-model="row.newTaxRate" size="small" />
+            <TaxRateSelect v-if="!readonly" v-model="row.newTaxRate" :options="taxRates" />
             <span v-else class="tabular-nums">{{ row.newTaxRate }}%</span>
           </template>
         </el-table-column>

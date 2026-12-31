@@ -15,6 +15,7 @@ import {
   DocHeaderCard,
   DocKvField,
   ERP_FIELD_PERMS,
+  TaxRateSelect,
   useColumnConfig,
   useFieldPerm,
 } from '@/erp-kit'
@@ -34,6 +35,7 @@ import {
   todayStr,
   type PurOrder,
   type PurOrderChange,
+  type PurTaxRateOption,
 } from '@/modules/erp/pur/api'
 
 const props = withDefaults(
@@ -63,6 +65,7 @@ const activeTab = ref('items')
 
 const approvedOrders = ref<PurOrder[]>([])
 const mdmItems = ref<MdmItem[]>([])
+const taxRates = ref<PurTaxRateOption[]>([])
 const currentDetail = ref<PurOrderChange | null>(null)
 const selectedOrder = ref<PurOrder | null>(null)
 
@@ -255,10 +258,11 @@ async function loadRefs() {
     hasPerm('pur:order:list')
       ? listOrders({ docStatus: 'approved', page: 1, pageSize: 200 }).catch(() => ({ list: [] as PurOrder[], total: 0 }))
       : Promise.resolve({ list: [] as PurOrder[], total: 0 }),
-    listPurOrgOptions(['items']).catch(() => ({ items: [] })),
+    listPurOrgOptions(['items', 'taxRates']).catch(() => ({ items: [], taxRates: [] as PurTaxRateOption[] })),
   ])
   approvedOrders.value = (ordRes.list || []).filter((o: PurOrder) => !o.closed)
   mdmItems.value = (orgRes?.items || []) as unknown as MdmItem[]
+  taxRates.value = orgRes?.taxRates || []
   refsLoaded.value = true
 }
 
@@ -508,9 +512,9 @@ defineExpose({ handleSave, handleSubmit, isDirty, saving })
             </template>
           </el-table-column>
 
-          <el-table-column :label="t('pur.orderChange.colTaxRate')" width="76" align="right">
+          <el-table-column :label="t('pur.orderChange.colTaxRate')" width="92" align="right">
             <template #default="{ row }">
-              <el-input v-model="row.newTaxRate" :disabled="row.changeType === 'cancel'" size="small" class="erp-cell-input is-num" />
+              <TaxRateSelect v-model="row.newTaxRate" :options="taxRates" :disabled="row.changeType === 'cancel'" />
             </template>
           </el-table-column>
 

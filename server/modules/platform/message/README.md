@@ -45,7 +45,7 @@
 | `dingtalk`（钉钉群机器人） | `markdown` / `text` | 支持 `isAtAll` | 群内广播 | 正文附带下载链接 |
 | `wecom_app`（企微自建应用） | 有跳转链接发 `textcard`，否则 `markdown`/`text` | —（直达成员） | `touser` 最多 1000 人/次；支持 `@all` | 上传 `media/upload` 后批量发 `file` 消息（≤20MB） |
 | `feishu_app`（飞书自建应用） | `interactive` 卡片 / `text` | —（直达成员） | `message/v4/batch_send/`（200 人/批） | 上传 `im/v1/files` 换 `file_key` 后发 `file` 消息（≤20MB） |
-| `smtp`（邮件） | 纯文本正文 | — | 多收件人邮箱 | 自动封装 `multipart/mixed` MIME 附件 |
+| `smtp`（邮件） | 纯文本正文（支持 465 隐式 SSL/TLS 与 587 STARTTLS，渠道测试可指定收件人邮箱） | — | 多收件人邮箱 | 自动封装 `multipart/mixed` MIME 附件 |
 
 ---
 

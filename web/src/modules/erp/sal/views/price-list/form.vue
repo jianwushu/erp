@@ -16,6 +16,7 @@ import {
   RemoteSelect,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  TaxRateSelect,
   useColumnConfig,
   useFieldPerm,
   type DocTotalItem,
@@ -29,6 +30,7 @@ import {
   formatPrice,
   formatQty,
   getPriceList,
+  listSalOrgOptions,
   pageSalCustomerOptions,
   pageSalItemOptions,
   submitPriceList,
@@ -37,6 +39,7 @@ import {
   type SalCustomerOption,
   type SalItemOption,
   type SalPriceList,
+  type SalTaxRateOption,
 } from '@/modules/erp/sal/api'
 
 const props = withDefaults(
@@ -65,6 +68,7 @@ const loading = ref(false)
 const saving = ref(false)
 
 const selectedCustomerMeta = ref<SalCustomerOption | null>(null)
+const taxRates = ref<SalTaxRateOption[]>([])
 const replaceSourceCustomerName = ref('')
 const itemCacheMap = reactive<Record<string, { itemCode: string; itemName: string }>>({})
 
@@ -322,12 +326,20 @@ async function loadDetail(id: string) {
 
 let mountedDone = false
 
+async function loadTaxRates() {
+  if (props.readonly || taxRates.value.length > 0) return
+  const orgRes = await listSalOrgOptions(['taxRates']).catch(() => ({ taxRates: [] as SalTaxRateOption[] }))
+  taxRates.value = orgRes?.taxRates || []
+}
+
 onMounted(async () => {
+  const taxPromise = loadTaxRates()
   if (props.orderId) {
-    await loadDetail(props.orderId)
+    await Promise.all([taxPromise, loadDetail(props.orderId)])
   } else if (props.replaceFromId) {
-    await loadFromReplaceSource(props.replaceFromId)
+    await Promise.all([taxPromise, loadFromReplaceSource(props.replaceFromId)])
   } else {
+    await taxPromise
     resetForCreate()
   }
   mountedDone = true
@@ -611,10 +623,10 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, saving })
             <span v-else class="tabular-nums">{{ formatPrice(localPricing?.lines[$index]?.priceWithTax ?? row.priceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('taxRate')" :label="t('sal.common.taxRateShort')" width="80" align="right">
+        <el-table-column v-if="isColVisible('taxRate')" :label="t('sal.common.taxRateShort')" width="92" align="right">
           <template #default="{ row }">
             <span v-if="readonly" class="tabular-nums">{{ row.taxRate }}%</span>
-            <el-input v-else v-model="row.taxRate" size="small" />
+            <TaxRateSelect v-else v-model="row.taxRate" :options="taxRates" />
           </template>
         </el-table-column>
         <el-table-column v-if="canViewSalPrice && isColVisible('floorPrice')" :label="t('sal.priceList.floorPriceExclTax')" width="115" align="right">

@@ -1,34 +1,47 @@
--- core 模块初始种子数据（可重复执行，ON CONFLICT DO NOTHING 不覆盖用户已修改项）
--- 默认超级管理员：admin / Admin@123
+-- core 模块基础种子数据（可重复执行，不覆盖已有基础角色与账号）
+-- 基础种子只维护系统必需的内置角色（super_admin / admin）与默认基础用户角色（user）；
+-- 演示组织、业务角色、演示账号、审批流与演示物料等由 scripts/demo_seed/sql/01~03 单独导入。
+-- 默认内置超级管理员：super_admin / Admin@123（内置最高权限，不可删除、不可修改）
+-- 默认普通管理员：admin / Admin@123（RBAC 角色 admin 控制）
 
 -- 1. 根部门
 INSERT INTO sys_dept (id, parent_id, ancestors, name, sort, leader, status)
 VALUES ('01900000-0000-7000-8000-000000000001', NULL, '{}', '总公司', 1, '管理员', 1)
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
--- 2. 内置角色（super_admin 不可删除、拥有全部权限）
+-- 2. 基础角色（super_admin 不可删除/不可修改、拥有最高权限；admin 受 RBAC 菜单与权限控制；user 为默认基础用户角色）
+-- ON CONFLICT DO NOTHING（不指定目标）同时兼容主键冲突与 code 唯一索引冲突，便于旧库重复执行
 INSERT INTO sys_role (id, name, code, sort, data_scope, status, is_builtin, remark)
 VALUES
-  ('01900000-0000-7000-8000-000000000010', '超级管理员', 'super_admin', 1, 1, 1, true,  '系统内置超级管理员角色'),
-  ('01900000-0000-7000-8000-000000000011', '基础用户',   'user',  2, 5, 1, false, '默认基础用户角色（含工作流个人审批与站内消息，支持多角色叠加）')
-ON CONFLICT (id) DO NOTHING;
+  ('01900000-0000-7000-8000-000000000010', '超级管理员', 'super_admin', 1, 1, 1, true,  '系统内置超级管理员角色（拥有最高权限，不可删除、不可修改）'),
+  ('01900000-0000-7000-8000-000000000012', '管理员',     'admin',       2, 1, 1, false, '普通管理员角色（受 RBAC 菜单与权限控制）'),
+  ('01900000-0000-7000-8000-000000000011', '基础用户',   'user',        3, 5, 1, false, '默认基础用户角色（含工作流个人审批与站内消息，支持多角色叠加）')
+ON CONFLICT DO NOTHING;
 
--- 3. 默认超级管理员账号（密码：Admin@123，bcrypt cost=10）
+-- 3. 默认超级管理员与普通管理员账号（密码均为 Admin@123，bcrypt cost=10）
+-- 仅在用户名不存在时插入，避免旧库已存在同名账号时触发唯一索引冲突，也不会覆盖已有账号
 INSERT INTO sys_user (id, dept_id, username, password_hash, nickname, status, token_version, remark)
-VALUES (
-  '01900000-0000-7000-8000-000000000020',
-  '01900000-0000-7000-8000-000000000001',
-  'admin',
-  '$2a$10$vU95LxUszRhjVp04Bv3gc.5fcoie4htvTwACucql7Vsshr3IeFgHa',
-  '超级管理员',
-  1,
-  1,
-  '系统初始化管理员（请首次登录后修改密码）'
-)
-ON CONFLICT (id) DO NOTHING;
+SELECT '01900000-0000-7000-8000-000000000020', '01900000-0000-7000-8000-000000000001',
+       'super_admin', '$2a$10$vU95LxUszRhjVp04Bv3gc.5fcoie4htvTwACucql7Vsshr3IeFgHa',
+       '超级管理员', 1, 1, '系统内置超级管理员（请首次登录后修改密码）'
+WHERE NOT EXISTS (SELECT 1 FROM sys_user WHERE username = 'super_admin' AND deleted_at IS NULL)
+ON CONFLICT DO NOTHING;
 
+INSERT INTO sys_user (id, dept_id, username, password_hash, nickname, status, token_version, remark)
+SELECT '01900000-0000-7000-8000-000000000021', '01900000-0000-7000-8000-000000000001',
+       'admin', '$2a$10$vU95LxUszRhjVp04Bv3gc.5fcoie4htvTwACucql7Vsshr3IeFgHa',
+       '管理员', 1, 1, '普通管理员账号（受 RBAC 角色 admin 控制，请首次登录后修改密码）'
+WHERE NOT EXISTS (SELECT 1 FROM sys_user WHERE username = 'admin' AND deleted_at IS NULL)
+ON CONFLICT DO NOTHING;
+
+-- 按用户名与角色 code 关联，兼容旧库角色/账号 ID 与当前固定 ID 不一致的情况
 INSERT INTO sys_user_role (user_id, role_id)
-VALUES ('01900000-0000-7000-8000-000000000020', '01900000-0000-7000-8000-000000000010')
+SELECT u.id, r.id
+FROM sys_user u
+JOIN sys_role r ON r.deleted_at IS NULL
+WHERE u.deleted_at IS NULL
+  AND ((u.username = 'super_admin' AND r.code = 'super_admin')
+    OR (u.username = 'admin' AND r.code = 'admin'))
 ON CONFLICT DO NOTHING;
 
 -- 4. 系统管理菜单与按钮权限（与 core/perms.go 严格一致）

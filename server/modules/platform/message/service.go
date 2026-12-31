@@ -737,8 +737,9 @@ func (s *Service) DeleteChannel(ctx context.Context, id uuid.UUID) error {
 }
 
 // TestChannel 向指定渠道发送一条测试消息以验证连通性。
-// 自建应用专人推送渠道优先使用传入的测试接收人（企业微信成员 UserID / 飞书 open_id 或邮箱）；
-// 未传时回退使用当前操作人在 sys_user.ext 中的平台身份。
+// 自建应用专人推送渠道优先使用传入的测试接收人（企业微信成员 UserID / 飞书 open_id 或邮箱），
+// 未传时回退使用当前操作人在 sys_user.ext 中的平台身份；
+// SMTP 渠道支持传入测试收件人邮箱（多个用逗号/分号/换行分隔），留空时默认发往发件人地址。
 func (s *Service) TestChannel(ctx context.Context, id, operatorID uuid.UUID, receiver string) error {
 	var ch ChannelConfig
 	if err := pgdb.DB(ctx).Where("id = ?", id).First(&ch).Error; err != nil {
@@ -795,6 +796,14 @@ func (s *Service) TestChannel(ctx context.Context, id, operatorID uuid.UUID, rec
 		}
 		return nil
 	}
+	var smtpRecipients []string
+	if ch.ChannelType == msgapi.ChannelSMTP && receiver != "" {
+		parsed, err := parseSMTPRecipients(receiver)
+		if err != nil {
+			return httpx.BadRequestKey("message.smtp_test_receiver_invalid")
+		}
+		smtpRecipients = parsed
+	}
 	err := dispatchExternal(
 		ctx,
 		s.httpClient,
@@ -804,9 +813,41 @@ func (s *Service) TestChannel(ctx context.Context, id, operatorID uuid.UUID, rec
 		msgapi.CategorySystem,
 		msgapi.LevelInfo,
 		"",
+		smtpRecipients,
 	)
 	if err != nil {
 		return httpx.BadRequestKey("message.test_push_failed", err.Error())
 	}
 	return nil
+}
+
+// parseSMTPRecipients 解析测试收件人邮箱列表（支持逗号/中文逗号/分号/空白分隔并去重校验）。
+func parseSMTPRecipients(raw string) ([]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '，' || r == ';' || r == '；' || r == '\n' || r == '\r' || r == '\t' || r == ' '
+	})
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, p := range parts {
+		email := strings.TrimSpace(p)
+		if email == "" {
+			continue
+		}
+		at := strings.IndexByte(email, '@')
+		if at <= 0 || at == len(email)-1 || strings.LastIndexByte(email, '@') != at || !strings.Contains(email[at+1:], ".") {
+			return nil, errors.New("invalid email")
+		}
+		if _, dup := seen[email]; !dup {
+			seen[email] = struct{}{}
+			out = append(out, email)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("empty recipients")
+	}
+	return out, nil
 }

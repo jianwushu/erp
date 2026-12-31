@@ -22,6 +22,7 @@ import {
   roundAmount,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  TaxRateSelect,
   toDecimal,
   unifiedStatusMeta,
   useColumnConfig,
@@ -1455,13 +1456,12 @@ defineExpose({ handleSave, handleSubmit, isDirty, reload, setActiveTab, saving }
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" :label="t('pur.priceList.colTaxRate')" width="76" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" :label="t('pur.priceList.colTaxRate')" width="92" align="right">
           <template #default="{ row }">
-            <el-input
+            <TaxRateSelect
               v-if="!readonly"
               v-model="getRealLine(row).taxRate"
-              size="small"
-              class="erp-cell-input is-num"
+              :options="taxRates"
             />
             <span v-else class="erp-num text-slate-500">{{ row.taxRate }}%</span>
           </template>

@@ -1,7 +1,7 @@
 -- ============================================================================
 -- 清理 ERP 业务单据、库存账实、审批实例与运行日志（保留系统底座、组织权限、配置与 MDM 基础资料）
 -- 保留范围：
---   1. 系统底座与组织权限：sys_tenant*, sys_dept, sys_role*, sys_user*, sys_menu, sys_dict_*, sys_config, mcp_token, job_definition, msg_channel_config, notice_item
+--   1. 系统底座与组织权限：sys_dept, sys_role*, sys_user*, sys_menu, sys_dict_*, sys_config, mcp_token, job_definition, msg_channel_config, notice_item
 --   2. 单据与流程基础配置：bill_code_rule, bill_convert_rule, bill_param, wf_definition, wf_delegate
 --   3. MDM 基础资料与图纸附件：mdm_*, file_object (biz_type IN ('mdm_item', 'mdm_bom'))
 -- 清理范围：

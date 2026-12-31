@@ -17,6 +17,7 @@ import {
   RemoteSelect,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  TaxRateSelect,
   useColumnConfig,
   useFieldPerm,
 } from '@/erp-kit'
@@ -43,6 +44,7 @@ import {
   type PurItemOption,
   type PurReturn,
   type PurSupplierOption,
+  type PurTaxRateOption,
   type PurWarehouseOption,
 } from '@/modules/erp/pur/api'
 
@@ -71,6 +73,7 @@ const activeTab = ref('items')
 
 const suppliers = ref<PurSupplierOption[]>([])
 const warehouses = ref<PurWarehouseOption[]>([])
+const taxRates = ref<PurTaxRateOption[]>([])
 const items = ref<PurItemOption[]>([])
 const itemCacheMap = reactive<Record<string, PurItemOption>>({})
 const currentDoc = ref<PurReturn | null>(null)
@@ -390,12 +393,14 @@ async function loadDoc(id: string) {
 
 async function loadRefs() {
   if (refsLoaded.value) return
-  const orgRes = await listPurOrgOptions(['warehouses', 'locations']).catch(() => ({
+  const orgRes = await listPurOrgOptions(['warehouses', 'locations', 'taxRates']).catch(() => ({
     warehouses: [] as PurWarehouseOption[],
     locations: [],
+    taxRates: [] as PurTaxRateOption[],
   }))
   warehouses.value = orgRes?.warehouses || []
   locations.value = orgRes?.locations || []
+  taxRates.value = orgRes?.taxRates || []
   refsLoaded.value = true
 }
 
@@ -808,9 +813,9 @@ defineExpose({ handleSave, isDirty, reload, saving })
           </template>
         </el-table-column>
 
-        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" :label="t('pur.common.fields.taxRate')" width="74" align="right">
+        <el-table-column v-if="canViewPurPrice && isColVisible('taxRate')" :label="t('pur.common.fields.taxRate')" width="92" align="right">
           <template #default="{ row }">
-            <el-input v-if="!readonly" v-model="row.taxRate" size="small" class="erp-cell-input is-num" />
+            <TaxRateSelect v-if="!readonly" v-model="row.taxRate" :options="taxRates" />
             <span v-else class="erp-num text-slate-500">{{ row.taxRate }}%</span>
           </template>
         </el-table-column>

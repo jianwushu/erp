@@ -1,22 +1,17 @@
-# ERP 演示租户基础资料种子与清理手册
+# ERP 演示基础资料种子手册（单体无租户模式）
 
-## 1. 演示租户信息
+## 1. 数据范围与说明
 
-- **租户 ID**：`00000000-0000-7000-8000-000000000099`
-- **租户编码**：`demo_mfg`
-- **租户名称**：`星辰智能制造有限公司`
 - **数据范围**：
-  - 租户共有预设（`sys_config`、`bill_code_rule`、`bill_convert_rule`、`bill_param`、常用 `mdm_unit` / `mdm_tax_rate` / `mdm_currency` / `mdm_payment_term`）由 [`scripts/tenant_seed/seed_tenant_common.sql`](../tenant_seed/seed_tenant_common.sql) 从系统预设种子自动复制，**任何新建业务租户均可复用**；
-  - 本目录仅存放 `demo_mfg` 专属的**组织权限、定制超收容差与审批流定义、精简物料/伙伴/仓库与 BOM 替代料**（不预置业务单据与库存流水），方便从零开展采购/销售/库存/生产全流程与替代料切换测试。
-- **隔离说明**：与平台内置租户（`00000000-0000-7000-8000-000000000001`）完全隔离；所有记录均可由 `cleanup_demo_tenant.sql` 一键安全清除且零残留。
+  - 通用预设（`sys_config`、`bill_code_rule`、`bill_convert_rule`、`bill_param`、常用 `mdm_unit` / `mdm_tax_rate` / `mdm_currency` / `mdm_payment_term`）由各模块 `sql/seed.sql` 在 `dbinit -mode init` 时直接初始化；
+  - 本目录仅存放演示环境专属的**组织权限（`01_org_rbac.sql`）、定制超收容差与审批流定义（`02_bill_wf_config.sql`）、精简物料/伙伴/仓库与 BOM 替代料（`03_mdm_master_bom.sql`）**（不预置业务单据与库存流水）。
+- **内置超级管理员**：`super_admin` / `Admin@123`（由 `modules/core/sql/seed.sql` 初始化，拥有内置最高权限，不可删除、不可修改）。
 
 ## 2. 预设演示账号（统一初始密码：`Admin@123`）
 
-登录时选择或输入租户编码 **`demo_mfg`**（平台管理员账号仍为租户 `platform` / `admin` / `Admin@123`）：
-
 | 用户名 | 姓名与角色组合（多角色叠加） | 数据权限 (L3) | 仓库权限 (L4) | 敏感字段权限 (L5) | 推荐测试场景 |
 |---|---|---|---|---|---|
-| `demo_admin` | 张明（`super_admin`） | 全部 | 全仓 | 全量可见 | 系统配置、附件管理（仅管理员）、图纸/凭证强删、审批定义、每日对账 |
+| `demo_admin` | 张明（`admin`） | 全部 | 全仓 | 全量（经 RBAC 授予） | 普通管理员：系统配置、附件管理、图纸/凭证强删、审批定义、每日对账 |
 | `pur_buyer` | 李静（`user` + `pur_buyer`） | 全部（承接全司请购） | 全仓 | 采购价 + 预估金额 + 伙伴联系 | 采购申请/询价/订单制单（收发分离，无定标/关闭/收料入库制单权） |
 | `pur_mgr` | 王磊（`user` + `pur_manager`） | 全部 | 全仓 | 采购价 + 库存成本 + 伙伴联系 | 采购定标/审批/反审/关闭与凭证强删 |
 | `sal_rep` | 陈晨（`user` + `sal_rep`） | **仅本人** | 全仓 | 销售价 + 伙伴联系（无成本/毛利） | 销售报价/订单制单与客户维护（验证 L3 仅本人隔离，无价目变更/关闭/出库下推权） |
@@ -54,23 +49,18 @@
 在 `server/` 目录下执行：
 
 ```powershell
-# 1. 初始化全量表结构 + 多租户改造 + 模块预设种子（菜单/权限/字典/编码规则/业务参数/通用基础档案）+ 租户共有初始化函数
+# 1. 初始化全量表结构 + 模块基础种子（菜单/权限/字典/编码规则/业务参数/通用基础档案）
 go run ./cmd/dbinit -mode init
 
-# 2. 导入演示租户基础资料种子 (01~03) 与演示图片，并执行对账校验
+# 2. 导入演示基础资料种子 (01~03) 与演示图片，并执行对账校验
 .\scripts\demo_seed\seed_all.ps1
 
-# 2.1（可选）新增测试租户后，可一键复制租户共有预设数据（不区分租户，各租户可再个性化修改）
-# psql "$DB_DSN" -c "SELECT erp_seed_tenant_common_by_code('test_tenant');"
-
-# 3. 启动只读自检（验证表/列/权限码/租户一致性）
+# 3. 启动只读自检（验证表/列/权限码一致性）
 go run ./cmd/server --check
 
 # 4. 仅清理业务单据/库存账实/日志（保留系统配置与 MDM 基础资料）
 go run ./cmd/dbinit -mode cleanup-biz
-
-# 5. 一键彻底移除演示租户数据与演示图片（零残留）
-.\scripts\demo_seed\cleanup_demo_tenant.ps1
 ```
 
-> 已有库升级提示：`02_bill_wf_config.sql` 可重复执行；每次流程定义有新增或调整后，重跑一次 `02_bill_wf_config.sql`（或重新执行 `seed_all.ps1`）即可幂等更新。校验 SQL：`SELECT code, status FROM wf_definition WHERE tenant_id='00000000-0000-7000-8000-000000000099' AND status = 1 ORDER BY code;`（应为 10 条启用流程：采购 6 条 `pur_order` / `pur_order_change` / `pur_price_change` / `pur_price_list` / `pur_requisition` / `pur_rfq_award` + 销售 4 条 `sal_order` / `sal_order_change` / `sal_price_change` / `sal_price_list`）。
+> 已有库角色升级：执行 `psql "$DB_DSN" -f scripts/migrate_super_admin.sql`（幂等：新增/降级 `admin` 角色并赋全权、将 `demo_admin` 切换为 `admin` 角色、新增内置 `super_admin` 角色与账号）。
+> 已有库审批流升级提示：`02_bill_wf_config.sql` 可重复执行；每次流程定义有新增或调整后，重跑一次 `02_bill_wf_config.sql`（或重新执行 `seed_all.ps1`）即可幂等更新。校验 SQL：`SELECT code, status FROM wf_definition WHERE status = 1 ORDER BY code;`。

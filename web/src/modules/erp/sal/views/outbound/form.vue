@@ -11,6 +11,7 @@ import {
   calcDocPricing,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  TaxRateSelect,
   DocHeaderCard,
   DocKvField,
   DocBodyCard,
@@ -50,6 +51,7 @@ import {
   type SalLocationOption,
   type SalOutbound,
   type SalShipment,
+  type SalTaxRateOption,
   type SalWarehouseOption,
 } from '@/modules/erp/sal/api'
 
@@ -81,6 +83,7 @@ const linkedShipments = ref<SalShipment[]>([])
 const activeTab = ref('items')
 
 const warehouses = ref<SalWarehouseOption[]>([])
+const taxRates = ref<SalTaxRateOption[]>([])
 const locations = ref<SalLocationOption[]>([])
 const locationsLoaded = ref(false)
 const locationsLoading = ref(false)
@@ -365,10 +368,12 @@ async function loadOutbound(id: string) {
 
 async function loadRefs() {
   if (props.readonly || refsLoaded) return
-  const orgRes = await listSalOrgOptions(['warehouses']).catch(() => ({
+  const orgRes = await listSalOrgOptions(['warehouses', 'taxRates']).catch(() => ({
     warehouses: [] as SalWarehouseOption[],
+    taxRates: [] as SalTaxRateOption[],
   }))
   warehouses.value = orgRes?.warehouses || []
+  taxRates.value = orgRes?.taxRates || []
   refsLoaded = true
   if (!props.orderId && !form.warehouseId) {
     const defWh = pickDefaultWarehouse(warehouses.value)?.id || ''
@@ -801,10 +806,10 @@ defineExpose({ handleSave, isDirty, reload, saving })
             <span v-else class="tabular-nums">{{ formatPrice(localPricing?.lines[$index]?.priceWithTax ?? row.priceWithTax) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isColVisible('taxRate')" :label="t('sal.common.taxRateShort')" width="80" align="right">
+        <el-table-column v-if="isColVisible('taxRate')" :label="t('sal.common.taxRateShort')" width="92" align="right">
           <template #default="{ row }">
             <span v-if="readonly" class="tabular-nums">{{ row.taxRate }}%</span>
-            <el-input v-else v-model="row.taxRate" size="small" />
+            <TaxRateSelect v-else v-model="row.taxRate" :options="taxRates" />
           </template>
         </el-table-column>
         <el-table-column v-if="canViewSalPrice && isColVisible('amount')" :label="t('sal.common.amount')" width="110" align="right">

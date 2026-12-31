@@ -20,3 +20,4 @@ feishu_identity_missing: Current user has no email or Feishu account configured
 scene_code_required: Scene code is required
 msg_format_invalid: Invalid message format (must be auto/text/markdown)
 template_invalid: "Invalid message template syntax: %s"
+smtp_test_receiver_invalid: Please enter valid test recipient email address(es)

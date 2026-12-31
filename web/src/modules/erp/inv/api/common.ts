@@ -54,6 +54,14 @@ export interface InvOrgDeptOption {
   name: string
 }
 
+export interface InvTaxRateOption {
+  id: string
+  taxCode: string
+  taxName: string
+  rate: string | number
+  isDefault: boolean
+}
+
 export interface InvOptionsResp {
   items: InvItemOption[]
   warehouses: InvWarehouseOption[]
@@ -61,9 +69,10 @@ export interface InvOptionsResp {
   locations: InvLocationOption[]
   users?: InvOrgUserOption[]
   depts?: InvOrgDeptOption[]
+  taxRates?: InvTaxRateOption[]
 }
 
-export type InvOptionKey = 'items' | 'warehouses' | 'categories' | 'locations' | 'users' | 'depts'
+export type InvOptionKey = 'items' | 'warehouses' | 'categories' | 'locations' | 'users' | 'depts' | 'taxRates'
 
 export interface InvOptionPageResult<T> {
   list: T[]

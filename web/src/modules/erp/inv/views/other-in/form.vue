@@ -12,6 +12,7 @@ import {
   DocBodyCard,
   syncPricesOnTaxModeChange,
   TaxModeSwitch,
+  TaxRateSelect,
   toRfc3339Date,
   useFieldPerm,
 } from '@/erp-kit'
@@ -39,6 +40,7 @@ import {
   type InvLocationOption,
   type InvOtherInDoc,
   type InvOtherInLine,
+  type InvTaxRateOption,
   type InvWarehouseOption,
 } from '@/modules/erp/inv/api'
 
@@ -70,6 +72,7 @@ const currentDetail = ref<InvOtherInDoc | null>(null)
 const warehouses = ref<InvWarehouseOption[]>([])
 const items = ref<InvItemOption[]>([])
 const locations = ref<InvLocationOption[]>([])
+const taxRates = ref<InvTaxRateOption[]>([])
 let optionsReady = false
 
 const locationMap = computed(() => {
@@ -315,10 +318,11 @@ async function loadByDocId(id: string) {
 }
 
 async function loadOptions() {
-  const opt = await getInvOptions({ include: ['warehouses', 'locations', 'items'] })
+  const opt = await getInvOptions({ include: ['warehouses', 'locations', 'items', 'taxRates'] })
   warehouses.value = opt.warehouses || []
   items.value = opt.items || []
   locations.value = opt.locations || []
+  taxRates.value = opt.taxRates || []
   optionsReady = true
 }
 
@@ -605,9 +609,9 @@ defineExpose({ handleSave, isDirty, reload, saving })
             <span v-else class="tabular-nums text-gray-600">{{ formatMoney(localPricing.lines[$index]?.price ?? row.unitCost) }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('inv.common.taxRate')" width="85" align="right">
+        <el-table-column :label="t('inv.common.taxRate')" width="92" align="right">
           <template #default="{ row }">
-            <el-input v-if="!readonly" v-model="row.taxRate" size="small" />
+            <TaxRateSelect v-if="!readonly" v-model="row.taxRate" :options="taxRates" />
             <span v-else class="tabular-nums">{{ row.taxRate ?? 0 }}%</span>
           </template>
         </el-table-column>
