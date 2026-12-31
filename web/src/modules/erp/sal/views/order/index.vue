@@ -692,6 +692,8 @@ const {
       <el-table-column :label="t('sal.common.action')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="sal.order"
+            :biz-id="row.id"
             :primary="getCompactSalRowActions(row).primary"
             :primary-menu="getCompactSalRowActions(row).primaryMenu"
             :more="getCompactSalRowActions(row).more"

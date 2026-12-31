@@ -807,6 +807,8 @@ export default {
     actPushReceipt: '下推入库',
     actPushShipment: '下推发运',
     actLaunchChange: '发起变更',
+    actDownloadContract: '下载合同',
+    contractDownloaded: '采购合同已开始下载',
     createBtn: '新建采购订单',
     importBtn: '导入',
     exportBtn: '导出',

@@ -42,7 +42,7 @@ psql "$DB_DSN" -f server/modules/erp/bill/sql/tenant.sql
 ```
 
 - **数据表（10 张，全部租户隔离）**：`bill_code_rule`、`bill_code_seq`、`bill_convert_rule`、`bill_link`、`bill_param`、`bill_doc_log`、`bill_reconcile_log`、`bill_ai_draft`、`bill_voucher`、`bill_voucher_ref`。
-- **预置数据**：32 条编码规则、4 条采购转换规则、16 条业务参数、6 组字典（`erp_doc_status`、`erp_exec_status`、`erp_source_channel`、`erp_doc_action`、`bill_attachment_category`、`bill_voucher_status`）。
+- **预置数据**：32 条编码规则、4 条采购转换规则、20 条业务参数、6 组字典（`erp_doc_status`、`erp_exec_status`、`erp_source_channel`、`erp_doc_action`、`bill_attachment_category`、`bill_voucher_status`）。
 
 > 存量库清理已下线规则/参数参考：
 > ```sql

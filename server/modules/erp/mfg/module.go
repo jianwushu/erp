@@ -7,6 +7,7 @@ import (
 	mfgapi "base-admin/modules/erp/mfg/api"
 	"base-admin/modules/erp/mfg/internal/handler"
 	mfgimpexp "base-admin/modules/erp/mfg/internal/impexp"
+	mfgprint "base-admin/modules/erp/mfg/internal/print"
 	"base-admin/modules/erp/mfg/internal/service"
 	"base-admin/modules/erp/mfg/locales"
 	purapi "base-admin/modules/erp/pur/api"
@@ -62,6 +63,13 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	mfgimpexp.Register(m.impexpReg, m.svc, mfgimpexp.Perms{
 		OrderImport: PermOrderImport,
 		OrderExport: PermOrderExport,
+	})
+	mfgprint.Register(k.Ext.PrintGateway.Get(), m.svc, mfgprint.Perms{
+		Order:       PermOrderList.Code,
+		OrderChange: PermOrderChangeList.Code,
+		Pick:        PermPickList.Code,
+		Receipt:     PermReceiptList.Code,
+		Return:      PermReturnList.Code,
 	})
 	m.registerMCPTools(k)
 	return nil

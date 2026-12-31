@@ -130,3 +130,34 @@ func (h *Handler) GetSalMarginAnalysis(c *gin.Context) {
 	}
 	httpx.OK(c, res)
 }
+
+func (h *Handler) GetSalCustomerOrders(c *gin.Context) {
+	custID := parseOptionalUUID(c.Query("customerId"))
+	var id uuid.UUID
+	if custID != nil {
+		id = *custID
+	}
+	dateFrom, err := parseQueryDate(c.Query("dateFrom"), "dateFrom")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	dateTo, err := parseQueryDate(c.Query("dateTo"), "dateTo")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	res, err := h.svc.GetSalCustomerOrders(c.Request.Context(), saltypes.SalCustomerOrdersQuery{
+		CustomerID:  id,
+		DateFrom:    dateFrom,
+		DateTo:      dateTo,
+		DocType:     c.DefaultQuery("docType", "all"),
+		DocStatus:   c.Query("docStatus"),
+		TaxIncluded: parseQueryBoolDefault(c.Query("taxIncluded"), true),
+	})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, res)
+}

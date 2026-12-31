@@ -1,0 +1,450 @@
+{
+  "code": "sal_delivery_note_stub",
+  "name": "送货单（存根联）",
+  "bizType": "sal.outbound",
+  "templateType": "doc",
+  "engine": "hiprint",
+  "paperWidthMm": 241,
+  "paperHeightMm": 140,
+  "orientation": "landscape",
+  "bgOpacity": 45,
+  "offsetXMm": 0,
+  "offsetYMm": 0,
+  "labelConfig": {
+    "cols": 1,
+    "gapXMm": 2,
+    "gapYMm": 2,
+    "marginLeftMm": 0,
+    "marginTopMm": 0
+  },
+  "remark": "按《送货单-开物创新-2026-12-30-存根联.xls》1:1 生成的 241×140mm 横向送货单模板，含公司抬头、左右双栏表头、8 列明细、合计、四栏签收区及一式四联说明",
+  "schemaJson": {
+    "panels": [
+      {
+        "index": 0,
+        "name": 1,
+        "width": 241,
+        "height": 140,
+        "paperHeader": 0,
+        "paperFooter": 397,
+        "paperNumberDisabled": true,
+        "paperNumberContinue": true,
+        "watermarkOptions": {
+          "content": ""
+        },
+        "printElements": [
+          {
+            "options": {
+              "left": 140,
+              "top": 6,
+              "height": 20,
+              "width": 400,
+              "title": "紫辰微科技（苏州）有限公司",
+              "fontSize": 13,
+              "fontWeight": "700",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "lineHeight": 20
+            },
+            "printElementType": {
+              "title": "公司名称",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 240,
+              "top": 27,
+              "height": 18,
+              "width": 200,
+              "title": "送货单",
+              "fontSize": 12,
+              "fontWeight": "700",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "lineHeight": 18
+            },
+            "printElementType": {
+              "title": "单据标题",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 590,
+              "top": 27,
+              "height": 18,
+              "width": 77,
+              "title": "存根联",
+              "fontSize": 9,
+              "color": "#334155",
+              "textAlign": "right",
+              "lineHeight": 18
+            },
+            "printElementType": {
+              "title": "联次",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 16,
+              "top": 48,
+              "height": 14,
+              "width": 355,
+              "field": "billDate",
+              "title": "日期",
+              "testData": "2026.12.30",
+              "fontSize": 8.5,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "日期",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 16,
+              "top": 62,
+              "height": 14,
+              "width": 355,
+              "field": "customerName",
+              "title": "客户名称",
+              "testData": "开物创新",
+              "fontSize": 8.5,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "客户名称",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 16,
+              "top": 76,
+              "height": 14,
+              "width": 355,
+              "field": "receiverName",
+              "title": "联系人",
+              "testData": "王银桦",
+              "fontSize": 8.5,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "客户联系人",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 16,
+              "top": 90,
+              "height": 14,
+              "width": 355,
+              "field": "receiverPhone",
+              "title": "联系电话",
+              "testData": "13588364479",
+              "fontSize": 8.5,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "客户联系电话",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 16,
+              "top": 104,
+              "height": 14,
+              "width": 365,
+              "field": "shippingAddress",
+              "title": "送货地址",
+              "testData": "浙江省杭州市滨江区浦沿街道智造谷1幢12楼开物创新",
+              "fontSize": 8.5,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "送货地址",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 392,
+              "top": 48,
+              "height": 14,
+              "width": 275,
+              "field": "billNo",
+              "title": "单据编号",
+              "testData": "",
+              "fontSize": 8.5,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "单据编号",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 392,
+              "top": 62,
+              "height": 14,
+              "width": 275,
+              "field": "senderCompany",
+              "title": "送货单位",
+              "testData": "",
+              "fontSize": 8.5,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "送货单位",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 392,
+              "top": 76,
+              "height": 14,
+              "width": 275,
+              "field": "senderContact",
+              "title": "联系人",
+              "testData": "",
+              "fontSize": 8.5,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "送货联系人",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 392,
+              "top": 90,
+              "height": 14,
+              "width": 275,
+              "field": "senderPhone",
+              "title": "联系电话",
+              "testData": "",
+              "fontSize": 8.5,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "送货联系电话",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 392,
+              "top": 104,
+              "height": 14,
+              "width": 275,
+              "field": "senderAddress",
+              "title": "联系地址",
+              "testData": "",
+              "fontSize": 8.5,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "联系地址",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 16,
+              "top": 122,
+              "height": 188,
+              "width": 651,
+              "field": "items",
+              "tableHeaderRepeat": "page",
+              "tableBorder": "border",
+              "tableHeaderCellBorder": "border",
+              "tableBodyCellBorder": "border",
+              "tableHeaderBackground": "#ffffff",
+              "tableHeaderFontSize": 8.5,
+              "tableHeaderFontWeight": "700",
+              "tableHeaderRowHeight": 20,
+              "tableBodyRowHeight": 26,
+              "fontSize": 8,
+              "columns": [
+                [
+                  {
+                    "title": "NO",
+                    "field": "lineNo",
+                    "width": 32,
+                    "align": "center",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "客户订单号",
+                    "field": "orderBillNo",
+                    "width": 116,
+                    "align": "center",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "产品物料名称",
+                    "field": "itemDisplayName",
+                    "width": 152,
+                    "align": "center",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "类型",
+                    "field": "itemTypeLabel",
+                    "width": 66,
+                    "align": "center",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "规格型号",
+                    "field": "spec",
+                    "width": 117,
+                    "align": "center",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "单位",
+                    "field": "unitName",
+                    "width": 40,
+                    "align": "center",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "数量",
+                    "field": "qty",
+                    "width": 45,
+                    "align": "center",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "备注",
+                    "field": "remark",
+                    "width": 83,
+                    "align": "left",
+                    "halign": "center",
+                    "checked": true
+                  }
+                ]
+              ]
+            },
+            "printElementType": {
+              "title": "送货明细",
+              "type": "table"
+            }
+          },
+          {
+            "options": {
+              "left": 16,
+              "top": 316,
+              "height": 16,
+              "width": 240,
+              "field": "totalQtyWithUnit",
+              "title": "合计",
+              "testData": "10 台",
+              "fontSize": 9,
+              "fontWeight": "700",
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "合计",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 16,
+              "top": 344,
+              "height": 16,
+              "width": 145,
+              "field": "createdByName",
+              "title": "制单人",
+              "testData": "____________",
+              "fontSize": 8.5,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "制单人",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 168,
+              "top": 344,
+              "height": 16,
+              "width": 145,
+              "title": "发货人：___________",
+              "fontSize": 8.5,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "发货人",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 322,
+              "top": 344,
+              "height": 16,
+              "width": 165,
+              "title": "客户签收人：____________",
+              "fontSize": 8.5,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "客户签收人",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 495,
+              "top": 344,
+              "height": 16,
+              "width": 172,
+              "title": "签收日期：____年____月____日",
+              "fontSize": 8.5,
+              "textAlign": "right",
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "签收日期",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 16,
+              "top": 368,
+              "height": 16,
+              "width": 651,
+              "title": "备注：本送货单一式四联 ：  （白）存根；   （红）客户；   （蓝）仓库；   （黄）财务",
+              "fontSize": 8.5,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "联次说明",
+              "type": "text"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

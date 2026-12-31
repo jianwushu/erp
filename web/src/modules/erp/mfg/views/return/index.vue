@@ -264,6 +264,8 @@ function handleMoreCommand(row: MfgReturnView, cmd: string | number | Record<str
       <el-table-column :label="t('mfg.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="mfg.return"
+            :biz-id="row.id"
             :primary="compactRowActions(rowActionsOf(row)).primary"
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('mfg.common.actions.more')"

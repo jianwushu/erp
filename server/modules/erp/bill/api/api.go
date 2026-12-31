@@ -432,6 +432,9 @@ type Service interface {
 	RegisterAIDraft(ctx context.Context, in AIDraftInput) error
 	IsAIDraftConfirmed(ctx context.Context, billType string, billID uuid.UUID) (bool, error)
 
+	// LatestVoucherDocNo 查询单据关联的有效附件/凭证编号（优先 category=contract，按创建时间倒序；无则返回空串）。
+	LatestVoucherDocNo(ctx context.Context, billType string, billID uuid.UUID) (string, error)
+
 	AggregateSourceLinks(ctx context.Context, srcType string) (map[uuid.UUID]LinkAggregate, error)
 	RunReconcile(ctx context.Context, triggerType string) (*ReconcileReport, error)
 	RunReconcileAllTenants(ctx context.Context) error

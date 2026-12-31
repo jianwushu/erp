@@ -30,6 +30,7 @@ var moduleOrder = []string{
 	"workflow",
 	"scheduler",
 	"platform",
+	"print",
 	"erp/bill",
 	"erp/mdm",
 	"erp/inv",

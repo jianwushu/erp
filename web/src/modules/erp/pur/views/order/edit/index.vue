@@ -32,6 +32,7 @@ import {
   batchPushOrdersToReceives,
   closeOrder,
   deleteOrder,
+  downloadOrderContract,
   listPurOrgOptions,
   metaOf,
   pushOrderToReceipt,
@@ -351,6 +352,19 @@ async function handleDelete() {
   leaveToList()
 }
 
+const downloadingContract = ref(false)
+
+async function handleDownloadContract() {
+  if (!doc.value || downloadingContract.value) return
+  downloadingContract.value = true
+  try {
+    const ok = await downloadOrderContract(doc.value.id, doc.value.billNo)
+    if (ok) ElMessage.success(t('pur.order.contractDownloaded'))
+  } finally {
+    downloadingContract.value = false
+  }
+}
+
 async function handleExport() {
   if (!doc.value) return
   await exportProvider('pur.order', { billNo: doc.value.billNo })
@@ -648,6 +662,7 @@ onBeforeRouteLeave(async () => {
       </template>
 
       <template v-else-if="doc">
+        <el-button size="small" :loading="downloadingContract" @click="handleDownloadContract">{{ t('pur.order.actDownloadContract') }}</el-button>
         <DocActionBar
           :secondary="viewSecondaryAction"
           :primary="viewPrimaryAction"

@@ -452,6 +452,8 @@ onActivated(() => {
       <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="pur.rfq"
+            :biz-id="row.id"
             :primary="compactRowActions(rowActionsOf(row)).primary"
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('pur.common.actions.more')"

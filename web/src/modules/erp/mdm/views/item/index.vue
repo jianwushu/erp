@@ -11,9 +11,11 @@ import {
   ImageGallery,
   ImpExpDialog,
   ListPageLayout,
+  PrintDialog,
   sortNumeric,
   useColumnConfig,
   useFieldPerm,
+  usePrintRegistry,
   type ColumnDef,
   type GalleryItem,
 } from '@/erp-kit'
@@ -43,6 +45,8 @@ import {
 
 const { t } = useI18n()
 const { canViewPurPrice, canViewSalPrice, canViewInvCost } = useFieldPerm()
+const { canPrint } = usePrintRegistry()
+const canPrintItemLabel = computed(() => canPrint('mdm.item_label'))
 
 const { loading, list, total, page, pageSize, query, load, search, reset } = useTable<
   MdmItem,
@@ -71,6 +75,13 @@ const warehouses = ref<MdmWarehouse[]>([])
 const router = useRouter()
 const importVisible = ref(false)
 const exporting = ref(false)
+const labelPrintVisible = ref(false)
+const labelPrintIds = ref<string[]>([])
+
+function openItemLabelPrint(row: MdmItem) {
+  labelPrintIds.value = [row.id]
+  labelPrintVisible.value = true
+}
 
 function canHaveBom(item: { itemType?: string; supplyType?: string; bomCount?: number }): boolean {
   if ((item.bomCount || 0) > 0) return true
@@ -755,9 +766,12 @@ onMounted(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('mdm.common.actions')" width="120" fixed="right">
+      <el-table-column :label="t('mdm.common.actions')" width="168" fixed="right">
         <template #default="{ row }">
           <div class="ba-row-actions">
+            <el-button v-if="canPrintItemLabel" link type="success" @click="openItemLabelPrint(row)">
+              标签
+            </el-button>
             <el-button v-perm="'mdm:item:edit'" link type="primary" @click="openEdit(row)">
               {{ t('mdm.common.edit') }}
             </el-button>
@@ -770,6 +784,13 @@ onMounted(() => {
     </el-table>
 
     <template #extra>
+      <PrintDialog
+        v-if="canPrintItemLabel"
+        v-model="labelPrintVisible"
+        biz-type="mdm.item_label"
+        :ids="labelPrintIds"
+        title="物料标签打印"
+      />
       <el-drawer
         v-model="drawerVisible"
         :title="isEdit ? t('mdm.item.editTitle', { code: form.itemCode }) : t('mdm.item.createTitle')"

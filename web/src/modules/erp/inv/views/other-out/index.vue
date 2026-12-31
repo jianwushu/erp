@@ -295,6 +295,8 @@ const actionColWidth = useActionColWidth(list, (row) => {
       <el-table-column :label="t('inv.common.actions')" :width="actionColWidth" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="inv.other_out"
+            :biz-id="row.id"
             :primary="compactRowActions({ primary: getRowActions(row).inline[0], more: [...getRowActions(row).inline.slice(1), ...getRowActions(row).more] }).primary"
             :more="compactRowActions({ primary: getRowActions(row).inline[0], more: [...getRowActions(row).inline.slice(1), ...getRowActions(row).more] }).more"
             :more-label="t('inv.common.more')"

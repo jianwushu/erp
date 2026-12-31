@@ -1,0 +1,17 @@
+template:
+  not_found: "Print template not found"
+  code_exists: "Template code already exists"
+  version_conflict: "Template was modified by another user, please refresh and retry"
+  invalid_type: "Unsupported template type"
+  invalid_biz_type: "Unregistered print business type"
+  invalid_paper: "Paper width and height must be greater than 0"
+  invalid_schema: "Invalid template schema JSON"
+  cannot_delete_system: "System preset template cannot be deleted; disable or copy it instead"
+  bg_file_not_found: "Overlay background image not found"
+  file_service_disabled: "File service is not enabled"
+render:
+  ids_required: "Please select at least one record to print"
+  too_many_ids: "Batch print supports at most 200 records at once"
+  no_permission: "You do not have permission to print this business document"
+  provider_not_found: "Print data provider is not registered for this business type"
+  template_mismatch: "Selected template does not match the business type"

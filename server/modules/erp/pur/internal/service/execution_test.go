@@ -51,6 +51,9 @@ func (m *stubMDM) GetPartners(_ context.Context, _ string, ids []uuid.UUID) (map
 	}
 	return out, nil
 }
+func (m *stubMDM) GetPartnerDeliveryInfo(_ context.Context, _ string, _ uuid.UUID) (*mdmapi.PartnerDeliveryInfo, error) {
+	return &mdmapi.PartnerDeliveryInfo{}, nil
+}
 func (m *stubMDM) GetWarehouse(_ context.Context, _ uuid.UUID) (*mdmapi.WarehouseInfo, error) {
 	return nil, nil
 }

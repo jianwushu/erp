@@ -812,6 +812,9 @@ func supplierPartnerInfo(sup model.Supplier) mdmapi.PartnerInfo {
 		Grade:            sup.Grade,
 		CreditScore:      sup.CreditScore,
 		Status:           sup.Status,
+		TaxNo:            sup.TaxNo,
+		BankName:         sup.BankName,
+		BankAccount:      sup.BankAccount,
 		DefaultTaxRateID: sup.DefaultTaxRateID,
 		CurrencyCode:     sup.CurrencyCode,
 		PaymentTermID:    sup.PaymentTermID,
@@ -830,6 +833,9 @@ func customerPartnerInfo(cust model.Customer) mdmapi.PartnerInfo {
 		Grade:            cust.Grade,
 		CreditScore:      cust.CreditScore,
 		Status:           cust.Status,
+		TaxNo:            cust.TaxNo,
+		BankName:         cust.BankName,
+		BankAccount:      cust.BankAccount,
 		DefaultTaxRateID: cust.DefaultTaxRateID,
 		CurrencyCode:     cust.CurrencyCode,
 		PaymentTermID:    cust.PaymentTermID,
@@ -839,5 +845,55 @@ func customerPartnerInfo(cust model.Customer) mdmapi.PartnerInfo {
 		OwnerID:          cust.SalesmanID,
 		DeptID:           cust.DeptID,
 	}
+}
+
+// GetPartnerDeliveryInfo 查询供应商/客户默认收发货联系人、电话与地址（优先取默认地址，缺失项回退默认联系人）。
+// 电话遵循 erp:field:partner_contact 脱敏；MCP 通道按 S3 拦截敏感字段。
+func (s *Service) GetPartnerDeliveryInfo(ctx context.Context, partnerType string, id uuid.UUID) (*mdmapi.PartnerDeliveryInfo, error) {
+	pt := strings.TrimSpace(partnerType)
+	if pt != mdmapi.PartnerTypeCustomer && pt != mdmapi.PartnerTypeSupplier {
+		return nil, httpx.BadRequestKey("mdm.err.invalidPartnerType")
+	}
+	info := &mdmapi.PartnerDeliveryInfo{}
+	if id == uuid.Nil {
+		return info, nil
+	}
+
+	var addr model.PartnerAddress
+	if err := pgdb.DB(ctx).
+		Where("partner_type = ? AND partner_id = ?", pt, id).
+		Order("is_default DESC, created_at ASC").
+		First(&addr).Error; err == nil {
+		info.ShippingAddress = strings.TrimSpace(addr.Address)
+		info.ReceiverName = strings.TrimSpace(addr.Receiver)
+		info.ReceiverPhone = strings.TrimSpace(addr.Phone)
+	}
+
+	if info.ReceiverName == "" || info.ReceiverPhone == "" {
+		var contact model.PartnerContact
+		if err := pgdb.DB(ctx).
+			Where("partner_type = ? AND partner_id = ?", pt, id).
+			Order("is_default DESC, created_at ASC").
+			First(&contact).Error; err == nil {
+			if info.ReceiverName == "" {
+				info.ReceiverName = strings.TrimSpace(contact.Name)
+			}
+			if info.ReceiverPhone == "" {
+				info.ReceiverPhone = strings.TrimSpace(contact.Phone)
+			}
+		}
+	}
+
+	if info.ReceiverPhone != "" && !mask.HasFieldPerm(ctx, mask.PermPartnerContact, mask.S3) {
+		if mask.IsMCP(ctx) {
+			info.ReceiverPhone = ""
+		} else {
+			info.ReceiverPhone = "***"
+		}
+	}
+	if info.ShippingAddress != "" && mask.IsMCP(ctx) {
+		info.ShippingAddress = ""
+	}
+	return info, nil
 }
 

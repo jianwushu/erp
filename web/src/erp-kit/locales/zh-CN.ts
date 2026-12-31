@@ -21,6 +21,8 @@ export default {
     close: '关闭',
     reopen: '反关闭',
     delete: '删除',
+    print: '打印',
+    printDialogTitle: '{title}打印',
     more: '更多',
     push: '下推',
     splitMergePush: '拆合单下推',

@@ -1,0 +1,17 @@
+template:
+  not_found: "打印模板不存在"
+  code_exists: "模板编码已存在"
+  version_conflict: "模板已被他人修改，请刷新后重试"
+  invalid_type: "不支持的模板类型"
+  invalid_biz_type: "未注册的打印业务类型"
+  invalid_paper: "纸张尺寸必须大于 0"
+  invalid_schema: "模板结构 JSON 格式无效"
+  cannot_delete_system: "系统预置模板不可删除，可停用或复制自定义"
+  bg_file_not_found: "套打底图文件不存在"
+  file_service_disabled: "未启用文件存储服务，无法读取底图"
+render:
+  ids_required: "请至少选择一条需要打印的业务数据"
+  too_many_ids: "单次批量打印最多支持 200 条记录"
+  no_permission: "您没有该业务单据的打印查看权限"
+  provider_not_found: "该业务类型尚未接入打印数据源"
+  template_mismatch: "所选模板与当前业务类型不匹配"

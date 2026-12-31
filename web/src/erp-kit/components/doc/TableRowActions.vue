@@ -7,8 +7,12 @@
 import { computed, getCurrentInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowDown } from '@element-plus/icons-vue'
+import { usePrintRegistry } from '@/modules/print/composables/usePrintRegistry'
+import { openPrintDialog } from '@/modules/print/composables/usePrintDialog'
 
 const { t } = useI18n()
+const { canPrint, getPrintMeta } = usePrintRegistry()
+const AUTO_PRINT_KEY = '__auto_print__'
 
 export interface TableRowActionItem {
   key: string
@@ -31,6 +35,14 @@ const props = withDefaults(
     moreLabel?: string
     /** 空操作列兜底显示的「详情」按钮文案（仅在绑定 @detail 且无其他动作时显示） */
     detailLabel?: string
+    /** 业务打印类型（传入后若后端已注册该业务打印 Provider，自动在操作中带出「打印」；未注册则不显示） */
+    bizType?: string
+    /** 当前行记录主键 ID（与 bizType 配合自动打印） */
+    bizId?: string
+    /** 自定义打印弹窗标题 */
+    printTitle?: string
+    /** 是否禁用自动打印项 */
+    disablePrint?: boolean
   }>(),
   {
     primary: null,
@@ -38,6 +50,10 @@ const props = withDefaults(
     more: () => [],
     moreLabel: '',
     detailLabel: '',
+    bizType: '',
+    bizId: '',
+    printTitle: '',
+    disablePrint: false,
   },
 )
 
@@ -54,7 +70,24 @@ const hasDetailListener = computed(() => Boolean(instance?.vnode.props?.onDetail
 
 const hasPrimaryMenu = computed(() => props.primaryMenu.length > 0)
 
-/** 对 more 列表去重，且无主下拉时过滤掉与 primary 重复的动作 key */
+const resolvedPrintMeta = computed(() => getPrintMeta(props.bizType))
+const canAutoPrint = computed(
+  () => !props.disablePrint && Boolean(props.bizType) && Boolean(props.bizId) && canPrint(props.bizType),
+)
+
+function handleActionCommand(key: string) {
+  if (key === AUTO_PRINT_KEY) {
+    const bizType = resolvedPrintMeta.value?.bizType || props.bizType
+    if (!bizType || !props.bizId) return
+    const baseName = resolvedPrintMeta.value?.name || ''
+    const title = props.printTitle || (baseName ? t('erpKit.actions.printDialogTitle', { title: baseName }) : t('erpKit.actions.print'))
+    openPrintDialog({ bizType, ids: [props.bizId], title }, instance?.appContext)
+    return
+  }
+  emit('action', key)
+}
+
+/** 对 more 列表去重，且无主下拉时过滤掉与 primary 重复的动作 key；若已注册打印则自动追加「打印」 */
 const dedupedMore = computed<TableRowActionItem[]>(() => {
   const seen = new Set<string>()
   if (!hasPrimaryMenu.value && props.primary?.key) {
@@ -65,6 +98,12 @@ const dedupedMore = computed<TableRowActionItem[]>(() => {
     if (!item?.key || seen.has(item.key)) continue
     seen.add(item.key)
     out.push(item)
+  }
+  if (canAutoPrint.value && !seen.has('print') && !seen.has(AUTO_PRINT_KEY)) {
+    out.push({
+      key: AUTO_PRINT_KEY,
+      label: t('erpKit.actions.print'),
+    })
   }
   return out
 })
@@ -160,7 +199,7 @@ const showEmptyDetail = computed(
           size="small"
           :type="singleInlineMore.danger ? 'danger' : singleInlineMore.type || 'primary'"
           :disabled="singleInlineMore.disabled"
-          @click="emit('action', singleInlineMore.key)"
+          @click="handleActionCommand(singleInlineMore.key)"
         >
           {{ singleInlineMore.label }}
         </el-button>
@@ -172,7 +211,7 @@ const showEmptyDetail = computed(
       size="small"
       :type="singleInlineMore.danger ? 'danger' : singleInlineMore.type || 'primary'"
       :disabled="singleInlineMore.disabled"
-      @click="emit('action', singleInlineMore.key)"
+      @click="handleActionCommand(singleInlineMore.key)"
     >
       {{ singleInlineMore.label }}
     </el-button>
@@ -180,7 +219,7 @@ const showEmptyDetail = computed(
     <el-dropdown
       v-else-if="dropdownMore.length > 0"
       trigger="click"
-      @command="(cmd: string) => emit('action', cmd)"
+      @command="(cmd: string) => handleActionCommand(cmd)"
     >
       <el-button link type="primary" size="small">
         {{ resolvedMoreLabel }}

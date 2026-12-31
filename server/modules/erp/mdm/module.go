@@ -5,6 +5,7 @@ import (
 	mdmapi "base-admin/modules/erp/mdm/api"
 	"base-admin/modules/erp/mdm/internal/handler"
 	mdmimpexp "base-admin/modules/erp/mdm/internal/impexp"
+	mdmprint "base-admin/modules/erp/mdm/internal/print"
 	"base-admin/modules/erp/mdm/internal/service"
 	"base-admin/modules/erp/mdm/locales"
 	fileapi "base-admin/modules/platform/api"
@@ -68,6 +69,7 @@ func (m *Module) Setup(k *boot.Kernel) error {
 		BomImport:       PermBomImport,
 		BomExport:       PermBomExport,
 	})
+	mdmprint.Register(k.Ext.PrintGateway.Get(), m.svc, PermItemList.Code, PermWarehouseList.Code)
 	m.registerMCPTools(k)
 	return nil
 }

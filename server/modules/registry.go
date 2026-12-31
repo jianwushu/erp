@@ -5,6 +5,7 @@ import (
 	"base-admin/modules/erp"
 	"base-admin/modules/mcp"
 	"base-admin/modules/platform"
+	printmod "base-admin/modules/print"
 	"base-admin/modules/scheduler"
 	"base-admin/modules/workflow"
 	"base-admin/pkg/appkit/boot"
@@ -25,6 +26,7 @@ func All() []boot.Module {
 	return []boot.Module{
 		coreMod,
 		platformMod,
+		printmod.New(platformMod.FileAPI()),
 		mcp.New(coreMod.API()),
 		workflow.New(coreMod.OrgAPI(), platformMod.Sender(), platformMod.FileAPI()),
 		scheduler.New(coreMod.API()),

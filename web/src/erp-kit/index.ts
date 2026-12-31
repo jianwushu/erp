@@ -54,6 +54,15 @@ export { default as DocTraceDrawer } from './components/trace/DocTraceDrawer.vue
 
 // 跨模块通用交互组件
 export { default as ImpExpDialog } from './components/common/ImpExpDialog.vue'
+export { default as PrintDialog } from '@/modules/print/components/PrintDialog.vue'
+export {
+  canPrintBiz,
+  ensurePrintRegistryLoaded,
+  getPrintMeta,
+  resetPrintRegistry,
+  usePrintRegistry,
+} from '@/modules/print/composables/usePrintRegistry'
+export { openPrintDialog, type OpenPrintDialogOptions } from '@/modules/print/composables/usePrintDialog'
 export { default as ImageGallery } from './components/common/ImageGallery.vue'
 export type { GalleryItem } from './components/common/ImageGallery.vue'
 export { default as RemoteSelect } from './components/common/RemoteSelect.vue'

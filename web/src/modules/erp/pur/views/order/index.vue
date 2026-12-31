@@ -731,6 +731,8 @@ function handleMoreCommand(row: PurOrder, cmd: string | number | Record<string, 
       <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="pur.order"
+            :biz-id="row.id"
             :primary="getCompactRowActions(row).primary"
             :primary-menu="getCompactRowActions(row).primaryMenu"
             :more="getCompactRowActions(row).more"

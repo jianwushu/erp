@@ -247,6 +247,8 @@ function handleMoreCommand(row: MfgOrderChange, cmd: string | number | Record<st
       <el-table-column :label="t('mfg.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="mfg.order_change"
+            :biz-id="row.id"
             :primary="compactRowActions(rowActionsOf(row)).primary"
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('mfg.common.actions.more')"

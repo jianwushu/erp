@@ -10,6 +10,7 @@ import (
 	invapi "base-admin/modules/erp/inv/api"
 	"base-admin/modules/erp/inv/internal/handler"
 	invimpexp "base-admin/modules/erp/inv/internal/impexp"
+	invprint "base-admin/modules/erp/inv/internal/print"
 	"base-admin/modules/erp/inv/internal/service"
 	"base-admin/modules/erp/inv/locales"
 	"base-admin/pkg/appkit/boot"
@@ -70,6 +71,13 @@ func (m *Module) Setup(k *boot.Kernel) error {
 	invimpexp.Register(m.impexpReg, m.svc, invimpexp.Perms{
 		InitImport: PermInitImport,
 		InitExport: PermInitExport,
+	})
+	invprint.Register(k.Ext.PrintGateway.Get(), m.svc, invprint.Perms{
+		Init:        PermInitList.Code,
+		OtherIn:     PermOtherInList.Code,
+		OtherOut:    PermOtherOutList.Code,
+		Transfer:    PermTransferList.Code,
+		Requisition: PermRequisitionList.Code,
 	})
 
 	// 注册库存预警消息场景（供消息中心前台「推送渠道 → 场景路由」配置；拆卸消息子域时为空操作）

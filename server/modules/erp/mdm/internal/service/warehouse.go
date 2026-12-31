@@ -251,6 +251,7 @@ func toWarehouseInfo(wh model.Warehouse) mdmapi.WarehouseInfo {
 		WhName:         wh.WhName,
 		WhType:         wh.WhType,
 		ManagerID:      wh.ManagerID,
+		Address:        wh.Address,
 		AllowNegative:  wh.AllowNegative,
 		EnableLocation: wh.EnableLocation,
 		Status:         wh.Status,

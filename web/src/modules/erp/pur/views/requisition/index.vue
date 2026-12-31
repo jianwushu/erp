@@ -685,6 +685,8 @@ onActivated(() => {
       <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="pur.requisition"
+            :biz-id="row.id"
             :primary="getCompactReqRowActions(row).primary"
             :primary-menu="getCompactReqRowActions(row).primaryMenu"
             :more="getCompactReqRowActions(row).more"

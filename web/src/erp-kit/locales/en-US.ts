@@ -21,6 +21,8 @@ export default {
     close: 'Close',
     reopen: 'Reopen',
     delete: 'Delete',
+    print: 'Print',
+    printDialogTitle: 'Print {title}',
     more: 'More',
     push: 'Push',
     splitMergePush: 'Split/Merge Push',

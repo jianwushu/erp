@@ -399,6 +399,8 @@ onActivated(() => {
       <el-table-column :label="t('sal.common.action')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="sal.outbound"
+            :biz-id="row.id"
             :primary="compactRowActions(rowActionsOf(row)).primary"
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('sal.common.more')"

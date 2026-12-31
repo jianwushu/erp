@@ -462,6 +462,8 @@ function handleMoreCommand(row: PurReceipt, cmd: string | number | Record<string
       <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="pur.receipt"
+            :biz-id="row.id"
             :primary="getCompactReceiptRowActions(row).primary"
             :more="getCompactReceiptRowActions(row).more"
             :more-label="t('pur.common.actions.more')"

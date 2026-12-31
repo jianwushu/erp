@@ -27,6 +27,7 @@ erp/
 │   │   ├── core/                 # 系统核心（RBAC/组织/字典/日志/在线用户 + internal/notice 通知公告）
 │   │   ├── tenant/               # 多租户隔离与双登录入口
 │   │   ├── platform/             # 平台能力聚合：file / message / impexp / watermark
+│   │   ├── print/                # 打印中心（可视化模板 / 套打 / 热敏标签 / 条码二维码 / 打印审计）
 │   │   ├── workflow/             # 树形工作流 V3 审批引擎
 │   │   ├── scheduler/            # Cron 定时任务调度中心
 │   │   ├── mcp/                  # AI Agent / MCP 协议端点与令牌管理
@@ -56,6 +57,7 @@ erp/
 | `core` | [`core/README.md`](server/modules/core/README.md) | 登录（图形验证码、失败锁定）、JWT 轮换、用户/角色（菜单 + 5 档数据权限）/菜单/部门/字典/参数、登录与操作日志、在线用户、通知公告（[`internal/notice`](server/modules/core/internal/notice/README.md)） |
 | `tenant`（未启用） | [`tenant/README.md`](server/modules/tenant/README.md) | 可选多租户模块（当前已从 `registry.go` 移除，以单体无租户模式运行） |
 | `platform` | [`platform/README.md`](server/modules/platform/README.md) | 平台能力聚合模块：[`file`](server/modules/platform/file/README.md)（local/S3 附件与缩略图、临时文件清理）、[`impexp`](server/modules/platform/impexp/README.md)（Excel 模板/分组解析/两阶段导入/异步导出）、[`message`](server/modules/platform/message/README.md)（可拆卸：站内信、企微/钉钉/飞书/SMTP 渠道、场景路由与邮箱身份解析）、[`watermark`](server/modules/platform/watermark/README.md)（可拆卸：全局防泄密水印配置与登录态生效下发） |
+| `print` | [`print/README.md`](server/modules/print/README.md) | 通用打印中心：可视化模板设计器（`vue-plugin-hiprint`）、普通单据模板（分页/表头重复/金额大写）、套打（扫描底图/打印隐藏/两级毫米偏移校准/十字校准页）、热敏标签（条码/二维码/多排联打/按数量拆标）、静默打印适配与打印审计日志 |
 | `workflow` | [`workflow/README.md`](server/modules/workflow/README.md) | 树形工作流 V3 审批引擎：飞书式结构化节点树、表单与公式引擎、多维审批人解析、或签/会签/依次审批、退回/加签/转办/抄送/代理、AI JSON 导入、模拟试跑、**同事务同步业务回调 `BizHandler`** |
 | `scheduler` | [`scheduler/README.md`](server/modules/scheduler/README.md) | 5 段 Cron 定时任务、PG Advisory Lock 多实例防重、租户级与平台级任务、超时控制、手动触发与执行日志 |
 | `mcp` | [`mcp/README.md`](server/modules/mcp/README.md) | `POST /mcp` Streamable HTTP 端点、PAT 令牌、敏感级别上限（`S0/S1/S2`）、权限收窄、限流与审计；各业务模块注册只读查询与写草稿工具 |

@@ -298,6 +298,8 @@ function handleMoreCommand(row: MfgPickView, cmd: string | number | Record<strin
       <el-table-column :label="t('mfg.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="mfg.pick"
+            :biz-id="row.id"
             :primary="compactRowActions(rowActionsOf(row)).primary"
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('mfg.common.actions.more')"

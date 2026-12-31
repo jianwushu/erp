@@ -14,7 +14,7 @@
 - **销售出库（`sal_outbound` / `_item`）、物流发运（`sal_shipment`）与销售退货（`sal_return` / `_item`）**：
   - 出库/退货接入 L4 仓库权限、库位归属校验与 `inv_bill_serial` 10w+ 序列号池，审核同事务调用 `inv.Post` 并核算实际出库成本/毛利、回写订单收入与成本；
   - 发运单支持发货（`dispatch`）与签收（`deliver`，均受 `sal:shipment:deliver` 控制），前端菜单归并至「物流管理（`/logistics/sal-shipment`）」。
-- **销售分析报表**：`/api/v1/sal/analytics/{price-trend, price-compare, margin-analysis}`（支持 `outbound_net` 实际出库净额与 `order` 订单口径）。
+- **销售分析报表**：`/api/v1/sal/analytics/{price-trend, price-compare, margin-analysis, customer-orders}`（支持 `outbound_net` 实际出库净额与 `order` 订单口径，以及指定客户指定时期的销售订单与销售退货单汇总/明细查询；支持在「销售毛利与业绩分析（按客户）」按已审核出库/退货口径打印对账单，以及在「客户订单/退单明细」严格按当前表格查出的订单/退货单明细调用 `sal.statement` 打印对账单）。
 
 ## 单据生命周期与审批流
 
@@ -45,6 +45,12 @@ psql "$DB_DSN" -f server/modules/erp/sal/sql/seed.sql
 | `sal.margin.min_rate` | `10` | 最低毛利率红线（%），低于红线标记 `lowMargin` |
 | `sal.order.reserve_on_approve` | `true` | 销售订单审核时自动硬预留库存 |
 | `sal.order.reserve_partial` | `true` | 现货不足时是否允许部分锁库 |
+| `sal.delivery.sender_company` | `""` | 销售出库/送货单打印默认送货单位（留空时自动回退当前租户或顶级部门名称） |
+| `sal.delivery.sender_contact` | `""` | 销售出库/送货单打印默认送货联系人（留空时自动回退发货仓库负责人、租户/顶级部门联系人或制单人） |
+| `sal.delivery.sender_phone` | `""` | 销售出库/送货单打印默认送货联系电话（留空时自动回退发货仓库负责人或租户/顶级部门联系电话） |
+| `sal.delivery.sender_address` | `""` | 销售出库/送货单打印默认送货联系地址（留空时自动回退发货仓库地址） |
+
+- 销售出库单打印（`sal.outbound`）自动解析收货方信息（优先关联发运单，缺失项回退客户主数据默认收货地址与默认联系人，电话遵循 `erp:field:partner_contact` 脱敏）与送货方信息（优先上述 `sal.delivery.sender_*` 业务参数，缺失项依次回退发货仓库、当前租户/顶级部门与制单人）。
 
 - 销售价标注 `erp:field:sal_price`、成本标注 `erp:field:inv_cost`、毛利标注 `erp:field:margin`（均 S2）统一脱敏。
 - 前端只读选项采用按需聚合 + 分页增量加载：

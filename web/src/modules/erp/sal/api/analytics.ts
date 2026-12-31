@@ -61,6 +61,50 @@ export interface SalMarginAnalysisResp {
   rows: SalMarginAnalysisRow[]
 }
 
+export interface SalCustomerOrderRow {
+  id: string
+  docType: 'order' | 'return'
+  billNo: string
+  billDate: string
+  docStatus: string
+  status: string
+  statusLabel?: string
+  statusTag?: string
+  execStatus?: string
+  closed?: boolean
+  returnType?: string
+  sourceBillNo?: string
+  currencyCode: string
+  exchangeRate: string
+  totalQty: string
+  signedQty: string
+  totalAmount?: string | null
+  totalAmountWithTax?: string | null
+  baseAmount?: string | null
+  baseAmountWithTax?: string | null
+  signedBaseAmount?: string | null
+  warehouseName?: string
+  ownerName?: string
+  remark?: string
+  createdAt: string
+}
+
+export interface SalCustomerOrdersResp {
+  customerId: string
+  customerCode?: string
+  customerName?: string
+  taxIncluded: boolean
+  orderCount: number
+  returnCount: number
+  orderQty: string
+  returnQty: string
+  netQty: string
+  orderAmount?: string | null
+  returnAmount?: string | null
+  netAmount?: string | null
+  rows: SalCustomerOrderRow[]
+}
+
 export const getSalPriceTrend = (params: Record<string, any>) =>
   request<SalPriceTrendResp>({ url: '/sal/analytics/price-trend', method: 'GET', params })
 
@@ -73,3 +117,6 @@ export const getSalPriceCompare = (params?: Record<string, any>) =>
 
 export const getSalMarginAnalysis = (params?: Record<string, any>) =>
   request<SalMarginAnalysisResp>({ url: '/sal/analytics/margin-analysis', method: 'GET', params })
+
+export const getSalCustomerOrders = (params: Record<string, any>) =>
+  request<SalCustomerOrdersResp>({ url: '/sal/analytics/customer-orders', method: 'GET', params })

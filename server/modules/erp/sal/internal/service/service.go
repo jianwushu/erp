@@ -245,8 +245,11 @@ func (s *Service) PageItemOptions(ctx context.Context, keyword string, page, pag
 	return s.mdm.PageActiveItems(ctx, keyword, page, pageSize)
 }
 
-// MDM 返回 mdm 只读服务供同模块 impexp Provider 使用。
+// MDM 返回 mdm 只读服务供同模块 impexp / print Provider 使用。
 func (s *Service) MDM() mdmapi.Service { return s.mdm }
+
+// Bill 返回 bill 单据中台服务供同模块 print Provider 读取业务参数等。
+func (s *Service) Bill() billapi.Service { return s.bill }
 
 // BindKernel 绑定内核事务管理器并向 bill/inv 中台注册提供者。
 func (s *Service) BindKernel(k *boot.Kernel) {

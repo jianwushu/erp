@@ -1226,6 +1226,28 @@ func (s *Service) CountVouchersByBills(ctx context.Context, bt string, billIDs [
 	return out, nil
 }
 
+// LatestVoucherDocNo 查询指定单据关联的最新有效合同/票据编号（优先合同类 category=contract，剔除已作废与空编号）。
+func (s *Service) LatestVoucherDocNo(ctx context.Context, billType string, billID uuid.UUID) (string, error) {
+	bt := strings.TrimSpace(billType)
+	if bt == "" || billID == uuid.Nil {
+		return "", nil
+	}
+	var row struct {
+		DocNo string `gorm:"column:doc_no"`
+	}
+	err := pgdb.DB(ctx).Table("bill_voucher_ref r").
+		Select("v.doc_no").
+		Joins("JOIN bill_voucher v ON v.id = r.voucher_id AND v.deleted_at IS NULL AND v.status <> ?", model.VoucherStatusVoided).
+		Where("r.bill_type = ? AND r.bill_id = ? AND BTRIM(v.doc_no) <> ''", bt, billID).
+		Order(fmt.Sprintf("CASE WHEN v.category = '%s' THEN 0 ELSE 1 END ASC, v.created_at DESC", model.AttachmentCategoryContract)).
+		Limit(1).
+		Scan(&row).Error
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(row.DocNo), nil
+}
+
 // ListVouchers 全局票据与合同台账分页查询。
 func (s *Service) ListVouchers(ctx context.Context, q types.ListVouchersQuery) (*types.ListVouchersResp, error) {
 	page := q.Page

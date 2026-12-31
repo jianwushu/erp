@@ -815,6 +815,8 @@ const {
       <el-table-column :label="t('mfg.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="mfg.order"
+            :biz-id="row.id"
             :primary="getCompactMfgRowActions(row).primary"
             :primary-menu="getCompactMfgRowActions(row).primaryMenu"
             :more="getCompactMfgRowActions(row).more"

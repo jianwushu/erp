@@ -590,6 +590,8 @@ onActivated(() => {
       <el-table-column :label="t('inv.requisition.colAction')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="inv.requisition"
+            :biz-id="row.id"
             :primary="getCompactRowActions(row).primary"
             :more="getCompactRowActions(row).more"
             @action="(key) => handleRowAction(row, key)"

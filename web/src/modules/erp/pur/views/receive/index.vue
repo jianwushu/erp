@@ -575,6 +575,8 @@ function triggerRowAction(row: PurReceive, key: RowActionKey) {
       <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="pur.receive"
+            :biz-id="row.id"
             :primary="getCompactReceiveRowActions(row).primary"
             :primary-menu="getCompactReceiveRowActions(row).primaryMenu"
             :more="getCompactReceiveRowActions(row).more"

@@ -24,6 +24,7 @@ func (r *Registry) Describe() []SlotInfo {
 		{"CacheKeyer", r.CacheKeyer},
 		{"IdentityResolver", r.IdentityResolver},
 		{"ApprovalGateway", r.ApprovalGateway},
+		{"PrintGateway", r.PrintGateway},
 		{"TenantRunner", r.TenantRunner},
 	}
 	out := make([]SlotInfo, 0, len(singles)+10)

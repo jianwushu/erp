@@ -1,4 +1,5 @@
-import { request } from '@/kernel/http'
+import { ElMessage } from 'element-plus'
+import { http, request, type ApiResponse } from '@/kernel/http'
 import type { PageResult } from '@/kernel/composables/useTable'
 import type { PurReceive } from './receive'
 import type { PurReceipt } from './receipt'
@@ -165,3 +166,53 @@ export const batchPushOrdersToReceipts = (data: Record<string, any>) =>
     method: 'POST',
     data,
   })
+
+function parseContentDispositionFilename(disposition?: string | null): string {
+  if (!disposition) return ''
+  const utf8Match = disposition.match(/filename\*\s*=\s*UTF-8''([^;\r\n]+)/i)
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^["']|["']$/g, ''))
+    } catch {
+      return utf8Match[1].trim()
+    }
+  }
+  const plainMatch = disposition.match(/filename\s*=\s*"?([^";\r\n]+)"?/i)
+  return plainMatch?.[1]?.trim() || ''
+}
+
+/** 根据采购订单信息生成并下载采购合同 Word 模板（.docx），文件名取服务端返回的「采购合同_合同编号.docx」。 */
+export async function downloadOrderContract(id: string, billNo?: string): Promise<boolean> {
+  let serverFilename = ''
+  const resp = await http.request<Blob>({
+    url: `/pur/orders/${encodeURIComponent(id)}/contract`,
+    method: 'GET',
+    responseType: 'blob',
+    timeout: 60000,
+    validateStatus: (status) => (status >= 200 && status < 300) || status === 400,
+    transformResponse: [
+      (data, headers) => {
+        const cd = headers?.['content-disposition'] || headers?.['Content-Disposition']
+        serverFilename = parseContentDispositionFilename(typeof cd === 'string' ? cd : '')
+        return data
+      },
+    ],
+  })
+  const blob = resp as unknown as Blob
+  if (blob instanceof Blob && blob.type.includes('application/json')) {
+    const text = await blob.text()
+    const parsed = JSON.parse(text) as ApiResponse<unknown>
+    ElMessage.warning(parsed.msg || '请先在附件中生成合同编号后再下载合同')
+    return false
+  }
+  const filename = serverFilename || `采购合同_${billNo || id}.docx`
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+  return true
+}

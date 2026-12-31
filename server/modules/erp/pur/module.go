@@ -7,6 +7,7 @@ import (
 	purapi "base-admin/modules/erp/pur/api"
 	"base-admin/modules/erp/pur/internal/handler"
 	purimpexp "base-admin/modules/erp/pur/internal/impexp"
+	purprint "base-admin/modules/erp/pur/internal/print"
 	"base-admin/modules/erp/pur/internal/service"
 	"base-admin/modules/erp/pur/locales"
 	"base-admin/pkg/appkit/boot"
@@ -55,6 +56,19 @@ func (m *Module) Setup(k *boot.Kernel) error {
 		PriceListExport: PermPriceListExport,
 		OrderImport:     PermOrderImport,
 		OrderExport:     PermOrderExport,
+	})
+	purprint.Register(k.Ext.PrintGateway.Get(), m.svc, purprint.Perms{
+		Requisition: PermRequisitionList.Code,
+		PriceList:   PermPriceListList.Code,
+		PriceChange: PermPriceChangeList.Code,
+		RFQ:         PermRFQList.Code,
+		Quote:       PermQuoteList.Code,
+		Order:       PermOrderList.Code,
+		OrderChange: PermOrderChangeList.Code,
+		Receive:     PermReceiveList.Code,
+		Receipt:     PermReceiptList.Code,
+		Return:      PermReturnList.Code,
+		Shipment:    PermShipmentList.Code,
 	})
 	m.registerMCPTools(k)
 	return nil
@@ -251,6 +265,7 @@ func (m *Module) Routes(r *boot.Router) {
 	g.GET("/orders", r.Perm(PermOrderList), m.h.ListOrders)
 	g.POST("/orders", r.Perm(PermOrderAdd), r.OperLog("采购订单", httpx.OpCreate), m.h.CreateOrder)
 	g.GET("/orders/:id", r.Perm(PermOrderList), m.h.GetOrder)
+	g.GET("/orders/:id/contract", r.Perm(PermOrderList), m.h.DownloadOrderContract)
 	g.PUT("/orders/:id", r.Perm(PermOrderEdit), r.OperLog("采购订单", httpx.OpUpdate), m.h.UpdateOrder)
 	g.DELETE("/orders/:id", r.Perm(PermOrderRemove), r.OperLog("采购订单", httpx.OpDelete), m.h.DeleteOrder)
 	g.POST("/orders/:id/submit", r.Perm(PermOrderSubmit), r.OperLog("采购订单提交审批", httpx.OpUpdate), m.h.SubmitOrder)

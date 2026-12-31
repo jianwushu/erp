@@ -2,6 +2,8 @@ package handler
 
 import (
 	purtypes "base-admin/modules/erp/pur/internal/types"
+	"net/http"
+	"net/url"
 	"strings"
 
 	"base-admin/pkg/appkit/httpx"
@@ -193,4 +195,21 @@ func (h *Handler) PushRequisitionToOrder(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, resp)
+}
+
+func (h *Handler) DownloadOrderContract(c *gin.Context) {
+	id, err := parsePathUUID(c, "id")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	filename, data, err := h.svc.ExportOrderContract(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	escaped := url.PathEscape(filename)
+	c.Header("Access-Control-Expose-Headers", "Content-Disposition")
+	c.Header("Content-Disposition", `attachment; filename="purchase_contract.docx"; filename*=UTF-8''`+escaped)
+	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", data)
 }

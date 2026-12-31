@@ -105,6 +105,9 @@ type PartnerInfo struct {
 	Grade            string          `json:"grade"`
 	CreditScore      decimal.Decimal `json:"creditScore"`
 	Status           string          `json:"status"`
+	TaxNo            string          `json:"taxNo,omitempty" mask:"erp:field:partner_contact" sens:"S3"`
+	BankName         string          `json:"bankName,omitempty" mask:"erp:field:partner_contact" sens:"S3"`
+	BankAccount      string          `json:"bankAccount,omitempty" mask:"erp:field:partner_contact" sens:"S3"`
 	DefaultTaxRateID *uuid.UUID      `json:"defaultTaxRateId,omitempty"`
 	CurrencyCode     string          `json:"currencyCode"`
 	PaymentTermID    *uuid.UUID      `json:"paymentTermId,omitempty"`
@@ -113,6 +116,13 @@ type PartnerInfo struct {
 	PriceLevel       string          `json:"priceLevel"`
 	OwnerID          *uuid.UUID      `json:"ownerId,omitempty"`
 	DeptID           *uuid.UUID      `json:"deptId,omitempty"`
+}
+
+// PartnerDeliveryInfo 供应商/客户默认收发货联系人与地址摘要（跨模块共享）。
+type PartnerDeliveryInfo struct {
+	ReceiverName    string `json:"receiverName"`
+	ReceiverPhone   string `json:"receiverPhone" mask:"erp:field:partner_contact" sens:"S3"`
+	ShippingAddress string `json:"shippingAddress" sens:"S3"`
 }
 
 // SupplierOption 供应商下拉精简选项（仅业务引用所需字段，不含联系人/银行/税号等敏感信息）。
@@ -207,6 +217,7 @@ type WarehouseInfo struct {
 	WhName         string     `json:"whName"`
 	WhType         string     `json:"whType"`
 	ManagerID      *uuid.UUID `json:"managerId,omitempty"`
+	Address        string     `json:"address,omitempty"`
 	AllowNegative  bool       `json:"allowNegative"`
 	EnableLocation bool       `json:"enableLocation"`
 	Status         string     `json:"status"`
@@ -390,6 +401,7 @@ type Service interface {
 	GetItemByCode(ctx context.Context, code string) (*ItemInfo, error)
 	GetPartner(ctx context.Context, partnerType string, id uuid.UUID) (*PartnerInfo, error)
 	GetPartners(ctx context.Context, partnerType string, ids []uuid.UUID) (map[uuid.UUID]PartnerInfo, error)
+	GetPartnerDeliveryInfo(ctx context.Context, partnerType string, id uuid.UUID) (*PartnerDeliveryInfo, error)
 	GetWarehouse(ctx context.Context, id uuid.UUID) (*WarehouseInfo, error)
 	GetWarehouses(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]WarehouseInfo, error)
 	ListActiveWarehouses(ctx context.Context) ([]WarehouseInfo, error)

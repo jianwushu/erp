@@ -807,6 +807,8 @@ export default {
     actPushReceipt: 'Push to Receipt',
     actPushShipment: 'Push to Shipment',
     actLaunchChange: 'Create Change',
+    actDownloadContract: 'Download Contract',
+    contractDownloaded: 'Purchase contract download started',
     createBtn: 'New Purchase Order',
     importBtn: 'Import',
     exportBtn: 'Export',

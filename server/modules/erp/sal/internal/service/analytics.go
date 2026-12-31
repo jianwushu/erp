@@ -8,8 +8,10 @@ import (
 
 	mdmapi "base-admin/modules/erp/mdm/api"
 	saltypes "base-admin/modules/erp/sal/internal/types"
+	"base-admin/modules/erp/sal/model"
 	"base-admin/pkg/appkit/httpx"
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/erpkit/billtype"
 	"base-admin/pkg/erpkit/docstate"
 	"base-admin/pkg/erpkit/mask"
 	"base-admin/pkg/erpkit/money"
@@ -500,6 +502,276 @@ func (s *Service) GetSalMarginAnalysis(ctx context.Context, q saltypes.SalMargin
 		TotalProfit:  decPtr(totalProfitR),
 		MarginRate:   decPtr(totalMargin),
 		Rows:         resultRows,
+	}
+	mask.Apply(ctx, resp)
+	return resp, nil
+}
+
+// GetSalCustomerOrders 查询指定客户在指定时期的所有销售订单与销售退货单明细及汇总。
+func (s *Service) GetSalCustomerOrders(ctx context.Context, q saltypes.SalCustomerOrdersQuery) (*saltypes.SalCustomerOrdersResp, error) {
+	if q.CustomerID == uuid.Nil {
+		return nil, httpx.BadRequest("请选择客户")
+	}
+	docType := strings.ToLower(strings.TrimSpace(q.DocType))
+	if docType != "order" && docType != "return" {
+		docType = "all"
+	}
+	docStatus := strings.ToLower(strings.TrimSpace(q.DocStatus))
+
+	var orders []model.SalOrder
+	if docType == "all" || docType == "order" {
+		ordDB := applyDataScope(ctx, pgdb.DB(ctx).Model(&model.SalOrder{}), "dept_id", "owner_id").
+			Select(
+				"id", "bill_no", "bill_date", "customer_id", "owner_id", "warehouse_id",
+				"currency_code", "exchange_rate", "doc_status", "exec_status", "closed",
+				"total_qty", "total_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax",
+				"remark", "created_at",
+			).
+			Where("customer_id = ?", q.CustomerID)
+		if !q.DateFrom.IsZero() {
+			ordDB = ordDB.Where("bill_date >= ?", q.DateFrom)
+		}
+		if !q.DateTo.IsZero() {
+			ordDB = ordDB.Where("bill_date <= ?", q.DateTo)
+		}
+		if docStatus != "" {
+			ordDB = ordDB.Where("doc_status = ?", docStatus)
+		}
+		if err := ordDB.Order("bill_date DESC, created_at DESC").Limit(2000).Find(&orders).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	var returns []model.SalReturn
+	if docType == "all" || docType == "return" {
+		retDB := pgdb.DB(ctx).Model(&model.SalReturn{}).
+			Select(
+				"id", "bill_no", "bill_date", "customer_id", "warehouse_id", "return_type", "order_id",
+				"currency_code", "exchange_rate", "doc_status",
+				"total_qty", "total_amount", "total_amount_with_tax", "base_amount", "base_amount_with_tax",
+				"return_reason", "remark", "created_at",
+			).
+			Where("customer_id = ?", q.CustomerID)
+		var err error
+		if retDB, err = s.applyMultiWarehouseScope(ctx, retDB, "sal_return", "sal_return_item", "return_id"); err != nil {
+			return nil, err
+		}
+		if !q.DateFrom.IsZero() {
+			retDB = retDB.Where("bill_date >= ?", q.DateFrom)
+		}
+		if !q.DateTo.IsZero() {
+			retDB = retDB.Where("bill_date <= ?", q.DateTo)
+		}
+		if docStatus != "" {
+			retDB = retDB.Where("doc_status = ?", docStatus)
+		}
+		if err := retDB.Order("bill_date DESC, created_at DESC").Limit(2000).Find(&returns).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	// 批量解析仓库、销售员、关联原订单号与客户名称
+	whSet := make(map[uuid.UUID]struct{})
+	ownerSet := make(map[uuid.UUID]struct{})
+	srcOrderSet := make(map[uuid.UUID]struct{})
+	for _, o := range orders {
+		if o.WarehouseID != nil && *o.WarehouseID != uuid.Nil {
+			whSet[*o.WarehouseID] = struct{}{}
+		}
+		if o.OwnerID != nil && *o.OwnerID != uuid.Nil {
+			ownerSet[*o.OwnerID] = struct{}{}
+		}
+	}
+	for _, r := range returns {
+		if r.WarehouseID != uuid.Nil {
+			whSet[r.WarehouseID] = struct{}{}
+		}
+		if r.OrderID != nil && *r.OrderID != uuid.Nil {
+			srcOrderSet[*r.OrderID] = struct{}{}
+		}
+	}
+
+	whIDs := make([]uuid.UUID, 0, len(whSet))
+	for id := range whSet {
+		whIDs = append(whIDs, id)
+	}
+	ownerIDs := make([]uuid.UUID, 0, len(ownerSet))
+	for id := range ownerSet {
+		ownerIDs = append(ownerIDs, id)
+	}
+	srcOrderIDs := make([]uuid.UUID, 0, len(srcOrderSet))
+	for id := range srcOrderSet {
+		srcOrderIDs = append(srcOrderIDs, id)
+	}
+
+	var custCode, custName string
+	var whMap map[uuid.UUID]mdmapi.WarehouseInfo
+	if s.mdm != nil {
+		if cm, err := s.mdm.GetPartners(ctx, mdmapi.PartnerTypeCustomer, []uuid.UUID{q.CustomerID}); err == nil {
+			if info, ok := cm[q.CustomerID]; ok {
+				custCode = info.Code
+				custName = info.Name
+			}
+		}
+		if len(whIDs) > 0 {
+			whMap, _ = s.mdm.GetWarehouses(ctx, whIDs)
+		}
+	}
+
+	ownerMap := make(map[uuid.UUID]string, len(ownerIDs))
+	if len(ownerIDs) > 0 {
+		var users []struct {
+			ID       uuid.UUID `gorm:"column:id"`
+			Nickname string    `gorm:"column:nickname"`
+			Username string    `gorm:"column:username"`
+		}
+		if err := pgdb.DB(ctx).Table("sys_user").Select("id, nickname, username").Where("id IN ?", ownerIDs).Scan(&users).Error; err == nil {
+			for _, u := range users {
+				if u.Nickname != "" {
+					ownerMap[u.ID] = u.Nickname
+				} else {
+					ownerMap[u.ID] = u.Username
+				}
+			}
+		}
+	}
+
+	srcOrderNoMap := make(map[uuid.UUID]string, len(srcOrderIDs))
+	if len(srcOrderIDs) > 0 {
+		var srcOrds []struct {
+			ID     uuid.UUID `gorm:"column:id"`
+			BillNo string    `gorm:"column:bill_no"`
+		}
+		if err := pgdb.DB(ctx).Model(&model.SalOrder{}).Select("id, bill_no").Where("id IN ?", srcOrderIDs).Scan(&srcOrds).Error; err == nil {
+			for _, so := range srcOrds {
+				srcOrderNoMap[so.ID] = so.BillNo
+			}
+		}
+	}
+
+	orderQty := decimal.Zero
+	returnQty := decimal.Zero
+	orderAmount := decimal.Zero
+	returnAmount := decimal.Zero
+	rows := make([]saltypes.SalCustomerOrderRow, 0, len(orders)+len(returns))
+
+	for _, o := range orders {
+		baseAmt := o.BaseAmount
+		if q.TaxIncluded {
+			baseAmt = o.BaseAmountWithTax
+		}
+		orderQty = orderQty.Add(o.TotalQty)
+		orderAmount = orderAmount.Add(baseAmt)
+
+		proj := docstate.Project(billtype.SalOrder, docstate.Facts{
+			DocStatus:  o.DocStatus,
+			ExecStatus: o.ExecStatus,
+			Closed:     o.Closed,
+		})
+		var whName, ownerName string
+		if o.WarehouseID != nil {
+			whName = whMap[*o.WarehouseID].WhName
+		}
+		if o.OwnerID != nil {
+			ownerName = ownerMap[*o.OwnerID]
+		}
+		rows = append(rows, saltypes.SalCustomerOrderRow{
+			ID:                 o.ID,
+			DocType:            "order",
+			BillNo:             o.BillNo,
+			BillDate:           o.BillDate.Format("2006-01-02"),
+			DocStatus:          o.DocStatus,
+			Status:             string(proj.Status),
+			StatusLabel:        proj.Label,
+			StatusTag:          proj.Tag,
+			ExecStatus:         o.ExecStatus,
+			Closed:             o.Closed,
+			CurrencyCode:       o.CurrencyCode,
+			ExchangeRate:       o.ExchangeRate,
+			TotalQty:           o.TotalQty,
+			SignedQty:          o.TotalQty,
+			TotalAmount:        decPtr(money.RoundAmount(o.TotalAmount)),
+			TotalAmountWithTax: decPtr(money.RoundAmount(o.TotalAmountWithTax)),
+			BaseAmount:         decPtr(money.RoundAmount(o.BaseAmount)),
+			BaseAmountWithTax:  decPtr(money.RoundAmount(o.BaseAmountWithTax)),
+			SignedBaseAmount:   decPtr(money.RoundAmount(baseAmt)),
+			WarehouseName:      whName,
+			OwnerName:          ownerName,
+			Remark:             o.Remark,
+			CreatedAt:          o.CreatedAt,
+		})
+	}
+
+	for _, r := range returns {
+		baseAmt := r.BaseAmount
+		if q.TaxIncluded {
+			baseAmt = r.BaseAmountWithTax
+		}
+		returnQty = returnQty.Add(r.TotalQty)
+		returnAmount = returnAmount.Add(baseAmt)
+
+		proj := docstate.Project(billtype.SalReturn, docstate.Facts{
+			DocStatus: r.DocStatus,
+		})
+		var srcBillNo string
+		if r.OrderID != nil {
+			srcBillNo = srcOrderNoMap[*r.OrderID]
+		}
+		remark := r.Remark
+		if remark == "" {
+			remark = r.ReturnReason
+		}
+		rows = append(rows, saltypes.SalCustomerOrderRow{
+			ID:                 r.ID,
+			DocType:            "return",
+			BillNo:             r.BillNo,
+			BillDate:           r.BillDate.Format("2006-01-02"),
+			DocStatus:          r.DocStatus,
+			Status:             string(proj.Status),
+			StatusLabel:        proj.Label,
+			StatusTag:          proj.Tag,
+			ReturnType:         r.ReturnType,
+			SourceBillNo:       srcBillNo,
+			CurrencyCode:       r.CurrencyCode,
+			ExchangeRate:       r.ExchangeRate,
+			TotalQty:           r.TotalQty,
+			SignedQty:          r.TotalQty.Neg(),
+			TotalAmount:        decPtr(money.RoundAmount(r.TotalAmount)),
+			TotalAmountWithTax: decPtr(money.RoundAmount(r.TotalAmountWithTax)),
+			BaseAmount:         decPtr(money.RoundAmount(r.BaseAmount)),
+			BaseAmountWithTax:  decPtr(money.RoundAmount(r.BaseAmountWithTax)),
+			SignedBaseAmount:   decPtr(money.RoundAmount(baseAmt.Neg())),
+			WarehouseName:      whMap[r.WarehouseID].WhName,
+			Remark:             remark,
+			CreatedAt:          r.CreatedAt,
+		})
+	}
+
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].BillDate != rows[j].BillDate {
+			return rows[i].BillDate > rows[j].BillDate
+		}
+		return rows[i].CreatedAt.After(rows[j].CreatedAt)
+	})
+
+	orderAmtR := money.RoundAmount(orderAmount)
+	returnAmtR := money.RoundAmount(returnAmount)
+	netAmtR := money.RoundAmount(orderAmtR.Sub(returnAmtR))
+
+	resp := &saltypes.SalCustomerOrdersResp{
+		CustomerID:   q.CustomerID,
+		CustomerCode: custCode,
+		CustomerName: custName,
+		TaxIncluded:  q.TaxIncluded,
+		OrderCount:   int64(len(orders)),
+		ReturnCount:  int64(len(returns)),
+		OrderQty:     orderQty,
+		ReturnQty:    returnQty,
+		NetQty:       orderQty.Sub(returnQty),
+		OrderAmount:  decPtr(orderAmtR),
+		ReturnAmount: decPtr(returnAmtR),
+		NetAmount:    decPtr(netAmtR),
+		Rows:         rows,
 	}
 	mask.Apply(ctx, resp)
 	return resp, nil

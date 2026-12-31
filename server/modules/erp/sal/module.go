@@ -9,6 +9,7 @@ import (
 	salapi "base-admin/modules/erp/sal/api"
 	"base-admin/modules/erp/sal/internal/handler"
 	salimpexp "base-admin/modules/erp/sal/internal/impexp"
+	salprint "base-admin/modules/erp/sal/internal/print"
 	"base-admin/modules/erp/sal/internal/service"
 	"base-admin/modules/erp/sal/locales"
 	"base-admin/pkg/appkit/boot"
@@ -56,6 +57,17 @@ func (m *Module) Setup(k *boot.Kernel) error {
 		PriceListExport: PermPriceListExport,
 		OrderImport:     PermOrderImport,
 		OrderExport:     PermOrderExport,
+	})
+	salprint.Register(k.Ext.PrintGateway.Get(), m.svc, salprint.Perms{
+		PriceList:   PermPriceListList.Code,
+		PriceChange: PermPriceChangeList.Code,
+		Quotation:   PermQuotationList.Code,
+		Order:       PermOrderList.Code,
+		OrderChange: PermOrderChangeList.Code,
+		Outbound:    PermOutboundList.Code,
+		Return:      PermReturnList.Code,
+		Shipment:    PermShipmentList.Code,
+		Analytics:   PermAnalyticsView.Code,
 	})
 	m.registerMCPTools(k)
 	return nil
@@ -180,8 +192,9 @@ func (m *Module) Routes(r *boot.Router) {
 	g.POST("/returns/:id/audit", r.Perm(PermReturnAudit), r.OperLog("销售退货审核过账", httpx.OpUpdate), m.h.AuditReturn)
 	g.POST("/returns/:id/unaudit", r.Perm(PermReturnUnaudit), r.OperLog("销售退货反审核冲销", httpx.OpUpdate), m.h.UnauditReturn)
 
-	// 销售分析报表（售价趋势、客户售价对比、销售毛利分析）
+	// 销售分析报表（售价趋势、客户售价对比、销售毛利分析、客户订单/退单明细）
 	g.GET("/analytics/price-trend", r.Perm(PermAnalyticsView), m.h.GetSalPriceTrend)
 	g.GET("/analytics/price-compare", r.Perm(PermAnalyticsView), m.h.GetSalPriceCompare)
 	g.GET("/analytics/margin-analysis", r.Perm(PermAnalyticsView), m.h.GetSalMarginAnalysis)
+	g.GET("/analytics/customer-orders", r.Perm(PermAnalyticsView), m.h.GetSalCustomerOrders)
 }

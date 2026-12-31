@@ -146,6 +146,17 @@ func (DirectApprovalGateway) Submit(_ context.Context, _ ApprovalRequest) (Appro
 	return ApprovalResult{Status: "approved"}, nil
 }
 
+// PrintGateway 打印网关契约，默认空实现（未装配 print 模块时安全降级），print 模块可替换。
+// 业务模块通过 print/api.RegisterProvider(k.Ext.PrintGateway.Get(), provider) 完成零耦合注册。
+type PrintGateway interface {
+	Enabled() bool
+}
+
+// NoopPrintGateway 默认未启用打印模块的空实现。
+type NoopPrintGateway struct{}
+
+func (NoopPrintGateway) Enabled() bool { return false }
+
 // TenantInitHook 新建租户时触发的初始化钩子。
 type TenantInitHook func(ctx context.Context, tenantID uuid.UUID, adminPassword string) error
 
@@ -194,6 +205,7 @@ type Registry struct {
 	CacheKeyer       *SingleSlot[CacheKeyer]
 	IdentityResolver *SingleSlot[IdentityResolver]
 	ApprovalGateway  *SingleSlot[ApprovalGateway]
+	PrintGateway     *SingleSlot[PrintGateway]
 	TenantRunner     *SingleSlot[TenantRunner]
 
 	LoginHook      *MultiSlot[LoginHook]
@@ -214,6 +226,7 @@ func NewRegistry() *Registry {
 		CacheKeyer:       NewSingleSlot[CacheKeyer]("CacheKeyer", DefaultCacheKeyer),
 		IdentityResolver: NewSingleSlot[IdentityResolver]("IdentityResolver", DefaultIdentityResolver),
 		ApprovalGateway:  NewSingleSlot[ApprovalGateway]("ApprovalGateway", DirectApprovalGateway{}),
+		PrintGateway:     NewSingleSlot[PrintGateway]("PrintGateway", NoopPrintGateway{}),
 		TenantRunner:     NewSingleSlot[TenantRunner]("TenantRunner", DefaultTenantRunner{}),
 
 		LoginHook:      NewMultiSlot[LoginHook](),

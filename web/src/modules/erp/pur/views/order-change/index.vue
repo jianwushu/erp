@@ -270,6 +270,8 @@ function handleMoreCommand(row: PurOrderChange, cmd: string | number | Record<st
       <el-table-column :label="t('pur.common.fields.operation')" width="135" fixed="right" align="center">
         <template #default="{ row }">
           <TableRowActions
+            biz-type="pur.order_change"
+            :biz-id="row.id"
             :primary="compactRowActions(rowActionsOf(row)).primary"
             :more="compactRowActions(rowActionsOf(row)).more"
             :more-label="t('pur.common.actions.more')"

@@ -13,7 +13,7 @@
   - 详情内嵌横向比价定标抽屉（`CompareDrawer`），支持拆单中标、非最低价理由必填与 `pur_rfq_award` 定标审批流，定标后可沉淀价目表并一键拆单生成采购订单。
 
 ### 2. 采购执行与零散采购收口
-- **采购订单（`pur_order` / `_item`）与订单变更单（`pur_order_change` / `_item`）**：支持多单位换算、多币种、含税/未税、运费杂费、关闭/反关闭，支持单张/批量下推收料单（`batch-push-receive`）或入库单（`batch-push-receipt`），订单详情/列表展示预估与实际执行偏差；变更单审核后不支持反审核，原子反写订单行与上游申请行并支持 `GET /pur/line-changes` 行级下钻。
+- **采购订单（`pur_order` / `_item`）与订单变更单（`pur_order_change` / `_item`）**：支持多单位换算、多币种、含税/未税、运费杂费、关闭/反关闭，支持单张/批量下推收料单（`batch-push-receive`）或入库单（`batch-push-receipt`），支持按订单信息填充内嵌「紫辰微-采购合同模板.docx」下载 Word 合同（`GET /pur/orders/:id/contract`，合同编号取自单据附件中生成的合同/票据编号，未生成时拦截提示，文件名为 `采购合同_{合同编号}.docx`，签署日期默认为当天，明细表按实际行数输出，联系人/电话留空，自动执行 `DataScope`、采购价脱敏与供应商收款账号 S3 权限校验），订单详情/列表展示预估与实际执行偏差；变更单审核后不支持反审核，原子反写订单行与上游申请行并支持 `GET /pur/line-changes` 行级下钻。
 - **采购收料单（`pur_receive` / `_item`）与零散采购收口**：
   - 位于 PO 与入库单之间，区分需入库物料（`need_stock = true`，审核后单张/批量下推入库）与非入库物料（`need_stock = false`，审核即完结不入仓）；
   - **零散采购（`purchase_mode = sporadic`）统一从收料单发起**（禁止直接新建无来源收料单的零散入库单）：`supplier_id` 允许为空，记录购买渠道、店铺名、平台订单号（`GET /pur/receives/check-ext-order` 防重）与商品链接（`product_url`），通用可选 `buyer_id` / `tracking_no`。

@@ -2,9 +2,11 @@ package auditmeta
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"base-admin/pkg/appkit/pgdb"
+	"base-admin/pkg/appkit/tenant"
 	"github.com/google/uuid"
 )
 
@@ -350,4 +352,90 @@ func SearchUserIDsByKeyword(ctx context.Context, keyword string) ([]uuid.UUID, e
 		Where("deleted_at IS NULL AND (nickname ILIKE ? OR username ILIKE ?)", like, like).
 		Pluck("id", &ids).Error
 	return ids, err
+}
+
+// UserContact 用户展示名与联系电话。
+type UserContact struct {
+	Name  string
+	Phone string
+}
+
+// ResolveUserContact 查询指定用户的展示名（优先昵称，回退账号）与联系电话。
+func ResolveUserContact(ctx context.Context, userID *uuid.UUID) UserContact {
+	if userID == nil || *userID == uuid.Nil {
+		return UserContact{}
+	}
+	var row struct {
+		Nickname string `gorm:"column:nickname"`
+		Username string `gorm:"column:username"`
+		Phone    string `gorm:"column:phone"`
+	}
+	if err := pgdb.DB(ctx).Table("sys_user").
+		Select("nickname, username, phone").
+		Where("id = ?", *userID).
+		Scan(&row).Error; err != nil {
+		return UserContact{}
+	}
+	name := strings.TrimSpace(row.Nickname)
+	if name == "" {
+		name = strings.TrimSpace(row.Username)
+	}
+	return UserContact{
+		Name:  name,
+		Phone: strings.TrimSpace(row.Phone),
+	}
+}
+
+// OrgCompanyInfo 当前租户/组织的企业名称与默认联系信息。
+type OrgCompanyInfo struct {
+	CompanyName  string
+	ContactName  string
+	ContactPhone string
+}
+
+// ResolveOrgCompany 解析当前租户（优先）或顶级部门的企业名称、联系人与联系电话。
+func ResolveOrgCompany(ctx context.Context) OrgCompanyInfo {
+	var info OrgCompanyInfo
+	db := pgdb.DB(ctx)
+
+	if tid, ok := tenant.IDFromCtx(ctx); ok && tid != uuid.Nil {
+		var tRow struct {
+			Name         string `gorm:"column:name"`
+			ContactName  string `gorm:"column:contact_name"`
+			ContactPhone string `gorm:"column:contact_phone"`
+		}
+		if err := db.Table("sys_tenant").
+			Select("name, contact_name, contact_phone").
+			Where("id = ? AND deleted_at IS NULL", tid).
+			Scan(&tRow).Error; err == nil {
+			info.CompanyName = strings.TrimSpace(tRow.Name)
+			info.ContactName = strings.TrimSpace(tRow.ContactName)
+			info.ContactPhone = strings.TrimSpace(tRow.ContactPhone)
+		}
+	}
+
+	if info.CompanyName == "" || info.ContactName == "" || info.ContactPhone == "" {
+		var dRow struct {
+			Name   string `gorm:"column:name"`
+			Leader string `gorm:"column:leader"`
+			Phone  string `gorm:"column:phone"`
+		}
+		if err := db.Table("sys_dept").
+			Select("name, leader, phone").
+			Where("parent_id IS NULL AND status = 1 AND deleted_at IS NULL").
+			Order("sort ASC, created_at ASC").
+			Limit(1).
+			Scan(&dRow).Error; err == nil {
+			if info.CompanyName == "" {
+				info.CompanyName = strings.TrimSpace(dRow.Name)
+			}
+			if info.ContactName == "" {
+				info.ContactName = strings.TrimSpace(dRow.Leader)
+			}
+			if info.ContactPhone == "" {
+				info.ContactPhone = strings.TrimSpace(dRow.Phone)
+			}
+		}
+	}
+	return info
 }

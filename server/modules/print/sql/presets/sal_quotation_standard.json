@@ -1,0 +1,502 @@
+{
+  "code": "sal_quotation_standard",
+  "name": "销售报价单（标准版）",
+  "bizType": "sal.quotation",
+  "templateType": "doc",
+  "engine": "hiprint",
+  "paperWidthMm": 210,
+  "paperHeightMm": 297,
+  "orientation": "portrait",
+  "bgOpacity": 45,
+  "offsetXMm": 0,
+  "offsetYMm": 0,
+  "labelConfig": {
+    "cols": 1,
+    "gapXMm": 2,
+    "gapYMm": 2,
+    "marginLeftMm": 0,
+    "marginTopMm": 0
+  },
+  "remark": "按《UP-BJ26123101.pdf》1:1 生成的 A4 纵向销售报价单模板，含外围方框、中英文公司抬头、To/From 双栏表头、7 列报价明细表、商务条款及签章区",
+  "schemaJson": {
+    "panels": [
+      {
+        "index": 0,
+        "name": 1,
+        "width": 210,
+        "height": 297,
+        "paperHeader": 0,
+        "paperFooter": 842,
+        "paperNumberDisabled": true,
+        "paperNumberContinue": true,
+        "watermarkOptions": {
+          "content": ""
+        },
+        "printElements": [
+          {
+            "options": {
+              "left": 28,
+              "top": 16,
+              "height": 250,
+              "width": 539,
+              "borderWidth": "0.75",
+              "borderColor": "#000000"
+            },
+            "printElementType": {
+              "title": "外框（表头区）",
+              "type": "rect"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 24,
+              "height": 22,
+              "width": 527,
+              "title": "紫辰微科技（苏州）有限公司",
+              "fontSize": 14,
+              "fontWeight": "700",
+              "color": "#000000",
+              "textAlign": "center",
+              "lineHeight": 22
+            },
+            "printElementType": {
+              "title": "公司中文名称",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 48,
+              "height": 20,
+              "width": 527,
+              "title": "Uniphix Technology (SuZhou) Co., Ltd.",
+              "fontSize": 12,
+              "fontWeight": "700",
+              "color": "#000000",
+              "textAlign": "center",
+              "lineHeight": 20
+            },
+            "printElementType": {
+              "title": "公司英文名称",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 76,
+              "height": 22,
+              "width": 527,
+              "title": "报 价 单",
+              "fontSize": 13,
+              "fontWeight": "700",
+              "color": "#000000",
+              "textAlign": "center",
+              "lineHeight": 22
+            },
+            "printElementType": {
+              "title": "单据标题",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 312,
+              "top": 106,
+              "height": 16,
+              "width": 249,
+              "field": "billNo",
+              "title": "单号",
+              "testData": "UP-BJ26123101",
+              "fontSize": 9,
+              "fontWeight": "600",
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "单号",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 130,
+              "height": 24,
+              "width": 264,
+              "field": "customerName",
+              "title": "To",
+              "testData": "上海仙工智能科技股份有限公司",
+              "fontSize": 9,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "客户名称",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 312,
+              "top": 130,
+              "height": 24,
+              "width": 249,
+              "field": "senderCompany",
+              "title": "From",
+              "testData": "紫辰微科技（苏州）有限公司",
+              "fontSize": 9,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "我方公司",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 156,
+              "height": 28,
+              "width": 264,
+              "field": "customerAddress",
+              "title": "地址",
+              "testData": "上海市浦东新区锦绣东路2777弄11号楼",
+              "fontSize": 9,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "客户地址",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 312,
+              "top": 156,
+              "height": 28,
+              "width": 249,
+              "field": "senderAddress",
+              "title": "地址",
+              "testData": "中国江苏省苏州市工业园区金鸡湖大道99号24幢",
+              "fontSize": 9,
+              "lineHeight": 14
+            },
+            "printElementType": {
+              "title": "我方地址",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 186,
+              "height": 16,
+              "width": 264,
+              "field": "customerContact",
+              "title": "联系人",
+              "testData": "黄丽萍",
+              "fontSize": 9,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "客户联系人",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 312,
+              "top": 186,
+              "height": 16,
+              "width": 249,
+              "field": "senderContact",
+              "title": "联系人",
+              "testData": "陈静文",
+              "fontSize": 9,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "我方联系人",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 312,
+              "top": 204,
+              "height": 16,
+              "width": 249,
+              "field": "billDate",
+              "title": "报价日期",
+              "testData": "2026-12-31",
+              "fontSize": 9,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "报价日期",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 312,
+              "top": 222,
+              "height": 16,
+              "width": 249,
+              "field": "validTo",
+              "title": "有效截止日期",
+              "testData": "2027-01-30",
+              "fontSize": 9,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "有效截止日期",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 246,
+              "height": 16,
+              "width": 200,
+              "title": "一、报价内容",
+              "fontSize": 9.5,
+              "fontWeight": "700",
+              "color": "#000000",
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "明细标题",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 28,
+              "top": 266,
+              "height": 80,
+              "width": 539,
+              "field": "items",
+              "tableHeaderRepeat": "page",
+              "tableBorder": "border",
+              "tableHeaderCellBorder": "border",
+              "tableBodyCellBorder": "border",
+              "tableHeaderBackground": "#ffffff",
+              "tableHeaderFontSize": 9,
+              "tableHeaderFontWeight": "700",
+              "tableHeaderRowHeight": 22,
+              "tableBodyRowHeight": 24,
+              "fontSize": 8.5,
+              "columns": [
+                [
+                  {
+                    "title": "序号",
+                    "field": "lineNo",
+                    "width": 36,
+                    "align": "center",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "物料描述",
+                    "field": "itemDesc",
+                    "width": 165,
+                    "align": "left",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "数量",
+                    "field": "qty",
+                    "width": 46,
+                    "align": "center",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "单位",
+                    "field": "unitName",
+                    "width": 40,
+                    "align": "center",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "单价(未税)",
+                    "field": "price",
+                    "width": 72,
+                    "align": "right",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "单价(含税)",
+                    "field": "priceWithTax",
+                    "width": 72,
+                    "align": "right",
+                    "halign": "center",
+                    "checked": true
+                  },
+                  {
+                    "title": "备注",
+                    "field": "remark",
+                    "width": 108,
+                    "align": "left",
+                    "halign": "center",
+                    "checked": true
+                  }
+                ]
+              ]
+            },
+            "printElementType": {
+              "title": "报价明细",
+              "type": "table"
+            }
+          },
+          {
+            "options": {
+              "left": 28,
+              "top": 346,
+              "height": 224,
+              "width": 539,
+              "borderWidth": "0.75",
+              "borderColor": "#000000"
+            },
+            "printElementType": {
+              "title": "外框（条款签章区）",
+              "type": "rect"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 360,
+              "height": 16,
+              "width": 100,
+              "title": "注：",
+              "fontSize": 9,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "注标题",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 378,
+              "height": 16,
+              "width": 527,
+              "field": "paymentTermName",
+              "title": "1. 付款方式",
+              "testData": "月结60天，电汇",
+              "fontSize": 9,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "付款方式",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 396,
+              "height": 16,
+              "width": 527,
+              "field": "customerAddress",
+              "title": "2. 交货地点",
+              "testData": "上海市浦东新区张江镇 丹桂路799号张江国创中心3期，三号楼仙工",
+              "fontSize": 9,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "交货地点",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 414,
+              "height": 16,
+              "width": 527,
+              "field": "taxRateLabel",
+              "title": "3. 税率",
+              "testData": "13% VAT",
+              "fontSize": 9,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "税率",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 432,
+              "height": 16,
+              "width": 527,
+              "title": "4. 本报价为要约邀请，最终价格以卖方书面确认的订单或双方另行签订的书面合同为准。",
+              "fontSize": 9,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "要约条款1",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 34,
+              "top": 450,
+              "height": 16,
+              "width": 527,
+              "title": "本报价单所涉产品的具体送货方式及服务方式，以双方后续另行签订的《销售合同》中的约定为准。",
+              "fontSize": 9,
+              "lineHeight": 16
+            },
+            "printElementType": {
+              "title": "要约条款2",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 430,
+              "top": 506,
+              "height": 18,
+              "width": 131,
+              "title": "签章",
+              "fontSize": 9.5,
+              "lineHeight": 18
+            },
+            "printElementType": {
+              "title": "签章",
+              "type": "text"
+            }
+          },
+          {
+            "options": {
+              "left": 430,
+              "top": 534,
+              "height": 18,
+              "width": 131,
+              "title": "日期",
+              "fontSize": 9.5,
+              "lineHeight": 18
+            },
+            "printElementType": {
+              "title": "签章日期",
+              "type": "text"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
